@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Meet Klein</title>
+<!-- "Meet Klein", 14 seconds at 30 frames. draw(frame) sets the page to any frame; render.mjs films it. -->
+<style>
+@font-face { font-family: Outremer; src: url(../../site/assets/outremer.woff2); font-weight: 100 900; }
+@font-face { font-family: "Outremer Mono"; src: url(../../site/assets/outremer-mono.woff2); font-weight: 100 900; }
+* { margin: 0; box-sizing: border-box; }
+body { width: 1920px; height: 1080px; overflow: hidden; position: relative; font-family: Outremer; color: #0c111b; -webkit-font-smoothing: antialiased; }
+section { position: absolute; inset: 0; background: #f5f0ed; overflow: hidden; }
+#switch { background: #e5eef9; }
+#end { background: #0a3ad0; color: #fff; }
+section > *, .card > * { position: absolute; white-space: pre; }
+h2 { font-weight: 600; letter-spacing: -.03em; line-height: 1; }
+p, code { line-height: 1; letter-spacing: -.012em; }
+.pill { left: 236px; top: 442px; width: 1448px; height: 192px; border-radius: 96px; background: #fff; box-shadow: 0 10px 34px #0a3ad01f; }
+.on { left: 252px; top: 458px; width: 476px; height: 160px; border-radius: 80px; background: #e6eefe; }
+.card { left: 299px; top: 400px; width: 1322px; height: 450px; border-radius: 48px; background: #fff; box-shadow: 0 14px 44px #0c111b17; }
+.line { left: 31px; width: 1260px; height: 81px; border-radius: 8px; font: 45px/81px "Outremer Mono"; padding-left: 60px; }
+.line i { display: inline-block; width: 45px; height: 45px; margin-left: 63px; border-radius: 10px; background: #0a3ad0; vertical-align: -9px; }
+.mascot { left: 0; top: 0; }
+.mascot img, .mascot b { position: absolute; }
+.mascot b { width: 103px; height: 173px; border-radius: 52px; background: #fff; }
+</style>
+<body>
+<section id="hello"><h2 data-fit="742 816 545">Meet Klein.</h2><p data-fit="747 875 659">A home for your coding agents.</p></section>
+<section id="switch"><h2 data-fit="544 832 288">Switch agents.</h2><div class="pill"></div><div class="on"></div>
+  <p class="tab" style="font-size:54px">Codex</p><p class="tab" style="font-size:45px">Claude Code</p><p class="tab" style="font-size:54px">Pi</p>
+  <h2 data-fit="496 932 878" style="color:#0a3ad0">Keep the thread.</h2></section>
+<section id="diff"><h2 data-fit="452 1016 227">See what changed.</h2>
+  <div class="card"><p style="left:66px;top:71px;font-size:46px;color:#475467">ticket.css</p><code style="left:91px;top:163px;font:52px/1 'Outremer Mono'">.departure {</code>
+    <div class="line" style="top:230px;background:#fce3e0;color:#912018">−  background: white;</div>
+    <div class="line" style="top:319px;background:#daf5e7;color:#085d3a">+  background: #0a3ad0;<i></i></div></div></section>
+<section id="end"><h2 data-fit="669 600 525">Klein</h2><p data-fit="620 680 685">klein.yves.computer</p></section>
+<script type="module">
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const motion = await (await fetch("motion.json")).json(), logo = await (await fetch("../../brand/logo.svg")).text();
+await Promise.all(["600 90px Outremer", "400 60px Outremer", "400 50px 'Outremer Mono'"].map((f) => document.fonts.load(f)));
+// The mark without its eyes, which look around by themselves.
+const body = "data:image/svg+xml," + encodeURIComponent(logo.replace(/<rect[^>]*\/>/g, ""));
+for (const name of ["hello", "switch", "diff"]) $("#" + name).insertAdjacentHTML("beforeend", `<div class="mascot"><img src="${body}" width="1024" height="1024"><b></b><b></b></div>`);
+await Promise.all($$("img").map((i) => i.decode()));
+// Left edge, width and baseline: each text is as wide as it was drawn.
+for (const e of $$("[data-fit]")) {
+  const [left, width, base] = e.dataset.fit.split(" ").map(Number); e.style.fontSize = "100px";
+  const size = 100 * width / e.getBoundingClientRect().width; Object.assign(e.style, { fontSize: size + "px", left: left + "px", top: base - size * .85 + "px" });
+}
+const tabs = $$(".tab").map((e) => ({ e, w: e.getBoundingClientRect().width, h: e.getBoundingClientRect().height }));
+const ease = (x) => (x = Math.min(1, Math.max(0, x)), x * x * x * (x * (6 * x - 15) + 10));
+const rise = (e, from, frame, length = 15) => { const k = ease((frame - from) / length); e.style.opacity = k; e.style.transform = `translateY(${40 * (1 - k)}px)`; };
+const pose = (name, i) => motion[name].findLast(([at]) => at <= i) ?? motion[name][0];
+function place(name, i) {
+  const [, x, y, w, h, ex, ey, turn] = pose(name, i), m = $(`#${name} .mascot`), sx = w / 824, sy = h / 824, a = -turn * Math.PI / 180;
+  m.style.transform = `translate(${x - 512}px, ${y - 512}px) rotate(${turn}deg) scale(${sx}, ${sy})`; m.style.transformOrigin = "512px 512px";
+  const dx = (ex * Math.cos(a) - ey * Math.sin(a)) / sx, dy = (ex * Math.sin(a) + ey * Math.cos(a)) / sy;
+  m.querySelectorAll("b").forEach((b, k) => { b.style.left = 351.3 + 218.4 * k + dx + "px"; b.style.top = 425.5 + dy + "px"; });
+  return x;
+}
+/** A scene comes in from the right, over the one before. */
+const wipe = (e, from, frame) => { const k = ease((frame - from) / 13); e.style.clipPath = `inset(0 0 0 ${1920 * (1 - k)}px)`; e.style.visibility = k > 0 ? "visible" : "hidden"; };
+window.draw = (f) => {
+  wipe($("#switch"), 105, f); wipe($("#diff"), 210, f); wipe($("#end"), 315, f);
+  place("hello", f); rise($("#hello h2"), 30, f); rise($("#hello p"), 37, f);
+  const x = place("switch", Math.max(0, f - 105)), at = x < 802 ? (x - 351) / 451 : 1 + (x - 802) / 573;
+  $(".on").style.transform = `translateX(${470 * at}px)`;
+  tabs.forEach(({ e, w, h }, k) => { const on = Math.max(0, 1 - Math.abs(at - k)); e.style.left = 490 + 470 * k - w / 2 + 50 * on + "px"; e.style.top = 538 - h / 2 + "px"; e.style.color = `color-mix(in srgb, #0a3ad0 ${on * 100}%, #667085)`; });
+  const [first, second] = $$("#switch h2"); rise(first, 104, f); rise(second, 147.5, f);
+  place("diff", Math.max(0, f - 210)); rise($("#diff h2"), 210, f); $$(".line").forEach((e, k) => rise(e, 222.5 + 14 * k, f, 13));
+  rise($("#end h2"), 315, f, 16); rise($("#end p"), 324.5, f);
+};
+draw(Number(location.hash.slice(1)) || 0); document.title = "ready";
+</script>

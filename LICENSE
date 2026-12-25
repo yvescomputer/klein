@@ -1,0 +1,60 @@
+Klein's source code is licensed under the MIT License below. The Klein brand
+materials are not: they are excluded from that license, and all rights in them
+are reserved by Yves Computer Company.
+
+THE KLEIN BRAND MATERIALS
+
+- The names "Klein" and "Yves Computer".
+- The Klein logo, mark and app icons, in any format or size, including where
+  they are drawn in code, and the characters made for Klein, such as its blue
+  mascot and the cat Minou.
+- Klein's branding: the visual identity that marks a product as Klein.
+- The artwork and media made for Klein: illustrations, screenshots, video,
+  the press kit, and the website's design, copy and images. This includes
+  everything in marketing/, apps/klein/build/ (except its scripts),
+  apps/klein/resources/browser-extension/icons/ and
+  apps/klein-ios/Assets.xcassets/.
+- The Outremer typeface, under any name and in any format, with its drawings
+  and build scripts. It has a license of its own: apps/klein/font/LICENSE.md.
+
+What you may do with them:
+
+- Build and run Klein from this source with the brand materials in it, changed
+  or not, for your own use or to work on Klein.
+- Keep them in a copy or fork of this repository made to work on Klein.
+- Use the names to refer truthfully to Klein, for example to write about it or
+  to say that something works with it or is based on it.
+
+Anything else needs written permission. In particular, if you distribute your
+own version of Klein, give it another name and replace the logo, icons,
+characters, artwork and typeface, and don't suggest that Yves Computer Company
+made or endorses it.
+
+Third-party material, such as dependencies and the logos of other products,
+belongs to its owners and stays under its own terms.
+
+To ask for permission: hello@yves.computer
+
+------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 Yves Computer Company
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

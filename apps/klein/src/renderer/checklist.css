@@ -1,0 +1,652 @@
+/* ==========================================================================
+   Klein Checklists: sticky composer dock + interactive SidePanel pane.
+   Uses Klein's theme tokens so every light/dark/custom theme works cleanly.
+   ========================================================================== */
+
+/* ---------- The checklist over the composer and in the margin ---------- */
+
+.cl-dock-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-dock-caret {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.cl-dock-caret[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.cl-dock-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cl-dock-group {
+  color: var(--muted);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  padding: 6px 6px 2px;
+  text-transform: uppercase;
+}
+
+.cl-dock-row {
+  align-items: flex-start;
+  border-radius: var(--radius-md);
+  display: flex;
+  gap: 8px;
+  padding: 4px 6px;
+  transition: background var(--dur-fast) ease;
+}
+
+.cl-dock-row:hover {
+  background: var(--faint);
+}
+
+.cl-dock-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cl-dock-row-text {
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.cl-dock-row[data-status="completed"] .cl-dock-row-text,
+.cl-dock-row[data-status="skipped"] .cl-dock-row-text {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--foreground) 28%, transparent);
+}
+
+.cl-dock-row[data-status="pending"] .cl-dock-row-text {
+  color: color-mix(in oklab, var(--foreground) 82%, var(--muted));
+}
+
+.cl-dock-row-note {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 1.35;
+}
+
+.cl-dock-row-run {
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.cl-dock-row:hover .cl-dock-row-run,
+.cl-dock-row:focus-within .cl-dock-row-run {
+  opacity: 1;
+}
+
+/* ---------- Shared checkbox & file chip styles ---------- */
+
+.cl-step-check {
+  align-items: center;
+  border-radius: 999px;
+  color: var(--muted);
+  display: inline-flex;
+  flex: none;
+  height: 18px;
+  justify-content: center;
+  margin-top: 1px;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-fast) ease;
+  width: 18px;
+}
+
+.cl-step-check:hover {
+  background: var(--faint);
+  color: var(--foreground);
+}
+
+.cl-step-check[data-status="completed"] {
+  background: color-mix(in oklab, var(--p-green) 14%, transparent);
+  color: var(--p-green);
+}
+
+.cl-step-check[data-status="in_progress"] {
+  color: var(--accent);
+}
+
+.cl-step-check[data-status="blocked"] {
+  color: var(--p-amber);
+}
+
+.cl-step-check[data-status="skipped"] {
+  color: var(--muted);
+  opacity: 0.65;
+}
+
+.cl-file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.cl-file-chip {
+  align-items: center;
+  background: var(--faint);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--muted);
+  display: inline-flex;
+  font-family: var(--mono);
+  font-size: var(--text-micro);
+  gap: 4px;
+  max-width: 180px;
+  overflow: hidden;
+  padding: 1px 6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-file-chip:not(:disabled):hover {
+  border-color: color-mix(in oklab, var(--accent) 40%, var(--border));
+  color: var(--foreground);
+}
+
+/* ---------- Full ChecklistPane (SidePanel tab) ---------- */
+
+.cl-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cl-head {
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 10px;
+}
+
+.cl-head-top {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.cl-title-btn {
+  color: var(--foreground);
+  flex: 1;
+  font-size: var(--text-title);
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-title-btn:hover {
+  color: var(--accent);
+}
+
+.cl-title-input {
+  background: var(--card);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  flex: 1;
+  font-size: var(--text-title);
+  font-weight: 600;
+  min-width: 0;
+  outline: none;
+  padding: 2px 6px;
+}
+
+.cl-head-actions {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.cl-meta-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.cl-progress-label {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.cl-origin-pill {
+  align-items: center;
+  background: var(--faint);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  display: inline-flex;
+  font-size: var(--text-micro);
+  gap: 6px;
+  padding: 2px 8px;
+}
+
+.cl-progress-track {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  border-radius: 999px;
+  height: 4px;
+  overflow: hidden;
+}
+
+.cl-progress-fill {
+  background: var(--accent);
+  border-radius: inherit;
+  height: 100%;
+  transition: width var(--dur-slow) var(--ease-out), background var(--dur-base) ease;
+}
+
+.cl-progress-fill[data-tone="done"] {
+  background: var(--p-green);
+}
+
+.cl-progress-fill[data-tone="blocked"] {
+  background: var(--p-amber);
+}
+
+.cl-sync-hint {
+  color: var(--muted);
+  font-size: var(--text-micro);
+}
+
+.cl-import-box {
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.cl-import-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.cl-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 10px 16px;
+}
+
+.cl-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cl-section-head {
+  color: var(--muted);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 4px 8px;
+  text-transform: uppercase;
+}
+
+.cl-item {
+  align-items: flex-start;
+  border-radius: var(--radius-md);
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  transition: background var(--dur-fast) ease;
+}
+
+.cl-item:hover,
+.cl-item[data-editing="true"] {
+  background: var(--card);
+}
+
+.cl-item-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cl-item-text {
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  line-height: 1.45;
+  text-align: left;
+  word-break: break-word;
+}
+
+.cl-item[data-status="completed"] .cl-item-text,
+.cl-item[data-status="skipped"] .cl-item-text {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--foreground) 28%, transparent);
+}
+
+.cl-item-note {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.cl-item-actions {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.cl-item:hover .cl-item-actions,
+.cl-item:focus-within .cl-item-actions {
+  opacity: 1;
+}
+
+.cl-edit-box {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cl-edit-input,
+.cl-edit-note {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  outline: none;
+  padding: 6px 8px;
+  width: 100%;
+}
+
+.cl-edit-note {
+  font-size: var(--text-meta);
+}
+
+.cl-edit-input:focus,
+.cl-edit-note:focus {
+  border-color: var(--accent);
+}
+
+.cl-edit-bar {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.cl-edit-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.cl-foot {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+}
+
+.cl-add-form {
+  align-items: center;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.cl-add-form:focus-within {
+  border-color: var(--accent);
+}
+
+.cl-add-icon {
+  color: var(--muted);
+  flex: none;
+}
+
+.cl-add-input {
+  background: transparent;
+  border: 0;
+  color: var(--foreground);
+  flex: 1;
+  font-size: var(--text-ui);
+  min-width: 0;
+  outline: none;
+}
+
+.cl-add-input::placeholder {
+  color: var(--muted);
+}
+
+.cl-foot-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cl-handoff-wrap {
+  position: relative;
+}
+
+.cl-handoff-menu {
+  background: var(--popover);
+  border-radius: var(--menu-radius);
+  bottom: calc(100% + 6px);
+  box-shadow: var(--popover-shadow);
+  display: flex;
+  flex-direction: column;
+  left: 0;
+  min-width: 210px;
+  padding: 4px;
+  position: absolute;
+  z-index: var(--z-popup);
+}
+
+.cl-handoff-head {
+  color: var(--muted);
+  font-size: var(--text-micro);
+  padding: 6px 8px 4px;
+}
+
+.cl-handoff-option {
+  align-items: center;
+  border-radius: var(--item-radius);
+  color: var(--foreground);
+  display: flex;
+  font-size: var(--text-ui);
+  gap: 8px;
+  padding: 6px 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.cl-handoff-option:hover {
+  background: var(--faint);
+}
+
+/* ---------- Empty state ---------- */
+
+.cl-empty-wrap {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 14px;
+}
+
+.cl-empty {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 4px 2px;
+  text-align: center;
+}
+
+.cl-empty-icon {
+  color: var(--muted);
+}
+
+.cl-empty-title {
+  color: var(--foreground);
+  font-size: var(--text-title);
+  font-weight: 600;
+}
+
+.cl-empty-copy {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 1.45;
+  margin: 0;
+  max-width: 280px;
+}
+
+.cl-card-label {
+  color: var(--muted);
+  display: block;
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+}
+
+.cl-plan-card,
+.cl-manual-card,
+.cl-import-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 10px 12px;
+}
+
+.cl-plan-row {
+  display: flex;
+  gap: 6px;
+}
+
+.cl-autotrack-row {
+  align-items: flex-start;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  font-size: var(--text-meta);
+  gap: 8px;
+  line-height: 1.4;
+  padding: 0 2px;
+}
+
+.cl-autotrack-row input {
+  margin-top: 2px;
+}
+
+.cl-template-grid {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cl-template-btn {
+  align-items: flex-start;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+  transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease;
+}
+
+.cl-template-btn:hover {
+  background: var(--faint);
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
+}
+
+.cl-template-name {
+  color: var(--foreground);
+  font-size: var(--text-meta);
+  font-weight: 500;
+}
+
+.cl-template-count {
+  color: var(--muted);
+  font-size: var(--text-micro);
+}
+
+.cl-import-card .cl-import-actions {
+  margin-top: 8px;
+}
+
+.cl-handoff-option:focus-visible,
+.cl-item:focus-within,
+.cl-dock-row:focus-within {
+  background: var(--faint);
+}
+
+.cl-step-check {
+  min-height: 24px;
+  min-width: 24px;
+}
+
+.cl-edit-bar,
+.cl-meta-row {
+  flex-wrap: wrap;
+}
+
+.cl-template-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+}
+
+.cl-handoff-menu {
+  max-height: min(320px, 55vh);
+  overflow-y: auto;
+}
+
+@media (hover: none) {
+  .cl-item-actions,
+  .cl-dock-row-run {
+    opacity: 1;
+  }
+}

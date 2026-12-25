@@ -1,0 +1,354 @@
+/* What an agent or the user added to Klein. It has no look of its own: a banner
+   is a line, a widget is a heading with its rows, a dialog is a dialog. */
+
+.live-ui-badge {
+  background: none;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  min-width: 0;
+  padding: 0;
+}
+
+.live-ui-btn.ghost[data-active="true"],
+.live-ui-composer-btn[data-active="true"] {
+  background: var(--selected);
+}
+
+.live-ui-btn[data-variant="accent"]:hover,
+.live-ui-btn[data-variant="accent"][data-active="true"] {
+  background: var(--hover);
+}
+
+.live-ui-paused-chip {
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--p-amber);
+  line-height: 20px;
+  padding: 4px 8px;
+}
+
+.live-ui-paused-chip:hover {
+  background: var(--hover);
+}
+
+.live-ui-banner,
+.live-ui-banner[data-tone="neutral"],
+.live-ui-banners[data-slot="bottom"] .live-ui-banner {
+  animation-name: ui-in;
+  background: none;
+  border-bottom: 1px solid var(--hairline);
+  border-top: 0;
+  gap: 12px;
+  line-height: 20px;
+  min-height: 40px;
+  padding: 4px 14px 4px 20px;
+}
+
+.live-ui-banners[data-slot="bottom"] .live-ui-banner {
+  border-bottom: 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.live-ui-banner-title {
+  font-weight: 400;
+}
+
+.live-ui-banner:not([data-tone="neutral"]) .live-ui-banner-title {
+  color: var(--tone);
+}
+
+.live-ui-banner[data-tone="accent"] {
+  --tone: var(--computer-accent-text);
+}
+
+.live-ui-widget,
+.live-ui-widget[data-slot="side-panel"] {
+  animation-name: ui-in;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.live-ui-widget[data-slot="floating"] {
+  background: var(--popover);
+  border-radius: var(--card-radius);
+}
+
+/* What floats at the foot stays above the composer and its Send button. */
+.live-ui-corner[data-corner^="bottom"],
+.live-ui-floating-buttons {
+  bottom: 148px;
+}
+
+.live-ui-editor-more > summary {
+  align-items: center;
+  color: var(--secondary);
+  display: flex;
+  gap: 6px;
+  list-style: none;
+  min-height: 24px;
+}
+
+.live-ui-editor-more > summary:hover {
+  color: var(--foreground);
+}
+
+.live-ui-editor-more > summary::after {
+  content: "\203A" / "";
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.live-ui-editor-more[open] > summary::after {
+  transform: rotate(90deg);
+}
+
+.live-ui-widgets {
+  gap: 16px;
+}
+
+.live-ui-widgets[data-slot="sidebar-top"] {
+  padding: 0 8px 12px;
+}
+
+.live-ui-widget-head {
+  padding: 0;
+}
+
+.live-ui-widget[data-slot="floating"] .live-ui-widget-head {
+  padding: 6px 6px 0;
+}
+
+.live-ui-widget-toggle {
+  color: var(--muted);
+  font-weight: 400;
+  height: 28px;
+  line-height: 20px;
+  padding: 0 12px;
+}
+
+.live-ui-widget[data-slot="side-panel"] .live-ui-widget-toggle {
+  margin-left: -8px;
+  padding: 0 8px;
+}
+
+/* The caret after the words, as on every line that opens. */
+.live-ui-widget-title {
+  flex: 0 1 auto;
+}
+
+button.live-ui-widget-toggle:hover {
+  background: none;
+}
+
+.live-ui-widget-body {
+  padding: 0 12px 8px;
+}
+
+.live-ui-widget[data-slot="side-panel"] .live-ui-widget-body {
+  overflow: visible;
+  padding: 0 0 8px;
+}
+
+.live-ui-widget-text {
+  color: var(--secondary);
+  line-height: 18px;
+}
+
+.live-ui-stats {
+  gap: 12px 20px;
+}
+
+.live-ui-stat {
+  background: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.live-ui-stat-value {
+  font-weight: var(--medium);
+  line-height: 20px;
+}
+
+.live-ui-stat-label,
+.live-ui-item-detail {
+  font-size: var(--text-meta);
+  line-height: 18px;
+}
+
+.live-ui-items {
+  gap: 0;
+  margin: 0 -8px;
+}
+
+.live-ui-item {
+  border-radius: var(--item-radius);
+  gap: 10px;
+  min-height: 32px;
+  padding: 6px 8px;
+}
+
+button.live-ui-item:hover {
+  background: var(--hover);
+}
+
+.live-ui-item-label {
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+.live-ui-side-panel {
+  padding: 8px var(--panel-x) 20px;
+}
+
+/* Its dialogs */
+
+.dialog.live-ui-modal,
+.dialog.live-ui-editor {
+  gap: 16px;
+}
+
+.live-ui-modal-titles {
+  gap: 0;
+  padding: 0;
+}
+
+.live-ui-modal-title {
+  font-size: var(--text-title);
+  font-weight: var(--medium);
+  line-height: 24px;
+}
+
+.live-ui-modal-subtitle {
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+.live-ui-modal-close {
+  margin: -4px -6px -4px 0;
+}
+
+.live-ui-modal-frame {
+  margin: 0;
+}
+
+.live-ui-modal-form,
+.live-ui-modal-body {
+  gap: 16px;
+}
+
+.live-ui-modal-body {
+  margin: -2px calc(-1 * var(--dialog-inset));
+  padding: 2px var(--dialog-inset);
+}
+
+.live-ui-modal-text {
+  color: var(--secondary);
+  line-height: 20px;
+}
+
+.live-ui-field-label,
+.live-ui-editor-switch {
+  font-size: var(--text-ui);
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.live-ui-field-hint {
+  line-height: 18px;
+}
+
+.live-ui-range-value {
+  font-family: inherit;
+}
+
+.live-ui-code {
+  font-size: var(--text-code);
+}
+
+/* In Settings */
+
+.live-ui-settings-note {
+  line-height: 18px;
+}
+
+.live-ui-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.live-ui-starter {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--hairline);
+  gap: 2px 16px;
+  grid-template-areas: "name actions" "blurb actions";
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  padding: 12px 0;
+}
+
+.live-ui-starter-name {
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.live-ui-starter-blurb {
+  -webkit-line-clamp: 2;
+  line-height: 18px;
+  margin: 0;
+}
+
+.live-ui-starter-actions {
+  margin: 0;
+}
+
+.live-ui-starter-done {
+  margin-right: 8px;
+}
+
+.live-ui-chip {
+  background: none;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  padding: 0;
+}
+
+.live-ui-surface-label small {
+  gap: 12px;
+}
+
+.live-ui-surface-id {
+  font-family: inherit;
+  font-size: var(--text-meta);
+}
+
+.live-ui-empty {
+  padding: 8px 0 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-ui-banner,
+  .live-ui-widget {
+    animation: none;
+  }
+}
+
+/* In the sidebar an added button is one more row of words, its count at the row's end. */
+.live-ui-nav-row > .live-ui-badge {
+  flex: none;
+}
+
+.live-ui-widget[data-slot="floating"] .live-ui-widget-toggle {
+  padding: 0 6px;
+}
+
+/* Six kinds side by side have no room for icons too. */
+.live-ui-kinds svg {
+  display: none;
+}

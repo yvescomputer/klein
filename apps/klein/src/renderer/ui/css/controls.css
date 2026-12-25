@@ -1,0 +1,462 @@
+/* The shared set: buttons, fields, menus' rows, toggles, segmented controls,
+   selects, settings rows. Controls are flat and neutral. On is the text colour;
+   the accent is kept for one primary action, links and focus. */
+
+/* Buttons */
+
+.btn,
+.icon-button,
+.send-button,
+.segmented-option {
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease);
+}
+
+.btn {
+  background: var(--selected);
+  border: 0;
+  border-radius: var(--control-radius);
+  box-shadow: none;
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  font-weight: 450;
+  gap: 6px;
+  letter-spacing: 0;
+  line-height: 20px;
+  min-height: var(--control-height);
+  padding: 6px 12px;
+}
+
+.btn.xs {
+  border-radius: var(--radius-sm);
+  font-size: var(--text-micro);
+  gap: 4px;
+  line-height: 16px;
+  min-height: 24px;
+  padding: 4px 6px;
+}
+
+.btn.sm {
+  border-radius: var(--radius-sm);
+  font-size: var(--text-meta);
+  gap: 6px;
+  line-height: 16px;
+  min-height: var(--control-compact);
+  padding: 6px 10px;
+}
+
+.btn.lg {
+  border-radius: var(--control-radius);
+  font-size: var(--text-body);
+  gap: 8px;
+  line-height: 20px;
+  min-height: var(--control-large);
+  padding: 10px 16px;
+}
+
+.btn:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--pressed);
+  color: var(--foreground);
+}
+
+.btn:is([aria-expanded="true"], [aria-pressed="true"]) {
+  background: var(--pressed);
+  color: var(--foreground);
+}
+
+.btn:active:not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in oklab, var(--foreground) 16%, transparent);
+  box-shadow: none;
+  transform: none;
+}
+
+.btn.primary {
+  background: var(--action);
+  color: var(--on-action);
+  font-weight: var(--medium);
+}
+
+.btn.primary:hover:not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in oklab, var(--action) 90%, var(--foreground));
+  color: var(--on-action);
+}
+
+.btn.primary:active:not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in oklab, var(--action) 80%, var(--foreground));
+  box-shadow: none;
+}
+
+.btn:is(.ghost, .danger-ghost, .link) {
+  background: transparent;
+  color: var(--muted);
+}
+
+.btn:is(.ghost, .danger-ghost):hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.btn.ghost:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--selected);
+  color: var(--foreground);
+}
+
+.btn.link {
+  border-radius: var(--radius-xs);
+  color: var(--computer-accent-text);
+  min-height: 20px;
+  padding: 0;
+}
+
+.btn.link:hover:not(:disabled, [aria-disabled="true"]) {
+  background: transparent;
+  color: var(--computer-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.btn.danger {
+  background: var(--danger);
+  color: var(--on-danger);
+  font-weight: var(--medium);
+}
+
+.btn.danger:hover:not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in oklab, var(--danger) 88%, var(--foreground));
+  color: var(--on-danger);
+}
+
+.btn.danger-ghost,
+.btn.danger-ghost:hover:not(:disabled, [aria-disabled="true"]) {
+  color: var(--danger);
+}
+
+.btn.danger-ghost:hover:not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in oklab, var(--danger) 9%, transparent);
+}
+
+.btn:is(.primary, .danger):is(:disabled, [aria-disabled="true"]) {
+  background: var(--selected);
+  color: var(--muted);
+  opacity: 1;
+}
+
+.icon-button {
+  border-radius: var(--radius-md);
+  color: var(--muted);
+}
+
+.icon-button:is(.xs, .sm) {
+  border-radius: var(--radius-sm);
+}
+
+.icon-button.xs {
+  --icon-hit: 24px;
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.icon-button:is([data-on="true"], [aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--selected);
+  color: var(--foreground);
+}
+
+.icon-button:active:not(:disabled) {
+  background: var(--pressed);
+  transform: none;
+}
+
+.icon-button.danger:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
+.icon-button.over-image,
+.icon-button.over-image:hover:not(:disabled) {
+  background: rgb(0 0 0 / 62%);
+  border-radius: 50%;
+  color: #ffffff;
+}
+
+.icon-button.over-image:hover:not(:disabled) {
+  background: rgb(0 0 0 / 82%);
+}
+
+:is(.btn.ghost, .icon-button)[data-copied="true"] {
+  color: var(--p-green);
+}
+
+:is(.btn, .icon-button, .switch, .segmented-option, .send-button):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Send is the text colour, so the one coloured button on a screen stays the
+   one that answers a question. */
+.send-button,
+.send-button[data-stop] {
+  background: var(--foreground);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+  color: var(--background);
+}
+
+.send-button:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--foreground) 86%, var(--shade));
+  opacity: 1;
+  transform: none;
+}
+
+.send-button:active:not(:disabled) {
+  background: color-mix(in oklab, var(--foreground) 74%, var(--shade));
+  box-shadow: none;
+}
+
+.send-button:disabled {
+  background: var(--selected);
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* Rows that are buttons */
+
+button:where(.item-button:not([data-item="inline"], [data-item="tile"], :disabled):hover) {
+  background: var(--hover);
+}
+
+/* Fields */
+
+.field {
+  background-color: var(--well);
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  box-shadow: none;
+  font-size: var(--text-ui);
+  line-height: 20px;
+  padding: 5px 10px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.field:hover:not(:disabled, :focus) {
+  border-color: color-mix(in oklab, var(--foreground) 20%, var(--shade));
+}
+
+.field:focus,
+.field:focus-visible {
+  border-color: color-mix(in oklab, var(--accent) 80%, var(--foreground));
+  outline: 1px solid color-mix(in oklab, var(--accent) 80%, var(--foreground));
+  outline-offset: -1px;
+}
+
+.field[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.field.mono {
+  font-size: var(--text-code);
+}
+
+select.field,
+.field.select {
+  box-shadow: none;
+  font-weight: 400;
+}
+
+:is(select.field, .field.select):not(:disabled):is(:hover, [data-open="true"]) {
+  border-color: color-mix(in oklab, var(--foreground) 20%, var(--shade));
+}
+
+.labeled-field {
+  font-weight: 450;
+  gap: 6px;
+}
+
+/* Toggles, checks, ranges */
+
+.toggle {
+  --knob-size: 14px;
+  --knob-travel: 12px;
+  background: color-mix(in oklab, var(--foreground) 20%, var(--shade));
+  box-shadow: none;
+}
+
+.switch:hover:not(:disabled) .toggle {
+  background: color-mix(in oklab, var(--foreground) 28%, var(--shade));
+}
+
+.toggle-knob {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 22%);
+}
+
+.toggle[data-on="true"],
+.switch:hover:not(:disabled) .toggle[data-on="true"] {
+  background: var(--foreground);
+}
+
+.toggle[data-on="true"] .toggle-knob {
+  background: var(--background);
+  box-shadow: none;
+}
+
+input[type="checkbox"] {
+  border-color: color-mix(in oklab, var(--foreground) 36%, var(--shade));
+  border-radius: var(--radius-xs);
+}
+
+input[type="checkbox"]::before {
+  background: var(--background);
+}
+
+input[type="checkbox"]:is(:checked, :indeterminate) {
+  background: var(--foreground);
+  border-color: var(--foreground);
+}
+
+input[type="radio"] {
+  accent-color: var(--foreground);
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--foreground) var(--fill), var(--track) var(--fill));
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  background: var(--foreground);
+  height: 13px;
+  margin-top: -5px;
+}
+
+/* Segmented and tabs */
+
+.segmented {
+  background: var(--well);
+  border: 0;
+  border-radius: var(--radius-md);
+  gap: 0;
+  padding: 2px;
+}
+
+.segmented-option {
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 450;
+  min-height: 28px;
+  padding: 4px 10px;
+}
+
+.segmented-option:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.segmented-option:is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"]) {
+  background: var(--pressed);
+  box-shadow: none;
+  color: var(--foreground);
+}
+
+.page-links {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.page-link {
+  border-radius: var(--radius-sm);
+  font-weight: 450;
+}
+
+.page-link[aria-current="page"]::after {
+  background: var(--foreground);
+  height: 1px;
+}
+
+/* Settings rows and disclosures */
+
+.settings-label small,
+.row-more > summary {
+  font-size: var(--text-meta);
+}
+
+.disclosure > summary:is(:hover, :focus-visible) > :is(.disclosure-title, .disclosure-arrow) {
+  color: var(--foreground);
+}
+
+/* The ring has room around the words and stays clear of what opens below. */
+.disclosure > summary {
+  margin-inline: -8px;
+  padding-inline: 8px;
+}
+
+.disclosure > summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.disclosure-body {
+  padding-top: 4px;
+}
+
+.disclosure-title {
+  font-weight: 450;
+  letter-spacing: 0;
+}
+
+/* State said in words, wherever Klein used to put a pill. */
+.attention-badge {
+  --tone: var(--p-amber);
+  background: none;
+  border-radius: 0;
+  color: var(--tone);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  line-height: 20px;
+  padding: 0;
+}
+
+.attention-badge[data-kind="done"] {
+  --tone: var(--p-green);
+}
+
+.attention-badge[data-kind="failed"] {
+  --tone: var(--p-rose);
+}
+
+.attention-badge[data-kind="stopped"] {
+  --tone: var(--muted);
+}
+
+kbd {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Facts Klein joins with a dot are set apart by space here; the dot is still
+   there for a screen reader. */
+.fact-dot {
+  font-size: 0;
+  line-height: 0;
+  margin-left: 10px;
+}
+
+.fact-dot:first-child {
+  margin-left: 8px;
+}
+
+/* A field that takes more than a line grows with it, so there is no grip. */
+textarea.field {
+  field-sizing: content;
+  max-height: 50vh;
+  resize: none;
+}
+
+/* The system draws a native list on white unless its options say otherwise. */
+select option,
+select optgroup {
+  background-color: var(--popover);
+  color: var(--foreground);
+}

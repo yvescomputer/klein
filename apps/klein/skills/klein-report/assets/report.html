@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report title</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --ink: var(--foreground, light-dark(#202124, #eeeef0));
+  --paper: var(--background, light-dark(#fff, #151517));
+  --subtle: var(--muted-foreground, light-dark(#636368, #aaaab2));
+  --line: var(--border, light-dark(#e5e5e7, #36363a));
+  --link: var(--viz-series-1, light-dark(#365fc4, #a6baff));
+}
+:root[data-theme=dark] { color-scheme: dark }
+:root[data-theme=light] { color-scheme: light }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.6 var(--font-sans, system-ui, sans-serif); overflow-wrap: anywhere }
+main { max-width: 760px; margin: auto; padding: clamp(16px, 5vw, 42px) clamp(16px, 4vw, 32px) 64px }
+h1, h2, h3 { line-height: 1.25; letter-spacing: -.025em; font-weight: 600; margin: .4em 0 }
+h1 { font-size: clamp(26px, 5vw, 36px) }
+h2 { font-size: 21px }
+h3 { font-size: 16px }
+p, ul, ol { margin: .6em 0 }
+ul, ol { padding-left: 1.4em }
+small, figcaption, footer, th { color: var(--subtle); font-size: 13px }
+a { color: var(--link); text-underline-offset: 3px }
+section, footer { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line) }
+section:target { border-color: var(--link) }
+table { width: 100%; border-collapse: collapse; text-align: left; margin: 20px 0; font-variant-numeric: tabular-nums }
+th, td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top }
+th { font-weight: 500 }
+figure, details, pre { margin: 16px 0 }
+img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius, 8px) }
+figcaption { margin-top: 6px }
+summary { cursor: pointer; font-weight: 500 }
+code, pre { font: .9em/1.5 var(--font-mono, ui-monospace, monospace) }
+pre { overflow: auto; padding: 14px; background: var(--muted, #8881); border-radius: var(--radius, 8px) }
+.badge { display: inline-block; font-size: 12px; font-weight: 550; border-radius: 6px; padding: 2px 8px; background: color-mix(in srgb, var(--tone, var(--link)) 15%, transparent) }
+.high { --tone: var(--red, #e44) }
+.medium { --tone: var(--orange, #e90) }
+.low { --tone: var(--green, #2a6) }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>Project · Date</small>
+  <h1>Report title</h1>
+  <p>Summarize the main finding and the recommended next step.</p>
+</header>
+<table>
+  <thead><tr><th>Priority</th><th>Finding</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge high">High</span></td><td><a href="#finding-1">Finding title</a></td></tr>
+  </tbody>
+</table>
+<section id="finding-1">
+  <small>01 · Area</small>
+  <h2>Finding title</h2>
+  <p>Describe the observed behavior and who it affects.</p>
+  <!-- Optional: <figure><img src="data:image/png;base64,..." alt="Describe the evidence"><figcaption>Caption</figcaption></figure> -->
+  <details><summary>Reproduction steps</summary><ol><li>First step</li></ol></details>
+  <h3>Suggested fix</h3>
+  <p>Explain the change and how to verify it.</p>
+</section>
+<footer>Scope, methods and limitations</footer>
+</main>
+</body>
+</html>

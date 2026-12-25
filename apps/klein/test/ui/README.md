@@ -1,0 +1,127 @@
+# Background UI checks
+
+Run from `apps/klein` on Linux with the workspace dependencies installed. Run
+`pnpm build:sdk` after a fresh install or a change to a workspace package.
+The runner needs Bubblewrap with user namespaces, Xvfb, xvfb-run and xauth.
+It also looks for extracted Xvfb binaries in
+`$XDG_CACHE_HOME/klein-ui/usr/bin` (default `~/.cache/klein-ui/usr/bin`).
+
+```sh
+pnpm test:ui
+UI_GALLERY=1 pnpm test:ui
+UI_ONBOARDING=1 pnpm test:ui
+UI_THEME=light pnpm test:ui
+UI_THEME=dark UI_CAPTURE=1 pnpm test:ui /path/to/workspace.json
+```
+
+The default input is `test/ui/workspace.json`. To supply another
+workspace, pass a path to a snapshot with an open local chat.
+The first local chat becomes active. The copy opens with the sidebar visible and Vim enabled.
+The test never attaches to a running Klein window.
+
+With `UI_ONBOARDING=1` the runner uses an empty profile and two simulated
+agents. It checks keyboard navigation, both themes, and whether the telemetry
+opt-out survives changing the theme and finishing setup.
+
+- `seed.mjs` reads the projects, chats, layout and appearance from one JSON
+  snapshot. Chat text and paths are private. Server configuration, mobile
+  pairing, workflows, provider homes and browser storage are excluded.
+- `run.sh` builds in a fresh directory and launches Electron with a private
+  home, display and network namespace. The checkout is mounted read-only.
+  The temporary profile, build and screenshots are removed on exit.
+  With `UI_CAPTURE=1` only PNGs remain in the printed private directory.
+  Treat them as chat history and delete them after review.
+- `probe.cjs` stubs session startup, model discovery and device pairing.
+  It exercises real layout and keyboard input, including searching for a
+  phone, switching device type, hiding the token and returning to Machines.
+  Provider responses, remote sessions and native desktop integration need
+  separate tests.
+
+## Component gallery
+
+Run `pnpm ui:gallery` to build the offline preview in `out/ui-gallery` and
+open the printed URL. Try each theme, the dialog actions and the keyboard
+controls. The gallery uses the [desktop components](../../COMPONENTS.md)
+and bundled fonts.
+
+Run `UI_GALLERY=1 pnpm test:ui` for the Electron check. It compares primary
+buttons to Send, measures the painted text above and below the center line
+at all four button sizes and checks theme variants with axe. Add
+`UI_CAPTURE=1` for light and dark reference images.
+
+## Accessibility checks
+
+The runner loads axe-core inside the disposable app and checks the workspace,
+model, reasoning and permission menus, usage, chat actions, search, settings, Help and
+the project and connection pickers. At 200% zoom it walks every settings
+section and checks for horizontal overflow. The first-launch scenario checks
+each step. Failures report a scenario, rule ID and count without screen text.
+Use the synthetic fixture when reproducing issues with screenshots enabled.
+
+The Help check activates **Report issue** with Enter and verifies the GitHub
+draft and private email link. It intercepts Electron’s external opener inside
+the disposable app so the check never contacts GitHub or a mail service.
+
+Keep the [manual review](../../../../docs/1.0/accessibility-audit.md) alongside
+these tests for assistive technology, contrast themes and native dialogs.
+
+## Adding a scenario
+
+Use `ready` for a visible element, `key` for Electron keyboard events and
+`capture` for a named screenshot and bounds check. Add a hit test for a new
+popup. A rectangle can fit inside the window while another surface covers it.
+The caret check also samples the rendered pixels because geometry alone
+cannot catch a transparent cursor. Keep logs free of chat text and paths.
+
+The current checks cover a wide chat, a wrapped draft, a narrow window,
+Vim Normal, Insert and command entry, model and permission menus, chat
+search, settings, sidebar keyboard navigation, hiding and restoring the sidebar, the overflow list, new chat, folders and connections. Failures exit nonzero.
+
+## Session continuity on Linux
+
+Run `pnpm build && bash test/ui/restart.sh`. The test runs a disposable copy of the build with the server test suite's Pi adapter and a synthetic workspace. It exercises a window reload, an upgraded desktop reconnecting while approval is pending, a renderer crash, a queued prompt, and replacement of the background process after work finishes. It uses the same isolation and display tools as `run.sh`.
+
+Run `bash test/ui/restart.sh retry` to cancel a follow-up, deny an approval, retry the original message, stop at the fresh approval and recover after a simulated failure. The final reply must remain visible across a late checklist update.
+
+Run `bash test/ui/restart.sh handoff` after the build to test switching from Pi to Codex and back. Both providers are simulated. The test covers a busy chat, cancellation, launch failure, and a permission change. It compares the inputs Codex received with the saved transcript and timeline to verify that the new agent gets the conversation once.
+
+Run `bash test/ui/restart.sh projectless` after the build to start from an empty workspace, send messages in two chats without a project, reload the window, restart the app, and check that each chat keeps its own folder.
+
+To exercise a rolling upgrade, set `KLEIN_TEST_OLD_HOST` to a previous build's `dist/main.js` when running the projectless scenario. The first service uses that bundle through the reload. The full restart switches to the current build and checks the same folders and conversations.
+
+## Machines
+
+Run `pnpm build && bash test/ui/machines.sh` from the app directory. This
+starts a disposable Electron profile with a fake Pi adapter, a real Git
+project and a loopback Klein server in a private network namespace. The test
+opens Settings → Machines and checks all nine views at normal size and
+200% zoom. It covers keyboard navigation, search, pasting a pairing link,
+command targets and history, sharing, review, apply, undo, file browsing,
+queued moves, a remote turn, a local fork and the overload suggestion.
+The terminal checks run Bash with a throwaway home, exercise a paired
+and a local PTY, verify working directories, paste, Ctrl+C, keyboard
+focus, exit and restart, and compare the shell's grid before and after
+expanding the terminal. When Neovim is installed in `/usr/bin`, the test
+also opens a sample file, edits and saves it, then checks that the shell
+screen was restored.
+Use `UI_THEME=light` or `UI_THEME=dark` to choose the appearance and
+`UI_CAPTURE=1` to keep screenshots in the temporary test directory.
+
+## Packaged privacy check on Linux
+
+Build the desktop and unpack it with `pnpm exec electron-builder --linux --dir --publish never`. Run `bash test/ui/privacy.sh` from the app directory, optionally passing the unpacked Linux directory. This check also requires OpenSSL and Node on the system path.
+
+Each run has a private home and a loopback HTTPS receiver. Only the test namespace resolves the analytics host to that receiver and trusts the temporary certificate. The packaged app runs unchanged. The test checks for one launch event and one flag request with sharing enabled. It requires zero connections during setup, with sharing disabled, after an old workspace is restored over an opt-out, and with DO_NOT_TRACK set. A synthetic marker in the project and chat must stay out of requests and process output. This exercises startup. The analytics unit tests cover events during a turn.
+
+`bash test/ui/restart.sh attention` checks Needs you, a project-wide approval, the line shown after
+days away, and an unsent message and stash across a quit. Set `UI_CAPTURE=1` for screenshots.
+
+## Looking at everything
+
+`studio/` opens Klein offline and out of sight to photograph it. Run `test/ui/studio/tour.sh <out>`
+to walk every menu, panel, dialog and settings page of the synthetic workspace. It saves a picture of each part and the role and
+name of every control it met. Pass the folder of an earlier run as the second argument to list the
+controls that are gone. `studio/run.sh <scenario.cjs> <out>` runs a scenario of your own, and
+`studio/perf.cjs` measures a streaming reply. Both of those open a private copy of a
+profile in `~/.cache/klein-redesign/snapshot` unless `DATA=fixture` is set. Treat its pictures as
+chat history.

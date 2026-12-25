@@ -1,0 +1,483 @@
+/* ---------- background ---------- */
+
+.chat-backdrop {
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  position: absolute;
+}
+
+/* Sized by the drawing; only the first drawing fades in. Edge fade, dimming, strength and full blur
+   are composited and dithered in the canvas to avoid 8-bit mask-image banding on dark themes. */
+.chat-backdrop canvas {
+  left: 0;
+  opacity: 0;
+  position: absolute;
+  top: 0;
+}
+
+.chat-backdrop canvas[data-drawn="true"] {
+  animation: fade-in var(--dur-slow) var(--ease-out);
+  opacity: 1;
+}
+
+/* ---------- scrim ---------- */
+
+/* Opt-in frosted patch behind dense text or forms that sit over the backdrop. The blur reaches
+   past the element and fades to nothing in that margin, so the content sits on full blur and the
+   patch has no visible edge. Blur (::before) and tint (::after) stay on separate layers: masking a
+   low-alpha tint over a dark backdrop quantizes premultiplied channels into concentric lines.
+   Without a backdrop there is nothing to frost, so no patch. */
+[data-scrim] {
+  --scrim-blur: 5px;
+  --scrim-spread: 88px;
+  isolation: isolate;
+  position: relative;
+}
+
+[data-scrim="soft"] {
+  --scrim-blur: 3px;
+  --scrim-spread: 64px;
+}
+
+.panes[data-backdrop="true"] [data-scrim]::before,
+.panes[data-backdrop="true"] [data-scrim]::after {
+  content: "";
+  inset: calc(var(--scrim-spread) * -1);
+  pointer-events: none;
+  position: absolute;
+  z-index: var(--z-below);
+}
+
+.panes[data-backdrop="true"] [data-scrim]::before {
+  backdrop-filter: blur(var(--scrim-blur));
+  mask-image: radial-gradient(closest-side, #000 58%, rgb(0 0 0 / 0.72) 74%, rgb(0 0 0 / 0.25) 88%, transparent);
+}
+
+.panes[data-backdrop="true"] [data-scrim]::after {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--background) 20%, transparent) 52%, transparent);
+}
+
+/* A chat is too long to scrim group by group, so the whole transcript column gets one softer band:
+   prose, tables and message actions sit on blur, and the image stays clear either side.
+   For chats, `.thread-scrim` is stationary and strictly viewport-sized behind `.thread` so
+   long scrolling threads never rasterize a 50,000px-tall backdrop-filter layer or re-blur on scroll/stream.
+   A workflow's run view is a transcript too. The band reaches the bottom of the pane even while the
+   thread is short and fades out there, behind the composer, rather than cutting across the column. */
+.thread-scrim {
+  display: none;
+}
+
+.panes[data-backdrop="true"] .chat[data-has-history="true"] {
+  overflow-x: clip;
+}
+
+.panes[data-backdrop="true"] .thread-scrim {
+  --band-reach: 72px;
+  bottom: 0;
+  display: block;
+  left: 50%;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  width: min(calc(100% + var(--band-reach) * 2), calc(var(--column) + 2 * var(--column-gutter) + var(--band-reach) * 2));
+}
+
+.panes[data-backdrop="true"] .thread-scrim::before,
+.panes[data-backdrop="true"] .thread-scrim::after {
+  content: "";
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.panes[data-backdrop="true"] .thread-scrim::before {
+  backdrop-filter: blur(4px);
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.45) calc((var(--band-reach) + var(--column-gutter)) * 0.5),
+    #000 calc(var(--band-reach) + var(--column-gutter)),
+    #000 calc(100% - var(--band-reach) - var(--column-gutter)),
+    rgb(0 0 0 / 0.45) calc(100% - (var(--band-reach) + var(--column-gutter)) * 0.5),
+    transparent
+  );
+}
+
+.panes[data-backdrop="true"] .thread-scrim::after {
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in srgb, var(--background) 16%, transparent) calc((var(--band-reach) + var(--column-gutter)) * 0.5),
+    color-mix(in srgb, var(--background) 35%, transparent) calc(var(--band-reach) + var(--column-gutter)),
+    color-mix(in srgb, var(--background) 35%, transparent) calc(100% - var(--band-reach) - var(--column-gutter)),
+    color-mix(in srgb, var(--background) 16%, transparent) calc(100% - (var(--band-reach) + var(--column-gutter)) * 0.5),
+    transparent
+  );
+}
+
+.panes[data-backdrop="true"] .workflow-inner:has(> .workflow-run) {
+  isolation: isolate;
+  min-height: 100%;
+  position: relative;
+}
+
+.panes[data-backdrop="true"] .workflow-inner:has(> .workflow-run)::before,
+.panes[data-backdrop="true"] .workflow-inner:has(> .workflow-run)::after {
+  /* How far past the column the band reaches; it fades over that and the gutter, so its sides have no edge. */
+  --band-reach: 72px;
+  content: "";
+  inset: 0 calc(var(--band-reach) * -1);
+  pointer-events: none;
+  position: absolute;
+  z-index: var(--z-below);
+}
+
+.panes[data-backdrop="true"] .workflow-inner:has(> .workflow-run)::before {
+  backdrop-filter: blur(4px);
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.45) calc((var(--band-reach) + var(--column-gutter)) * 0.5),
+    #000 calc(var(--band-reach) + var(--column-gutter)),
+    #000 calc(100% - var(--band-reach) - var(--column-gutter)),
+    rgb(0 0 0 / 0.45) calc(100% - (var(--band-reach) + var(--column-gutter)) * 0.5),
+    transparent
+  );
+}
+
+.panes[data-backdrop="true"] .workflow-inner:has(> .workflow-run)::after {
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in srgb, var(--background) 16%, transparent) calc((var(--band-reach) + var(--column-gutter)) * 0.5),
+    color-mix(in srgb, var(--background) 35%, transparent) calc(var(--band-reach) + var(--column-gutter)),
+    color-mix(in srgb, var(--background) 35%, transparent) calc(100% - var(--band-reach) - var(--column-gutter)),
+    color-mix(in srgb, var(--background) 16%, transparent) calc(100% - (var(--band-reach) + var(--column-gutter)) * 0.5),
+    transparent
+  );
+}
+
+/* The canvas already blurs the full image in this mode. Keep the unmasked ::after shading
+   behind content for contrast, without blurring those areas a second time. */
+.panes[data-backdrop="true"][data-backdrop-blur="full"] :is([data-scrim], .thread-scrim, .workflow-inner:has(> .workflow-run))::before {
+  content: none;
+}
+
+/* ---------- glass ---------- */
+
+/* Over a backdrop the composer's trays (background work, the queue, a new
+   chat's setup) are frosted glass: their own tint, mostly see-through, the
+   image blurred and a little more saturated behind it, with a faint light
+   along the top edge. The prompt card is glass too, but only just: its own
+   colour stays and the blur shows through at the edges of what's behind. */
+.panes[data-backdrop="true"] .composer-content {
+  --pearl-surface: color-mix(in srgb, var(--background) 82%, transparent);
+  --tray-surface: color-mix(in srgb, color-mix(in oklab, var(--background) 86%, var(--foreground)) 40%, transparent);
+  --glass-edge: color-mix(in srgb, var(--foreground) 12%, transparent);
+  /* The light along the top is the border's own top edge: a highlight drawn
+     inside the border would sit right under it and read as a second line. */
+  --glass-edge-top: color-mix(in srgb, var(--foreground) 20%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  .panes[data-backdrop="true"] .composer-content {
+    --pearl-surface: color-mix(in srgb, color-mix(in oklab, var(--background) 90%, var(--foreground)) 82%, transparent);
+  }
+}
+
+.panes[data-backdrop="true"] .pearl {
+  backdrop-filter: blur(16px) saturate(130%);
+  border-color: var(--glass-edge);
+  border-top-color: var(--glass-edge-top);
+  box-shadow: var(--elevation-4);
+}
+
+.panes[data-backdrop="true"] .pearl:focus-within {
+  border-color: color-mix(in srgb, var(--foreground) 18%, transparent);
+  border-top-color: color-mix(in srgb, var(--foreground) 24%, transparent);
+}
+
+/* Glass can't hide what's tucked under it, so over a backdrop a tray sits on
+   the card's top edge like a tab instead of reaching behind it. */
+.panes[data-backdrop="true"] .composer-tray {
+  backdrop-filter: blur(28px) saturate(180%);
+  border-color: var(--glass-edge);
+  border-top-color: var(--glass-edge-top);
+  margin-bottom: -1px;
+}
+
+.panes[data-backdrop="true"] .composer-tray {
+  padding-bottom: 6px;
+}
+
+/* Under the composer the thread doesn't stop at a painted fade: it goes out
+   of focus. */
+.panes[data-backdrop="true"] .composer-fade {
+  backdrop-filter: blur(24px) saturate(140%);
+  background: color-mix(in srgb, var(--background) 52%, transparent);
+}
+
+/* ---------- background picker ---------- */
+
+.dialog.wallpapers {
+  gap: 12px;
+  max-width: 880px;
+  padding: 12px;
+}
+
+.wallpapers-head {
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.wallpapers-search {
+  align-items: center;
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  height: 32px;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.wallpapers-search input {
+  background: none;
+  border: none;
+  color: var(--foreground);
+  flex: 1;
+  font-size: var(--text-body);
+  min-width: 0;
+  outline: none;
+}
+
+.wallpapers-search input::placeholder {
+  color: var(--muted);
+}
+
+.wallpapers-tab {
+  align-items: center;
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  display: inline-flex;
+  font-size: var(--text-ui);
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.wallpapers-tab:hover,
+.wallpapers-tab[data-on="true"] {
+  background: var(--faint);
+  color: var(--foreground);
+}
+
+.wallpapers-tab span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Six by four, always: the grid keeps its shape while a page loads or runs short. The ratio makes
+   3:2 tiles, wallhaven's thumbnail shape. In a short window the grid gives up height (the tiles
+   crop) so the head and foot stay in the dialog. */
+.wallpapers-grid {
+  aspect-ratio: 2.22;
+  display: grid;
+  flex: 0 1 auto;
+  min-height: 0;
+  gap: 6px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  transition: opacity var(--dur-base) ease;
+}
+
+.wallpapers-grid[data-loading="true"] {
+  opacity: 0.45;
+}
+
+.wallpaper {
+  background: var(--faint);
+  border-radius: var(--radius-sm);
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.wallpaper[data-selected="true"] {
+  box-shadow: 0 0 0 2px var(--foreground);
+}
+
+.wallpaper-use {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+
+/* The tile clips its button's outline, and the image would cover one drawn inside, so the
+   tile wears the keyboard ring, outside the selection ring when it has one. */
+.wallpaper-use:focus-visible {
+  outline: none;
+}
+
+.wallpaper:has(> .wallpaper-use:focus-visible) {
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--foreground) 32%, transparent);
+}
+
+.wallpaper[data-selected="true"]:has(> .wallpaper-use:focus-visible) {
+  box-shadow:
+    0 0 0 2px var(--foreground),
+    0 0 0 4px color-mix(in oklab, var(--foreground) 32%, transparent);
+}
+
+.wallpaper-use img {
+  display: block;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity var(--dur-base) ease;
+  width: 100%;
+}
+
+/* Keyboard focus only: a clicked tile keeps focus and would otherwise stay dimmed. */
+.wallpaper:hover .wallpaper-use img,
+.wallpaper:has(:focus-visible) .wallpaper-use img {
+  opacity: 0.85;
+}
+
+.wallpaper-busy {
+  color: #ffffff;
+  left: calc(50% - 8px);
+  pointer-events: none;
+  position: absolute;
+  top: calc(50% - 8px);
+}
+
+.wallpaper-star {
+  opacity: 0;
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.wallpaper:hover .wallpaper-star,
+.wallpaper:has(:focus-visible) .wallpaper-star,
+.wallpaper[data-starred="true"] .wallpaper-star {
+  opacity: 1;
+}
+
+.wallpaper[data-starred="true"] .wallpaper-star {
+  color: var(--p-amber);
+}
+
+.wallpaper-add {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-meta);
+  gap: 4px;
+  justify-content: center;
+  transition: color var(--dur-fast) ease;
+}
+
+.wallpaper-add:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.wallpaper-add:disabled {
+  opacity: var(--disabled-opacity);
+}
+
+.wallpapers-empty {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-size: var(--text-ui);
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  justify-content: center;
+}
+
+/* In a narrow window the look controls drop to a second row, still on the right. */
+.wallpapers-foot {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  font-size: var(--text-meta);
+  gap: 8px 12px;
+}
+
+.wallpapers-pager {
+  align-items: center;
+  display: flex;
+  font-variant-numeric: tabular-nums;
+  gap: 2px;
+}
+
+.wallpapers-pager span {
+  min-width: 64px;
+  text-align: center;
+}
+
+/* A line of its own under the controls, so the sentence is never cut short. */
+.wallpapers-error {
+  color: var(--p-rose);
+  cursor: text;
+  user-select: text;
+  flex-basis: 100%;
+  order: 1;
+}
+
+.wallpapers-look {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-left: auto;
+  max-width: 100%;
+}
+
+.wallpapers-look > button {
+  border-radius: var(--radius-sm);
+  height: 24px;
+  padding: 0 8px;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.wallpapers-look > button:hover:not(:disabled) {
+  background: var(--faint);
+  color: var(--foreground);
+}
+
+.wallpapers-look > button:disabled {
+  opacity: var(--disabled-opacity);
+}
+
+.wallpapers-blur,
+.wallpapers-strength {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.wallpapers-strength {
+  margin: 0 4px;
+}
+
+.wallpapers-strength input {
+  width: 84px;
+}
+
+/* On Saved the query is parked, not filtering; focusing it goes back to search. */
+.wallpapers-search[data-active="false"] input {
+  color: var(--muted);
+}

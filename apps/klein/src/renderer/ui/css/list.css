@@ -1,0 +1,726 @@
+/* The list: text on the ground. Every row starts at the same left edge as the
+   window's toggle icon, and says one thing on the right. */
+
+.list {
+  --inset: 8px;
+  --pad: 12px;
+  display: flex;
+  flex-direction: column;
+  grid-column: 1;
+  grid-row: 1 / -1;
+  min-height: 0;
+  overflow: hidden;
+  width: var(--sidebar-w);
+}
+
+.list > * {
+  width: var(--sidebar-w);
+}
+
+/* The width snaps, so a long thread is laid out once; only the text fades. */
+.list[data-hidden="true"] {
+  visibility: hidden;
+  width: 0;
+}
+
+.app[data-booted] .list[data-hidden="false"] {
+  animation: list-in var(--dur-base) var(--ease);
+}
+
+@keyframes list-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+.list-drag {
+  -webkit-app-region: drag;
+  flex: none;
+  height: var(--bar);
+}
+
+.list-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: 0 var(--inset);
+}
+
+.list-nav button:not(.icon-button),
+.list .list-more,
+.row,
+.list-head > button,
+.drawer-row > button {
+  border-radius: var(--radius-md);
+  font-size: var(--text-ui);
+  line-height: 20px;
+  min-height: 30px;
+  padding: 5px var(--pad);
+  width: 100%;
+}
+
+.list-nav button:not(.icon-button) {
+  color: var(--foreground);
+  gap: 10px;
+}
+
+.list-nav button > svg {
+  color: var(--secondary);
+  flex: none;
+}
+
+.list-nav button:is(:hover, [data-active="true"]) > svg {
+  color: inherit;
+}
+
+.list-nav button > span {
+  flex: 1;
+}
+
+.list-nav kbd {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  opacity: 0;
+}
+
+.list-nav button:is(:hover, :focus-visible) kbd {
+  opacity: 1;
+}
+
+.list-nav button[data-active="true"] {
+  background: var(--selected);
+}
+
+/* Sorting and filtering end the search row. */
+.list-search {
+  align-items: center;
+  display: flex;
+  position: relative;
+}
+
+.list-search > .icon-button {
+  min-height: 0;
+  padding: 0;
+  position: absolute;
+  right: 6px;
+  width: var(--icon-hit);
+}
+
+.list-search kbd {
+  margin-right: 20px;
+}
+
+.list-search > .icon-button[data-filtered] {
+  color: var(--computer-accent-text);
+}
+
+.list-filter-name {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  pointer-events: none;
+  position: absolute;
+  right: 32px;
+}
+
+.list-search:has(button:first-child:hover) .list-filter-name {
+  opacity: 0;
+}
+
+/* Rows leave under their group's name, which stays, so a list scrolled
+   anywhere still says whose chats these are. */
+.list-scroll {
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 16px), transparent 100%);
+}
+
+.list-scroll .list-head {
+  background: var(--background);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+/* A row passing under the name softens into it instead of being cut in half. */
+.list-scroll .list-head::after {
+  background: linear-gradient(to bottom, var(--background), transparent);
+  content: "";
+  height: 14px;
+  inset: 100% 0 auto;
+  pointer-events: none;
+  position: absolute;
+}
+
+.list-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 10px;
+  padding: 0 var(--inset) 16px;
+  scroll-padding-block: 48px;
+  scrollbar-width: none;
+}
+
+.list-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Groups */
+
+.list-group {
+  border-radius: var(--radius-md);
+  position: relative;
+}
+
+.list-group + .list-group {
+  margin-top: 14px;
+}
+
+.list-head {
+  align-items: center;
+  display: flex;
+  position: relative;
+}
+
+.list-head h3 {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  line-height: 20px;
+  padding: 4px var(--pad);
+}
+
+.list-head > button:first-child {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  gap: 8px;
+  min-height: 28px;
+  padding-block: 4px;
+}
+
+.list-head > button:first-child:hover {
+  background: none;
+  color: var(--foreground);
+}
+
+.list-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-count {
+  color: var(--muted);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+
+.list-caret {
+  flex: none;
+  margin-left: -4px;
+  opacity: 0;
+  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+:is(.list-head, .drawer-row) > button[aria-expanded="true"] .list-caret {
+  transform: rotate(90deg);
+}
+
+.list-head > button:is(:hover, :focus-visible) .list-caret {
+  opacity: 0.8;
+}
+
+.list-head > .list-new {
+  min-height: 0;
+  opacity: 0;
+  padding: 0;
+  width: var(--icon-hit);
+  position: absolute;
+  right: 6px;
+}
+
+.list-head:is(:hover, :focus-within, [data-menu-open="true"]) > .list-new {
+  opacity: 1;
+}
+
+.list-head:is(:hover, :focus-within) .list-count {
+  opacity: 0;
+}
+
+.list-run {
+  background: var(--p-green);
+  border-radius: 50%;
+  flex: none;
+  height: 5px;
+  width: 5px;
+}
+
+.list .list-more {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.list .list-more:hover {
+  color: var(--foreground);
+}
+
+.list-note {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 20px;
+  padding: 4px var(--pad);
+}
+
+.list-note .btn {
+  display: flex;
+  min-height: 24px;
+}
+
+/* Rows */
+
+.row {
+  align-items: center;
+  /* Read, and a clear step below what is not. */
+  color: color-mix(in oklab, var(--foreground) 46%, var(--muted));
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  position: relative;
+}
+
+/* A long title fades out rather than ending in dots, which gives it two more
+   letters and keeps the column quiet. */
+.row-title {
+  -webkit-mask-image: linear-gradient(to left, transparent, black 16px);
+  flex: 1 1 auto;
+  margin-right: -4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.row:hover,
+.row[data-menu-open="true"],
+.row[data-busy] {
+  background: var(--hover);
+}
+
+/* What you have not read and where you are read at full strength; the rest
+   steps back, also what runs: it is out of your hands. */
+.row:is([data-active="true"], [data-unread="true"], [data-waiting="true"]) {
+  color: var(--foreground);
+}
+
+.row:is([data-unread="true"], [data-waiting="true"]) .row-title {
+  font-weight: var(--medium);
+}
+
+/* The pin follows the last word; the fade then needs room after it. */
+.row-title:has(+ .row-pin) {
+  flex: 0 1 auto;
+  margin-right: -18px;
+  padding-right: 16px;
+}
+
+.row-pin {
+  color: var(--muted);
+  flex: none;
+}
+
+.row[data-active="true"] {
+  background: var(--selected);
+}
+
+.row[data-draft="true"]:not([data-active="true"]) .row-title {
+  color: var(--muted);
+}
+
+.row[data-nested] {
+  padding-left: calc(var(--pad) + 16px);
+}
+
+.row:focus-visible {
+  outline-offset: -2px;
+}
+
+.row-state,
+.list-count {
+  font-size: var(--text-meta);
+}
+
+.row-state {
+  color: var(--muted);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.row-state:empty {
+  display: none;
+}
+
+.row-state:is([data-kind="approval"], [data-kind="question"]) {
+  color: var(--p-amber);
+}
+
+.row-state[data-kind="failed"] {
+  color: var(--p-rose);
+}
+
+.row-state[data-kind="working"] {
+  display: flex;
+  min-width: 14px;
+}
+
+button.row-state:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.row-marks {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.row-marks:empty {
+  display: none;
+}
+
+.row-marks > span {
+  display: inline-flex;
+}
+
+.row-branch:is([data-pr="open"], [data-pr="merged"]) {
+  color: var(--p-green);
+}
+
+.row-branch[data-pr="failing"] {
+  color: var(--p-rose);
+}
+
+.row-branch[data-pr="pending"] {
+  color: var(--p-amber);
+}
+
+.row-checks {
+  gap: 3px;
+}
+
+.row-checks i {
+  background: var(--muted);
+  border-radius: 50%;
+  height: 5px;
+  width: 5px;
+}
+
+.row-checks i[data-state="passed"] {
+  background: var(--p-green);
+}
+
+.row-checks i[data-state="failed"] {
+  background: var(--p-rose);
+}
+
+.row-checks i[data-state="pending"] {
+  background: var(--p-amber);
+}
+
+.row-pet {
+  display: inline-flex;
+  flex: none;
+  margin: -4px -2px -4px -4px;
+}
+
+.row .row-agents {
+  color: var(--muted);
+  flex: none;
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  gap: 2px;
+  margin: 0 -4px;
+  min-height: 0;
+  padding: 0 4px;
+}
+
+.row .row-agents:hover,
+.row .row-agents[data-active="true"] {
+  background: none;
+  color: var(--foreground);
+}
+
+.row-agents svg {
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.row-agents[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+/* What a chat started shows up when it is asked for. */
+.row:not(:hover, :focus-within, [data-busy]) .row-agents[aria-expanded="false"] {
+  display: none;
+}
+
+.row-actions {
+  align-items: center;
+  display: none;
+  flex: none;
+  gap: 0;
+  margin: -4px -6px -4px auto;
+}
+
+.row:is(:hover, :focus-within, [data-busy]) .row-actions:not(:empty) {
+  display: flex;
+}
+
+/* They take the place of the time. A request keeps its word, and a row with
+   subthreads its count: both can be pressed. Settle is always at the same
+   place, the row's edge. */
+.row-agents,
+.row-state {
+  order: 1;
+}
+
+.row-actions {
+  order: 2;
+}
+
+.row:is(:hover, :focus-within, [data-busy]):has(.row-actions:not(:empty)) > span.row-state:not([data-kind="approval"], [data-kind="question"]) {
+  display: none;
+}
+
+.row-restore {
+  color: var(--secondary);
+  font-size: var(--text-meta);
+  padding: 0 6px;
+}
+
+.row-restore:hover {
+  color: var(--foreground);
+}
+
+/* The lists at the bottom */
+
+.list-drawers {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: 6px 0 10px;
+}
+
+/* The box grows; what is in it has its final height from the start, so its rows are
+   laid out once and come up with the row that opened them (list/drawer.tsx). */
+.drawer-body {
+  contain: layout paint;
+  flex: none;
+  height: 0;
+  overflow: hidden;
+}
+
+.drawer-body[data-moving] {
+  transition: height var(--dur-drawer) var(--ease);
+}
+
+.drawer-body > .list-scroll {
+  margin-top: 0;
+  opacity: 0;
+  transition: opacity var(--dur-drawer) var(--ease);
+}
+
+.drawer-body[data-open="true"] > .list-scroll {
+  opacity: 1;
+}
+
+@starting-style {
+  .drawer-body[data-open="true"] > .list-scroll {
+    opacity: 0;
+  }
+}
+
+.drawer-row {
+  align-items: center;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex: none;
+  margin: 0 var(--inset);
+  position: relative;
+}
+
+.drawer-row > button:first-child {
+  color: var(--muted);
+  gap: 8px;
+}
+
+.drawer-row > button:first-child:hover {
+  color: var(--foreground);
+}
+
+.drawer-row > button[aria-expanded="true"] {
+  color: var(--foreground);
+}
+
+.drawer-row > button:is(:hover, :focus-visible, [aria-expanded="true"]) .list-caret {
+  opacity: 0.8;
+}
+
+.drawer-row > .icon-button {
+  position: absolute;
+  right: 6px;
+}
+
+.drawer-row > .icon-button:not(:first-child) {
+  background: var(--background);
+  min-height: 0;
+  padding: 0;
+  width: var(--icon-hit);
+}
+
+.list-undo {
+  align-items: center;
+  animation: ui-in var(--dur-base) var(--ease);
+  color: var(--muted);
+  display: flex;
+  flex: none;
+  font-size: var(--text-meta);
+  justify-content: space-between;
+  min-height: 30px;
+  padding: 0 20px;
+}
+
+/* Projects */
+
+.list-project + .list-project {
+  margin-top: 2px;
+}
+
+.list-project:has(> [role="tablist"]) + .list-project {
+  margin-top: 8px;
+}
+
+.list-project > .list-head > button:first-child {
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  gap: 10px;
+  min-height: 30px;
+}
+
+.list-project > .list-head > button:first-child:hover {
+  background: var(--hover);
+}
+
+.list-project[data-idle] > .list-head > button:first-child {
+  color: var(--muted);
+}
+
+.list-project > .list-head svg {
+  color: var(--muted);
+}
+
+/* Icon 16, gap 10: chats start under the project's name. */
+.list-project .project-icon,
+.list-project .project-icon img {
+  height: 16px;
+  width: 16px;
+}
+
+.list-project .row,
+.list .list-project .list-more {
+  padding-left: calc(var(--pad) + 26px);
+}
+
+.list-project .row[data-nested] {
+  padding-left: calc(var(--pad) + 42px);
+}
+
+/* Dragging */
+
+.list-group[data-drop=""],
+.drawer-row[data-drop=""] {
+  background: var(--selected);
+}
+
+/* The heads that stay in place cover what passes under them, so they take the wash themselves. */
+.list-group[data-drop=""] > .list-head {
+  background: color-mix(in oklab, var(--foreground) 9%, var(--shade));
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
+.list-group:is([data-drop="before"], [data-drop="after"])::after {
+  background: var(--accent);
+  border-radius: 1px;
+  content: "";
+  height: 2px;
+  left: var(--pad);
+  position: absolute;
+  right: var(--pad);
+  top: -2px;
+}
+
+.list-group[data-drop="after"]::after {
+  bottom: -1px;
+  top: auto;
+}
+
+/* Without a pointer to hover, the chat on screen shows what can be done with it. */
+@media (hover: none) {
+  .list-head > .list-new,
+  .list-caret {
+    opacity: 1;
+  }
+
+  .row[data-active="true"] .row-actions:not(:empty) {
+    display: flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app[data-booted] .list[data-hidden="false"] {
+    animation: none;
+  }
+}
+
+/* Forced colours drop every fill, so the open chat and page need a line instead. */
+@media (forced-colors: active) {
+  :is(.row, .list-nav button)[data-active="true"],
+  .section-link[aria-current="page"] {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+}
+
+/* Earlier and Working open in place */
+
+.list .list-earlier-row {
+  gap: 8px;
+  justify-content: flex-start;
+}
+
+.list-earlier-row[aria-expanded="true"] .list-caret {
+  transform: rotate(90deg);
+}
+
+.list-earlier-row:is(:hover, :focus-visible, [aria-expanded="true"]) .list-caret {
+  opacity: 0.8;
+}
+
+/* Out of sight, not out of reach: the one group that opens. */
+.list-working .list-caret {
+  opacity: 0.8;
+}
+
+.list-working > .list-head > button:first-child[data-active="true"] {
+  color: var(--foreground);
+}
+
+/* No button takes the count's place here. */
+.list-working > .list-head:is(:hover, :focus-within) .list-count {
+  opacity: 1;
+}

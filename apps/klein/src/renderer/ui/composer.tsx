@@ -1,0 +1,50 @@
+// The composer. Everything attached to it (running agents, the checklist, the
+// queue) shares one tab on its top edge, like the one that says where a new chat
+// runs. The stash stands over all of it, at the right. What the chat has used is
+// in its context (context.tsx), not here.
+
+import type { ComposerLayoutProps } from "./layout-props.js";
+
+export function ComposerLayout(p: ComposerLayoutProps) {
+  const hero = p.variant === "hero";
+  return (
+    <div className="composer-shell" data-variant={p.variant} ref={p.rootRef} onKeyDownCapture={p.onKeyDownCapture}>
+      {!hero && <div className="composer-fade" />}
+      <div className="composer-content">
+        {p.stash}
+        {p.pet}
+        {hero && p.suggestions}
+        <div className="composer-dock-row">
+          <div className="composer-docks">
+            {p.connection}
+            {p.banner}
+            {p.queue}
+          </div>
+        </div>
+        {p.tray}
+        <section className="pearl" data-disabled={p.disabled ? "true" : "false"} data-tray={p.hasTray ? "true" : "false"} data-dragging={p.dragging}>
+          {p.context}
+          {p.errors}
+          <div className="pearl-editor" data-drop-label={p.dropLabel}>
+            {!hero && p.suggestions}
+            {p.editor}
+          </div>
+          <div className="pearl-controls">
+            <div className="pearl-leading">
+              {p.attach}
+              {p.model}
+              {p.liveUi}
+            </div>
+            <div className="pearl-trailing">
+              {p.vim}
+              {p.permission}
+              {p.queueButton}
+              {/* Keep Stop at the outer edge, even when a follow-up is ready. */}
+              {p.send}
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

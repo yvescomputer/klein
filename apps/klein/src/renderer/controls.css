@@ -1,0 +1,810 @@
+/* Klein controls. Shared with the notification window and browser popup.
+   Primary actions share the composer's fill. Text accents remain independent,
+   so light-on-dark links never need to carry a white button label. */
+:root {
+  --action: var(--accent, #1b4ed8);
+  --on-action: #ffffff;
+  --action-hover: color-mix(in oklab, var(--action) 92%, #000);
+  --action-edge: color-mix(in oklab, var(--action) 87%, #000);
+  --action-shadow:
+    inset 0 1px rgb(255 255 255 / 24%),
+    0 1px 2px color-mix(in srgb, var(--action) 20%, transparent),
+    0 2px 5px rgb(8 32 88 / 7%);
+  --control-border: color-mix(in oklab, var(--foreground) 15%, var(--popover));
+  --control-surface: var(--popover);
+  --control-shadow: 0 1px 2px rgb(8 32 88 / 6%);
+  --control-active: color-mix(in oklab, var(--accent) 10%, transparent);
+  --control-label: color-mix(in oklab, var(--accent) 78%, var(--foreground));
+  --control-radius: 9px;
+  --control-height: 32px;
+  --control-compact: 26px;
+  --control-large: 40px;
+
+  /* Motion: fast for hover and press, base for menus and rows that open or
+     close, slow for panels and anything that crosses the window. Loops
+     (spinners, pulses) and one-off flourishes keep their own time. */
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
+
+  /* Elevation: how far a surface floats. 1 is a small lifted part, 2 the
+     composer card, 3 menus and popovers, 4 dialogs and floating windows. */
+  --elevation-1: 0 1px 2px rgb(0 0 0 / 8%);
+  --elevation-2: 0 1px 2px rgb(0 0 0 / 5%), 0 6px 20px -6px rgb(0 0 0 / 10%);
+  --elevation-3: 0 1px 2px rgb(0 0 0 / 4%), 0 10px 28px rgb(0 0 0 / 11%);
+  --elevation-4: 0 4px 12px rgb(0 0 0 / 7%), 0 24px 64px rgb(0 0 0 / 18%);
+
+  /* Stacking, bottom to top, named by what sits there. */
+  --z-below: -1;
+  --z-base: 1;
+  --z-lift: 2;
+  --z-chrome: 3;
+  --z-resizer: 4;
+  --z-drag: 5;
+  --z-marker: 6;
+  --z-composer: 10;
+  --z-anchor: 11;
+  --z-bar: 12;
+  --z-float: 14;
+  --z-popup: 30;
+  --z-sheet: 40;
+  --z-dropdown: 60;
+  --z-suggest: 70;
+  --z-skip: 100;
+  --z-page: 150;
+  --z-menu: 200;
+  --z-welcome: 250;
+  --z-modal: 300;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --action: #346bf1;
+    --action-edge: color-mix(in oklab, var(--action) 90%, white);
+    --control-surface: color-mix(in oklab, var(--foreground) 6%, var(--popover));
+    --control-border: color-mix(in oklab, var(--foreground) 16%, var(--popover));
+    --control-shadow: inset 0 1px rgb(255 255 255 / 4%), 0 1px 2px rgb(0 0 0 / 18%);
+    --control-active: color-mix(in oklab, var(--accent) 16%, transparent);
+    --elevation-1: 0 1px 2px rgb(0 0 0 / 30%);
+    --elevation-2: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px -8px rgb(0 0 0 / 60%);
+    --elevation-3: 0 2px 4px rgb(0 0 0 / 30%), 0 12px 32px rgb(0 0 0 / 45%);
+    --elevation-4: 0 4px 12px rgb(0 0 0 / 35%), 0 24px 64px rgb(0 0 0 / 55%);
+  }
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+input {
+  font: inherit;
+}
+
+.btn, .icon-button, .item-button, .send-button, .switch, .segmented-option {
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+  user-select: none;
+}
+
+.btn, .icon-button, .send-button, .segmented-option {
+  align-items: center;
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  text-decoration: none;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease, transform var(--dur-fast) ease;
+}
+
+:is(.btn, .icon-button, .item-button, .switch, .segmented-option, .field):is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+  opacity: var(--disabled-opacity);
+}
+
+:is(.btn, .icon-button, .switch, .segmented-option, .send-button):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Even line boxes leave whole pixels above and below the glyphs at each
+   control height. A fractional line-height placed 12px text a pixel high. */
+.btn {
+  background: var(--control-surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  box-shadow: var(--control-shadow);
+  color: var(--foreground);
+  corner-shape: round;
+  font-family: inherit;
+  font-size: var(--text-ui);
+  font-weight: 540;
+  gap: 6px;
+  letter-spacing: -.015em;
+  line-height: 18px;
+  max-width: 100%;
+  min-height: var(--control-height);
+  overflow-wrap: anywhere;
+  padding: 5px 12px;
+}
+
+.btn.xs {
+  border-radius: 6px;
+  font-size: var(--text-micro);
+  gap: 3px;
+  line-height: 14px;
+  min-height: 24px;
+  padding: 2px 4px;
+}
+
+.btn.sm {
+  border-radius: 7px;
+  font-size: var(--text-meta);
+  gap: 5px;
+  line-height: 16px;
+  min-height: var(--control-compact);
+  padding: 3px 9px;
+}
+
+.btn.lg {
+  border-radius: 11px;
+  font-size: var(--text-body);
+  gap: 8px;
+  line-height: 20px;
+  min-height: var(--control-large);
+  padding: 8px 16px;
+}
+
+.btn > svg, .icon-button > svg, .segmented-option > svg { flex: none; }
+
+.btn:where(:hover:not(:disabled, [aria-disabled="true"])) {
+  border-color: color-mix(in oklab, var(--accent) 38%, var(--control-border));
+  color: var(--control-label);
+}
+
+.btn:where([aria-expanded="true"], [aria-pressed="true"]) {
+  background: var(--control-active);
+  border-color: color-mix(in oklab, var(--accent) 38%, var(--control-border));
+  color: var(--control-label);
+}
+
+.btn.primary, .send-button {
+  background-color: var(--action);
+  border-color: var(--action-edge);
+  box-shadow: var(--action-shadow);
+  color: var(--on-action);
+}
+
+.btn.primary {
+  /* The landing page's bevel. The centre and brightest stop are Send's actual fill. */
+  background-image: linear-gradient(transparent 30%, rgb(0 12 64 / 11%));
+}
+
+:is(.btn.primary, .send-button):where(:hover:not(:disabled, [aria-disabled="true"])) {
+  background-color: var(--action-hover);
+}
+
+.btn:is(.ghost, .danger-ghost, .link) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.btn:is(.ghost, .danger-ghost):where(:hover:not(:disabled, [aria-disabled="true"])) {
+  background: var(--faint);
+  color: var(--foreground);
+}
+
+.btn.ghost:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--control-active);
+  color: var(--control-label);
+}
+
+.btn.link {
+  border: 0;
+  color: var(--control-label);
+  min-height: 22px;
+  padding: 0;
+}
+
+.btn.link:where(:hover:not(:disabled, [aria-disabled="true"])) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.btn.danger {
+  background: var(--danger);
+  border-color: transparent;
+  color: var(--on-danger);
+}
+
+.btn.danger:where(:hover:not(:disabled, [aria-disabled="true"])) {
+  background: color-mix(in oklab, var(--danger) 88%, var(--foreground));
+}
+
+.btn.danger-ghost {
+  color: var(--danger);
+}
+
+.btn.danger-ghost:where(:hover:not(:disabled, [aria-disabled="true"])) {
+  background: color-mix(in oklab, var(--danger) 9%, transparent);
+  color: var(--danger);
+}
+
+.btn:not(.link):active:not(:disabled, [aria-disabled="true"]) {
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 9%);
+  transform: translateY(1px);
+}
+
+/* A solid disabled face stays legible over chat wallpapers. */
+.btn.primary:is(:disabled, [aria-disabled="true"]), .send-button:disabled {
+  background: color-mix(in oklab, var(--foreground) 11%, var(--popover));
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  cursor: default;
+  opacity: 1;
+}
+
+.icon-button {
+  --icon-hit: 28px;
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  height: var(--icon-hit);
+  line-height: 1;
+  width: var(--icon-hit);
+}
+
+.icon-button.xs { --icon-hit: 22px; border-radius: var(--radius-sm); }
+.icon-button.sm { --icon-hit: 24px; border-radius: var(--radius-sm); }
+.icon-button.lg { --icon-hit: var(--control-height); }
+
+.icon-button:where(:hover:not(:disabled), :focus-visible, [data-on="true"], [aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--faint);
+  color: var(--foreground);
+}
+
+.icon-button.danger:where(:hover:not(:disabled), :focus-visible) {
+  background: color-mix(in oklab, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
+/* Keep thumbnail actions legible over light and dark previews alike. */
+.icon-button.over-image {
+  background: rgb(0 0 0 / 60%);
+  border-radius: 50%;
+  color: white;
+  corner-shape: round;
+}
+
+.icon-button.over-image:where(:hover:not(:disabled), :focus-visible) { background: rgb(0 0 0 / 80%); }
+.icon-button.over-image.danger:where(:hover:not(:disabled), :focus-visible) { background: var(--danger); }
+
+:is(.btn.ghost, .icon-button)[data-copied="true"] { color: var(--p-green); }
+.icon-button:active:not(:disabled) { transform: scale(.95); }
+
+/* Content controls keep the typography and layout of the content they open. */
+button:where(.item-button:is([data-item="row"], [data-item="trigger"], [data-item="disclosure"])) {
+  align-items: center;
+  border-radius: var(--item-radius);
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+}
+
+button:where(.item-button[data-item="row"]) {
+  min-height: var(--item-height);
+  padding: 5px 8px;
+  width: 100%;
+}
+
+button:where(.item-button:not([data-item="inline"], [data-item="tile"], :disabled):hover) {
+  background: var(--faint);
+}
+
+.item-button:where(:not([data-item="inline"], [data-item="tile"], :disabled):focus-visible) {
+  outline-offset: -2px;
+}
+
+button:where(.item-button[data-item="inline"]:hover:not(:disabled)) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+button:where(.item-button[data-item="tile"]) { border-radius: var(--radius-md); }
+
+.send-button {
+  border-radius: 50%;
+  corner-shape: round;
+  height: var(--control-height);
+  width: var(--control-height);
+}
+
+.send-button.sm { height: 28px; width: 28px; }
+.send-button:hover:not(:disabled, [data-stop]) { transform: scale(1.05); }
+.send-button:active:not(:disabled) { box-shadow: inset 0 1px rgb(0 0 0 / 8%); transform: scale(1); }
+.send-button[data-stop] { background: var(--foreground); box-shadow: none; color: var(--background); }
+.send-button[data-stop]:hover { opacity: .85; }
+
+.stop-dot {
+  background: currentColor;
+  border-radius: 2px;
+  height: 9px;
+  width: 9px;
+}
+
+.field-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+
+.labeled-field {
+  color: var(--foreground);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-ui);
+  font-weight: 510;
+  gap: 6px;
+  min-width: 0;
+}
+
+.labeled-field > .field { flex: none; width: 100%; }
+
+.field {
+  background: var(--control-surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  box-shadow: inset 0 1px 2px rgb(8 32 88 / 3%);
+  color: var(--foreground);
+  corner-shape: round;
+  flex: 1;
+  font: 400 var(--text-ui)/1.5 var(--sans);
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 10px;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+
+.inline-field {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+}
+
+.field.mono { font: var(--text-meta)/1.5 var(--mono); }
+
+input.field, select.field, .field.select {
+  height: var(--control-height);
+  max-height: var(--control-height);
+  min-height: var(--control-height);
+  padding-block: 0;
+}
+
+textarea.field { resize: vertical; }
+.field::placeholder { color: var(--muted); }
+.field[aria-invalid="true"] { border-color: var(--p-rose); }
+.field:focus { border-color: var(--accent); }
+.field:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+
+select.field, .field.select {
+  box-shadow: var(--control-shadow);
+  cursor: pointer;
+  font-weight: 480;
+  line-height: 18px;
+  text-align: left;
+}
+
+select.field {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23848993' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 9px center;
+  background-repeat: no-repeat;
+  padding-right: 30px;
+  text-overflow: ellipsis;
+}
+
+:is(select.field, .field.select):not(:disabled):is(:hover, [data-open="true"]) {
+  border-color: color-mix(in oklab, var(--accent) 38%, var(--control-border));
+}
+
+.field.select {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-chevron {
+  color: var(--muted);
+  flex: none;
+  margin-right: -2px;
+  transition: transform var(--dur-base) var(--ease-swift);
+}
+
+.field.select[data-open="true"] .select-chevron {
+  transform: rotate(180deg);
+}
+
+.menu.select-menu {
+  max-height: min(320px, 50vh);
+  max-width: min(360px, calc(100vw - 16px));
+  min-width: 160px;
+  overflow-y: auto;
+}
+
+/* Navigation between pages of content, distinct from a segmented field. */
+.page-links {
+  align-items: stretch;
+  border-bottom: 1px solid var(--page-line);
+  display: flex;
+  gap: clamp(7px, 1.2vw, 16px);
+  min-width: 0;
+}
+
+.page-link {
+  padding-inline: 5px;
+  color: var(--muted);
+  flex: none;
+  font-size: var(--text-ui);
+  font-weight: 520;
+  gap: 5px;
+  justify-content: center;
+  line-height: 18px;
+  min-height: 36px;
+  position: relative;
+  white-space: nowrap;
+}
+
+.page-link:is(:hover, [aria-current="page"], [aria-expanded="true"]) { color: var(--foreground); }
+.page-link[aria-haspopup="menu"] { margin-left: auto; }
+.page-link:focus-visible { outline-offset: -2px; }
+.page-link:hover { background: transparent; }
+.page-link[aria-current="page"]::after {
+  background: var(--action);
+  border-radius: 2px;
+  bottom: -1px;
+  content: "";
+  height: 2px;
+  left: 5px;
+  position: absolute;
+  right: 5px;
+}
+
+.segmented {
+  background: color-mix(in oklab, var(--foreground) 5%, var(--popover));
+  border: 1px solid color-mix(in oklab, var(--foreground) 10%, var(--popover));
+  border-radius: 999px;
+  corner-shape: round;
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px;
+}
+
+.segmented-option {
+  border-radius: 999px;
+  /* The tinted track can be a step brighter or darker than a theme's page. */
+  color: color-mix(in oklab, var(--muted) 66%, var(--foreground));
+  corner-shape: round;
+  font-size: var(--text-meta);
+  font-weight: 510;
+  gap: 5px;
+  line-height: 16px;
+  min-height: var(--control-compact);
+  min-width: 0;
+  padding: 4px 11px;
+}
+
+.segmented-option:hover:not(:disabled) { color: var(--control-label); }
+
+.segmented-option:is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"]) {
+  background: var(--raised);
+  box-shadow: 0 1px 3px rgb(0 26 76 / 14%), 0 0 0 1px rgb(0 26 76 / 4%);
+  color: var(--foreground);
+}
+
+.switch, .toggle, .toggle-knob {
+  border-radius: 999px;
+  corner-shape: round;
+  display: block;
+  flex: none;
+}
+
+.switch { padding-block: 2px; }
+.toggle {
+  --knob-size: 16px;
+  --knob-travel: 14px;
+  background: color-mix(in oklab, var(--foreground) 21%, var(--popover));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 4%);
+  padding: 2px;
+  transition: background-color var(--dur-fast) ease;
+  width: calc(var(--knob-size) + var(--knob-travel) + 4px);
+}
+
+.toggle-knob {
+  background: var(--on-action);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+  height: var(--knob-size);
+  width: var(--knob-size);
+  transition: transform var(--dur-base) var(--ease-swift);
+}
+
+.switch:hover:not(:disabled) .toggle { background: color-mix(in oklab, var(--foreground) 30%, var(--popover)); }
+.toggle[data-on="true"] { background: var(--action); }
+.switch:hover:not(:disabled) .toggle[data-on="true"] { background: var(--action-hover); }
+.toggle[data-on="true"] .toggle-knob { transform: translateX(var(--knob-travel)); }
+
+/* ---------- native inputs, restyled once for the whole app ---------- */
+
+/* A hairline track that fills up to the thumb; set --fill on the element. */
+input[type="range"] {
+  --fill: 50%;
+  --track: color-mix(in oklab, var(--foreground) 14%, transparent);
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 18px;
+  margin: 0;
+  outline: none;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--action) var(--fill), var(--track) var(--fill));
+  border-radius: 999px;
+  corner-shape: round;
+  height: 3px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  background: var(--action);
+  border-radius: 999px;
+  corner-shape: round;
+  height: 12px;
+  margin-top: -4.5px;
+  transition: transform var(--dur-fast) var(--ease-out);
+  width: 13px;
+}
+
+input[type="range"]:hover::-webkit-slider-thumb,
+input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+
+input[type="radio"] {
+  accent-color: var(--action);
+  cursor: pointer;
+}
+
+input[type="radio"]:disabled,
+input[type="checkbox"]:disabled,
+input[type="range"]:disabled {
+  cursor: default;
+  opacity: var(--disabled-opacity);
+}
+
+input[type="checkbox"] {
+  appearance: none;
+  border: 1.5px solid var(--muted);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  display: inline-grid;
+  flex: none;
+  height: 16px;
+  margin: 0;
+  place-content: center;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+  width: 16px;
+}
+
+input[type="checkbox"]::before {
+  background: var(--on-action);
+  content: "";
+  height: 10px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  transform: scale(0);
+  transition: transform var(--dur-fast) var(--ease-out);
+  width: 10px;
+}
+
+input[type="checkbox"]:not(:disabled):hover {
+  border-color: color-mix(in oklab, var(--foreground) 50%, transparent);
+}
+
+input[type="checkbox"]:is(:checked, :indeterminate) {
+  background: var(--action);
+  border-color: var(--action);
+}
+
+input[type="checkbox"]:is(:checked, :indeterminate)::before {
+  transform: scale(1);
+}
+
+input[type="checkbox"]:indeterminate::before {
+  border-radius: 1px;
+  height: 2px;
+  mask: none;
+  width: 8px;
+}
+
+input[type="checkbox"]:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.color-field {
+  align-items: center;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 8px;
+  position: relative;
+}
+
+/* The native picker sits invisibly over the swatch: the swatch is what shows. */
+.color-field input {
+  cursor: pointer;
+  height: 24px;
+  left: 0;
+  opacity: 0;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+}
+
+.color-swatch {
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 16%, transparent);
+  flex: none;
+  height: 24px;
+  width: 24px;
+}
+
+.color-field:has(input:focus-visible) .color-swatch {
+  outline: 2px solid color-mix(in oklab, var(--foreground) 32%, transparent);
+  outline-offset: 2px;
+}
+
+.color-field code {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--text-meta);
+  min-width: 7ch;
+}
+
+@media (forced-colors: active) {
+  input[type="checkbox"], input[type="range"] { appearance: auto; }
+  input[type="checkbox"]::before { display: none; }
+  select.field { appearance: auto; background-image: none; }
+  .btn, .toggle, .field, .segmented { border: 1px solid ButtonText; }
+  .btn:is(.primary, .danger) { border-color: Highlight; }
+  .toggle-knob { forced-color-adjust: none; background: ButtonText; }
+  .toggle[data-on="true"] .toggle-knob { background: Highlight; }
+  .segmented-option:is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"]) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+    text-decoration: underline;
+  }
+}
+
+.settings-row {
+  align-items: center;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 5px 0;
+}
+
+.settings-label {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-ui);
+  gap: 1px;
+  min-width: 0;
+}
+
+.settings-label small {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.row-more > summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: var(--text-meta);
+  list-style: none;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentcolor 35%, transparent);
+  text-underline-offset: 3px;
+  width: fit-content;
+}
+
+.row-more > summary::-webkit-details-marker { display: none; }
+.row-more > summary:hover { color: var(--foreground); }
+
+.row-more > small {
+  display: block;
+  margin-top: 4px;
+}
+
+.settings-control {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  width: 220px;
+}
+
+.disclosure {
+  border-top: 1px solid var(--page-line, var(--border));
+  min-width: 0;
+}
+
+.disclosure > summary {
+  align-items: center;
+  border-radius: var(--control-radius);
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  list-style: none;
+  min-height: 48px;
+  padding-block: 8px;
+}
+
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure-title {
+  color: var(--foreground);
+  flex: 1;
+  font-size: var(--text-ui);
+  font-weight: 540;
+  letter-spacing: -.012em;
+}
+.disclosure-hint, .disclosure-arrow {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.disclosure-arrow {
+  flex: none;
+  transition: transform var(--dur-fast) var(--ease-swift);
+}
+.disclosure > summary:is(:hover, :focus-visible) > :is(.disclosure-title, .disclosure-arrow) {
+  color: var(--control-label);
+}
+.disclosure[open] > summary > .disclosure-arrow { transform: rotate(90deg); }
+
+.disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 0 14px;
+}

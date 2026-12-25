@@ -1,0 +1,6 @@
+#!/bin/sh
+# /usr/bin/klein: Klein's command line (dist/cli.js), run by Klein's own
+# Electron as Node. `klein <folder>` opens it in the app and `klein serve`
+# hosts sessions without starting the app. The desktop entry starts the
+# app directly.
+ELECTRON_RUN_AS_NODE=1 exec /opt/Klein/klein /opt/Klein/resources/app.asar/dist/cli.js "$@"

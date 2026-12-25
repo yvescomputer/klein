@@ -1,0 +1,57 @@
+{
+  "name": "@klein-kit/orchestrate",
+  "version": "0.1.0",
+  "description": "Cross-agent orchestration for klein-kit: task handoffs, DAG dependencies, reviewer loops, retries, and subagents across local coding agents.",
+  "license": "MIT",
+  "author": "Yves Computer Company",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@klein-kit/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.0.3"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yvescomputer/klein-kit.git",
+    "directory": "packages/orchestrate"
+  },
+  "homepage": "https://github.com/yvescomputer/klein-kit#readme",
+  "bugs": "https://github.com/yvescomputer/klein-kit/issues",
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "sdk",
+    "codex",
+    "claude-code",
+    "opencode",
+    "cursor",
+    "antigravity",
+    "agent-orchestration",
+    "local-first"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,768 @@
+// The list, gone through like an inbox. From the top: a new chat, search, what
+// needs you, what came back, your own chats, and folded away what still runs.
+// Snoozed, settled and projects wait at the foot as three rows of text that
+// open upward, one at a time, under the list.
+
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { ChevronRight, FolderPlus, ListFilter, Pin, Plus, Search, Server, SquarePen } from "../../icons/index.js";
+import { ATTENTION_LABELS, attentionOf, attentionQueue, isWaiting, lastTurnEnd } from "../../attention.js";
+import { arrangeTabs, filtering, holdGroups, listedOrder, moveProject, openProviders, type ListedOrder } from "../../chat-sort.js";
+import { Button, IconButton, ItemButton } from "../../controls.js";
+import { useMinuteClock } from "../../hooks.js";
+import { ContextMenu, MENU_SEPARATOR, type MenuEntry } from "../../menu.js";
+import { usePets } from "../../pets.js";
+import { groupOf, projectGroups } from "../../project-groups.js";
+import { ProjectIcon } from "../../project-icon.js";
+import { keysFor } from "../../shortcuts.js";
+import { NEXT_CHAT_EVENT, revealActive, tabStopId } from "../../sidebar-navigation.js";
+import { snoozeOptions, wakeLabel } from "../../sidebar-shelves.js";
+import { coldTab, familyCut, formatAge, replaceableDraft, subthreadGroups, subthreadRows, visibleGroupTabs, type Tab } from "../../state.js";
+import { agentMenu, branchKey, describeBranch, groupTitle, showsBranch, useBranches } from "../../tab-sidebar.js";
+import { lastResultLabel } from "../../turn-result.js";
+import type { TabMenuTarget } from "../../sidebar-navigation.js";
+import { DEFAULT_CHAT_FILTER, LOCAL_CONNECTION_ID, NO_PROJECT, type ChatFilter, type ChatSummary, type ConnectionInfo, type Project } from "../../../shared/ipc.js";
+import { DrawerBody } from "./drawer.js";
+import { holdSections, inboxSections, nextUp, SECTIONS, type Sections } from "./inbox.js";
+import { focusPrompt, Row, type RowAct } from "./row.js";
+import { useSlide } from "./slide.js";
+import { useShelves, type Destination } from "./use-shelves.js";
+
+/** Chats a project lists before "more", and how many each press adds. */
+const PREVIEW = 5;
+const PAGE = 5;
+const SETTLED_PAGE = 40;
+const EARLIER_PAGE = 20;
+/** A read chat stays in the list this long after its last message or visit. */
+const ACTIVE_FOR = 24 * 3_600_000;
+/** Read chats listed however long ago that was, so the list isn't bare after a break. */
+const AT_HAND = 3;
+const EARLIER_KEY = "klein.sidebar.earlier";
+const WORKING_KEY = "klein.sidebar.working";
+/** A pointer at rest this long isn't on its way to a row. */
+const AT_REST = 1500;
+const CHAT = "application/x-klein-chat";
+const PROJECT = "application/x-klein-project";
+
+type Drawer = "Snoozed" | "Settled" | "Projects";
+
+type At = { x: number; y: number; keyboard: boolean };
+type Drag = { kind: "chat" | "project"; id: string };
+
+/** What was left open the last time. */
+const wasOpen = (key: string) => { try { return localStorage.getItem(key) === "1"; } catch { return false; } };
+const keepOpen = (key: string, open: boolean) => { try { localStorage.setItem(key, open ? "1" : "0"); } catch { /* Session only. */ } };
+
+function below(event: { currentTarget: HTMLElement; detail: number }): At {
+  const box = event.currentTarget.getBoundingClientRect();
+  // A click from the keyboard has no pointer position.
+  return { x: box.left, y: box.bottom + 4, keyboard: event.detail === 0 };
+}
+
+export interface SidebarProps {
+  tabs: Tab[];
+  /** Chats whose agent is using the computer: their rows show a small screen. */
+  computerChats: ReadonlySet<string>;
+  projects: Project[];
+  connections: ConnectionInfo[];
+  /** Stored history and each open chat’s last activity. */
+  chats: ChatSummary[];
+  /** Projects with a command from the Run panel still running. */
+  runningProjects: ReadonlySet<string>;
+  activeTabId: string | undefined;
+  collapsed: ReadonlySet<string>;
+  /** Chats showing the ones they started. The rest keep them behind a caret. */
+  openThreads: ReadonlySet<string>;
+  /** Slid away (⌘B, or a side panel on a narrow window); kept mounted so it can slide back. */
+  hidden: boolean;
+  /** The chat or project whose context menu is open, so it stays marked while the pointer is in the menu. */
+  menuTabId: string | undefined;
+  menuProjectId: string | undefined;
+  filter: ChatFilter;
+  /** Keep the order as drawn (⌃Tab is walking it). */
+  hold: boolean;
+  /** Every project, in the user's order. */
+  projectOrder: readonly string[];
+  onFilterChange: (filter: ChatFilter) => void;
+  onReorderProjects: (order: string[]) => void;
+  onActivate: (tabId: string) => void;
+  onResume: (chat: ChatSummary) => void;
+  onClose: (tabId: string) => void;
+  onNewTab: (projectId?: string) => void;
+  /** Move a project-less thread (open tab or saved chat from Recents) into a local project. */
+  onMoveToProject?: ((target: { tabId?: string; chatId?: string }, projectId: string) => void) | undefined;
+  onToggleCollapse: (projectId: string) => void;
+  onToggleSubthreads: (chatId: string) => void;
+  onMarkUnread?: (id: string, savedChatId?: string) => void;
+  onTabMenu: (target: TabMenuTarget) => void;
+  onProjectMenu: (target: { projectId: string; x: number; y: number }) => void;
+  onTogglePin: (id: string) => void;
+  onPinSaved: (chatId: string, pinned: boolean) => void;
+  onSearch: () => void;
+  onAddProject: () => void;
+  /** Only projects are available when scoped to one remote computer. */
+  remoteWorkspace?: boolean;
+  /** Live UI's custom buttons and widgets in the sidebar's slots. */
+  liveUi?: { nav?: ReactNode; top?: ReactNode };
+}
+
+export const Sidebar = memo(function Sidebar({
+  tabs, computerChats, projects, connections, chats, runningProjects, activeTabId, collapsed, openThreads, hidden,
+  menuTabId, menuProjectId, filter, hold, projectOrder, onFilterChange, onReorderProjects, onActivate, onResume, onClose,
+  onNewTab, onMoveToProject, onToggleCollapse, onToggleSubthreads, onTabMenu, onMarkUnread, onProjectMenu, onTogglePin,
+  onPinSaved, onSearch, onAddProject, remoteWorkspace = false, liveUi,
+}: SidebarProps) {
+  const nav = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [scope, setScope] = useState<string>();
+  const [drawer, setDrawer] = useState<Drawer | null>(null);
+  const [extra, setExtra] = useState<ReadonlyMap<string, number>>(new Map());
+  const [workingOpen, setWorkingOpen] = useState(() => wasOpen(WORKING_KEY));
+  const [moving, setMoving] = useState(false);
+  const rest = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(rest.current), []);
+  const [earlierShown, setEarlierShown] = useState(() => (wasOpen(EARLIER_KEY) ? EARLIER_PAGE : 0));
+  const [settledLimit, setSettledLimit] = useState(SETTLED_PAGE);
+  const [held, setHeld] = useState(false);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [over, setOver] = useState<{ key: string; after?: boolean } | null>(null);
+  const [newAt, setNewAt] = useState<ReturnType<typeof below> | null>(null);
+  const [viewAt, setViewAt] = useState<At | null>(null);
+  const [scopeAt, setScopeAt] = useState<At | null>(null);
+  const [snoozeAt, setSnoozeAt] = useState<(At & { id: string }) | null>(null);
+  const now = useMinuteClock();
+  const pets = usePets();
+  const branches = useBranches(tabs, hidden);
+  const byChat = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats]);
+  const byProject = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
+  const scoped = scope === undefined ? undefined : byProject.get(scope);
+
+  // An open chat and a closed one are the same row; a closed one has no tab.
+  const { all, saved, openTabs, loose } = useMemo(() => {
+    const openTabs: Tab[] = [];
+    const loose: Tab[] = [];
+    const saved = new Map<string, ChatSummary>();
+    const open = new Set<string>();
+    for (const tab of tabs) {
+      if (tab.chatId !== undefined) {
+        if (byChat.get(tab.chatId)?.archived) continue;
+        open.add(tab.chatId);
+      }
+      // An untouched new-chat page isn't a chat yet: New chat is where it lives.
+      if (tab.error === undefined && replaceableDraft(tab)) continue;
+      if (tab.projectId !== NO_PROJECT) openTabs.push(tab);
+      else if (!remoteWorkspace) loose.push(tab);
+    }
+    const all = [...openTabs, ...loose];
+    if (!remoteWorkspace) {
+      for (const chat of byChat.values()) {
+        if (chat.archived || open.has(chat.id)) continue;
+        const id = `recent-${chat.id}`;
+        saved.set(id, chat);
+        const tab = coldTab({ id, projectId: chat.projectId, connectionId: chat.connectionId }, chat);
+        if (chat.projectId === NO_PROJECT) loose.push(tab);
+        all.push(tab);
+      }
+    }
+    return { all, saved, openTabs, loose };
+  }, [tabs, byChat, remoteWorkspace]);
+
+  const visibleOrder = () => [...(nav.current?.querySelectorAll<HTMLElement>("[data-tab-list] [data-shelf-id]") ?? [])].map((row) => row.dataset["shelfId"]!);
+  const shelves = useShelves({
+    tabs: all, saved, chats: byChat, scope, activeTabId, openThreads, filter,
+    hold: held || hold || drag !== null, busy: drag !== null || snoozeAt !== null, now, visibleOrder,
+    onActivate, onResume, onToggleSubthreads,
+    onPin: (tab, closed, pinned) => (closed ? onPinSaved(closed.id, pinned) : onTogglePin(tab.id)),
+  });
+  const { on, byId, visiting } = shelves;
+
+  // A chat opened from Search or a notification may be outside the filter.
+  useLayoutEffect(() => {
+    const active = tabs.find((tab) => tab.id === activeTabId);
+    if (active) setScope((id) => (id === groupOf(active.projectId) ? id : undefined));
+  }, [activeTabId, remoteWorkspace]);
+
+  // Hiding makes the list inert, which would drop a focused row's focus on the page.
+  useLayoutEffect(() => {
+    if (hidden && nav.current?.contains(document.activeElement)) {
+      focusPrompt();
+    }
+  }, [hidden]);
+
+  // ---- the inbox ----
+
+  const lastTouched = (tab: Tab) => Math.max(...shelves.family(tab).map((item) => byChat.get(item.chatId ?? "")?.updatedAt ?? now));
+  const drawnSections = useRef<{ filter: ChatFilter; scope: string | undefined; rows: Sections; reading: string | undefined } | null>(null);
+  const before = drawnSections.current;
+  // A reply that was opened stays where it is until another chat is.
+  const reading = before && [...before.rows.needs, ...before.rows.done].find((tab) => tab.id === activeTabId && (tab.unread || tab.id === before.reading))?.id;
+  const { pinned, read, ...top } = inboxSections(on, lastTouched, shelves.family, reading ?? undefined);
+  // Reading a reply doesn't end the work: what was busy or opened lately stays, however many that are.
+  const active = (tab: Tab) => now - Math.max(lastTouched(tab), ...shelves.family(tab).map((item) => item.openedAt ?? 0)) < ACTIVE_FOR;
+  const visited = new Set([...read].sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, AT_HAND));
+  const atHand = (tab: Tab) => active(tab) || visited.has(tab) || tab === visiting
+    || shelves.family(tab).some((item) => item.id === activeTabId || (item.chatId !== undefined && shelves.fresh.has(item.chatId)));
+  const own = visiting ? [visiting, ...read] : read;
+  const listed = new Set(own.filter(atHand));
+  const fresh: Sections = { ...top, chats: [...pinned, ...listed], earlier: own.filter((tab) => !listed.has(tab)) };
+  const sections = (held || hold || drag) && before?.filter === filter && before.scope === scope
+    ? holdSections(fresh, before.rows, moving || drag !== null) : fresh;
+  drawnSections.current = { filter, scope, rows: sections, reading: reading ?? undefined };
+  const openWorks = sections.working.some((tab) => shelves.family(tab).some((item) => item.id === activeTabId));
+
+  // Going on after an answer follows the list as it is drawn, also while it is hidden.
+  useEffect(() => {
+    const next = () => {
+      const target = nextUp(sections, shelves.family, activeTabId);
+      if (target) onActivate(target.id);
+    };
+    window.addEventListener(NEXT_CHAT_EVENT, next);
+    return () => window.removeEventListener(NEXT_CHAT_EVENT, next);
+  });
+
+  // ---- the projects list ----
+
+  const pinnedProjects = new Set(projects.filter((project) => project.pinned === true).map((project) => groupOf(project.id)));
+  const drawnProjects = useRef<{ filter: ChatFilter; order: ListedOrder } | null>(null);
+  const sortedProjects = drawer !== "Projects" ? [] : [
+    ...arrangeTabs(openTabs, filter, { activeTabId, chats: byChat, order: projectOrder, pinnedProjects }),
+    ...arrangeTabs(loose, filter, { activeTabId, chats: byChat, order: [] }),
+  ];
+  const projectList = (held || hold) && drawnProjects.current?.filter === filter
+    ? holdGroups(sortedProjects, drawnProjects.current.order) : sortedProjects;
+  drawnProjects.current = { filter, order: listedOrder(projectList) };
+  const heads = projects.filter((project) => groupOf(project.id) === project.id);
+  const runningGroups = new Set([...runningProjects].map(groupOf));
+
+  // ---- moving things ----
+
+  const dragged = drag?.kind === "chat" ? byId.get(drag.id) : undefined;
+  const canJoin = (tab: Tab | undefined, projectId: string) =>
+    tab !== undefined && tab.projectId === NO_PROJECT && onMoveToProject !== undefined && !remoteWorkspace
+    && byProject.get(projectId) !== undefined && byProject.get(projectId)!.connectionId === undefined;
+  const join = (tab: Tab, projectId: string) => onMoveToProject?.({
+    ...(saved.has(tab.id) ? {} : { tabId: tab.id }), ...(tab.chatId !== undefined ? { chatId: tab.chatId } : {}),
+  }, projectId);
+  const endDrag = () => { setDrag(null); setOver(null); };
+  // A list that opens mid-drag can replace the row being dragged, and then no
+  // dragend arrives. The pointer only moves again once the drag is over.
+  useEffect(() => {
+    if (!drag) return;
+    document.addEventListener("pointermove", endDrag, { once: true });
+    return () => document.removeEventListener("pointermove", endDrag);
+  }, [drag]);
+  /** The handlers that make an element take what is being dragged. */
+  const drop = (key: string, accepts: boolean, run: (after: boolean) => void, halves = false) => ({
+    onDragOver: (event: DragEvent<HTMLElement>) => {
+      if (!accepts) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = "move";
+      const box = event.currentTarget.getBoundingClientRect();
+      const after = halves && event.clientY > box.top + box.height / 2;
+      setOver((current) => (current?.key === key && (current.after ?? false) === after ? current : { key, after }));
+    },
+    onDragLeave: (event: DragEvent<HTMLElement>) => {
+      if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setOver(null);
+    },
+    onDrop: (event: DragEvent<HTMLElement>) => {
+      if (!accepts) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const box = event.currentTarget.getBoundingClientRect();
+      run(halves && event.clientY > box.top + box.height / 2);
+      endDrag();
+    },
+  });
+
+  // Rows are memoised, so what they call has to stay the same function.
+  const actRef = useRef<RowAct>(() => undefined);
+  actRef.current = (what, id, from, keyboard) => {
+    const tab = byId.get(id);
+    if (!tab) return;
+    if (what === "settle") shelves.move(tab, "Settled");
+    else if (what === "restore") shelves.move(tab, "Active");
+    else if (what === "jump") {
+      const target = shelves.jump(tab);
+      if (!target) return;
+      if (tab.chatId && !openThreads.has(tab.chatId)) onToggleSubthreads(tab.chatId);
+      onActivate(target.tab.id);
+    } else {
+      if (snoozeAt?.id === id) return setSnoozeAt(null);
+      const box = from.getBoundingClientRect();
+      setSnoozeAt({ id, x: box.left, y: box.bottom + 4, keyboard });
+    }
+  };
+  const act = useCallback<RowAct>((...args) => actRef.current(...args), []);
+  const activateRef = useRef<(id: string) => void>(() => undefined);
+  activateRef.current = (id) => {
+    const closed = saved.get(id);
+    if (closed) onResume(closed);
+    else onActivate(id);
+  };
+  const activate = useCallback((id: string) => activateRef.current(id), []);
+  const menuRef = useRef(onTabMenu);
+  menuRef.current = onTabMenu;
+  const openMenu = useCallback((target: Parameters<typeof onTabMenu>[0], savedChatId?: string) =>
+    menuRef.current(savedChatId === undefined ? target : { ...target, savedChatId }), []);
+
+  const serverLabel = (id: string | undefined) => (id === undefined ? undefined : connections.find((entry) => entry.id === id)?.label ?? "a server");
+
+  function row(tab: Tab, place: "open" | "away" | "project", nested: "mid" | "last" | undefined, agents: readonly Tab[], tabStop: boolean, outside: boolean) {
+    const chat = tab.chatId === undefined ? undefined : byChat.get(tab.chatId);
+    const shelf = shelves.shelfById.get(tab.id);
+    const away = shelf === "Snoozed" || shelf === "Settled";
+    const entry = tab.chatId ? shelves.deferred.get(tab.chatId) : undefined;
+    const at = away && place === "away" ? entry?.at ?? chat?.updatedAt : chat?.updatedAt;
+    const project = byProject.get(tab.projectId);
+    const head = projectGroups().has(tab.projectId) ? byProject.get(groupOf(tab.projectId)) : undefined;
+    const elsewhere = tab.execution || (head !== undefined && tab.connectionId !== (head.connectionId ?? LOCAL_CONNECTION_ID));
+    const branch = tab.local ? branches.get(branchKey(tab)) : undefined;
+    const badged = branch != null && showsBranch(tab, chat, branch);
+    const attention = attentionOf(tab);
+    const child = agents.length > 0 ? shelves.jump(tab) : undefined;
+    const jump = attention === undefined || (child && isWaiting(child.kind) && !isWaiting(attention)) ? child : undefined;
+    const last = nested && !attention && !tab.running ? (tab.status === "error" || tab.lost ? "failed" : lastTurnEnd(tab)) : undefined;
+    const collapsedFamily = agents.length > 0 && tab.chatId !== undefined && !openThreads.has(tab.chatId);
+    return (
+      <Row
+        key={tab.id}
+        id={tab.id}
+        chatId={tab.chatId}
+        title={tab.title}
+        status={tab.status}
+        provider={tab.provider}
+        workflow={tab.workflow !== undefined}
+        running={tab.running}
+        computer={tab.chatId !== undefined && computerChats.has(tab.chatId)}
+        machine={elsewhere ? (tab.connectionId === LOCAL_CONNECTION_ID ? "This computer" : serverLabel(tab.connectionId)) : undefined}
+        remote={tab.connectionId !== LOCAL_CONNECTION_ID}
+        pinned={tab.pinned === true}
+        attention={attention}
+        ended={last}
+        pet={pets.settings.chatList ? pets.petFor(tab) : undefined}
+        time={place === "open" ? "" : shelf === "Snoozed" && entry?.until ? wakeLabel(entry.until, now) : at !== undefined ? formatAge(now - at) : ""}
+        result={attention === "done" ? lastResultLabel(tab.items)?.replaceAll(" · ", ", ") : undefined}
+        projectName={outside ? project?.name ?? "No project" : undefined}
+        branch={badged && branch.pr !== "none" ? branch.pr : undefined}
+        branchLabel={badged ? describeBranch(branch) : ""}
+        checks={badged && (branch.pr === "pending" || branch.pr === "failing") ? branch.checks : undefined}
+        active={tab.id === activeTabId}
+        tabStop={tabStop}
+        menuOpen={tab.id === menuTabId}
+        nested={nested}
+        subthreadCount={agents.length}
+        subthreadsCollapsed={collapsedFamily}
+        subthreadsActive={agents.some((entry) => entry.id === activeTabId)}
+        subthreadsRunning={agents.filter((entry) => entry.running).length}
+        subthreadsAttention={collapsedFamily ? attentionQueue(agents)[0]?.kind : undefined}
+        jumpTitle={jump?.tab.title}
+        jumpLabel={jump?.label}
+        jumpKind={jump?.kind}
+        saved={saved.has(tab.id)}
+        draggable={nested === undefined}
+        canSnooze={nested === undefined && !away && place === "open" && shelves.canGo(tab, "Snoozed")}
+        canSettle={nested === undefined && !away && place === "open" && shelves.canGo(tab, "Settled")}
+        restore={away ? (shelf === "Settled" ? "Reopen" : "Wake") : undefined}
+        snoozing={snoozeAt?.id === tab.id}
+        onActivate={activate}
+        onClose={onClose}
+        onMenu={openMenu}
+        onMarkUnread={!tab.unread && !tab.running && (tab.chatId || tab.workflow) ? onMarkUnread : undefined}
+        onToggleSubthreads={onToggleSubthreads}
+        act={act}
+      />
+    );
+  }
+
+  /** The read chats, behind one word that stays open or shut as it was left. */
+  function earlierRows(tabs: readonly Tab[]) {
+    return (
+      <>
+        {tabs.length > 0 && (
+          <ItemButton kind="row" className="list-more list-earlier-row" data-slide="earlier" aria-expanded={earlierShown > 0} onClick={(event) => {
+            if (event.detail) event.currentTarget.blur();
+            keepOpen(EARLIER_KEY, earlierShown === 0);
+            setEarlierShown(earlierShown > 0 ? 0 : EARLIER_PAGE);
+          }}>
+            <span>Earlier</span><ChevronRight className="list-caret" size={12} />
+          </ItemButton>
+        )}
+        {earlierShown > 0 && rows(tabs.slice(0, earlierShown), "Earlier", "open", true)}
+        {earlierShown > 0 && tabs.length > earlierShown && (
+          <ItemButton kind="row" className="list-more" onClick={() => setEarlierShown(earlierShown + EARLIER_PAGE)}>More</ItemButton>
+        )}
+      </>
+    );
+  }
+
+  /** Conversations with the chats they started, as one keyboard list. */
+  function rows(parents: readonly Tab[], label: string, place: "open" | "away", outside = false) {
+    const shown = parents.flatMap((tab) => (tab.chatId && openThreads.has(tab.chatId) ? shelves.family(tab) : [tab]));
+    if (shown.length === 0) return null;
+    const nested = subthreadRows(shown);
+    const stop = tabStopId(shown, activeTabId);
+    return (
+      <div role="tablist" aria-label={label} aria-orientation="vertical">
+        {shown.map((tab) => row(tab, place, nested.get(tab.id), nested.has(tab.id) ? [] : shelves.agents(tab), tab.id === stop, outside))}
+      </div>
+    );
+  }
+
+  function more(key: string, total: number, shown: number, name: string) {
+    const added = extra.get(key) ?? 0;
+    if (total <= shown && added === 0) return null;
+    const set = (count: number) => setExtra(new Map(extra).set(key, count));
+    return (
+      <ItemButton
+        kind="row"
+        className="list-more"
+        data-slide={`more:${key}`}
+        aria-expanded={total <= shown}
+        aria-label={total > shown ? `${total - shown} more in ${name}` : `Show fewer in ${name}`}
+        onClick={() => set(total > shown ? added + PAGE : 0)}
+      >
+        {total > shown ? `${total - shown} more` : "Show fewer"}
+      </ItemButton>
+    );
+  }
+
+  function projectGroup(group: ReturnType<typeof arrangeTabs>[number]) {
+    const project = byProject.get(group.projectId);
+    const loosely = group.projectId === NO_PROJECT;
+    if (project === undefined && !loosely) return null;
+    const name = project?.name ?? "No project";
+    const isFolded = collapsed.has(group.projectId);
+    const agents = subthreadGroups(group.tabs);
+    const shown = visibleGroupTabs(group.tabs, openThreads);
+    const nested = subthreadRows(shown);
+    const wanted = PREVIEW + (extra.get(`project:${group.key}`) ?? 0);
+    const selected = shown.findIndex((tab) => tab.id === activeTabId);
+    let limit = familyCut(shown, Math.max(wanted, shown.filter((tab) => tab.pinned).length), nested);
+    // The chat on screen is always listed, its own family with it.
+    if (selected >= limit) limit = familyCut(shown, selected + 1, nested);
+    const visible = shown.slice(0, limit);
+    const stop = tabStopId(visible, activeTabId);
+    const inPlace = drag?.kind === "project" && drag.id !== group.key && project !== undefined
+      && pinnedProjects.has(drag.id) === pinnedProjects.has(group.key);
+    const attention = isFolded ? attentionQueue(group.tabs)[0]?.kind : undefined;
+    const running = group.tabs.filter((tab) => tab.running).length;
+    return (
+      <section
+        key={group.key}
+        className="list-group list-project"
+        data-group-key={group.key}
+        data-idle={group.tabs.length === 0 ? "" : undefined}
+        data-drop={over?.key === `project:${group.key}` ? (drag?.kind === "project" ? (over.after ? "after" : "before") : "") : undefined}
+        {...drop(`project:${group.key}`, inPlace || (project !== undefined && canJoin(dragged, project.id)), (after) => {
+          if (drag?.kind === "project") onReorderProjects(moveProject(projectOrder, drag.id, group.key, after));
+          else if (dragged && project) join(dragged, project.id);
+        }, drag?.kind === "project")}
+      >
+        <div className="list-head" data-slide={`project:${group.key}`} data-menu-open={menuProjectId === group.key} draggable={project !== undefined}
+          onDragStart={(event) => {
+            if (!project) return;
+            event.stopPropagation();
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData(PROJECT, project.id);
+            setDrag({ kind: "project", id: group.key });
+          }}
+        >
+          <ItemButton
+            kind="trigger"
+            aria-expanded={group.tabs.length > 0 ? !isFolded : undefined}
+            aria-label={group.tabs.length === 0 ? `New chat in ${name}` : undefined}
+            title={group.tabs.length === 0 ? `New chat in ${project?.path}` : groupTitle(project, projects, serverLabel)}
+            onClick={() => (group.tabs.length === 0 ? onNewTab(project?.id) : onToggleCollapse(group.projectId))}
+            onContextMenu={(event) => {
+              if (!project) return;
+              event.preventDefault();
+              const box = event.currentTarget.getBoundingClientRect();
+              const keyboard = event.clientX === 0 && event.clientY === 0;
+              onProjectMenu({ projectId: project.id, x: keyboard ? box.left + 12 : event.clientX, y: keyboard ? box.bottom : event.clientY });
+            }}
+          >
+            {project && <ProjectIcon color={project.color} icon={project.icon} projectId={project.id} size={14} />}
+            <span className="list-name">{name}</span>
+            {project?.connectionId !== undefined && !remoteWorkspace && <Server role="img" aria-label={`On ${serverLabel(project.connectionId)}`} size={12} />}
+            {project?.pinned && <Pin role="img" aria-label="Pinned" size={12} />}
+            {runningGroups.has(group.key) && <span className="list-run" role="img" aria-label="A command is running" title="A command from Run is still running here" />}
+            {attention ? <span className="row-state" data-kind={attention}>{ATTENTION_LABELS[attention]}</span>
+              : group.tabs.length > 0 && <span className="list-count">{isFolded && running > 0 ? `${running} working` : group.tabs.length}</span>}
+          </ItemButton>
+          <IconButton size="xs" className="list-new" aria-label={`New chat in ${name}`} title={`New chat in ${name}`} onClick={() => onNewTab(project?.id)}>
+            <Plus size={14} />
+          </IconButton>
+        </div>
+        {!isFolded && group.tabs.length > 0 && (
+          <>
+            <div role="tablist" aria-label={name} aria-orientation="vertical">
+              {visible.map((tab) => row(tab, "project", nested.get(tab.id), tab.chatId ? agents.get(tab.chatId) ?? [] : [], tab.id === stop, false))}
+            </div>
+            {more(`project:${group.key}`, shown.length, visible.length, name)}
+          </>
+        )}
+      </section>
+    );
+  }
+
+  /** One of the three lists is open at most; the others are a row. */
+  function drawerRow(name: Drawer, count: number, action?: ReactNode) {
+    const open = drawer === name;
+    const target: Destination | undefined = name === "Projects" ? undefined : name;
+    const accepts = target !== undefined && dragged !== undefined && shelves.canGo(dragged, target);
+    return (
+      <div
+        className="drawer-row"
+        data-drop={over?.key === name ? "" : undefined}
+        {...(name === "Projects"
+          ? { onDragEnter: () => { if (dragged && !open) setDrawer("Projects"); } }
+          : drop(name, accepts, () => shelves.move(dragged!, target!, name === "Snoozed" ? Date.now() + 3_600_000 : undefined)))}
+      >
+        <ItemButton kind="disclosure" aria-expanded={open} onClick={() => { setSettledLimit(SETTLED_PAGE); setDrawer(open ? null : name); }}>
+          <span className="list-name">{over?.key === name && name === "Snoozed" ? "Snooze for 1 hour" : name}</span>
+          <ChevronRight className="list-caret" size={12} />
+          {count > 0 && <span className="list-count">{count}</span>}
+        </ItemButton>
+        {action}
+      </div>
+    );
+  }
+
+  const snoozed = on("Snoozed");
+  const settled = on("Settled");
+  const activeSettled = settled.findIndex((parent) => shelves.family(parent).some((tab) => tab.id === activeTabId));
+  const settledShown = settled.slice(0, Math.max(settledLimit, activeSettled + 1));
+
+  const order = `${earlierShown}/${workingOpen}/${[...openThreads].join()}/`
+    + SECTIONS.map((name) => (name === "working" && !workingOpen ? [] : name === "earlier" ? sections.earlier.slice(0, earlierShown) : sections[name])
+      .map((tab) => tab.id).join()).join("|");
+  const fitKey = `${order}/${[...collapsed].join()}/${[...extra.values()].join()}`;
+
+  // The chat on screen stays in view as it moves between shelves, unless the list was scrolled away from it.
+  const following = useRef(true);
+  const follow = () => {
+    const box = scroller.current?.getBoundingClientRect();
+    const row = activeTabId === undefined ? undefined : scroller.current?.querySelector(`[data-tab-id="${CSS.escape(activeTabId)}"]`)?.getBoundingClientRect();
+    if (box && row) following.current = row.bottom > box.top && row.top < box.bottom;
+  };
+  useLayoutEffect(() => {
+    if (nav.current && !hidden) revealActive(nav.current, activeTabId, "instant");
+    following.current = true;
+  }, [activeTabId, hidden]);
+  useLayoutEffect(() => {
+    if (nav.current && !hidden && following.current) revealActive(nav.current, activeTabId, "instant");
+  }, [order]);
+  // After the scroll above, which measures rows and must not find them mid-slide.
+  useSlide(scroller, order, drag === null && !hidden);
+
+  // ---- menus ----
+
+  const names = heads.map((project) => project.name);
+  const viewItems: MenuEntry[] = [
+    ...agentMenu(filter, openProviders(all), onFilterChange),
+    ...(heads.length > 1 ? [
+      { heading: "Project" },
+      { label: "Every project", checked: scoped === undefined, radio: true, onSelect: () => setScope(undefined) },
+      { label: "Only one…", ...(scoped ? { hint: scoped.name } : {}), checked: scoped !== undefined, radio: true, onSelect: () => setScopeAt(viewAt) },
+    ] : []),
+  ];
+  if (drawer === "Projects") viewItems.push(...(viewItems.length > 0 ? [MENU_SEPARATOR] : []), {
+    label: "Projects without chats", checked: filter.idleProjects, onSelect: () => onFilterChange({ ...filter, idleProjects: !filter.idleProjects }),
+  });
+  const scopeItems: MenuEntry[] = [
+    { heading: "Only from" },
+    { label: "All projects", checked: scoped === undefined, radio: true, onSelect: () => setScope(undefined) },
+    ...heads.map((project) => ({
+      label: project.name, ...(names.filter((name) => name === project.name).length > 1 ? { hint: project.path } : {}),
+      checked: project.id === scope, radio: true, onSelect: () => setScope(project.id),
+    })),
+  ];
+  const snoozing = snoozeAt ? byId.get(snoozeAt.id) : undefined;
+  const narrowed = scoped !== undefined || filter.provider !== undefined;
+  const nothing = SECTIONS.every((name) => sections[name].length === 0);
+
+  return (
+    <nav
+      aria-label="Chats"
+      className="list"
+      id="chats-sidebar"
+      data-hidden={hidden}
+      data-dragging={drag?.kind}
+      ref={nav}
+      // React 18 passes inert through only as a string.
+      {...(hidden ? { inert: "" } : {})}
+      onDragStart={(event) => {
+        const id = (event.target as HTMLElement).closest<HTMLElement>("[data-shelf-id]")?.dataset["shelfId"];
+        if (!id) return;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData(CHAT, id);
+        // Drawing the drop targets now would move the row and cancel its drag.
+        window.setTimeout(() => setDrag({ kind: "chat", id }), 0);
+      }}
+      onDragEnd={endDrag}
+      // While the pointer or focus is in the list, rows stay where they were drawn.
+      onPointerEnter={() => setHeld(true)}
+      onPointerMove={() => {
+        setMoving(true);
+        window.clearTimeout(rest.current);
+        rest.current = window.setTimeout(() => setMoving(false), AT_REST);
+      }}
+      onPointerLeave={() => setHeld(nav.current?.contains(document.activeElement) ?? false)}
+      onFocus={() => setHeld(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(":hover")) setHeld(false);
+      }}
+    >
+      <div className="list-drag" />
+      <div className="list-nav">
+        <ItemButton
+          kind="row"
+          data-active={tabs.some((tab) => tab.id === activeTabId && tab.error === undefined && replaceableDraft(tab))}
+          onClick={() => onNewTab(scoped?.id)}
+          onContextMenu={(event) => { event.preventDefault(); setNewAt(below(event)); }}
+          title={`New chat${scoped ? ` in ${scoped.name}` : ""}  ${keysFor("new-tab")}`}
+        >
+          <SquarePen size={16} />
+          <span>New chat</span>
+          <kbd>{keysFor("new-tab")}</kbd>
+        </ItemButton>
+        <div className="list-search">
+          <ItemButton kind="row" aria-label="Search chats" onClick={onSearch} title={`Search chats  ${keysFor("search")}`}>
+            <Search size={16} />
+            <span>Search</span>
+            <kbd>{keysFor("search")}</kbd>
+          </ItemButton>
+          {scoped && <span className="list-filter-name">{scoped.name}</span>}
+          {(viewItems.length > 0 || narrowed) && (
+            <IconButton
+              size="xs"
+              aria-label="Filter chats"
+              aria-haspopup="menu"
+              aria-expanded={viewAt !== null}
+              data-filtered={narrowed ? "" : undefined}
+              title={narrowed ? "Filtered" : "Filter"}
+              // Let the click toggle the menu before an outside press closes it.
+              onPointerDown={(event) => { if (viewAt) event.stopPropagation(); }}
+              onClick={(event) => setViewAt(viewAt ? null : below(event))}
+            >
+              <ListFilter size={14} />
+            </IconButton>
+          )}
+        </div>
+        {liveUi?.nav}
+      </div>
+      {liveUi?.top}
+      <div className="list-scroll" data-tab-list ref={scroller} onScroll={follow}>
+        {([["needs", "Needs you"], ["done", "Done"]] as const).map(([name, label]) => sections[name].length > 0 && (
+          <section className="list-group" data-shelf={label} key={name}>
+            <div className="list-head" data-slide={`head:${name}`}><h3>{label}</h3></div>
+            {rows(sections[name], label, "open", true)}
+          </section>
+        ))}
+        {sections.chats.length + sections.earlier.length > 0 && (
+          <section className="list-group" data-shelf="Chats">
+            <div className="list-head" data-slide="head:chats"><h3>Chats</h3></div>
+            {rows(sections.chats, "Chats", "open", true)}
+            {earlierRows(sections.earlier)}
+          </section>
+        )}
+        {sections.working.length > 0 && (
+          <section className="list-group list-working" data-shelf="Working">
+            <div className="list-head" data-slide="head:working">
+              <ItemButton kind="trigger" aria-expanded={workingOpen} data-active={openWorks} onClick={(event) => {
+                // The focus a click leaves here would hold every row in place.
+                if (event.detail) event.currentTarget.blur();
+                keepOpen(WORKING_KEY, !workingOpen);
+                setWorkingOpen(!workingOpen);
+              }}>
+                <span className="list-name">Working</span><ChevronRight className="list-caret" size={12} />
+                {!workingOpen && <span className="list-count">{sections.working.length}</span>}
+              </ItemButton>
+            </div>
+            {workingOpen && rows(sections.working, "Working", "open", true)}
+          </section>
+        )}
+        {nothing && (narrowed ? (
+          <div className="list-note">
+            No chats match this filter.
+            <Button size="sm" variant="link" onClick={() => { setScope(undefined); onFilterChange(DEFAULT_CHAT_FILTER); }}>Show all chats</Button>
+          </div>
+        ) : (
+          <div className="list-note">
+            Chats you start stay here until they’re settled.
+            {projects.length === 0 && <Button size="sm" variant="link" onClick={onAddProject}>Open a folder…</Button>}
+          </div>
+        ))}
+      </div>
+      {shelves.undo && (
+        <div className="list-undo" role="status">
+          <span>{shelves.undo.label}</span>
+          <Button size="sm" variant="link" onClick={() => { shelves.undo!.run(); shelves.dismissUndo(); }}>Undo</Button>
+        </div>
+      )}
+      <div className="list-drawers">
+        {/* What a drag can reach shows up at the foot, where it moves no row from under the pointer. */}
+        {dragged !== undefined && shelves.canGo(dragged, "Pinned") && (
+          <div className="drawer-row" data-drop={over?.key === "Pinned" ? "" : undefined} {...drop("Pinned", true, () => shelves.move(dragged, "Pinned"))}>
+            <ItemButton kind="disclosure"><span className="list-name">Pinned</span></ItemButton>
+          </div>
+        )}
+        {(snoozed.length > 0 || (drag?.kind === "chat" && drawer !== "Projects") || drawer === "Snoozed") && drawerRow("Snoozed", snoozed.length)}
+        <DrawerBody open={drawer === "Snoozed"} activeId={activeTabId} fitKey={fitKey}>
+          {drawer === "Snoozed" && (rows(snoozed, "Snoozed", "away", true) ?? <div className="list-note">Nothing is snoozed.</div>)}
+        </DrawerBody>
+        {(!remoteWorkspace || settled.length > 0) && drawerRow("Settled", settled.length)}
+        <DrawerBody open={drawer === "Settled"} activeId={activeTabId} fitKey={fitKey}>
+          {drawer === "Settled" && (
+            <>
+              {rows(settledShown, "Settled", "away", true) ?? <div className="list-note">Chats you’re done with go here.</div>}
+              {settledShown.length < settled.length && (
+                <ItemButton kind="row" className="list-more" onClick={() => setSettledLimit(settledShown.length + SETTLED_PAGE)}>
+                  {settled.length - settledShown.length} more
+                </ItemButton>
+              )}
+            </>
+          )}
+        </DrawerBody>
+        {drawerRow("Projects", heads.length, drawer === "Projects" && (
+          <IconButton size="xs" aria-label="Open folder" title={`Open folder…  ${keysFor("open-project")}`} onClick={onAddProject}><FolderPlus size={14} /></IconButton>
+        ))}
+        <DrawerBody open={drawer === "Projects"} activeId={activeTabId} fitKey={fitKey}>
+          {drawer === "Projects" && (
+            <>
+              {projectList.map(projectGroup)}
+              {projects.length === 0 && (
+                <div className="list-note">No folders yet. <Button size="sm" variant="link" onClick={onAddProject}>Open a folder…</Button></div>
+              )}
+              {projectList.length === 0 && filtering(filter) && (
+                <div className="list-note">
+                  No chats match this filter.
+                  <Button size="sm" variant="link" onClick={() => onFilterChange(DEFAULT_CHAT_FILTER)}>Show all chats</Button>
+                </div>
+              )}
+            </>
+          )}
+        </DrawerBody>
+      </div>
+
+      {newAt && (
+        <ContextMenu {...newAt} onClose={() => setNewAt(null)} items={[
+          { heading: "New chat in" },
+          ...(remoteWorkspace ? [] : [{ label: "No project", onSelect: () => onNewTab() }]),
+          ...heads.map((project) => ({
+            label: project.name, ...(names.filter((name) => name === project.name).length > 1 ? { hint: project.path } : {}),
+            onSelect: () => onNewTab(project.id),
+          })),
+          MENU_SEPARATOR,
+          { label: "Open folder…", onSelect: onAddProject },
+        ]} />
+      )}
+      {viewAt && <ContextMenu {...viewAt} items={viewItems} onClose={() => setViewAt(null)} />}
+      {scopeAt && <ContextMenu {...scopeAt} items={scopeItems} onClose={() => setScopeAt(null)} />}
+      {snoozeAt && snoozing && (
+        <ContextMenu x={snoozeAt.x} y={snoozeAt.y} keyboard={snoozeAt.keyboard} onClose={() => setSnoozeAt(null)}
+          items={[{ heading: "Snooze until" }, ...snoozeOptions(Date.now()).map(({ label, until }) => ({ label, onSelect: () => shelves.move(snoozing, "Snoozed", until) }))]} />
+      )}
+    </nav>
+  );
+});

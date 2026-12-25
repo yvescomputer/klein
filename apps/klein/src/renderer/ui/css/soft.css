@@ -1,0 +1,511 @@
+/* Depth of field. What you read is sharp; what is in front of it, behind it or on
+   its way out is not. Blur is used in four places and nowhere else: text leaving
+   under the bar or the composer, things that float (frosted), whatever is behind
+   a dialog, and the light on the ground.
+
+   A frosted element is the backdrop of everything inside it, so nothing that holds
+   a menu may be frosted itself: the menu would blur only that element and show the
+   page through it sharp. The composer is only tinted, and the blur behind it belongs
+   to .composer-fade; the composer's tray and the side panel draw theirs on ::before.
+   test/glass.test.ts holds the list. */
+
+/* The ground: a lamp far out of focus above the page, its reflection below. */
+.app,
+.onb {
+  --lamp: color-mix(in oklab, color-mix(in oklab, var(--foreground), var(--accent) 28%) 6%, transparent);
+  --lamp-below: color-mix(in oklab, color-mix(in oklab, var(--foreground), var(--accent) 25%) 4%, transparent);
+  background:
+    radial-gradient(80vw 90vh at 68% -34vh, var(--lamp), transparent),
+    radial-gradient(70vw 70vh at 12% 128%, var(--lamp-below), transparent),
+    var(--background);
+}
+
+/* Klein's own dark ground is black, and stays black. */
+@media (prefers-color-scheme: dark) {
+  .app,
+  .onb {
+    --lamp: transparent;
+    --lamp-below: transparent;
+  }
+
+  :root[data-theme-overrides] :is(.app, .onb) {
+    --lamp: color-mix(in oklab, color-mix(in oklab, var(--foreground), var(--accent) 28%) 7%, transparent);
+    --lamp-below: color-mix(in oklab, color-mix(in oklab, var(--foreground), var(--accent) 25%) 4%, transparent);
+  }
+}
+
+/* The chat runs up behind the bar */
+
+.app .toolbar {
+  background: none;
+  position: relative;
+  /* Over the chat and its composer, under a panel drawn as a sheet. */
+  z-index: calc(var(--z-sheet) - 2);
+}
+
+.live-ui-stage > .panes:first-child > .chat[data-has-history="true"] {
+  --rise: var(--bar);
+  top: calc(-1 * var(--bar));
+}
+
+.chat .thread-inner {
+  padding-top: calc(20px + var(--rise, 0px));
+}
+
+.chat > .find-bar {
+  top: calc(10px + var(--rise, 0px));
+}
+
+/* What grows up from the prompt stops below the bar. */
+.composer-shell[data-variant="dock"] {
+  max-height: calc(100% - var(--rise, 0px));
+}
+
+.composer-shell[data-variant="dock"] .pearl {
+  max-height: calc(100cqh - 68px - var(--rise, 0px));
+}
+
+.side-room {
+  inset: var(--rise, 0px) 0 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.side-room > * {
+  pointer-events: auto;
+}
+
+.panes[data-backdrop="false"] .thread-scrim {
+  display: none;
+}
+
+.haze {
+  height: calc(var(--rise, 0px) + 44px);
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  right: var(--scrollbar-size);
+  top: 0;
+  z-index: var(--z-lift);
+}
+
+/* What quiets the blurred text is a pool of the ground over the column. It fades out
+   on every side, so it has no edge against the light, and it is a gradient rather
+   than a mask, which would draw rings on a dark ground. */
+.haze::after {
+  background: radial-gradient(
+    calc(var(--column) * 0.8) 100% at calc(50% - var(--aside-room) / 2) 0,
+    color-mix(in oklab, var(--background) 82%, transparent) 56%,
+    transparent
+  );
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+
+.haze > i {
+  -webkit-mask-image: linear-gradient(to bottom, #000 var(--sharp), transparent);
+  backdrop-filter: blur(var(--by));
+  inset: 0 0 var(--short) 0;
+  position: absolute;
+}
+
+.haze > i:nth-child(1) { --by: 1.5px; --sharp: 55%; --short: 0; }
+.haze > i:nth-child(2) { --by: 5px; --sharp: 50%; --short: 16px; }
+.haze > i:nth-child(3) { --by: 14px; --sharp: 45%; --short: 30px; }
+
+/* And on down behind the composer. The text also fades out there, or it would show as
+   smudges between the steps of an open checklist and below the box. The second layer
+   keeps the scrollbar. */
+
+.chat[data-has-history="true"] > .thread {
+  -webkit-mask:
+    linear-gradient(
+      to bottom,
+      #000 calc(100% - var(--composer-height) - 20px),
+      transparent calc(100% - var(--composer-height) + 20px)
+    ),
+    linear-gradient(#000, #000) right / var(--scrollbar-size) 100% no-repeat;
+}
+
+.panes[data-backdrop] .composer-fade {
+  -webkit-mask-image: none;
+  backdrop-filter: none;
+  background: none;
+  bottom: 0;
+  display: block;
+  height: auto;
+  /* Under the context too: ending beside it would show. */
+  right: calc(var(--scrollbar-size) - var(--aside-room));
+  top: -40px;
+}
+
+.composer-fade::before,
+.composer-fade::after {
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+
+.composer-fade::before {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px);
+  backdrop-filter: blur(1.5px);
+}
+
+.composer-fade::after {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 12px, #000 40px);
+  backdrop-filter: blur(9px);
+}
+
+/* On the start page nothing is under the composer but the ground or a picture. */
+.composer-shell[data-variant="hero"] {
+  position: relative;
+  z-index: var(--z-composer);
+}
+
+.composer-shell[data-variant="hero"] .pearl {
+  background: none;
+}
+
+.composer-shell[data-variant="hero"] .pearl::before {
+  backdrop-filter: blur(12px);
+  background: var(--composer-ground);
+  border-radius: inherit;
+  box-shadow: inset 0 1px var(--pearl-highlight);
+  content: "";
+  inset: 0;
+  position: absolute;
+  z-index: var(--z-below);
+}
+
+/* It floats over the composer's blur, but not over a menu opened there. */
+.jump-anchor:has(~ .composer-shell [aria-expanded="true"]) .jump-latest {
+  visibility: hidden;
+}
+
+/* The context in the margin is read, not passed under. */
+.panes > .aside {
+  z-index: calc(var(--z-composer) + 1);
+}
+
+.composer-content {
+  --composer-ground: color-mix(in oklab, #ffffff 90%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  .composer-content {
+    --composer-ground: color-mix(in oklab, color-mix(in oklab, var(--foreground) 6%, var(--shade)) 90%, transparent);
+    --tray-surface: color-mix(in oklab, color-mix(in oklab, var(--foreground) 2%, var(--shade)) 90%, transparent);
+  }
+}
+
+:root[data-theme-overrides] .composer-content {
+  --composer-ground: color-mix(in oklab, color-mix(in oklab, var(--foreground) 7%, var(--shade)) 90%, transparent);
+}
+
+/* A wallpaper fills the window. The list is a sheet of frosted glass on it; the
+   conversation keeps Klein's own soft band. */
+
+.panes[data-backdrop="true"] {
+  border-radius: 0;
+  overflow: visible;
+}
+
+.panes[data-backdrop="true"] > .chat-backdrop {
+  position: fixed;
+  z-index: -2;
+}
+
+.app[data-chats="shown"][data-wallpaper]::before {
+  backdrop-filter: blur(48px) saturate(150%);
+  background: color-mix(in oklab, var(--background) var(--list-glass, 66%), transparent);
+  bottom: 0;
+  content: "";
+  left: 0;
+  position: absolute;
+  top: 0;
+  width: var(--sidebar-w);
+  z-index: -1;
+}
+
+/* The side panel is a sheet of the same glass, and so is the context pinned beside a chat:
+   without it their words would stand on the picture itself. */
+.app[data-wallpaper] .side-panel:not([data-sheet="true"], [data-maximized="true"])::before {
+  backdrop-filter: blur(48px) saturate(150%);
+  background: color-mix(in oklab, var(--background) var(--list-glass, 66%), transparent);
+  content: "";
+}
+
+.panes[data-backdrop="true"] > .aside[data-place="margin"]:not(:hover, :focus-within) {
+  backdrop-filter: var(--frost);
+  background: color-mix(in oklab, var(--background) var(--list-glass, 66%), transparent);
+}
+
+/* On glass the quiet grey is one step stronger: what is behind it is not ours to choose. */
+.app[data-wallpaper] :is(#chats-sidebar, .bar-title, .composer-shell, .aside, .side-panel),
+.panes[data-backdrop="true"] :is(.thread-inner, .composer-shell, .side-chat),
+.row[data-active="true"],
+:is(.palette, .dialog) {
+  --muted: var(--secondary);
+}
+
+/* Dark text over a picture needs far more of the ground under it than light text does. */
+@media (prefers-color-scheme: light) {
+  .app {
+    --list-glass: 84%;
+  }
+
+  .panes[data-backdrop="true"] .thread-scrim::after {
+    --half: calc((var(--band-reach) + var(--column-gutter)) * 0.5);
+    --full: calc(var(--band-reach) + var(--column-gutter));
+    background: linear-gradient(
+      to right,
+      transparent,
+      color-mix(in oklab, var(--background) 45%, transparent) var(--half),
+      color-mix(in oklab, var(--background) 88%, transparent) var(--full),
+      color-mix(in oklab, var(--background) 88%, transparent) calc(100% - var(--full)),
+      color-mix(in oklab, var(--background) 45%, transparent) calc(100% - var(--half)),
+      transparent
+    );
+  }
+
+  /* The words carry their own glow, whatever is behind them. */
+  .panes[data-backdrop="true"] [data-scrim]::after {
+    content: none;
+  }
+
+  .panes[data-backdrop="true"] [data-scrim] {
+    text-shadow:
+      0 0 3px var(--background),
+      0 0 8px var(--background),
+      0 0 8px var(--background),
+      0 0 16px var(--background),
+      0 0 16px var(--background),
+      0 0 32px var(--background),
+      0 0 32px var(--background),
+      0 0 56px var(--background);
+  }
+
+  :root[data-theme-overrides] .composer-content {
+    --composer-ground: color-mix(in oklab, var(--popover) 86%, transparent);
+  }
+
+  .panes[data-backdrop="true"] .composer-content {
+    --tray-surface: color-mix(in oklab, var(--popover) 82%, transparent);
+  }
+}
+
+/* The list. It has no mask of its own: inside a masked scroller a blur is drawn over
+   the sharp rows instead of in their place. */
+
+.list-scroll {
+  -webkit-mask-image: none;
+}
+
+.list-scroll .list-head {
+  background: none;
+  z-index: 3;
+}
+
+.list-scroll .list-head::after {
+  content: none;
+}
+
+.list-scroll::before {
+  -webkit-mask-image: linear-gradient(to bottom, #000 40px, transparent);
+  animation: ui-strip-in linear both;
+  animation-range: 0 24px;
+  animation-timeline: scroll(nearest);
+  backdrop-filter: blur(10px);
+  background: radial-gradient(80% 100% at 30% 0, color-mix(in oklab, var(--background) 64%, transparent) 40%, transparent);
+  content: "";
+  display: block;
+  height: 58px;
+  margin-bottom: -58px;
+  margin-inline: calc(-1 * var(--inset));
+  /* Only there once something is under it. */
+  opacity: 0;
+  pointer-events: none;
+  position: sticky;
+  top: 0;
+  /* Over the rows, under the names. */
+  z-index: 2;
+}
+
+/* The same at the foot, until the last row is there. */
+.list-scroll::after {
+  -webkit-mask-image: linear-gradient(to top, #000 8px, transparent);
+  animation: ui-strip-out linear both;
+  animation-range: calc(100% - 24px) 100%;
+  animation-timeline: scroll(nearest);
+  backdrop-filter: blur(6px);
+  background: radial-gradient(80% 100% at 30% 100%, color-mix(in oklab, var(--background) 60%, transparent) 20%, transparent);
+  /* Past the list's own padding, which sticking stops at. */
+  bottom: -16px;
+  content: "";
+  display: block;
+  height: 40px;
+  margin-inline: calc(-1 * var(--inset));
+  margin-top: -40px;
+  opacity: 0;
+  pointer-events: none;
+  position: sticky;
+  z-index: 2;
+}
+
+@keyframes ui-strip-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-strip-out {
+  from {
+    opacity: 1;
+  }
+}
+
+/* What floats */
+
+.menu,
+.mode-menu,
+.suggest,
+.stash-drawer,
+.find-bar,
+.jump-latest,
+.side-chat,
+.annotate-offer,
+.annotate-pill,
+.passage-editor,
+.panel-add-popover,
+.cl-handoff-menu,
+.usage-chart-tip,
+.computer-view-badge,
+.live-ui-widget[data-slot="floating"],
+.aside[data-place="over"],
+.aside:is(:hover, :focus-within) {
+  backdrop-filter: var(--frost);
+  background: var(--glass);
+}
+
+:root {
+  --popover-shadow: 0 0 0 1px var(--glass-edge), var(--elevation-3);
+}
+
+/* Behind a dialog the window goes out of focus */
+
+.overlay {
+  animation: ui-defocus var(--dur-slow) var(--ease);
+  /* Far enough out of focus that no shape behind reads through the dialog's glass. */
+  backdrop-filter: blur(32px) saturate(120%);
+  background: color-mix(in oklab, var(--background) 30%, transparent);
+}
+
+@keyframes ui-defocus {
+  from {
+    backdrop-filter: blur(0) saturate(100%);
+    background-color: transparent;
+  }
+}
+
+:is(.palette, .dialog) {
+  background: color-mix(in oklab, var(--popover) 82%, transparent);
+  box-shadow: 0 0 0 1px var(--glass-edge), var(--elevation-4);
+}
+
+@media (prefers-color-scheme: light) {
+  :is(.palette, .dialog) {
+    background: color-mix(in oklab, var(--popover) 90%, transparent);
+  }
+}
+
+/* A page to read and set things on: more solid than a prompt. */
+.workspace {
+  background: color-mix(in oklab, var(--popover) 94%, transparent);
+  box-shadow: 0 0 0 1px var(--glass-edge), var(--elevation-4);
+}
+
+/* The panel's menus open inside it, so its glass is a layer behind them (see the top). */
+.side-panel {
+  background: none;
+  isolation: isolate;
+}
+
+.side-panel::before {
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: var(--z-below);
+}
+
+/* Sheets and full panels lie over the chat. */
+.side-panel:is([data-sheet="true"], [data-maximized="true"])::before {
+  backdrop-filter: blur(40px) saturate(130%);
+  background: color-mix(in oklab, var(--background) 84%, transparent);
+  content: "";
+}
+
+/* What waits or is paused covers what is under it: out of focus, not see-through. */
+.folder-loading,
+.mc-overlay {
+  backdrop-filter: blur(10px);
+}
+
+/* A page of settings leaves under its title out of focus, as a chat does under the bar. */
+.workspace-scroll::before {
+  -webkit-mask-image: linear-gradient(to bottom, #000 30%, transparent);
+  animation: ui-strip-in linear both;
+  animation-range: 0 24px;
+  animation-timeline: scroll(nearest);
+  backdrop-filter: blur(6px);
+  background: linear-gradient(to bottom, var(--popover), transparent);
+  content: "";
+  display: block;
+  height: 32px;
+  margin-bottom: -32px;
+  opacity: 0;
+  pointer-events: none;
+  position: sticky;
+  top: 0;
+  z-index: var(--z-lift);
+}
+
+.panel-scrim {
+  backdrop-filter: blur(8px);
+  background: color-mix(in oklab, var(--background) 30%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root {
+    --glass: var(--popover);
+    --frost: none;
+  }
+
+  .app,
+  .onb,
+  .app[data-chats="shown"][data-wallpaper]::before {
+    background: var(--background);
+  }
+
+  .composer-content {
+    --composer-ground: var(--card);
+  }
+
+  .composer-tray::before,
+  .overlay,
+  .workspace,
+  .workspace-scroll::before,
+  .app[data-wallpaper] .side-panel:not([data-sheet="true"], [data-maximized="true"])::before,
+  .panes[data-backdrop="true"] > .aside[data-place="margin"]:not(:hover, :focus-within),
+  .side-panel:is([data-sheet="true"], [data-maximized="true"])::before,
+  :is(.palette, .dialog) {
+    backdrop-filter: none;
+    background: var(--popover);
+  }
+}

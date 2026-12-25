@@ -1,0 +1,25 @@
+name: Suggest an improvement
+description: Tell us what you need to do and what gets in the way.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep examples fictional. Leave out chat content, personal information, project names and credentials.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Tell us which part of Klein you use and what interrupts you.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would success look like?
+      description: Describe the experience you want and any keyboard or accessibility needs.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you handle this today?

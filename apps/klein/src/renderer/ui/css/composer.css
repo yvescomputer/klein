@@ -1,0 +1,707 @@
+/* The composer: the one raised thing on the ground. Its edges are the
+   column's edges. */
+
+.app[data-aside="true"] .chat .composer-shell {
+  right: var(--aside-room);
+}
+
+.composer-content {
+  --pearl-radius: 16px;
+  --pearl-surface: var(--composer-ground);
+  --composer-ground: #ffffff;
+  /* The tab behind the box: a shade under the page, as in the dark it is a shade over it. */
+  --tray-surface: color-mix(in oklab, var(--foreground) 3.5%, var(--background));
+  max-width: calc(var(--column) + 2 * var(--column-gutter));
+  padding-bottom: 20px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .composer-content {
+    --composer-ground: color-mix(in oklab, var(--foreground) 6.5%, var(--shade));
+  }
+}
+
+:root[data-theme-overrides] .composer-content {
+  --composer-ground: color-mix(in oklab, var(--foreground) 5%, var(--shade));
+}
+
+.pearl {
+  backdrop-filter: none;
+  background: var(--composer-ground);
+  /* No outline: its shade and a soft shadow set it off the ground. */
+  border: 0;
+  border-radius: var(--pearl-radius);
+  box-shadow: inset 0 1px var(--pearl-highlight), var(--elevation-2);
+}
+
+.pearl[data-dragging="true"] {
+  background: var(--composer-ground);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.pearl[data-dragging="blocked"] {
+  box-shadow: 0 0 0 1px var(--danger);
+}
+
+.pearl:is([data-dragging="true"], [data-dragging="blocked"]) .pearl-editor::after {
+  font-size: var(--text-ui);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* Text leaves under the composer instead of showing round its corners. */
+.panes[data-backdrop="false"] .composer-fade {
+  -webkit-mask-image: none;
+  background: linear-gradient(to bottom, transparent, var(--background) 32px);
+  bottom: 0;
+  display: block;
+  height: auto;
+  top: -32px;
+}
+
+/* Editor */
+
+.pearl-editor {
+  padding: 14px 16px 8px;
+}
+
+.pearl-editor :is(textarea, .composer-completion, .composer-mirror),
+.composer-vim .cm-editor {
+  font-size: var(--text-body);
+}
+
+.pearl-editor :is(textarea, .composer-completion, .composer-mirror),
+.composer-vim .cm-scroller {
+  line-height: 22px;
+}
+
+.composer-completion kbd {
+  border: 0;
+  color: var(--muted);
+  font-size: var(--text-micro);
+  padding: 0;
+}
+
+/* Controls: small buttons without edges. A word where one is needed, else an icon. */
+
+.pearl-controls {
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px 10px;
+}
+
+.pearl-leading {
+  flex: 1 1 auto;
+  gap: 0;
+}
+
+.pearl-trailing {
+  flex: none;
+  gap: 4px;
+}
+
+.pearl-leading .mode-wrap:has(.model-trigger) {
+  min-width: 0;
+}
+
+.pearl-controls .mode-trigger {
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.pearl-controls .mode-trigger:is(:hover:not(:disabled), [aria-expanded="true"]) {
+  background: var(--hover);
+}
+
+.pearl-controls .mode-trigger:active:not(:disabled) {
+  background: var(--selected);
+  transform: none;
+}
+
+.pearl-controls .mode-trigger-icon-only {
+  justify-content: center;
+  padding: 0;
+  width: 28px;
+}
+
+.pearl-controls .attachment-trigger {
+  color: var(--muted);
+  margin-inline-end: 2px;
+}
+
+.pearl-controls .model-trigger {
+  color: var(--foreground);
+  font-weight: 400;
+}
+
+.pearl-controls .mode-trigger > .mode-caret {
+  display: none;
+}
+
+.pearl-controls .permission-trigger[data-mode="full-auto"] {
+  color: var(--p-orange);
+}
+
+.model-trigger-label {
+  max-width: 220px;
+}
+
+.model-trigger-fast {
+  color: var(--p-amber);
+}
+
+.pearl-controls .send-button {
+  height: 30px;
+  margin-left: 4px;
+  width: 30px;
+}
+
+.composer-vim-mode {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  padding-inline: 6px;
+}
+
+.composer-vim .cm-selectionBackground {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+/* The menus of the words on that line (choice-menu.tsx) */
+
+.pearl-controls .level-trigger {
+  gap: 4px;
+}
+
+.model-trigger-label > .choice-quiet {
+  margin-left: 1px;
+}
+
+/* What goes out with the prompt */
+
+.composer-context-stack {
+  gap: 6px;
+  padding: 12px 12px 0;
+}
+
+.composer-thread-chip,
+.composer-reply {
+  background: var(--selected);
+  border-radius: var(--radius-md);
+  font-size: var(--text-meta);
+}
+
+.composer-thread-chip {
+  height: 28px;
+}
+
+.composer-reply-open {
+  padding-block: 5px;
+}
+
+/* The words brighten; the line is one surface with its close button. */
+.composer-reply-open:hover {
+  background: none;
+}
+
+.composer-attachment-tile,
+.composer-attachment-card {
+  border: 0;
+  border-radius: var(--radius-md);
+  height: 56px;
+}
+
+.composer-attachment-tile {
+  box-shadow: inset 0 0 0 1px var(--image-edge);
+  width: 56px;
+}
+
+.composer-attachment-tile[data-warning="true"] {
+  box-shadow: 0 0 0 1px var(--p-amber);
+}
+
+.composer-attachment-card {
+  background: var(--well);
+  padding-left: 12px;
+}
+
+.composer-attachment-card-icon {
+  background: none;
+  height: 20px;
+  width: 20px;
+}
+
+.composer-attachment-card-name {
+  font-weight: 400;
+}
+
+.composer-attachment-error {
+  font-size: var(--text-meta);
+  padding: 10px 12px 0 16px;
+}
+
+/* Above the prompt: one tab on the box's top edge, like the one that says where a
+   new chat runs. Each part is a muted word over its rows. */
+
+.composer-dock-row {
+  display: flex;
+  flex-direction: column;
+  margin: 0 16px;
+  min-height: 0;
+  pointer-events: auto;
+  position: relative;
+}
+
+.composer-dock-row:has(.queue-item, .queue-tray, .bg-dock, .cl-dock, .context-handoff-next) {
+  animation: ui-in var(--dur-base) var(--ease);
+  background: var(--tray-surface);
+  border-radius: var(--pearl-radius) var(--pearl-radius) 0 0;
+  padding: var(--tab-pad);
+}
+
+/* A new chat's own tab carries on below. */
+.composer-dock-row:has(.queue-item, .queue-tray, .bg-dock, .cl-dock, .context-handoff-next) + .composer-tray {
+  border-radius: 0;
+}
+
+.composer-docks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+
+.composer-docks:empty {
+  display: none;
+}
+
+.composer-docks > * {
+  flex: none;
+}
+
+.tab-line {
+  align-items: center;
+  display: flex;
+  gap: 2px;
+  padding-right: 4px;
+}
+
+.tab-head {
+  color: var(--muted);
+  flex: 1;
+  font-size: var(--text-meta);
+  line-height: 20px;
+  min-width: 0;
+  padding: 4px 10px 2px;
+  text-align: left;
+}
+
+:is(.queue-row, .bg-dock-row-btn, .cl-dock-row, .queue-item, .context-handoff-next) {
+  border-radius: var(--radius-md);
+  color: var(--secondary);
+  font-size: var(--text-ui);
+  line-height: 20px;
+  min-height: 30px;
+  padding: 4px 10px;
+}
+
+:is(.queue-row, .bg-dock-row, .cl-dock-row):is(:hover, :focus-within) {
+  background: var(--hover);
+}
+
+/* About five rows of anything show; the rest scroll. */
+.composer-docks :is(.queue-tray-list, .bg-dock-list) {
+  gap: 0;
+  max-height: 152px;
+}
+
+.composer-docks :is(.bg-dock-list:has(.expand), .cl-dock-list) {
+  gap: 0;
+  max-height: min(320px, 40vh);
+}
+
+.composer-docks .expand-clip {
+  margin: 0;
+  padding: 0;
+}
+
+/* Queued messages: the words, what goes with them, what can be done with them. */
+
+.queue-row {
+  gap: 4px;
+  padding-block: 2px;
+  padding-right: 4px;
+}
+
+.queue-text {
+  color: var(--secondary);
+  margin-right: 8px;
+}
+
+.queue-files {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-right: 4px;
+}
+
+.queue-file {
+  align-items: center;
+  background: var(--selected);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  display: flex;
+  height: 22px;
+  justify-content: center;
+  overflow: hidden;
+  width: 22px;
+}
+
+.queue-file img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+.queue-files-more {
+  color: var(--muted);
+}
+
+.queue-item {
+  background: none;
+  border: 0;
+}
+
+/* Agents and commands */
+
+.bg-dock-row {
+  border-radius: var(--radius-md);
+  padding-right: 0;
+}
+
+.bg-dock-row-btn {
+  gap: 10px;
+}
+
+.bg-dock-row-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.bg-dock-row-status {
+  color: var(--muted);
+  width: 14px;
+}
+
+.bg-dock-row-actions {
+  --dock-row-wash: color-mix(in oklab, var(--shade), var(--foreground) 7%);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.bg-dock-detail {
+  padding: 4px 8px 8px 34px;
+}
+
+/* The checklist: one line for the step at hand, its glyph and words on the same two
+   edges as the steps it opens into. */
+
+.cl-dock-line {
+  align-items: center;
+  border-radius: var(--tab-row-radius);
+  display: flex;
+  padding-right: 4px;
+}
+
+.cl-dock-line:is(:hover, :focus-within) {
+  background: var(--hover);
+}
+
+.cl-dock-toggle {
+  align-items: center;
+  border-radius: inherit;
+  color: var(--muted);
+  display: flex;
+  flex: 1;
+  font-size: var(--text-ui);
+  gap: 10px;
+  line-height: 20px;
+  min-height: 30px;
+  min-width: 0;
+  padding: 4px 10px;
+  text-align: left;
+}
+
+.cl-dock-toggle:hover {
+  color: var(--foreground);
+}
+
+.cl-dock-toggle:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.cl-dock-mark {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: 14px;
+}
+
+.cl-dock-mark[data-stuck] {
+  color: var(--p-amber);
+}
+
+.cl-dock-title {
+  animation: ui-in var(--dur-base) var(--ease);
+}
+
+.cl-dock-title[data-step] {
+  color: var(--secondary);
+}
+
+.cl-dock[data-tone="running"] .cl-dock-title[data-step] {
+  color: var(--foreground);
+}
+
+.cl-dock-caret {
+  color: var(--muted);
+  flex: none;
+  margin-left: -4px;
+}
+
+.cl-dock-acts {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.cl-ring > circle {
+  fill: none;
+  stroke: color-mix(in oklab, var(--foreground) 18%, transparent);
+  stroke-width: 1.5;
+}
+
+.cl-ring > circle + circle {
+  stroke: var(--secondary);
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transition: stroke-dasharray var(--dur-slow) var(--ease);
+}
+
+.cl-dock-body {
+  border-top: 0;
+  margin-top: 0;
+  padding: 0;
+}
+
+/* A long list scrolls and fades where it goes on; one that fits has no fade. */
+.cl-dock .cl-dock-list {
+  animation: ui-strip linear;
+  animation-timeline: scroll(self block);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent
+  );
+  padding-right: 0;
+  scrollbar-width: none;
+}
+
+/* Its rows never give up height for it. */
+.cl-dock-list > * {
+  flex: none;
+}
+
+.cl-dock-group {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 20px;
+  padding: 8px 10px 2px 34px;
+  text-transform: none;
+}
+
+.cl-dock-row {
+  gap: 5px;
+}
+
+.cl-dock-row-text {
+  line-height: 20px;
+}
+
+/* The step at hand stands out from what is still to come, and that from what is done. */
+.cl-dock .cl-dock-row[data-status="pending"] .cl-dock-row-text,
+.cl-item[data-status="pending"] .cl-item-text {
+  color: var(--secondary);
+}
+
+.cl-dock-row:is([data-status="completed"], [data-status="skipped"]) .cl-dock-row-text {
+  text-decoration: none;
+}
+
+.cl-step-check {
+  margin: -2px 0 -2px -5px;
+}
+
+.cl-dock-row-run {
+  margin-block: -4px;
+}
+
+.cl-step-check[data-status="in_progress"] {
+  color: var(--foreground);
+}
+
+.cl-step-check[data-status="completed"] {
+  background: none;
+  color: var(--muted);
+}
+
+.cl-file-chip {
+  background: none;
+  border: 0;
+  font-family: inherit;
+  font-size: var(--text-meta);
+  padding: 0 6px 0 0;
+}
+
+.cl-file-chip:not(:disabled):hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The stash: a small tab of its own, joined to the tab under it, or to the box without one.
+   The thread is padded by the composer's height, so its last line rests above. */
+
+.stash {
+  align-self: flex-end;
+  flex: none;
+  margin-right: 16px;
+  pointer-events: auto;
+  position: relative;
+}
+
+/* A new chat's box stays where it is. */
+.composer-shell[data-variant="hero"] .stash {
+  bottom: 100%;
+  position: absolute;
+  right: var(--column-gutter);
+}
+
+/* It steps in from what it stands on, as the tab does from the box. */
+.stash:has(~ .composer-tray, ~ .composer-dock-row :is(.queue-item, .queue-tray, .bg-dock, .cl-dock, .context-handoff-next)) {
+  margin-right: 32px;
+}
+
+.stash-badge {
+  animation: ui-in var(--dur-base) var(--ease);
+  background-color: var(--tray-surface);
+  border-radius: var(--tab-row-radius) var(--tab-row-radius) 0 0;
+  color: var(--muted);
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+}
+
+/* It lights up by its word: a fill would cut it off from what it is joined to. */
+.stash-badge:is(:hover, [aria-expanded="true"]) {
+  background-color: var(--tray-surface);
+  color: var(--foreground);
+}
+
+/* On the tab it is a step stronger than the tab, or the two would be one shape. */
+.stash:has(~ .composer-tray, ~ .composer-dock-row :is(.queue-item, .queue-tray, .bg-dock, .cl-dock, .context-handoff-next)) > .stash-badge {
+  --step: color-mix(in oklab, var(--foreground) 3%, transparent);
+  background-image: linear-gradient(var(--step), var(--step));
+}
+
+.stash-drawer {
+  bottom: calc(100% + 6px);
+  right: 0;
+  width: 400px;
+}
+
+.stash-drawer[data-side="below"] {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+
+/* Where a new chat runs: a tab on the box's top edge. */
+
+/* Its pickers open inside it, so its glass is a layer behind them: frosted itself, it
+   would be all they could blur, and the page would show through them sharp. */
+.composer-tray {
+  backdrop-filter: none;
+  background: none;
+  isolation: isolate;
+  position: relative;
+}
+
+.composer-tray::before {
+  backdrop-filter: blur(22px) saturate(140%);
+  background: var(--tray-surface);
+  border-radius: inherit;
+  content: "";
+  /* Under its border too. */
+  inset: -1px -1px 0;
+  position: absolute;
+  z-index: var(--z-below);
+}
+
+/* The border is 1px of the gap. */
+.composer-tray-item {
+  border-radius: calc(var(--tab-row-radius) - 1px);
+}
+
+/* The / and @ menu */
+
+.suggest {
+  left: var(--column-gutter);
+  right: var(--column-gutter);
+}
+
+.composer-shell[data-variant="dock"] .suggest {
+  left: 0;
+  right: 0;
+}
+
+.suggest-item[data-selected="true"] {
+  background: var(--selected);
+}
+
+.suggest-item:is([data-kind="builtin"], [data-kind="custom"]) .suggest-label {
+  font-family: inherit;
+  font-size: var(--text-ui);
+}
+
+.pet-perch {
+  --pet-inset: calc(var(--column-gutter) + 16px);
+}
+
+/* The stash has the corner: the pet stands left of it, still on the tab. */
+.stash + .pet-perch:not([data-side="left"]) {
+  --pet-inset: calc(var(--column-gutter) + 96px);
+}
+
+.stash:has(~ .composer-tray, ~ .composer-dock-row :is(.queue-item, .queue-tray, .bg-dock, .cl-dock, .context-handoff-next)) + .pet-perch:not([data-side="left"]) {
+  --pet-inset: calc(var(--column-gutter) + 112px);
+}
+
+.composer-shell[data-variant="dock"] .stash + .pet-perch {
+  bottom: calc(100% - 28px - var(--pet-height) * 0.05);
+}
+
+/* Over a wallpaper the ground is a picture: the tab is the same glass as a new chat's. */
+.panes[data-backdrop="true"] .stash-badge,
+.panes[data-backdrop="true"] .composer-dock-row:has(.queue-item, .queue-tray, .bg-dock, .cl-dock, .context-handoff-next) {
+  background-color: color-mix(in oklab, var(--popover) 88%, transparent);
+}

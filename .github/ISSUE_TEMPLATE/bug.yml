@@ -1,0 +1,55 @@
+name: Report a bug
+description: Tell us what went wrong and how to reproduce it.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a sample project and invented data. Leave out prompts, replies, logs, screenshots of private work, folder paths, pairing codes, exports, account identifiers and secrets.
+        For suspected security or privacy incidents, contact [Yves Computer privately](mailto:hello@yves.computer?subject=Klein%20security) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Klein version and platform
+      description: On desktop, find your version in Settings → About.
+      placeholder: e.g. 0.1.0 on macOS, Linux or Windows
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen?
+      options:
+        - Setup or updates
+        - Chats or agents
+        - Accessibility or keyboard navigation
+        - Projects or files
+        - Remote work or mobile
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Name the controls you used and any relevant agent or assistive technology. Describe the task in general terms.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include how often it happens and whether this worked in an earlier version.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Optional desktop diagnostics
+      description: Use F1 → Copy diagnostics. Review the preview before sharing. Please leave out logs.
+      render: text

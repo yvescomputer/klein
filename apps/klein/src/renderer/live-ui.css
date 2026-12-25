@@ -1,0 +1,1058 @@
+/*
+ * Klein Live UI: the buttons, banners, widgets and dialogs agents add to
+ * Klein's chrome, and Settings › Appearance › Live UI. Drawn only from
+ * Klein's own tokens, so every colour theme, light or dark, carries over;
+ * an agent's live CSS (<style id="klein-custom-css">) comes after this.
+ */
+
+/* ---------- shared ---------- */
+
+.live-ui-icon {
+  flex: none;
+}
+
+.live-ui-emoji {
+  align-items: center;
+  display: inline-flex;
+  flex: none;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", var(--sans);
+  justify-content: center;
+  line-height: 1;
+  overflow: hidden;
+}
+
+.live-ui-badge {
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  border-radius: 999px;
+  color: var(--foreground);
+  flex: none;
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 16px;
+  min-width: 16px;
+  padding: 0 6px;
+  text-align: center;
+}
+
+.live-ui-frame {
+  background: transparent;
+  border: 0;
+  display: block;
+  min-height: 28px;
+  transition: height var(--dur-base) var(--ease-out);
+  width: 100%;
+}
+
+@keyframes live-ui-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes live-ui-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- the chat column: banners around the panes ---------- */
+
+/* Without banners this is the panes alone, placed where .panes was. */
+.live-ui-stage {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2;
+  min-height: 0;
+  min-width: 0;
+}
+
+.app .live-ui-stage {
+  grid-row: 2;
+}
+
+.live-ui-stage > .panes {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* ---------- buttons ---------- */
+
+.live-ui-btn[data-icon-only="true"] {
+  padding: 0;
+  width: 28px;
+}
+
+.live-ui-btn.ghost[data-active="true"] {
+  background: var(--faint);
+  color: var(--foreground);
+}
+
+.live-ui-btn[data-variant="accent"],
+.live-ui-composer-btn[data-variant="accent"] {
+  color: var(--computer-accent-text);
+}
+
+.live-ui-btn[data-variant="accent"]:hover,
+.live-ui-btn[data-variant="accent"][data-active="true"] {
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+}
+
+.live-ui-btn[data-variant="danger"],
+.live-ui-composer-btn[data-variant="danger"] {
+  color: var(--danger);
+}
+
+.live-ui-btn[data-variant="danger"]:hover {
+  background: color-mix(in oklab, var(--danger) 12%, transparent);
+}
+
+.live-ui-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-ui-btn .live-ui-badge {
+  margin-right: -2px;
+}
+
+/* Sidebar rows keep .side-nav-row's look; pressed reads like the open chat. */
+.live-ui-nav-row[data-active="true"] {
+  background: var(--sidebar-selected, var(--faint));
+  color: var(--foreground);
+}
+
+.live-ui-nav-row .live-ui-icon,
+.live-ui-nav-row .live-ui-emoji {
+  color: color-mix(in oklab, var(--foreground) 62%, var(--background));
+  margin: 0 2px;
+}
+
+/* .side-nav-row stretches every span; only the label should. */
+.live-ui-nav-row .live-ui-badge,
+.live-ui-nav-row .live-ui-emoji {
+  flex: none;
+}
+
+.live-ui-nav-row .live-ui-btn-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-ui-composer-btn[data-active="true"] {
+  background: var(--faint);
+  color: var(--foreground);
+}
+
+/* ---------- the paused chip ---------- */
+
+.live-ui-paused-chip {
+  -webkit-app-region: no-drag;
+  align-items: center;
+  border: 1px solid color-mix(in oklab, var(--p-amber) 45%, var(--border));
+  border-radius: 999px;
+  corner-shape: round;
+  color: var(--foreground);
+  display: inline-flex;
+  flex: none;
+  font-size: var(--text-meta);
+  gap: 6px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.live-ui-paused-chip svg {
+  color: var(--p-amber);
+}
+
+.live-ui-paused-resume {
+  color: var(--muted);
+}
+
+.live-ui-paused-chip:hover {
+  background: var(--faint);
+}
+
+.live-ui-paused-chip:hover .live-ui-paused-resume {
+  color: var(--foreground);
+}
+
+/* ---------- inline actions (banners, widgets) ---------- */
+
+.live-ui-actions {
+  align-items: center;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* ---------- banners ---------- */
+
+/* However many banners there are, the panes and their composer keep the room. */
+.live-ui-banners {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: min(26vh, 220px);
+  overflow-y: auto;
+}
+
+.live-ui-banner {
+  --tone: var(--muted);
+  align-items: center;
+  animation: live-ui-drop var(--dur-base) var(--ease-out);
+  background: color-mix(in oklab, var(--tone) 7%, var(--background));
+  border-bottom: 1px solid color-mix(in oklab, var(--tone) 18%, var(--border));
+  color: var(--foreground);
+  display: flex;
+  font-size: var(--text-ui);
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 10px 6px 14px;
+}
+
+.live-ui-banners[data-slot="bottom"] .live-ui-banner {
+  animation-name: live-ui-in;
+  border-bottom: 0;
+  border-top: 1px solid color-mix(in oklab, var(--tone) 18%, var(--border));
+}
+
+.live-ui-banner[data-tone="neutral"] {
+  background: var(--card);
+  border-color: var(--border);
+}
+
+.live-ui-banner[data-tone="accent"] {
+  --tone: var(--accent);
+}
+
+.live-ui-banner[data-tone="success"] {
+  --tone: var(--p-green);
+}
+
+.live-ui-banner[data-tone="warning"] {
+  --tone: var(--p-amber);
+}
+
+.live-ui-banner[data-tone="danger"] {
+  --tone: var(--danger);
+}
+
+.live-ui-banner[data-html="true"] {
+  padding: 0 4px 0 0;
+}
+
+.live-ui-banner-icon {
+  color: var(--tone);
+  display: inline-flex;
+  flex: none;
+}
+
+.live-ui-banner[data-tone="neutral"] .live-ui-banner-icon {
+  color: var(--muted);
+}
+
+.live-ui-banner-text {
+  align-items: baseline;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.live-ui-banner-title {
+  font-weight: 500;
+}
+
+.live-ui-banner-sub {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.live-ui-banner-frame {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- widgets ---------- */
+
+.live-ui-widgets {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* In the sidebar, a card on the sidebar's own surface, between its rows. */
+.live-ui-widgets[data-slot="sidebar-top"] {
+  padding: 0 8px 10px;
+}
+
+.live-ui-widget {
+  animation: live-ui-in var(--dur-base) var(--ease-out);
+  background: color-mix(in oklab, var(--foreground) 3%, transparent);
+  border: 1px solid color-mix(in oklab, var(--foreground) 7%, transparent);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.live-ui-widget[data-slot="floating"] {
+  background: var(--popover);
+  border: 0;
+  box-shadow: var(--popover-shadow);
+  max-height: calc(100% - 8px);
+  max-width: 100%;
+  pointer-events: auto;
+}
+
+.live-ui-widget[data-slot="side-panel"] {
+  background: var(--card);
+  border-color: var(--border);
+}
+
+.live-ui-widget-head {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 2px;
+  min-height: 32px;
+  padding: 4px 4px 4px 4px;
+}
+
+.live-ui-widget-toggle {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: color-mix(in oklab, var(--foreground) 86%, var(--background));
+  display: flex;
+  flex: 1;
+  font-size: var(--text-meta);
+  font-weight: 500;
+  gap: 8px;
+  height: 26px;
+  min-width: 0;
+  padding: 0 6px;
+  text-align: left;
+}
+
+.live-ui-widget-toggle .live-ui-icon,
+.live-ui-widget-toggle .live-ui-emoji {
+  color: var(--muted);
+}
+
+button.live-ui-widget-toggle:hover {
+  background: var(--faint);
+  color: var(--foreground);
+}
+
+.live-ui-widget-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-ui-widget-caret {
+  color: var(--muted);
+  flex: none;
+  transition: transform var(--dur-base) var(--ease-swift);
+}
+
+.live-ui-widget[data-collapsed="true"] .live-ui-widget-caret {
+  transform: rotate(-90deg);
+}
+
+.live-ui-widget-close {
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.live-ui-widget:hover .live-ui-widget-close,
+.live-ui-widget-close:focus-visible {
+  opacity: 1;
+}
+
+.live-ui-widget-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 10px 10px;
+}
+
+.live-ui-widget-body[hidden] {
+  display: none;
+}
+
+.live-ui-widget-structured {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.live-ui-widget-text {
+  color: color-mix(in oklab, var(--foreground) 86%, var(--background));
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.live-ui-stats {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+}
+
+.live-ui-stat {
+  --tone: var(--foreground);
+  background: var(--faint);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 8px 10px;
+}
+
+.live-ui-stat[data-tone="accent"] {
+  --tone: var(--computer-accent-text);
+}
+
+.live-ui-stat[data-tone="good"] {
+  --tone: var(--p-green);
+}
+
+.live-ui-stat[data-tone="warn"] {
+  --tone: var(--p-amber);
+}
+
+.live-ui-stat[data-tone="bad"] {
+  --tone: var(--danger);
+}
+
+.live-ui-stat-value {
+  color: var(--tone);
+  font-size: var(--text-title);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-ui-stat-label {
+  color: var(--muted);
+  font-size: var(--text-micro);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-ui-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  list-style: none;
+  margin: 0 -4px;
+  padding: 0;
+}
+
+.live-ui-item {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  display: flex;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 6px;
+  text-align: left;
+  width: 100%;
+}
+
+button.live-ui-item:hover {
+  background: var(--faint);
+}
+
+.live-ui-item-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.live-ui-item-label,
+.live-ui-item-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-ui-item-label {
+  font-size: var(--text-meta);
+}
+
+.live-ui-item-detail {
+  color: var(--muted);
+  font-size: var(--text-micro);
+}
+
+/* ---------- floating: over the panes, under every dialog ---------- */
+
+.live-ui-floating {
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: var(--z-float);
+}
+
+.live-ui-corner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: calc(100% - 24px);
+  max-width: calc(100% - 24px);
+  position: absolute;
+}
+
+.live-ui-corner[data-corner="bottom-right"] {
+  align-items: flex-end;
+  bottom: 12px;
+  flex-direction: column-reverse;
+  right: calc(var(--scrollbar-size) + 10px);
+}
+
+.live-ui-corner[data-corner="bottom-left"] {
+  align-items: flex-start;
+  bottom: 12px;
+  flex-direction: column-reverse;
+  left: 12px;
+}
+
+.live-ui-corner[data-corner="top-right"] {
+  align-items: flex-end;
+  right: calc(var(--scrollbar-size) + 10px);
+  top: 12px;
+}
+
+.live-ui-floating-buttons {
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  left: 12px;
+  pointer-events: auto;
+  position: absolute;
+}
+
+/* A bottom-left widget and the floating buttons share the corner: the buttons step up. */
+.live-ui-corner[data-corner="bottom-left"] ~ .live-ui-floating-buttons {
+  bottom: auto;
+  top: 12px;
+}
+
+.live-ui-floating-btn {
+  animation: live-ui-in var(--dur-base) var(--ease-out);
+}
+
+.live-ui-floating-btn[data-icon-only="true"] {
+  width: var(--control-height);
+}
+
+/* ---------- side panel: the Custom tab ---------- */
+
+.live-ui-side-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px var(--panel-x, 14px) 14px;
+}
+
+.live-ui-side-panel .live-ui-widgets {
+  gap: 10px;
+}
+
+/* ---------- dialogs ---------- */
+
+.dialog.live-ui-modal {
+  gap: 14px;
+  max-width: 520px;
+}
+
+.dialog.live-ui-modal[data-size="compact"] {
+  max-width: 400px;
+}
+
+.dialog.live-ui-modal[data-size="wide"] {
+  max-width: 760px;
+}
+
+.live-ui-modal-head {
+  align-items: flex-start;
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+
+.live-ui-modal-icon {
+  align-items: center;
+  background: var(--faint);
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  display: inline-flex;
+  flex: none;
+  height: 32px;
+  justify-content: center;
+  width: 32px;
+}
+
+.live-ui-modal-titles {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.live-ui-modal-title {
+  color: var(--foreground);
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.live-ui-modal-subtitle {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 1.4;
+  margin: 0;
+}
+
+.live-ui-modal-close {
+  margin: -2px -4px 0 0;
+}
+
+.live-ui-modal-frame {
+  margin: 0 -4px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.live-ui-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+.live-ui-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: -2px -14px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 14px;
+}
+
+.live-ui-modal-text {
+  color: color-mix(in oklab, var(--foreground) 88%, var(--background));
+  font-size: var(--text-ui);
+  line-height: 1.55;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.live-ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.live-ui-field[data-inline="true"] {
+  align-items: center;
+  display: grid;
+  gap: 2px 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.live-ui-field[data-inline="true"] .live-ui-field-hint {
+  grid-column: 1 / -1;
+}
+
+.live-ui-field-label {
+  color: var(--foreground);
+  font-size: var(--text-meta);
+  font-weight: 500;
+}
+
+.live-ui-field-hint {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.live-ui-textarea {
+  font-family: inherit;
+  line-height: 1.5;
+  min-height: calc(3lh + 14px);
+  resize: vertical;
+}
+
+.live-ui-code {
+  font-family: var(--mono);
+  font-size: var(--text-meta);
+}
+
+.live-ui-select {
+  width: 100%;
+}
+
+.live-ui-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.live-ui-range {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  height: var(--item-height);
+}
+
+.live-ui-range input {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+}
+
+.live-ui-range-value {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  min-width: 4ch;
+  text-align: right;
+}
+
+.live-ui-modal-actions {
+  flex: none;
+}
+
+/* ---------- Settings › Appearance › Live UI ---------- */
+
+.live-ui-settings-tools {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.live-ui-settings-tools .primary { margin-left: auto; }
+
+.live-ui-settings-note {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  margin: 0 0 8px;
+}
+
+.live-ui-settings-control {
+  align-items: center;
+  gap: 8px;
+}
+
+.live-ui-settings .settings-subhead {
+  margin: 16px 0 6px;
+}
+
+.live-ui-settings-error {
+  margin: 0 0 6px;
+}
+
+.live-ui-starters {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
+.live-ui-starter {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  display: grid;
+  gap: 4px 10px;
+  grid-template-areas:
+    "icon name"
+    "blurb blurb"
+    "actions actions";
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  padding: 12px;
+}
+
+.live-ui-starter-icon {
+  align-items: center;
+  background: var(--faint);
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  display: inline-flex;
+  grid-area: icon;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+
+.live-ui-starter[data-installed="true"] .live-ui-starter-icon {
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  color: var(--computer-accent-text);
+}
+
+.live-ui-starter-name {
+  align-self: center;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  grid-area: name;
+}
+
+.live-ui-starter-blurb {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--muted);
+  display: -webkit-box;
+  font-size: var(--text-meta);
+  grid-area: blurb;
+  line-height: 1.45;
+  margin-top: 4px;
+  overflow: hidden;
+}
+
+.live-ui-starter-actions {
+  align-items: center;
+  display: flex;
+  gap: 2px;
+  grid-area: actions;
+  margin-top: 8px;
+  min-height: 28px;
+}
+
+.live-ui-starter-done {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  flex: 1;
+  font-size: var(--text-meta);
+  gap: 4px;
+}
+
+.live-ui-starter-done svg {
+  color: var(--p-green);
+}
+
+.settings-group > .settings-row.live-ui-surface {
+  gap: 12px;
+  justify-content: flex-start;
+  min-height: 48px;
+}
+
+.live-ui-surface-icon {
+  align-items: center;
+  background: var(--faint);
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  display: inline-flex;
+  flex: none;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+
+.live-ui-surface-label {
+  flex: 1;
+}
+
+.live-ui-surface-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-ui-surface-label small {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.live-ui-chip {
+  background: var(--faint);
+  border-radius: var(--radius-xs);
+  color: color-mix(in oklab, var(--foreground) 72%, var(--background));
+  flex: none;
+  font-size: var(--text-micro);
+  line-height: 16px;
+  padding: 0 6px;
+}
+
+.live-ui-surface-desc,
+.live-ui-surface-id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-ui-surface-id {
+  font-family: var(--mono);
+  font-size: var(--text-micro);
+}
+
+.live-ui-surface-actions {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.live-ui-surface-actions .toggle {
+  margin-left: 8px;
+}
+
+.live-ui-surface[data-enabled="false"] :is(.live-ui-surface-icon, .live-ui-surface-label) {
+  opacity: 0.55;
+}
+
+/* Paused: every row reads as off, whatever its own switch says. */
+.live-ui-surfaces[data-suspended="true"] :is(.live-ui-surface-icon, .live-ui-surface-label) {
+  opacity: 0.55;
+}
+
+.live-ui-empty {
+  padding: 24px;
+}
+
+/* ---------- the element editor ---------- */
+
+.dialog.live-ui-editor {
+  gap: 14px;
+  max-width: 580px;
+}
+
+.live-ui-editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.live-ui-editor-scroll {
+  gap: 14px;
+}
+
+.live-ui-kinds {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.live-ui-kinds .segmented-option {
+  flex: 1;
+  padding-inline: 8px;
+}
+
+.live-ui-editor-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.live-ui-editor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.live-ui-editor-field[data-wide="true"] {
+  grid-column: 1 / -1;
+}
+
+.live-ui-editor-field .field[readonly] {
+  color: var(--muted);
+}
+
+.live-ui-editor-switch {
+  align-items: center;
+  align-self: end;
+  display: flex;
+  font-size: var(--text-meta);
+  font-weight: 500;
+  gap: 12px;
+  height: var(--item-height);
+  justify-content: space-between;
+}
+
+.live-ui-editor-action {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.live-ui-editor-empty {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.live-ui-editor-content-head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.live-ui-editor-more summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: var(--text-meta);
+  margin: 2px 0 6px;
+}
+
+.live-ui-editor-more summary:hover {
+  color: var(--foreground);
+}
+
+.live-ui-editor-more .field {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-ui-banner,
+  .live-ui-widget,
+  .live-ui-floating-btn {
+    animation: none;
+  }
+
+  .live-ui-frame,
+  .live-ui-widget-caret,
+  .live-ui-btn {
+    transition: none;
+  }
+}

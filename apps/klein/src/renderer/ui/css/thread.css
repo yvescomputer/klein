@@ -1,0 +1,824 @@
+/* The conversation: one column, one left edge. What the user said sits right,
+   everything else starts at the column's edge, and finished work is a line. */
+
+.thread-inner {
+  gap: 20px;
+  padding-top: 20px;
+}
+
+.app[data-aside="true"] .thread {
+  padding-right: var(--aside-room);
+}
+
+.app[data-aside="true"] .jump-anchor {
+  margin-right: var(--aside-room);
+}
+
+.turn-block {
+  gap: 16px;
+}
+
+.workgroup,
+.message-row,
+.permission,
+.plan,
+.notice,
+.subagent,
+.turnwork {
+  animation-duration: var(--dur-base);
+}
+
+/* Messages */
+
+.message-row {
+  margin-bottom: 20px;
+}
+
+/* A sentence between two steps has no actions under it, so no room for them. */
+.message-row[data-actions="false"] {
+  margin-bottom: 0;
+}
+
+.message-row[data-role="user"] {
+  max-width: min(84%, 620px);
+}
+
+.msg-user {
+  border-radius: var(--card-radius);
+  font-size: var(--text-body);
+  line-height: 22px;
+  padding: 9px 14px;
+}
+
+.msg-assistant {
+  font-size: var(--text-body);
+  line-height: 23px;
+}
+
+/* From another chat: the same words without the bubble, under a line of
+   where they came from. */
+.msg-from {
+  background: var(--well);
+  border: 0;
+  border-radius: var(--card-radius);
+  font-size: var(--text-body);
+  line-height: 22px;
+  padding: 10px 14px;
+}
+
+.message-origin,
+.message-steered,
+.message-quote {
+  font-size: var(--text-meta);
+}
+
+.message-origin-thread {
+  color: var(--secondary);
+  font-weight: 400;
+}
+
+.message-report {
+  border-radius: var(--radius-sm);
+  font-size: var(--text-ui);
+}
+
+button.message-report:hover {
+  background: var(--hover);
+}
+
+.message-actions {
+  bottom: -34px;
+  gap: 0;
+  padding-block: 4px;
+}
+
+.message-row::after {
+  height: 32px;
+}
+
+/* The last one ends on the column's edge, where an outer ring is cut off. */
+.message-actions :is(.icon-button, .btn):focus-visible {
+  outline-offset: -2px;
+}
+
+.message-actions .icon-button,
+.message-actions .btn {
+  color: var(--muted);
+}
+
+.message-image,
+.image-board-tile,
+.work-entry-image,
+.work-entry-image img {
+  background: var(--card);
+  border-color: var(--border);
+  border-radius: var(--card-radius);
+}
+
+.message-file {
+  background: var(--well);
+  border: 0;
+  border-radius: var(--card-radius);
+}
+
+/* Edited in place, with the edge the composer has while you type in it. */
+.message-editor {
+  background: var(--message-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 12px 14px;
+}
+
+.message-editor:has(textarea:focus-visible) {
+  border-color: color-mix(in oklab, var(--foreground) 20%, var(--shade));
+  outline: none;
+}
+
+.message-editor textarea {
+  line-height: 22px;
+}
+
+:is(.composer-vim, .msg-user) .mention {
+  border-radius: var(--radius-xs);
+}
+
+.folded[data-folded="true"] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 3lh), transparent);
+}
+
+/* Written while you watch: a soft bar at the end of the text, like a cursor
+   at rest, not a dot. */
+.msg-assistant.streaming > .markdown > :not(ul, ol, pre, table, .table-wrap, .code-block, .math-block):last-child::after,
+.msg-assistant.streaming > .markdown > :is(ul, ol):last-child > li:last-child::after {
+  animation: ui-breathe 1.2s ease-in-out infinite;
+  background: var(--muted);
+  border-radius: 1px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.12em;
+  width: 2px;
+}
+
+/* Prose */
+
+.markdown {
+  --link: var(--computer-accent-text);
+}
+
+.markdown > * + * {
+  margin-top: 12px;
+}
+
+.markdown > * + :is(h1, h2, h3, h4) {
+  margin-top: 24px;
+}
+
+.markdown > :is(h1, h2, h3, h4) + * {
+  margin-top: 8px;
+}
+
+.markdown > * + :is(.code-block, .table-wrap, pre),
+.markdown > :is(.code-block, .table-wrap, pre) + * {
+  margin-top: 16px;
+}
+
+.markdown :is(h1, h2, h3, h4) {
+  font-weight: 600;
+  letter-spacing: -0.008em;
+}
+
+.markdown h1 {
+  font-size: 18px;
+  line-height: 26px;
+}
+
+.markdown h2 {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.markdown :is(h3, h4) {
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.markdown :is(strong, b) {
+  font-weight: 600;
+}
+
+.markdown li::marker {
+  color: var(--muted);
+}
+
+.markdown li + li {
+  margin-top: 4px;
+}
+
+.markdown code {
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  border-radius: var(--radius-xs);
+  font-size: 0.88em;
+  padding: 0.1em 0.32em;
+}
+
+.markdown a {
+  text-decoration-color: color-mix(in oklab, var(--link) 32%, transparent);
+}
+
+.markdown blockquote {
+  border: 0;
+  border-radius: 0;
+  color: var(--muted);
+  padding: 0 0 0 20px;
+}
+
+.markdown hr {
+  border-top-color: var(--hairline);
+  margin-block: 24px;
+}
+
+.markdown kbd {
+  background: none;
+  border-color: var(--border);
+  font-family: inherit;
+}
+
+.markdown summary {
+  color: var(--secondary);
+}
+
+.markdown details[open] > :not(summary) {
+  border-left: 0;
+  margin-left: 0;
+  padding-left: 16px;
+}
+
+.markdown :is(li, li > p) > input[type="checkbox"]:first-child:checked {
+  background-color: var(--muted);
+  border-color: var(--muted);
+}
+
+/* Tables are rows on the ground: no box, a hairline under each. */
+.markdown table {
+  font-size: var(--text-ui);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+
+.markdown :is(th, td) {
+  border-bottom: 1px solid var(--hairline);
+  padding: 8px 24px 8px 0;
+}
+
+.markdown :is(th, td):last-child {
+  padding-right: 0;
+}
+
+.markdown th {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  padding-top: 0;
+}
+
+.markdown tbody tr:last-child > td {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.markdown tbody tr:hover > td {
+  background: none;
+}
+
+/* Code */
+
+.markdown .code-block,
+.markdown pre {
+  background: var(--card);
+  border: 0;
+  border-radius: var(--card-radius);
+}
+
+.markdown .code-block {
+  position: relative;
+}
+
+.markdown .code-block pre,
+.markdown pre {
+  font-size: var(--text-code);
+  line-height: 20px;
+  padding: 14px 16px;
+}
+
+.markdown .code-block pre {
+  background: none;
+  padding-top: 6px;
+}
+
+.markdown pre code {
+  background: none;
+  border-radius: 0;
+  padding: 0;
+  font-size: var(--text-code);
+  line-height: 20px;
+}
+
+.code-head {
+  height: 32px;
+  padding: 4px 6px 0 16px;
+}
+
+.code-lang {
+  font-family: var(--sans);
+  font-size: var(--text-meta);
+  letter-spacing: 0;
+}
+
+.code-head button {
+  opacity: 0;
+}
+
+.code-block:is(:hover, :focus-within) .code-head button,
+.code-head button:is([aria-pressed="true"], [data-copied="true"]) {
+  opacity: 1;
+}
+
+/* Fewer colours than most themes: names and structure stay grey, so strings,
+   numbers and keywords are what the eye picks out. */
+.hljs-comment,
+.hljs-quote {
+  color: var(--muted);
+  font-style: normal;
+}
+
+:is(.hljs-attr, .hljs-property, .hljs-variable, .hljs-template-variable, .hljs-params) {
+  color: var(--foreground);
+}
+
+:is(.hljs-type, .hljs-built_in, .hljs-selector-class, .hljs-selector-id, .hljs-template-tag) {
+  color: var(--p-teal);
+}
+
+/* The work of a turn. Finished, it is one sentence with a line running from
+   it to the column's edge. */
+
+.turnwork,
+.workgroup,
+.work-entry,
+.plan,
+.thinking-head,
+.thinking-body {
+  font-size: var(--text-ui);
+}
+
+.turnwork::after {
+  content: none;
+}
+
+.turnwork-head {
+  border-radius: var(--radius-sm);
+  gap: 6px;
+  margin: 0 -8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  width: calc(100% + 16px);
+}
+
+.turnwork-head:has(> .orb, > svg:first-child) {
+  gap: 10px;
+}
+
+.turnwork-head:hover:not(:disabled) {
+  background: none;
+  color: var(--foreground);
+}
+
+.turnwork-head > .turnwork-label {
+  height: auto;
+  width: auto;
+}
+
+.turnwork[data-outcome="failed"] .turnwork-label {
+  color: var(--p-rose);
+}
+
+.turnwork[data-running="true"] .turnwork-label {
+  font-weight: 400;
+}
+
+.turnwork-meta {
+  font-size: var(--text-ui);
+  opacity: 1;
+}
+
+.turnwork-caret {
+  opacity: 0.7;
+}
+
+.turnwork-head::after {
+  background: var(--hairline);
+  content: "";
+  flex: 1;
+  height: 1px;
+  margin-left: 8px;
+  min-width: 16px;
+}
+
+.turnwork[data-running="true"] .turnwork-head::after {
+  content: none;
+}
+
+.turnwork-body {
+  gap: 12px;
+  margin: 4px 0 0;
+  transition-duration: var(--dur-base);
+}
+
+.turnwork-body > :is(.workgroup, .subagent, .thinking, .answered, .notice) + :is(.workgroup, .subagent, .thinking, .answered, .notice) {
+  margin-top: -12px;
+}
+
+/* One row shape for every step: tools, groups, thinking, agents. */
+
+.workgroup-head,
+.work-entry-row,
+.thinking-head,
+.workgroup[data-lone="true"] .clamp-list > .work-entry > .work-entry-row {
+  border-radius: var(--radius-sm);
+  gap: 10px;
+  margin: 0 -8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  width: calc(100% + 16px);
+}
+
+/* These rows fold inside clips cut to their own height: a ring outside the row
+   would lose its top and bottom. */
+:is(.turnwork-head, .workgroup-head, .work-entry-row, .thinking-head):focus-visible {
+  outline-offset: -2px;
+}
+
+.subagent-header > .subagent-head {
+  flex: 1;
+  margin: 0;
+  width: auto;
+}
+
+.workgroup-head:hover,
+.work-entry-row:not(:disabled):hover,
+.thinking-head:hover {
+  background: var(--hover);
+}
+
+.answered-line {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.answered-line > :first-child {
+  flex: none;
+}
+
+.answered-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.answered-what.mono {
+  font-family: var(--mono);
+  font-size: var(--text-meta);
+}
+
+.answered .permission {
+  background: none;
+  border: 0;
+  padding: 4px 0 8px 24px;
+}
+
+/* A step with nothing more to show is still a step, not a control that is off. */
+:is(.workgroup-head, .work-entry-row, .thinking-head, .turnwork-head, .bg-dock-row-btn):disabled {
+  opacity: 1;
+}
+
+.workgroup-icon,
+.work-entry-icon,
+.thinking-icon,
+.subagent-icon {
+  color: var(--muted);
+}
+
+.clamp-viewport {
+  margin: 0 -8px;
+  padding: 0 8px;
+}
+
+.clamp-list {
+  gap: 0;
+}
+
+/* The caret, a failure's mark and a count stand right after the words. */
+.work-entry-detail,
+.workgroup-summary,
+.notice-text {
+  flex: 0 1 auto;
+}
+
+.workgroup-head > .workgroup-error {
+  color: var(--p-rose);
+  margin-left: -2px;
+}
+
+.workgroup-body {
+  margin: 2px 0 4px;
+  transition-duration: var(--dur-base);
+}
+
+.work-entry-detail,
+.workgroup-rest.mono {
+  font-family: var(--mono);
+  font-size: var(--text-meta);
+}
+
+.work-entry-detail.plain {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.workgroup-caret,
+.work-entry-caret {
+  color: var(--muted);
+}
+
+.thinking-head {
+  align-self: stretch;
+  display: flex;
+  margin: 0;
+  padding-inline: 8px;
+  width: 100%;
+}
+
+.thinking-clip {
+  gap: 4px;
+  margin: 0 -8px;
+  padding: 0;
+}
+
+.thinking-detail {
+  font-size: var(--text-ui);
+}
+
+.thinking-body {
+  line-height: 21px;
+  padding: 0 8px 4px 32px;
+}
+
+.shimmer-text {
+  --live: color-mix(in oklab, var(--muted) 72%, var(--foreground));
+}
+
+/* What a step printed */
+
+.tool-detail,
+.tool-diff {
+  background: var(--card);
+  border: 0;
+  border-radius: var(--radius-md);
+}
+
+.tool-detail {
+  font-size: var(--text-code);
+  line-height: 20px;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+}
+
+.tool-command + .tool-output {
+  border-top: 0;
+  margin-top: 4px;
+  padding-top: 0;
+}
+
+.tool-detail[data-status="error"] .tool-output {
+  color: var(--p-rose);
+}
+
+.tool-diff {
+  margin: 4px 0 8px;
+}
+
+.tool-diff-part + .tool-diff-part,
+.tool-diff-file + .diff {
+  border-top-color: var(--hairline);
+}
+
+.plan {
+  gap: 8px;
+}
+
+.plan-step {
+  gap: 10px;
+  line-height: 20px;
+}
+
+.plan-step svg {
+  margin-top: 3px;
+}
+
+.plan-step[data-status="completed"] {
+  text-decoration: none;
+}
+
+/* Agents read as steps */
+
+.subagent-line {
+  flex: 0 1 auto;
+  gap: 8px;
+}
+
+.subagent-name {
+  color: inherit;
+}
+
+.subagent-meta {
+  font-size: inherit;
+  max-width: 320px;
+  opacity: 1;
+}
+
+.subagent-meta::before {
+  content: none;
+}
+
+.subagent-meta > span + span {
+  margin-left: 10px;
+}
+
+.subagent-state {
+  font-size: inherit;
+}
+
+/* What opens under a line keeps its left edge: steps are never indented. */
+.subagent-body {
+  padding: 4px 0 8px;
+}
+
+.subagent-brief {
+  line-height: 21px;
+}
+
+.subagent-summary {
+  color: var(--secondary);
+  line-height: 21px;
+}
+
+/* A failed step and a failed turn say so in the text colour of failure, with
+   no box behind it. */
+.notice {
+  gap: 10px;
+  line-height: 20px;
+}
+
+/* A button in the line sits on its first line of text. */
+.notice > .btn {
+  margin-block: -3px;
+}
+
+.notice:is([data-level="error"], [data-level="warning"]) {
+  background: none;
+  box-shadow: none;
+  color: var(--foreground);
+  padding: 4px 0;
+}
+
+.notice-repeats {
+  background: none;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  padding: 0;
+}
+
+.context-handoff {
+  font-size: var(--text-meta);
+  gap: 16px;
+}
+
+.context-handoff:not(.context-handoff-next)::before,
+.context-handoff:not(.context-handoff-next)::after {
+  background: var(--hairline);
+}
+
+.context-handoff:not(.context-handoff-next)::before {
+  content: none;
+}
+
+.context-handoff:not(.context-handoff-next) {
+  margin-top: 12px;
+  font-size: var(--text-ui);
+  gap: 8px;
+}
+
+.context-handoff-route {
+  color: var(--secondary);
+  font-weight: 400;
+}
+
+.context-handoff-from {
+  color: var(--muted);
+}
+
+.return-line {
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+.return-line b {
+  font-weight: 400;
+}
+
+/* Jump, find, notes on text, side chat: the things that float here. */
+
+.jump-latest {
+  animation: ui-in var(--dur-base) var(--ease);
+  box-shadow: var(--popover-shadow);
+  color: var(--secondary);
+  font-size: var(--text-meta);
+  height: 30px;
+  padding: 0 14px 0 12px;
+}
+
+.jump-latest:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, var(--popover));
+}
+
+/* Something below waits on you: the words say so in the colour the list uses. */
+.jump-latest[data-awaiting="true"],
+.jump-latest[data-awaiting="true"]:hover {
+  color: var(--p-amber);
+}
+
+.jump-latest[data-awaiting="true"] {
+  background: var(--popover);
+}
+
+.find-bar {
+  height: 44px;
+  padding: 0 8px 0 14px;
+  top: 4px;
+}
+
+.app[data-aside="true"] .find-bar {
+  right: 20px;
+}
+
+.annotate-offer {
+  height: 30px;
+}
+
+.side-chat {
+  border-radius: var(--radius-xl);
+  box-shadow: 0 0 0 1px var(--border), var(--elevation-4);
+}
+
+.side-chat-head {
+  border-bottom: 0;
+  height: 44px;
+  padding: 0 8px 0 16px;
+}
+
+.side-chat-title {
+  font-weight: var(--medium);
+}
+
+.side-chat-body {
+  padding: 4px 16px 8px;
+}
+
+.side-chat-question {
+  background: var(--message-surface);
+  border-radius: var(--radius-lg);
+  line-height: 20px;
+}
+
+.side-chat-input {
+  border-top: 1px solid var(--hairline);
+  padding: 10px 10px 10px 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-assistant.streaming > .markdown > *::after,
+  .msg-assistant.streaming > .markdown > * > li::after {
+    animation: none;
+  }
+}
+
+/* A settled turn clips to its box, and a line that lights up under the pointer
+   reaches past the text on both sides: room for that inside. */
+.turn-block[data-settled="true"] {
+  margin-inline: -10px;
+  padding-inline: 10px;
+}

@@ -1,0 +1,983 @@
+// @vitest-environment jsdom
+import { act, createRef } from "react";
+import type { ComponentProps } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { EditorView } from "@codemirror/view";
+import { getCM } from "@replit/codemirror-vim";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ComposerInput } from "../src/renderer/composer-input.js";
+import type { ComposerInputHandle } from "../src/renderer/composer-input.js";
+import { Composer } from "../src/renderer/composer.js";
+import { MessageStashProvider } from "../src/renderer/message-stash.js";
+import { focusComposer } from "../src/renderer/hooks.js";
+import { Notice } from "../src/renderer/items.js";
+import { draftTab } from "../src/renderer/state.js";
+import { AsideHost } from "../src/renderer/ui/aside-host.js";
+import { ContextButton } from "../src/renderer/ui/context.js";
+import { ContextHandoff } from "../src/renderer/ui/thread/work.js";
+import { findMentions } from "../src/shared/mentions.js";
+import { passageReference } from "../src/shared/passages.js";
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // jsdom has no layout engine; provide the geometry CodeMirror measures.
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  HTMLElement.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  HTMLElement.prototype.scrollIntoView = () => {};
+  HTMLElement.prototype.scrollTo = () => {};
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function key(value: string, shiftKey = false) {
+  const target = container.querySelector<HTMLElement>(".cm-content, textarea")!;
+  const event = new KeyboardEvent("keydown", { key: value, shiftKey, bubbles: true, cancelable: true });
+  act(() => { target.dispatchEvent(event); });
+  return event;
+}
+
+function view() {
+  return EditorView.findFromDOM(container.querySelector(".cm-editor")!)!;
+}
+
+function input(initial: Partial<ComponentProps<typeof ComposerInput>> = {}) {
+  const ref = createRef<ComposerInputHandle>();
+  let props: ComponentProps<typeof ComposerInput> = {
+    value: "one two",
+    vimMode: true,
+    onValueChange: vi.fn((value) => render({ value })),
+    onCaretChange: vi.fn(),
+    onInsertModeChange: vi.fn(),
+    onKeyDown: vi.fn(),
+    onPaste: vi.fn(),
+    ...initial,
+  };
+  const render = (patch: Partial<typeof props> = {}) => {
+    props = { ...props, ...patch };
+    act(() => root.render(<ComposerInput {...props} ref={ref} />));
+  };
+  render();
+  return { ref, render, props };
+}
+
+describe("Vim composer input", () => {
+  it.each(["ctrlKey", "metaKey"])("leaves %s + Shift + S to Settle in normal and insert mode", (modifier) => {
+    const onStash = vi.fn();
+    input({ onStash });
+    for (const insert of [false, true]) {
+      if (insert) key("i");
+      const event = new KeyboardEvent("keydown", {
+        key: "S", code: "KeyS", shiftKey: true, [modifier]: true, bubbles: true, cancelable: true,
+      });
+      act(() => { view().contentDOM.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(false);
+      expect(onStash).not.toHaveBeenCalled();
+      expect(view().state.doc.toString()).toBe("one two");
+      expect(!!getCM(view())!.state.vim?.insertMode).toBe(insert);
+    }
+  });
+
+  it("supports motions, operators, undo and visual selection through real key events", () => {
+    const { ref } = input();
+    act(() => ref.current!.setSelectionRange(0, 0));
+    key("d");
+    key("w");
+    expect(view().state.doc.toString()).toBe("two");
+    key("u");
+    expect(view().state.doc.toString()).toBe("one two");
+    key("v");
+    key("l");
+    expect(getCM(view())!.state.vim?.visualMode).toBe(true);
+    expect(view().state.selection.main.to - view().state.selection.main.from).toBe(2);
+    key("Escape");
+    expect(getCM(view())!.state.vim?.visualMode).toBe(false);
+  });
+
+  it("reserves Escape for Vim, forwards completion keys only while inserting, and inserts newlines", () => {
+    const { props } = input();
+    key("ArrowUp");
+    expect(props.onKeyDown).not.toHaveBeenCalled();
+    key("i");
+    expect(props.onInsertModeChange).toHaveBeenLastCalledWith(true);
+    key("Tab");
+    expect(props.onKeyDown).toHaveBeenCalledTimes(1);
+    key("Enter", true);
+    expect(view().state.doc.toString()).toContain("\n");
+    key("Escape");
+    expect(props.onInsertModeChange).toHaveBeenLastCalledWith(false);
+    expect(props.onKeyDown).toHaveBeenCalledTimes(1);
+    key("Enter");
+    expect(props.onKeyDown).toHaveBeenCalledTimes(2);
+  });
+
+  describe("with mentions", () => {
+    const value = "Ask @Astra and @Neon";
+    const references = [
+      { mention: "model", label: "Astra", agent: "codex", name: "GPT-6 Astra" },
+      { mention: "model", label: "Neon", agent: "antigravity", name: "Gemini Neon" },
+    ] as const;
+    const mentions = findMentions(value, references);
+    const chips = () => [...container.querySelectorAll(".cm-content .mention")].map((chip) => chip.textContent);
+
+    it("clears a sent prompt that has chips", () => {
+      const { render } = input({ value, mentions });
+      expect(chips()).toEqual(["@Astra", "@Neon"]);
+      render({ value: "", mentions: [] });
+      expect(view().state.doc.toString()).toBe("");
+      expect(chips()).toEqual([]);
+    });
+
+    it("swaps a prompt with chips for a shorter one", () => {
+      const { render } = input({ value, mentions });
+      render({ value: "Hi", mentions: [] });
+      expect(view().state.doc.toString()).toBe("Hi");
+      expect(chips()).toEqual([]);
+    });
+
+    it("deletes the line, or part of it, and keeps the other chips in place", () => {
+      const { ref, render } = input({
+        value,
+        mentions,
+        onValueChange: (next) => render({ value: next, mentions: findMentions(next, references) }),
+      });
+      act(() => ref.current!.setSelectionRange(0, 0));
+      key("d");
+      key("w");
+      expect(view().state.doc.toString()).toBe("@Astra and @Neon");
+      expect(chips()).toEqual(["@Astra", "@Neon"]);
+      key("d");
+      key("d");
+      expect(view().state.doc.toString()).toBe("");
+      expect(chips()).toEqual([]);
+    });
+  });
+
+  describe("with a quoted passage", () => {
+    const passage = passageReference("held until 18:00", "make it noon");
+    const { label } = passage;
+    const value = `Move ${label} please`;
+    const start = 5;
+    const end = start + label.length;
+    const setup = (onOpenPassage = vi.fn()) => {
+      const made = input({
+        value,
+        mentions: findMentions(value, [passage]),
+        onOpenPassage,
+        onValueChange: (next) => made.render({ value: next, mentions: findMentions(next, [passage]) }),
+      });
+      return made;
+    };
+    const doc = () => view().state.doc.toString();
+    const head = () => view().state.selection.main.head;
+
+    it("passes over it", () => {
+      const { ref } = setup();
+      act(() => ref.current!.setSelectionRange(start, start));
+      key("l");
+      expect(head()).toBe(end);
+      key("h");
+      expect(head()).toBe(start);
+    });
+
+    it("deletes it whole, and undoes that in one go", () => {
+      const { ref } = setup();
+      act(() => ref.current!.setSelectionRange(start, start));
+      key("x");
+      expect(doc()).toBe("Move  please");
+      expect(container.querySelector(".mention-passage")).toBeNull();
+      key("u");
+      expect(doc()).toBe(value);
+      expect(container.querySelector(".mention-passage")?.textContent).toBe(label);
+      act(() => ref.current!.setSelectionRange(0, 0));
+      key("d");
+      key("2");
+      key("w");
+      expect(doc()).not.toContain("held");
+      expect(doc()).toContain("please");
+    });
+
+    it("keeps what is put into it out of it", () => {
+      const { ref } = setup();
+      act(() => ref.current!.setSelectionRange(0, 0));
+      key("x");
+      expect(doc()).toBe(value.slice(1));
+      act(() => ref.current!.setSelectionRange(start - 1, start - 1));
+      key("p");
+      expect(doc()).toBe(`ove ${label}M please`);
+    });
+
+    it("opens from its pill", () => {
+      const open = vi.fn();
+      setup(open);
+      const pill = container.querySelector<HTMLElement>(".mention-passage")!;
+      act(() => { pill.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+      expect(open).toHaveBeenCalledWith(start, expect.anything());
+    });
+  });
+
+  it("measures nothing while its chat is hidden, and catches up when it is shown", async () => {
+    container.dataset["active"] = "true";
+    input();
+    const reads = vi.spyOn(window, "getComputedStyle");
+    const measure = () => (view() as unknown as { measure(): void }).measure();
+    measure();
+    expect(reads).toHaveBeenCalled();
+    container.dataset["active"] = "false";
+    await Promise.resolve();
+    reads.mockClear();
+    measure();
+    expect(reads).not.toHaveBeenCalled();
+    container.dataset["active"] = "true";
+    await Promise.resolve();
+    expect(reads).toHaveBeenCalled();
+  });
+
+  it("preserves drafts and selections when switching the setting in either direction", () => {
+    const { ref, render } = input({ vimMode: false });
+    act(() => ref.current!.setSelectionRange(1, 4));
+    render({ vimMode: true });
+    expect(view().state.doc.toString()).toBe("one two");
+    expect(ref.current!.selectionStart).toBe(1);
+    expect(ref.current!.selectionEnd).toBe(4);
+    act(() => ref.current!.setSelectionRange(2, 5));
+    render({ vimMode: false });
+    expect(container.querySelector("textarea")!.value).toBe("one two");
+    expect(ref.current!.selectionStart).toBe(2);
+    expect(ref.current!.selectionEnd).toBe(5);
+  });
+
+  it("locks edits while sending, accepts controlled replacements, and forgets undo after a send", () => {
+    const { ref, render, props } = input();
+    act(() => ref.current!.setSelectionRange(0, 0));
+    key("x");
+    expect(view().state.doc.toString()).toBe("ne two");
+    render({ readOnly: true });
+    key("x");
+    expect(view().state.doc.toString()).toBe("ne two");
+    render({ value: "" });
+    expect(view().state.doc.toString()).toBe("");
+    expect(props.onValueChange).toHaveBeenCalledTimes(1);
+    render({ readOnly: false });
+    key("u");
+    expect(view().state.doc.toString()).toBe("");
+  });
+
+  it("lets Vim's : command field handle Enter without sending a message", () => {
+    const { props } = input();
+    key(":");
+    const command = container.querySelector<HTMLInputElement>(".cm-vim-panel input")!;
+    expect(command).not.toBeNull();
+    act(() => { command.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(props.onKeyDown).not.toHaveBeenCalled();
+  });
+});
+
+function composer(patch: Partial<ComponentProps<typeof Composer>> = {}) {
+  const props: ComponentProps<typeof Composer> = {
+    vimMode: true, sessionId: "session", chatId: "chat", running: false,
+    mode: "ask", provider: "claude", model: null, models: null,
+    modelDiscoveryError: undefined, modelChangeSupported: false,
+    attachmentsSupported: false, disabled: false, focused: true,
+    focusRequest: 0, initialDraft: "one two", contextItems: [],
+    effort: null, effortSupported: false, fastMode: undefined,
+    queue: [], prefill: undefined, fileTarget: null, builtins: [],
+    onSend: vi.fn(async () => {}), onAddContext: vi.fn(), onRemoveContext: vi.fn(),
+    onHeightChange: vi.fn(), onInterrupt: vi.fn(), onModeChange: vi.fn(),
+    onModelChange: vi.fn(), onEffortChange: vi.fn(), onFastModeChange: vi.fn(), onCancelQueued: vi.fn(),
+    onBuiltin: vi.fn(() => true as const), ...patch,
+  };
+  container.className = "panes";
+  act(() => root.render(
+    <MessageStashProvider initial={[]} tabId="tab">
+      <div className="chat" data-active="true"><Composer key={props.chatId} {...props} /></div>
+    </MessageStashProvider>,
+  ));
+  return props;
+}
+
+it("lets Shift+Tab leave an open command list without accepting a suggestion", () => {
+  const props = composer({ vimMode: false, initialDraft: "/se", builtins: [{ name: "settings", description: "Open settings" }] });
+  const field = container.querySelector("textarea")!;
+  const option = document.getElementById(field.getAttribute("aria-activedescendant")!);
+  expect(option?.textContent).toContain("/settings");
+  expect(key("Tab", true).defaultPrevented).toBe(false);
+  expect(field.value).toBe("/se");
+  expect(props.onBuiltin).not.toHaveBeenCalled();
+});
+
+it("opens the exact token counts under the context row, and links the limits to all agents' usage", () => {
+  const usage = { inputTokens: 10392, outputTokens: 2049, cachedInputTokens: 1820, reasoningTokens: 525 };
+  const limits = [{ name: "session", usedPercent: 40 }];
+  vi.stubGlobal("klein", {});
+  const host = document.body.appendChild(document.createElement("aside"));
+  const card = { host, docked: false, shown: true, canDock: false, press: vi.fn(), done: vi.fn() };
+  act(() => root.render(
+    <AsideHost.Provider value={card}>
+      <ContextButton git={null} refreshKey={0} tab={{ ...draftTab("project", "local"), sessionId: "s", status: "live", usage, limits }} target={null} onOpenFile={vi.fn()} onReview={vi.fn()} />
+    </AsideHost.Provider>,
+  ));
+  const open = vi.fn();
+  window.addEventListener("klein:usage", open, { once: true });
+  expect(host.querySelector(".context-part")).toBeNull();
+  act(() => host.querySelector<HTMLButtonElement>(".context-usage")!.click());
+  const values = Array.from(host.querySelectorAll(".context-part .context-value"), (row) => row.textContent);
+  expect(values).toEqual([10392, 1820, 2049, 525].map((count) => count.toLocaleString()));
+  act(() => host.querySelector<HTMLButtonElement>(".context-limits .context-row:last-child")!.click());
+  expect(open).toHaveBeenCalledOnce();
+  host.remove();
+});
+
+describe("Queued messages", () => {
+  const image = { id: "i", name: "shot.png", path: "/shot.png", kind: "image" as const, previewUrl: "klein://shot", size: 1, mimeType: "image/png" };
+  const file = { id: "f", name: "notes.txt", path: "/notes.txt", kind: "file" as const, previewUrl: "", size: 1, mimeType: "text/plain" };
+
+  it("come under one word, without a count, each with its files at the end of its line", () => {
+    composer({ running: true, queue: [
+      { turnId: "a", text: "First", attachments: [] },
+      { turnId: "b", text: "Second", attachments: [image, file] },
+    ] });
+    expect(container.querySelector(".queue-tray .tab-head")!.textContent).toBe("Queued");
+    const rows = [...container.querySelectorAll(".queue-row")];
+    expect(rows.map((row) => row.textContent)).toEqual(["First", "Second"]);
+    expect(rows[0]!.querySelector(".queue-files")).toBeNull();
+    const files = rows[1]!.querySelector(".queue-files")!;
+    expect(files.previousElementSibling!.className).toBe("queue-text");
+    expect(files.getAttribute("aria-label")).toBe("Attached: shot.png, notes.txt");
+    expect(files.querySelectorAll("img")).toHaveLength(1);
+  });
+
+  it("name their files where nothing was typed", () => {
+    composer({ running: true, queue: [{ turnId: "a", text: "", attachments: [file] }] });
+    expect(container.querySelector(".queue-text")!.textContent).toBe("notes.txt");
+  });
+});
+
+describe("Mention chips", () => {
+  const draft = "Ask @Astra again";
+  const press = (target: Element, at: { clientX: number; clientY: number }) => {
+    const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, ...at });
+    act(() => { target.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  const mentions = findMentions(draft, [{ mention: "model", label: "Astra", agent: "codex", name: "GPT-6 Astra" }]);
+
+  it("take a press like a button in the plain field, leaving the caret alone", () => {
+    input({ value: draft, vimMode: false, mentions });
+    const field = container.querySelector("textarea")!;
+    const chip = container.querySelector<HTMLElement>(".composer-mirror .mention")!;
+    chip.getClientRects = () => [new DOMRect(40, 10, 50, 20)] as unknown as DOMRectList;
+    expect(press(field, { clientX: 60, clientY: 20 })).toBe(true);
+    expect(chip.dataset["pointer"]).toBe("down");
+    expect(press(field, { clientX: 200, clientY: 20 })).toBe(false);
+  });
+
+  it("do the same in Vim's", () => {
+    input({ value: draft, mentions });
+    const before = view().state.selection.main.head;
+    expect(press(container.querySelector(".cm-content .mention")!, { clientX: 0, clientY: 0 })).toBe(true);
+    expect(view().state.selection.main.head).toBe(before);
+  });
+});
+
+describe("Ctrl/Cmd+Enter", () => {
+  const send = async (init: KeyboardEventInit = { ctrlKey: true }) => {
+    await act(async () => {
+      container.querySelector(".cm-content, textarea")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
+    });
+  };
+
+  it.each([["ctrlKey", false], ["metaKey", false], ["ctrlKey", true]] as const)("sends with %s, then leaves (Vim: %s)", async (modifier, vimMode) => {
+    const steps: string[] = [];
+    composer({ vimMode, initialDraft: "Looks good", onSend: async (_input, options) => { steps.push(`send ${options?.steer}`); }, onSentAway: () => steps.push("leave") });
+    await send({ [modifier]: true });
+    expect(steps).toEqual(["send true", "leave"]);
+  });
+
+  it("stays when nothing went out, and on a plain Enter", async () => {
+    const onSentAway = vi.fn();
+    composer({ vimMode: false, initialDraft: "", onSend: async () => undefined, onSentAway });
+    await send();
+    act(() => root.unmount());
+    root = createRoot(container);
+    composer({ vimMode: false, initialDraft: "Go", onSend: async () => { throw new Error("No connection"); }, onSentAway });
+    await send();
+    expect(container.textContent).toContain("No connection");
+    expect(container.querySelector("textarea")!.value).toBe("Go");
+    act(() => root.unmount());
+    root = createRoot(container);
+    composer({ vimMode: false, initialDraft: "Go", onSend: async () => undefined, onSentAway });
+    await send({});
+    expect(container.querySelector("textarea")!.value).toBe("");
+    expect(onSentAway).not.toHaveBeenCalled();
+  });
+});
+
+describe("Message stash", () => {
+  const field = () => container.querySelector("textarea")!;
+  const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+  const shortcut = (init: KeyboardEventInit = { ctrlKey: true }) => {
+    const event = new KeyboardEvent("keydown", { key: "s", bubbles: true, cancelable: true, ...init });
+    act(() => { container.querySelector(".cm-content, textarea")!.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  const type = (text: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), text);
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("sets a draft aside without sending it and restores the exact text and selection", () => {
+    const text = "  one\ntwo  ";
+    const onTypedChange = vi.fn();
+    const props = composer({ vimMode: false, initialDraft: text, running: true, onTypedChange });
+    field().setSelectionRange(2, 5);
+    expect(shortcut()).toBe(true);
+    expect(field().value).toBe("");
+    expect(onTypedChange).toHaveBeenLastCalledWith(true);
+    expect(container.querySelector(".stash-preview")).toBeNull();
+    expect(container.querySelector(".stash-badge")?.getAttribute("title")).toBe("1 stashed message");
+    expect(container.querySelector(".composer-dock-row")?.textContent).toBe("");
+    expect(container.querySelector(".composer-content > .stash .stash-badge")?.textContent).toContain("Stash");
+    expect(container.querySelector(".composer-content")?.firstElementChild?.className).toBe("stash");
+    expect(shortcut({ ctrlKey: true, repeat: true })).toBe(true);
+    expect(field().value).toBe("");
+    expect(shortcut({ metaKey: true })).toBe(true);
+    expect(field().value).toBe(text);
+    expect([field().selectionStart, field().selectionEnd]).toEqual([2, 5]);
+    expect(container.querySelector(".stash-badge")).toBeNull();
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+  });
+
+  it("keeps previews in the drawer and appends the selected draft to work in progress", () => {
+    composer({ vimMode: false, initialDraft: "first" });
+    shortcut();
+    type("second");
+    shortcut();
+    type("third");
+    click(".stash-badge");
+    expect(container.querySelector(".stash-preview")?.textContent).toBe("second");
+    click('[aria-label="Restore stashed message first"]');
+    expect(field().value).toBe("third\n\nfirst");
+    expect(document.activeElement).toBe(field());
+    expect(container.querySelector(".stash-drawer")).toBeNull();
+    click(".stash-badge");
+    click('[aria-label="Delete stashed message second"]');
+    expect(container.querySelector(".stash-badge")).toBeNull();
+    expect(field().value).toBe("third\n\nfirst");
+  });
+
+  it("opens a picker for multiple drafts and ignores held restore and delete keys", () => {
+    const props = composer({ vimMode: false, initialDraft: "first", running: true });
+    shortcut();
+    type("second");
+    shortcut();
+    type("third");
+    shortcut();
+    shortcut();
+    expect(container.querySelector(".stash-badge")?.getAttribute("aria-label")).toBe("Stashed messages, 3");
+    expect(container.querySelector("[data-highlighted] .stash-preview")?.textContent).toBe("third");
+    key("ArrowUp");
+    expect(container.querySelector("[data-highlighted] .stash-preview")?.textContent).toBe("first");
+    shortcut({ key: "Backspace", metaKey: true });
+    shortcut({ key: "Backspace", metaKey: true, repeat: true });
+    expect(container.querySelectorAll(".stash-row")).toHaveLength(2);
+    key("Escape");
+    expect(container.querySelector(".stash-drawer")).toBeNull();
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+    shortcut();
+    key("ArrowDown");
+    key("Enter");
+    expect(shortcut({ key: "Enter", repeat: true })).toBe(true);
+    expect(field().value).toBe("second");
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(container.querySelector(".stash-drawer")).toBeNull();
+  });
+
+  it("shows the shortcut in an empty drawer and dismisses it on typing or outside click", () => {
+    composer({ vimMode: false, initialDraft: "" });
+    shortcut();
+    expect(container.querySelector(".stash-empty")?.textContent).toContain("Ctrl+S");
+    act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(container.querySelector(".stash-drawer")).toBeNull();
+    shortcut();
+    type("new message");
+    expect(container.querySelector(".stash-drawer")).toBeNull();
+  });
+
+  it("works in Vim normal and insert modes and ignores modified and composing keys", () => {
+    composer();
+    for (const modifier of [{ shiftKey: true }, { altKey: true }, { isComposing: true }]) {
+      expect(shortcut({ ctrlKey: true, ...modifier })).toBe(false);
+    }
+    expect(view().state.doc.toString()).toBe("one two");
+    expect(shortcut()).toBe(true);
+    expect(view().state.doc.toString()).toBe("");
+    key("i");
+    expect(shortcut({ metaKey: true })).toBe(true);
+    expect(view().state.doc.toString()).toBe("one two");
+  });
+
+  it("releases stashed files when a tab closes and keeps the next tab empty", () => {
+    const discardAttachment = vi.fn(async () => {});
+    vi.stubGlobal("klein", { discardAttachment });
+    const file = { id: "a", name: "notes.txt", path: "/chat/notes", kind: "file" as const,
+      previewUrl: "", size: 10, mimeType: "text/plain" };
+    composer({ vimMode: false, contextItems: [{ id: "f", kind: "attachment", attachment: file }] });
+    shortcut();
+    expect(discardAttachment).not.toHaveBeenCalled();
+    act(() => root.render(null));
+    expect(discardAttachment).toHaveBeenCalledExactlyOnceWith("chat", file);
+    composer({ vimMode: false, chatId: "other", initialDraft: "" });
+    shortcut();
+    expect(field().value).toBe("");
+    expect(container.querySelector(".stash-badge")).toBeNull();
+  });
+
+  it("keeps context-only drafts through first send and adopts their files only on restore", async () => {
+    const file = { id: "a", name: "notes.txt", path: "/draft/notes", kind: "file" as const,
+      previewUrl: "", size: 10, mimeType: "text/plain" };
+    const adopted = { ...file, path: "/chat/notes" };
+    const discardAttachment = vi.fn(async () => {});
+    const adoptAttachments = vi.fn(async () => [adopted]).mockRejectedValueOnce(new Error("Staging failed"));
+    vi.stubGlobal("klein", { discardAttachment, adoptAttachments });
+    const quote = { id: "q", kind: "message-reference" as const, text: "Review this" };
+    const draft = composer({ vimMode: false, chatId: "draft-tab", initialDraft: "",
+      contextItems: [quote, { id: "f", kind: "attachment", attachment: file }] });
+    shortcut();
+    expect(draft.onRemoveContext).toHaveBeenCalledTimes(2);
+    const chat = composer({ vimMode: false, initialDraft: "" });
+    expect(adoptAttachments).not.toHaveBeenCalled();
+    await act(async () => { shortcut(); });
+    expect(container.textContent).toContain("Staging failed");
+    click(".stash-badge");
+    expect(container.querySelector(".stash-preview")?.textContent).toContain("notes.txt");
+    click(".stash-badge");
+    expect(container.querySelector(".stash-drawer")).toBeNull();
+    expect(chat.onAddContext).not.toHaveBeenCalled();
+    await act(async () => { shortcut(); });
+    expect(adoptAttachments).toHaveBeenCalledWith("draft-tab", "session", [file]);
+    expect(chat.onAddContext).toHaveBeenCalledWith(quote);
+    expect(chat.onAddContext).toHaveBeenCalledWith(expect.objectContaining({ attachment: adopted }));
+    expect(discardAttachment).not.toHaveBeenCalled();
+    expect(container.querySelector(".stash-badge")).toBeNull();
+  });
+});
+
+describe("Composer suggestions", () => {
+  const followUp = { id: "a1", prompt: "Fix the bug", reply: "The fix is ready for testing." };
+  const blank = { initialDraft: "", vimMode: false, followUp };
+  const ghost = () => container.querySelector(".composer-completion");
+  const field = () => container.querySelector("textarea")!;
+  function type(text: string) {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), text);
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  it("does not offer Send or Queue until a referenced chat has a message", async () => {
+    const props = composer({
+      vimMode: false, initialDraft: "  ",
+      contextItems: [{ kind: "thread-reference", id: "ref", thread: "other", title: "Other chat" }],
+    });
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.disabled).toBe(true);
+    composer({ ...props, running: true });
+    expect(container.querySelector(".queue-button")).toBeNull();
+    type("Continue this");
+    await act(async () => container.querySelector<HTMLButtonElement>(".queue-button")!.click());
+    expect(props.onSend).toHaveBeenCalledWith(expect.objectContaining({
+      text: "Continue this", references: [{ thread: "other", title: "Other chat" }],
+    }));
+  });
+
+  it("ignores clicks on previous file matches until the new query resolves", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("klein", {
+        listFiles: vi.fn().mockResolvedValueOnce([{ path: "alpha.md" }]).mockResolvedValueOnce([{ path: "about.md" }]),
+      });
+      composer({ vimMode: false, initialDraft: "@a", fileTarget: { projectId: "project" } });
+      const pick = () => act(() => {
+        container.querySelector(".suggest-item")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      type("@ab");
+      pick();
+      key("Enter");
+      expect(field().value).toBe("@ab");
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      pick();
+      expect(field().value).toBe("@about.md ");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("matches locally, preserves typed casing and only sends on a separate Enter", async () => {
+    const suggestFollowUp = vi.fn(async () => "Run the tests");
+    vi.stubGlobal("klein", { suggestFollowUp });
+    const props = composer(blank);
+    await act(async () => {});
+    expect(suggestFollowUp).toHaveBeenCalledWith(followUp.prompt, followUp.reply);
+    expect(ghost()?.textContent).toBe("Run the testsTab");
+    expect(field().value).toBe("");
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="Send"]')?.disabled).toBe(true);
+    type("run ");
+    expect(ghost()?.textContent).toBe("run the testsTab");
+    expect(key("Tab", true).defaultPrevented).toBe(false);
+    expect(key("Tab").defaultPrevented).toBe(true);
+    expect(field().value).toBe("run the tests");
+    expect(field().selectionStart).toBe(field().value.length);
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(suggestFollowUp).toHaveBeenCalledOnce();
+    await act(async () => { key("Enter"); });
+    expect(props.onSend).toHaveBeenCalledWith(expect.objectContaining({ text: "run the tests" }));
+  });
+
+  it("leaves unrelated drafts, IME composition, and ordinary Tab alone", async () => {
+    vi.stubGlobal("klein", { suggestFollowUp: async () => "Run the tests" });
+    composer(blank);
+    await act(async () => {});
+    type("Show the diff");
+    expect(ghost()).toBeNull();
+    expect(key("Tab").defaultPrevented).toBe(false);
+    type("");
+    act(() => { field().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    expect(ghost()).toBeNull();
+    act(() => { field().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    expect(ghost()).not.toBeNull();
+    expect(key("Escape").defaultPrevented).toBe(true);
+    expect(ghost()).toBeNull();
+    expect(key("Tab").defaultPrevented).toBe(false);
+  });
+
+  it("skips busy composers and existing drafts, and ignores late results from earlier replies", async () => {
+    let resolve!: (text: string) => void;
+    const first = new Promise<string>((done) => { resolve = done; });
+    const suggestFollowUp = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce("Second suggestion");
+    vi.stubGlobal("klein", { suggestFollowUp });
+    composer({ ...blank, running: true });
+    composer({ ...blank, focused: false });
+    composer({ ...blank, queue: [{ turnId: "next", text: "Queued", attachments: [] }] });
+    expect(suggestFollowUp).not.toHaveBeenCalled();
+    composer(blank);
+    type("My draft");
+    composer({ ...blank, followUp: { ...followUp, id: "a2" } });
+    expect(suggestFollowUp).toHaveBeenCalledOnce();
+    type("");
+    await act(async () => { resolve("Stale answer"); });
+    expect(ghost()?.textContent).toBe("Second suggestionTab");
+    expect(suggestFollowUp).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a Vim suggestion outside the document until Tab and lets Vim undo it", async () => {
+    vi.stubGlobal("klein", { suggestFollowUp: async () => "Run the tests" });
+    composer({ ...blank, vimMode: true });
+    await act(async () => {});
+    expect(ghost()).toBeNull();
+    key("i");
+    expect(ghost()?.textContent).toBe("Run the testsTab");
+    expect(view().state.doc.toString()).toBe("");
+    key("Tab");
+    expect(view().state.doc.toString()).toBe("Run the tests");
+    expect(ghost()).toBeNull();
+    key("Escape");
+    key("u");
+    expect(view().state.doc.toString()).toBe("");
+  });
+});
+
+describe("Vim mode in the composer", () => {
+  it("uses Escape for mode changes during a running turn and Enter to queue a message", async () => {
+    const props = composer({ running: true });
+    key("i");
+    key("Escape");
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+    await act(async () => { key("Enter"); });
+    expect(props.onSend).toHaveBeenCalledWith(expect.objectContaining({ text: "one two" }));
+    expect(view().state.doc.toString()).toBe("");
+  });
+
+  it("opens slash completion in Insert mode and closes it in Normal mode", () => {
+    composer({ initialDraft: "/rev", builtins: [{ name: "review", description: "Review" }] });
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+    key("i");
+    expect(container.querySelector('[role="listbox"]')).not.toBeNull();
+    key("Escape");
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+    expect(getCM(view())!.state.vim?.insertMode).toBe(false);
+  });
+
+  it("keeps textarea behavior and Escape-to-stop when Vim mode is disabled", () => {
+    const props = composer({ vimMode: false, running: true });
+    expect(container.querySelector("textarea")).not.toBeNull();
+    key("Escape");
+    expect(props.onInterrupt).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns focus to the active Vim composer after a dialog closes", () => {
+    composer();
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+    button.focus();
+    act(() => focusComposer());
+    expect(document.activeElement).toBe(container.querySelector(".cm-content"));
+    button.remove();
+  });
+
+  it("recalls successive prompts in Insert mode without resetting history on controlled updates", () => {
+    composer({ initialDraft: "", history: ["first prompt", "second prompt"] });
+    key("i");
+    key("ArrowUp");
+    expect(view().state.doc.toString()).toBe("second prompt");
+    key("ArrowUp");
+    expect(view().state.doc.toString()).toBe("first prompt");
+    key("ArrowDown");
+    expect(view().state.doc.toString()).toBe("second prompt");
+  });
+});
+
+describe("Composer controls", () => {
+  const button = (selector: string) => container.querySelector<HTMLButtonElement>(selector)!;
+  const press = (selector: string) => act(() => button(selector).click());
+  const pressKey = (key: string) => act(() => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  const rows = () => [...container.querySelectorAll<HTMLElement>('.choices [role="option"]')];
+  const pick = (text: string) => act(() => rows().find((row) => row.textContent!.startsWith(text))!.click());
+  const filter = (query: string) => act(() => {
+    const input = container.querySelector<HTMLInputElement>('.choices [role="combobox"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("offers only Auto and Full Access without changing an existing ask session on open", () => {
+    const props = composer();
+    expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Ask me first");
+    press(".permission-trigger");
+    expect(rows().map((row) => row.textContent)).toEqual(["AutoAsks first if risky", "Full AccessNever asks"]);
+    expect(rows().some((row) => row.getAttribute("aria-selected") === "true")).toBe(false);
+    expect(props.onModeChange).not.toHaveBeenCalled();
+    pick("Auto");
+    expect(props.onModeChange).toHaveBeenCalledWith("accept-edits");
+    press(".permission-trigger");
+    pick("Full Access");
+    expect(props.onModeChange).toHaveBeenLastCalledWith("full-auto");
+  });
+
+  it("keeps Full Access out of the menu when the machine disallows it", () => {
+    composer({ mode: "accept-edits", modes: ["ask", "accept-edits"] });
+    expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Auto");
+    expect(button(".permission-trigger").textContent).toBe("");
+    press(".permission-trigger");
+    expect(rows().map((row) => row.textContent)).toEqual(["AutoAsks first if risky"]);
+  });
+
+  it("keeps Stop available and shows Queue only for a pending follow-up", async () => {
+    const props = composer({ running: true, vimMode: false, mode: "full-auto" });
+    const stop = button('[aria-label="Stop"]');
+    expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Full Access");
+    expect(button('[aria-label="Send"]')).toBeNull();
+    await act(async () => button('[aria-label="Queue message"]').click());
+    expect(props.onSend).toHaveBeenCalledWith(expect.objectContaining({ text: "one two" }));
+    expect(button(".queue-button")).toBeNull();
+    expect(button('[aria-label="Stop"]')).toBe(stop);
+    press('[aria-label="Stop"]');
+    expect(props.onInterrupt).toHaveBeenCalledOnce();
+  });
+
+  it("shows Codex Fast mode independently of effort and lets the chat override the model default", () => {
+    const props = composer({
+      vimMode: false, provider: "codex", effortSupported: true, effort: "high",
+      models: [{ id: "gpt", displayName: "GPT", isDefault: true, supportsFastMode: true, defaultFastMode: true }],
+    });
+    const fast = () => rows().find((row) => row.textContent === "Fast")!;
+    expect(button(".level-trigger").getAttribute("aria-label")).toContain("Fast mode");
+    expect(container.querySelector(".model-trigger-fast")).not.toBeNull();
+    press(".level-trigger");
+    expect(fast().getAttribute("aria-selected")).toBe("true");
+    expect(fast().title).toContain("more credits");
+    pick("Fast");
+    expect(props.onFastModeChange).toHaveBeenCalledWith(false);
+    composer({ ...props, fastMode: false });
+    expect(fast().getAttribute("aria-selected")).toBe("false");
+    expect(container.querySelector(".model-trigger-fast")).toBeNull();
+    expect(button(".level-trigger").getAttribute("aria-label")).not.toContain("Fast mode");
+    pick("Fast");
+    expect(props.onFastModeChange).toHaveBeenLastCalledWith(true);
+    expect(props.onEffortChange).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("offers no Fast mode for unsupported models or other agents", () => {
+    const props = composer({
+      vimMode: false, provider: "codex", modelChangeSupported: true, fastMode: true,
+      model: "standard", models: [{ id: "standard", displayName: "Standard", supportsFastMode: false, reasoningEfforts: ["low"] }],
+      effortSupported: true,
+    });
+    for (const patch of [{}, { provider: "claude", models: null }] as const) {
+      composer({ ...props, ...patch });
+      expect(container.querySelector(".model-trigger-fast")).toBeNull();
+      press(".level-trigger");
+      expect(rows().length).toBeGreaterThan(1);
+      expect(rows().map((row) => row.textContent)).not.toContain("Fast");
+      press(".level-trigger");
+    }
+  });
+
+  it("runs /fast from the Codex command picker without sending a message", () => {
+    const props = composer({
+      vimMode: false, initialDraft: "/fast", provider: "codex",
+      builtins: [{ name: "fast", description: "Fast mode" }],
+    });
+    key("Enter");
+    expect(props.onBuiltin).toHaveBeenCalledWith("fast", "");
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(container.querySelector("textarea")!.value).toBe("");
+  });
+
+  it("reserves /fast for Codex only, leaving a project command of that name available", async () => {
+    vi.stubGlobal("klein", {
+      listCommands: async () => [{ name: "fast", kind: "command", source: "project", body: "Project prompt" }],
+    });
+    const props = composer({
+      vimMode: false, initialDraft: "/fast", provider: "codex", fileTarget: { projectId: "project" },
+      builtins: [{ name: "fast", description: "Fast mode" }],
+    });
+    await act(async () => {});
+    expect(button('.suggest-item[data-kind="builtin"]').textContent).toContain("/fast");
+    expect(button('.suggest-item[data-kind="custom"]').textContent).toContain("/project:fast");
+    composer({ ...props, provider: "claude" });
+    expect(button('.suggest-item[data-kind="builtin"]')).toBeNull();
+    expect(button('.suggest-item[data-kind="custom"]').textContent).toContain("/fast");
+    key("Enter");
+    await act(async () => { key("Enter"); });
+    expect(props.onBuiltin).not.toHaveBeenCalled();
+    expect(props.onSend).toHaveBeenCalledWith(expect.objectContaining({ text: "Project prompt" }));
+  });
+
+  it("opens straight into searchable models, including older choices and custom IDs", () => {
+    const props = composer({
+      vimMode: false, modelChangeSupported: true, model: "current",
+      models: [
+        { id: "current", displayName: "Current" },
+        { id: "hidden", displayName: "Hidden" },
+        ...Array.from({ length: 10 }, (_, i) => ({ id: "model-" + i, displayName: "Model " + i })),
+      ],
+      hiddenModels: ["hidden"],
+    });
+    press(".model-trigger");
+    expect(document.activeElement).toBe(container.querySelector('.choices [role="combobox"]'));
+    expect(rows()[0]!.textContent).toBe("Current");
+    expect(container.querySelector(".choices")!.textContent).not.toContain("Hidden");
+    pressKey("ArrowDown");
+    pressKey("Enter");
+    expect(props.onModelChange).toHaveBeenCalledOnce();
+    press(".model-trigger");
+    filter("model-2");
+    pressKey("Enter");
+    expect(props.onModelChange).toHaveBeenLastCalledWith("model-2");
+    press(".model-trigger");
+    filter("custom/model");
+    pressKey("Enter");
+    expect(props.onModelChange).toHaveBeenLastCalledWith("custom/model");
+  });
+
+  it("walks the reasoning levels without changing the choice and distinguishes the default from None", () => {
+    const props = composer({
+      vimMode: false, model: "reasoner", effortSupported: true,
+      models: [{
+        id: "reasoner", displayName: "Reasoner", defaultReasoningEffort: "medium",
+        reasoningEfforts: ["none", "low", "medium", "high", "xhigh"],
+      }],
+    });
+    press(".level-trigger");
+    expect(rows().map((row) => row.textContent)).toEqual(["DefaultMedium", "None", "Low", "Medium", "High", "Extra high"]);
+    expect(rows()[0]!.getAttribute("aria-selected")).toBe("true");
+    pressKey("ArrowDown");
+    expect(props.onEffortChange).not.toHaveBeenCalled();
+    pressKey("Enter");
+    expect(props.onEffortChange).toHaveBeenLastCalledWith("none");
+    composer({ ...props, effort: "xhigh" });
+    expect(button(".level-trigger").getAttribute("aria-label")).toBe("Reasoning: Extra high");
+    expect(button(".level-trigger").textContent).toBe("Extra high");
+    press(".level-trigger");
+    pick("Default");
+    expect(props.onEffortChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("hands a chat to another agent without sending or losing the draft", () => {
+    const onPick = vi.fn();
+    const props = composer({
+      vimMode: false, modelChangeSupported: true, effortSupported: true,
+      models: [{ id: "opus", displayName: "Opus", reasoningEfforts: ["low", "high"] }],
+      agents: {
+        providers: [{ provider: "claude", installed: true }, { provider: "codex", installed: true }],
+        handoff: true, onPick,
+      },
+    });
+    press(".model-trigger");
+    pick("Codex");
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("codex");
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(container.querySelector("textarea")!.value).toBe("one two");
+  });
+
+  it("explains why another agent is unavailable until the current turn finishes", () => {
+    const onPick = vi.fn();
+    const blockedReason = "Wait for this turn to finish.";
+    composer({
+      vimMode: false, running: true, modelChangeSupported: true,
+      agents: {
+        providers: [{ provider: "claude", installed: true }, { provider: "codex", installed: true }],
+        handoff: true, blockedReason, onPick,
+      },
+    });
+    press(".model-trigger");
+    expect(container.querySelector(".choice-note")?.textContent).toBe(blockedReason);
+    const other = rows().find((row) => row.textContent === "Codex")!;
+    expect(other.getAttribute("aria-disabled")).toBe("true");
+    pick("Codex");
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it("picks a draft's first agent", () => {
+    const onPick = vi.fn();
+    composer({
+      vimMode: false,
+      agents: { providers: [{ provider: "codex", installed: true }], onPick },
+    });
+    press(".model-trigger");
+    pick("Codex");
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("codex");
+  });
+
+  it("offers cancellation only in the preview and keeps the committed handoff searchable", () => {
+    const handoff = { from: "claude", to: "codex" } as const;
+    const onCancel = vi.fn();
+    act(() => root.render(<ContextHandoff {...handoff} pending onCancel={onCancel} />));
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Hands over on sendClaude CodeCodex");
+    expect(container.querySelector('[role="status"] [aria-label="to"]')).not.toBeNull();
+    press('[aria-label="Cancel context handoff"]');
+    expect(onCancel).toHaveBeenCalledOnce();
+    const message = "Context handoff · Claude Code → Codex";
+    act(() => root.render(<Notice item={{ kind: "notice", level: "info", id: "switch", message, handoff }} />));
+    expect(container.querySelector('[data-find="switch"]')?.textContent).toBe("Continued byCodexafter Claude Code");
+    expect(container.querySelector("button")).toBeNull();
+  });
+});

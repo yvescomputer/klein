@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for the main app binary.
+
+  V8 needs allow-jit. Since Electron 12 it no longer needs
+  allow-unsigned-executable-memory, and Klein loads no native addons or
+  plugins signed by another team, so disable-library-validation stays off.
+
+  The network entitlements are only enforced under the App Sandbox (Mac App
+  Store builds); they are declared so the mobile server (listens) and agent,
+  remote-server and update traffic (connects out) keep working if the app is
+  ever sandboxed.
+-->
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.network.client</key>
+    <true/>
+    <key>com.apple.security.network.server</key>
+    <true/>
+  </dict>
+</plist>

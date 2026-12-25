@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:">
+  <title>Klein · Desktop controls</title>
+  <link rel="stylesheet" href="controls.css">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    body { background: var(--background); overflow: auto; user-select: text; }
+    main { margin: 0 auto; max-width: 1080px; padding: clamp(16px, 4vw, 48px); }
+    header, .samples { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    header > div { flex: 1; min-width: 180px; }
+    header > .segmented { flex: none; min-width: 0; }
+    .samples + .samples { margin-top: 18px; }
+    .samples .metrics { margin: 0; }
+    .preferences .settings-control { align-items: center; width: auto; }
+    .preferences .settings-control > .field { width: 200px; }
+    .preferences .settings-row { min-height: 48px; }
+    .preferences .settings-row + .settings-row { border-top: 1px solid var(--border); }
+    h1 { font-size: var(--text-display); font-weight: 570; letter-spacing: -0.04em; }
+    h2 { font-size: var(--text-title); font-weight: 570; margin-bottom: 16px; }
+    section { border-top: 1px solid var(--border); margin-top: 28px; padding-top: 20px; }
+    .samples > .field { min-width: min(100%, 180px); max-width: 260px; }
+    .swatches { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 910px) {
+      .swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    .swatches code { overflow-wrap: anywhere; }
+    .sample-ink { height: 56px; border-radius: var(--radius-md); margin-bottom: 6px; }
+    .swatches code, .metrics { font-size: var(--text-meta); font-family: var(--mono); }
+    p, .metrics, .swatches code { color: var(--muted); }
+    .metrics { margin-top: 8px; }
+    .theme-card:focus-visible { outline: var(--focus-ring); }
+    .theme-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+    .type-sample { display: grid; gap: 12px; align-items: baseline; grid-template-columns: 130px minmax(0, 1fr); overflow-wrap: anywhere; }
+    .type-sample code { color: var(--muted); font-family: var(--mono); font-size: var(--text-meta); }
+    main > p { padding-top: 14px; }
+    @media (max-width: 520px) {
+      .preferences .settings-row { flex-wrap: wrap; gap: 6px; padding: 10px 0; }
+      .type-sample { grid-template-columns: 1fr; gap: 3px; margin-bottom: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="gallery.js"></script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+/* Klein's stylesheet, built into dist/klein.css. The base sheets (tokens, layout and behaviour of every
+   widget) sit in a cascade layer, so any rule in css/ wins over them whatever its specificity. */
+@layer base;
+@import "../controls.css" layer(base);
+@import "../styles.css" layer(base);
+@import "../machines.css" layer(base);
+@import "../backdrop.css" layer(base);
+@import "../document-pane.css" layer(base);
+@import "../live-ui.css" layer(base);
+@import "../checklist.css" layer(base);
+@import "../panel.css" layer(base);
+@import "../onboarding.css" layer(base);
+@import "./css/injected.css";
+@import "./css/tokens.css";
+@import "./css/controls.css";
+@import "./css/shell.css";
+@import "./css/list.css";
+@import "./css/thread.css";
+@import "./css/cards.css";
+@import "./css/diff.css";
+@import "./css/composer.css";
+@import "./css/menus.css";
+@import "./css/start.css";
+@import "./css/aside.css";
+@import "./css/panel.css";
+@import "./css/surfaces.css";
+@import "./css/settings.css";
+@import "./css/dialogs.css";
+@import "./css/workflow.css";
+@import "./css/welcome.css";
+@import "./css/live.css";
+@import "./css/soft.css";

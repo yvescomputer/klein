@@ -1,0 +1,4 @@
+# Shell scripts the Linux packages install run under /bin/sh and bash,
+# which a CRLF checkout (Windows) would break.
+apps/klein/build/linux/* text eol=lf
+scripts/*.sh text eol=lf

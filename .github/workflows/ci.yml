@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main, next]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS and iOS are built on a Mac (see docs/1.0/release-process.md).
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test:release
+      - run: pnpm typecheck
+      - run: pnpm --filter klein run build:app
+      - run: pnpm audit --audit-level high
+      # typecheck has built the workspace SDKs. Report all package failures in one run.
+      - run: pnpm -r --no-bail test
+
+  desktop-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:packages
+      - name: Check onboarding and both themes in an isolated desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap xvfb xauth
+          pnpm --filter klein exec install-electron
+          UI_ONBOARDING=1 pnpm --filter klein test:ui
+          UI_THEME=light pnpm --filter klein test:ui
+          UI_THEME=dark pnpm --filter klein test:ui
+
+  swift-core-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: swift test --package-path apps/klein/native/klein-computer-mac

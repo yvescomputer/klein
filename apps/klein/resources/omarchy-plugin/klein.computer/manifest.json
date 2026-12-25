@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "klein.computer",
+  "name": "Klein Computer",
+  "version": "1.0.0",
+  "author": "Yves Computer Company",
+  "license": "MIT",
+  "description": "Shows when a Klein agent is using this computer, with Watch and Stop for each chat.",
+  "kinds": ["bar-widget"],
+  "activation": "on-demand",
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Klein Computer",
+    "description": "One bar icon while a Klein agent uses the computer: it pulses in the theme's accent while the agent works and turns amber when it waits for you. The panel lists each chat with Watch and Stop.",
+    "category": "AI",
+    "aliases": ["klein", "computer-use"],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {},
+    "schema": []
+  }
+}

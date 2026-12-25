@@ -1,0 +1,851 @@
+/* The side panel: a second column on the same ground. Its tabs are words, its
+   rows are the list's rows, and only a diff, a page or a form is a surface. */
+
+.side-panel {
+  --panel-x: 20px;
+  animation: ui-in var(--dur-base) var(--ease);
+  border-left: 1px solid var(--hairline);
+}
+
+body[data-easing] .side-panel {
+  transition: none;
+}
+
+/* Tabs */
+
+.side-head {
+  border-bottom: 0;
+  gap: 4px;
+  height: var(--bar);
+  padding: 0 14px 0 calc(var(--panel-x) - 8px);
+}
+
+.panel-tabs {
+  gap: 0;
+}
+
+/* The strip fades at whichever end more tabs wait, instead of cutting a word. */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes ui-strip {
+  from {
+    --fade-end: 24px;
+  }
+  10%,
+  90% {
+    --fade-start: 24px;
+    --fade-end: 24px;
+  }
+  to {
+    --fade-start: 24px;
+  }
+}
+
+.panel-tabs {
+  animation: ui-strip linear;
+  animation-timeline: scroll(self inline);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent
+  );
+}
+
+.panel-tab {
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  height: 28px;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.panel-tab:hover,
+.panel-tab[data-front="true"] {
+  background: none;
+  color: var(--foreground);
+}
+
+.panel-tab-button {
+  gap: 7px;
+  border-radius: inherit;
+  font-size: var(--text-ui);
+  line-height: 20px;
+  padding: 0 8px;
+}
+
+.panel-tab-button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.panel-tab-label,
+.panel-tab:is([data-front="true"], [data-stacked="true"]) .panel-tab-label {
+  margin-left: 0;
+  max-width: 148px;
+  opacity: 1;
+  transition: none;
+}
+
+/* The tab under the front one says so. */
+.panel-tab[data-stacked="true"] {
+  color: var(--secondary);
+  outline: 0;
+}
+
+.panel-tab[data-stacked="true"] .panel-tab-button::after {
+  color: var(--muted);
+  content: "below" / "";
+  font-size: var(--text-meta);
+  margin-left: 6px;
+}
+
+.panel-tab-count {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  margin-left: 6px;
+}
+
+.panel-tab-pulse {
+  animation: ui-breathe 1.8s ease-in-out infinite;
+  height: 5px;
+  width: 5px;
+}
+
+.panel-tab-ring {
+  background: conic-gradient(var(--foreground) var(--ring), var(--pressed) 0);
+}
+
+/* Closing sits in the gap after the tab's name, so it covers no letters and
+   nothing moves when it shows. */
+.panel-tab-close,
+.panel-tab[data-front="true"]:is(:hover, :focus-within) .panel-tab-close {
+  background: none;
+  border-radius: 0;
+  display: none;
+  height: 24px;
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  position: absolute;
+  right: -10px;
+  width: 20px;
+  z-index: 1;
+}
+
+.panel-tab[data-front="true"]:hover .panel-tab-close,
+.panel-tab[data-front="true"]:has(:focus-visible) .panel-tab-close {
+  display: inline-flex;
+}
+
+.panel-tab-close:hover:not(:disabled) {
+  background: none;
+}
+
+.panel-tab[data-drop-before="true"]::before,
+.panel-drop-end {
+  background: var(--accent);
+}
+
+.panel-head-quiet {
+  opacity: 1;
+}
+
+.panel-add-popover {
+  animation: ui-pop var(--dur-fast) var(--ease);
+  border-radius: var(--menu-radius);
+  width: min(320px, calc(100vw - 16px));
+}
+
+/* Two tabs, one above the other */
+
+.panel-stack-head {
+  border-bottom: 0;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  height: 36px;
+  padding: 4px 14px 0 var(--panel-x);
+}
+
+.panel-stack-head .icon-button {
+  opacity: 1;
+}
+
+.panel-divider {
+  border-top-color: var(--hairline);
+}
+
+.panel-divider:is(:hover, :focus-visible) .panel-divider-grip {
+  background: color-mix(in oklab, var(--foreground) 32%, transparent);
+}
+
+.panel-divider:focus-visible .panel-divider-grip {
+  background: var(--accent);
+}
+
+/* Filling the window, and lying over the chat */
+
+.side-panel[data-maximized="true"] {
+  border-left: 0;
+  z-index: var(--z-sheet);
+}
+
+.side-panel[data-maximized="true"] .panel-slot > :is(.review, .cl-pane, .files-surface, .run, .launcher, .panel-stack-head) {
+  margin-inline: auto;
+  max-width: 880px;
+  width: 100%;
+}
+
+.side-panel[data-sheet="true"] {
+  border-left: 0;
+  box-shadow: 0 0 0 1px var(--border), var(--elevation-4);
+}
+
+.panel-scrim {
+  background: var(--overlay);
+}
+
+/* Nothing to show, and why */
+
+.side-empty {
+  color: var(--muted);
+  font-size: var(--text-ui);
+  line-height: 20px;
+  max-width: 46ch;
+  padding: 12px var(--panel-x);
+}
+
+/* The launcher: a field and the panel's tabs as rows of words */
+
+.launcher-page {
+  align-self: stretch;
+  gap: 0;
+  max-width: none;
+  padding: 4px calc(var(--panel-x) - 8px) 24px;
+}
+
+.launcher-popover {
+  gap: 0;
+  padding: var(--menu-pad);
+}
+
+.launcher-field,
+.launcher-field:focus-within {
+  border-bottom: 1px solid var(--hairline);
+  height: 40px;
+  margin-bottom: 8px;
+  padding: 0 8px 4px;
+}
+
+.launcher-popover .launcher-row {
+  border-radius: var(--menu-row-radius);
+}
+
+.launcher-popover .launcher-field {
+  margin: 0 0 6px;
+}
+
+.launcher-field input {
+  font-size: var(--text-ui);
+}
+
+.launcher-row {
+  border-radius: var(--item-radius);
+  gap: 10px;
+  min-height: 32px;
+  padding: 6px 8px;
+}
+
+.launcher-row:hover,
+.launcher-row[data-cursor="true"] {
+  background: var(--hover);
+}
+
+/* One column for the names, so what they are for starts on one line. */
+.launcher-row[title] .launcher-label {
+  flex: 0 0 auto;
+  min-width: 64px;
+}
+
+/* What the tab is for, which Klein keeps in its tooltip. */
+.launcher-page .launcher-row[title]::after {
+  color: var(--muted);
+  content: attr(title) / "";
+  flex: 1;
+  font-size: var(--text-meta);
+  min-width: 0;
+  order: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.launcher-popover .launcher-row[title] .launcher-label {
+  flex: 1;
+}
+
+.launcher-key {
+  font-family: inherit;
+  font-size: var(--text-meta);
+  opacity: 1;
+  order: 2;
+}
+
+.launcher-row[data-open="true"] .launcher-label::after {
+  content: none;
+}
+
+.launcher-row[data-open="true"]::before {
+  color: var(--muted);
+  content: "Open";
+  font-size: var(--text-meta);
+  order: 2;
+}
+
+.launcher-hint {
+  font-size: var(--text-meta);
+}
+
+.launcher-none,
+.launcher-tip {
+  font-size: var(--text-meta);
+  line-height: 18px;
+  padding: 12px 8px;
+}
+
+/* Changes */
+
+.review {
+  padding-bottom: 20px;
+}
+
+.review-branch {
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 14px 0 var(--panel-x);
+}
+
+.review-branch > .spin {
+  color: var(--muted);
+}
+
+.review-branch-name {
+  font-family: inherit;
+  font-size: var(--text-ui);
+  font-weight: var(--medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-branch .icon-button + .icon-button {
+  margin-left: -6px;
+}
+
+.review-sync {
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  gap: 8px;
+}
+
+.review-sync svg {
+  margin-right: 1px;
+}
+
+.review-summary {
+  color: var(--muted);
+  flex-wrap: wrap;
+  font-size: var(--text-meta);
+  gap: 0 12px;
+  line-height: 20px;
+  min-height: 32px;
+  padding: 4px var(--panel-x);
+  white-space: nowrap;
+}
+
+/* The space between the totals and the actions. In a panel too narrow for one
+   line it fills a line of its own, so both actions drop together. */
+.review-summary > .review-spacer {
+  flex: 1 0 clamp(0px, (336px - 100%) * 999, 100%);
+}
+
+.review-summary .btn,
+.review-summary .btn:hover:not(:disabled) {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  min-height: 24px;
+  padding: 0;
+}
+
+.review-summary .btn:hover:not(:disabled) {
+  background: none;
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+.review-summary .btn.danger-ghost:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.review-files {
+  border: 0;
+  padding: 4px 0;
+}
+
+.review-files .file-diff + .file-diff {
+  border-top: 0;
+}
+
+.review-files .file-diff-head {
+  border-radius: var(--item-radius);
+  margin-inline: calc(var(--panel-x) - 8px);
+  padding-right: 4px;
+  position: relative;
+}
+
+.review-files .file-diff-head:hover {
+  background: var(--hover);
+}
+
+.review-files .file-diff-toggle {
+  border-radius: var(--item-radius);
+  min-height: 32px;
+  padding: 6px 8px;
+}
+
+.review-files .file-diff-toggle:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.review-files .file-diff[data-status="added"] .file-diff-name::after {
+  color: var(--p-green);
+  content: "new";
+  font-size: var(--text-meta);
+  margin-left: 8px;
+}
+
+/* The caret follows the name; the counts end in one column. */
+.review-files .file-diff-path {
+  flex: 0 1 auto;
+}
+
+.review-files .diff-stat {
+  margin-left: auto;
+  order: 2;
+}
+
+/* Discard and open take the counts' place while the row is pointed at; what
+   is staged always shows. */
+.review-files .file-diff-head > .icon-button {
+  opacity: 0;
+  position: absolute;
+  right: 36px;
+}
+
+.review-files .file-diff-head > .icon-button.danger {
+  right: 62px;
+}
+
+.review-files .file-diff[data-status="deleted"] .file-diff-head > .icon-button.danger {
+  right: 36px;
+}
+
+.review-files .file-diff-head:is(:hover, :has(> .icon-button:focus-visible)) > .icon-button {
+  opacity: 1;
+}
+
+.review-files .file-diff-head:is(:hover, :has(> .icon-button:focus-visible)) .diff-stat {
+  opacity: 0;
+}
+
+.review-files .diff {
+  --diff-surface: var(--card);
+}
+
+.review-files .file-diff-body {
+  background: var(--card);
+  border: 0;
+  border-radius: var(--radius-md);
+  margin: 4px var(--panel-x) 12px;
+}
+
+.review-more {
+  border-top: 0;
+  padding: 8px var(--panel-x);
+}
+
+/* The commit message is written in the composer's box, its actions inside. */
+.review-commit,
+.review-pr {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  gap: 0;
+  margin: 12px var(--panel-x) 0;
+  padding: 0;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.review-commit:focus-within,
+.review-pr:focus-within {
+  border-color: color-mix(in oklab, var(--foreground) 24%, var(--shade));
+}
+
+:is(.review-commit, .review-pr) > .field,
+:is(.review-commit, .review-pr) > .field:is(:hover, :focus, :focus-visible) {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  field-sizing: content;
+  max-height: 40vh;
+  outline: 0;
+  padding: 12px 14px 4px;
+  resize: none;
+}
+
+.review-pr > input.field {
+  font-weight: var(--medium);
+}
+
+:is(.review-commit, .review-pr) > textarea.field {
+  min-height: 72px;
+}
+
+.review-pr > textarea.field {
+  padding-top: 4px;
+}
+
+.review-commit-actions {
+  gap: 6px;
+  padding: 8px;
+}
+
+.review-commit-actions .btn {
+  border-radius: var(--radius-sm);
+  font-size: var(--text-meta);
+  line-height: 16px;
+  min-height: 28px;
+  padding: 6px 10px;
+}
+
+.review-commit-actions .btn:not(.primary) {
+  background: none;
+  color: var(--secondary);
+}
+
+.review-commit-actions .btn:not(.primary):is(:hover, [aria-expanded="true"]):not(:disabled) {
+  background: var(--selected);
+  color: var(--foreground);
+}
+
+.review-hint {
+  font-size: var(--text-meta);
+  padding-left: 6px;
+}
+
+.review-ship {
+  justify-content: flex-start;
+  padding: 8px var(--panel-x);
+}
+
+/* What git said, in the colour of what it means. */
+.review-error,
+.review-notice {
+  border-left: 0;
+  color: var(--p-rose);
+  font-size: var(--text-meta);
+  line-height: 18px;
+  margin: 4px 0;
+  padding: 4px 14px 4px var(--panel-x);
+}
+
+.review-notice {
+  color: var(--p-green);
+}
+
+.review-worktree {
+  background: none;
+  border-radius: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 4px var(--panel-x) 8px;
+}
+
+.review-worktree code,
+.review-hint code {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* The worktree's branch against the one it was cut from */
+
+.merge-card,
+.merge-card-quiet {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  gap: 4px;
+  margin: 0;
+  padding: 4px var(--panel-x) 12px;
+}
+
+.merge-pill,
+.merge-pill[data-lane="base"] {
+  background: none;
+  border-radius: 0;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--text-meta);
+  padding: 0;
+}
+
+.merge-pill:not([data-lane="base"]) {
+  color: var(--secondary);
+}
+
+/* Two lanes, one grey each: only the tip's state has a colour. */
+.merge-node[data-tone="branch"] {
+  fill: var(--secondary);
+}
+
+.merge-node[data-tone="base"] {
+  fill: var(--muted);
+}
+
+.merge-hash,
+.merge-age {
+  font-family: inherit;
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.merge-conflict-name {
+  font-family: inherit;
+}
+
+.merge-conflict-dir,
+.merge-conflict-who {
+  font-size: var(--text-meta);
+}
+
+.merge-conflict-diff {
+  border: 0;
+  border-radius: var(--radius-md);
+}
+
+.merge-status-dot {
+  height: 6px;
+  left: 7px;
+  width: 6px;
+}
+
+/* Terminal. Override xterm's black viewport below the last full row. */
+
+.terminal-screen .xterm .xterm-viewport {
+  background-color: transparent;
+}
+
+.terminal-screen .xterm-helper-textarea:focus-visible {
+  outline: none;
+}
+
+.run-output {
+  font-size: var(--text-code);
+  line-height: 20px;
+  padding: 12px var(--panel-x) 16px;
+}
+
+.run-foot {
+  border-top: 0;
+  min-height: 44px;
+  padding: 8px var(--panel-x);
+}
+
+.run-foot .btn.link,
+.run-foot .btn.link:hover:not(:disabled) {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.run-foot .btn.link:hover:not(:disabled) {
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+/* Files, and one file */
+
+.files-search,
+.files-search:focus-within {
+  border-bottom: 1px solid var(--hairline);
+  height: 44px;
+  padding: 4px 14px 8px var(--panel-x);
+}
+
+.files-list {
+  padding: 8px calc(var(--panel-x) - 8px) 16px;
+}
+
+.files-list > .side-empty {
+  padding: 4px 8px;
+}
+
+.files-row {
+  border-radius: var(--item-radius);
+  gap: 8px;
+  height: 28px;
+  padding-right: 8px;
+}
+
+/* Klein indents from --panel-x inline; here the row's wash takes 12 of it. */
+.files-list[role="tree"] {
+  --panel-x: 8px;
+  padding-inline: 12px;
+}
+
+.files-match {
+  padding-left: 8px;
+}
+
+.files-row:hover,
+.files-row[data-cursor="true"] {
+  background: var(--hover);
+}
+
+.files-row[data-selected="true"] {
+  background: var(--selected);
+}
+
+.files-row:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.files-row:has(.files-chevron) .files-name {
+  color: var(--secondary);
+}
+
+.files-dir,
+.files-note {
+  font-size: var(--text-meta);
+}
+
+.file-bar {
+  border-bottom: 1px solid var(--hairline);
+  height: 44px;
+  padding: 4px 14px 8px var(--panel-x);
+}
+
+.file-path {
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+.file-base {
+  font-weight: 400;
+}
+
+.file-size {
+  font-size: var(--text-meta);
+  margin-right: 8px;
+}
+
+.file-mode .segmented-option {
+  min-height: 24px;
+  padding: 2px 8px;
+}
+
+.file-code {
+  font-size: var(--text-code);
+  line-height: 20px;
+}
+
+.file-gutter {
+  border-right: 0;
+  opacity: 1;
+  padding: 12px 4px 20px var(--panel-x);
+}
+
+.file-text {
+  padding: 12px 20px 20px 16px;
+}
+
+.file-page {
+  padding: 16px var(--panel-x) 32px;
+}
+
+.file-image {
+  background: none;
+  padding: 20px;
+}
+
+.file-image img {
+  border-radius: var(--radius-md);
+}
+
+/* Browser */
+
+.browser-bar {
+  border-bottom: 1px solid var(--hairline);
+  gap: 2px;
+  height: 44px;
+  padding: 4px 14px 8px calc(var(--panel-x) - 7px);
+}
+
+.browser-address {
+  background: var(--well);
+  border-radius: var(--radius-md);
+  height: 28px;
+  margin: 0 4px 0 8px;
+}
+
+.browser-address:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 24%, var(--shade));
+}
+
+.browser-address input {
+  font-size: var(--text-ui);
+}
+
+.browser-address[data-loading="true"]::after {
+  height: 1px;
+}
+
+.browser-error {
+  background: none;
+  color: var(--p-rose);
+}
+
+.browser-blank {
+  align-items: flex-start;
+  gap: 4px;
+  justify-content: flex-start;
+  padding: 12px var(--panel-x);
+  text-align: left;
+}
+
+@media (hover: none) {
+  .review-files .file-diff-head > .icon-button {
+    opacity: 1;
+    position: static;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-panel,
+  .panel-add-popover,
+  .panel-tab-pulse {
+    animation: none;
+  }
+}

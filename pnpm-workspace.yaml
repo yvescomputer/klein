@@ -1,0 +1,39 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  # Since Electron 42 the binary downloads on first run (or via
+  # `install-electron`), not from an install script.
+  electron: false
+  # Only used by electron-builder's Squirrel.Windows target; Klein ships NSIS.
+  electron-winstaller: false
+  esbuild: true
+  # Interactive machine terminals use the native PTY binding on Linux.
+  node-pty: true
+  # Prebuilt CPU native binaries ship in the tarball; no install script needed.
+  onnxruntime-node: false
+# Security floors for transitive deps whose parents' ranges already allow the
+# fix but that the lockfile would not move on its own, unless noted. These sit
+# under electron-builder or the test runner (tooling, not shipped in the app).
+overrides:
+  '@xmldom/xmldom@>=0.9.0 <0.9.12': ^0.9.12
+  brace-expansion@<1.1.20: ^1.1.20
+  brace-expansion@>=2.0.0 <2.1.6: ^2.1.6
+  brace-expansion@>=4.0.0 <5.0.11: ^5.0.11
+  # electron-updater pins an older minor. Keep one patched semver across 7.x.
+  semver@>=7.0.0 <7.8.6: ^7.8.6
+  semver@>=6.0.0 <6.3.2: ^6.3.2
+  semver@>=5.0.0 <5.7.3: ^5.7.3
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
+  vite@>=7.0.0 <7.3.8: ^7.3.8
+  source-map-js@<1.2.2: ^1.2.2
+  es-toolkit@>=1.26.0 <1.53.1: ^1.53.1
+  undici@>=6.0.0 <6.29.1: ^6.29.1
+  # Packaging requires Node 22+ for tar 8. Retire once builder and node-gyp catch up.
+  tar@>=7.0.0 <8.0.2: ^8.0.2
+  fast-uri@>=3.0.0 <3.1.9: ^3.1.9
+  http-cache-semantics@<4.3.0: ^4.3.0
+  parse5@>=8.0.0 <8.1.1: ^8.1.1
+  # A major jump: builder pins 3.x, which has no fix. plist 5 is ESM only, so
+  # packaging loads it through require(esm) (Node 22.12+), and keeps parse/build.
+  plist@<5.0.1: ^5.0.1

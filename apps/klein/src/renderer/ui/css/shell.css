@@ -1,0 +1,312 @@
+/* The window: list, bar, column. Nothing is tinted and nothing is divided. */
+
+.app {
+  --sidebar-w: min(
+    calc(var(--sidebar-width, 248px) + var(--list-more)),
+    max(200px, calc(100vw - 420px - var(--panel-room)))
+  );
+  /* What the context card takes from the right. It lives in the margin, so the
+     column only steps aside when the margin is too narrow for it. */
+  --aside-need: 240px;
+  --aside-room: 0px;
+  background: var(--background);
+  grid-template-rows: var(--bar) minmax(0, 1fr);
+  /* Its own layer, so that a wallpaper or the start line can lie under everything in it. */
+  z-index: 0;
+}
+
+.app[data-aside="true"] {
+  --aside-room: max(0px, min(var(--aside-need), 2 * var(--aside-need) - (100vw - var(--chat-left) - var(--column))));
+}
+
+.app > .live-ui-stage {
+  min-height: 0;
+}
+
+/* The bar */
+
+.app .toolbar,
+body:not([data-platform="darwin"]) .app[data-chats="hidden"] .toolbar {
+  background: none;
+  gap: 0;
+  height: var(--bar);
+  padding-left: 0;
+  transition: none;
+}
+
+/* Window controls, where the system draws them on the right. */
+.app:not([data-panel]) .toolbar,
+body:not([data-platform="darwin"]) .app:not([data-panel]) .toolbar {
+  padding-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+}
+
+.app .toolbar {
+  padding-right: 0;
+}
+
+.bar-lead {
+  align-items: center;
+  display: flex;
+  flex: none;
+  /* The title starts beside the list, wherever the chat's column is. */
+  padding-left: 16px;
+}
+
+.app[data-chats="hidden"] .bar-lead {
+  padding-right: 8px;
+  padding-left: calc(env(titlebar-area-x, 0px) + 48px);
+}
+
+body[data-platform="darwin"] .app[data-chats="hidden"] .bar-lead {
+  padding-right: 8px;
+  padding-left: 116px;
+}
+
+.bar-lead button {
+  -webkit-app-region: no-drag;
+}
+
+.bar-title {
+  align-items: baseline;
+  display: flex;
+  flex: 1 1 auto;
+  font-size: var(--text-ui);
+  gap: 10px;
+  line-height: 20px;
+  min-width: 48px;
+  overflow: hidden;
+}
+
+.bar-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-project {
+  color: var(--muted);
+  flex: 0 0 auto;
+  max-width: min(40%, 200px);
+}
+
+.bar-project:only-child {
+  color: var(--foreground);
+  max-width: 100%;
+}
+
+.bar-chat {
+  color: var(--foreground);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.bar-remote {
+  color: var(--muted);
+  flex: 0 1 auto;
+  font-size: var(--text-meta);
+}
+
+.bar-remote .conn-dot {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+.bar-news,
+.bar-tools {
+  align-items: center;
+  display: flex;
+  flex: 0 1 auto;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bar-tools {
+  flex: none;
+  margin-left: 12px;
+  margin-right: 14px;
+}
+
+.bar-news {
+  margin-left: 16px;
+}
+
+.bar-alert {
+  display: flex;
+  min-width: 0;
+}
+
+/* A message in the bar is a sentence, coloured by what it means. */
+.bar-note {
+  -webkit-app-region: no-drag;
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--p-rose);
+  display: inline-flex;
+  flex: 0 1 auto;
+  font-size: var(--text-meta);
+  gap: 6px;
+  max-width: 420px;
+  min-height: 28px;
+  min-width: 0;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
+.bar-note > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar-note > svg {
+  color: var(--muted);
+  flex: none;
+}
+
+.bar-note[data-tone="warning"] {
+  color: var(--p-amber);
+  flex: none;
+}
+
+.bar-alert .bar-note[data-tone="warning"] {
+  flex: 0 1 auto;
+}
+
+.bar-note[data-tone="done"] {
+  color: var(--p-green);
+}
+
+.bar-note[data-tone="info"] {
+  color: var(--secondary);
+}
+
+.bar-update {
+  -webkit-app-region: no-drag;
+  color: var(--computer-accent-text);
+  flex: none;
+  white-space: nowrap;
+}
+
+.sidebar-toggle:not(:hover) {
+  background: none;
+  color: var(--muted);
+}
+
+.sidebar-toggle {
+  left: calc(env(titlebar-area-x, 0px) + 14px);
+  top: calc((var(--bar) - 28px) / 2);
+}
+
+.panel-toggle[data-running="true"]::after {
+  background: var(--p-green);
+  height: 5px;
+  right: 5px;
+  top: 5px;
+  width: 5px;
+}
+
+.toolbar-switcher {
+  max-width: 180px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-meta);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.toolbar-switcher:is(:hover, [aria-expanded="true"]) {
+  background: var(--hover);
+}
+
+/* Who else is using this computer, above every chat. */
+.computer-incoming {
+  padding: 0 14px 0 20px;
+}
+
+.conn-dot {
+  height: 5px;
+  width: 5px;
+}
+
+/* The pane */
+
+.panes {
+  background: none;
+}
+
+.chat[data-active="true"],
+.start[data-active="true"] {
+  animation: ui-in var(--dur-base) var(--ease);
+}
+
+.pane-resizer::after {
+  left: 3px;
+  width: 1px;
+}
+
+.pane-resizer:hover::after {
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+
+.pane-resizer:focus-visible::after {
+  background: var(--accent);
+  width: 2px;
+}
+
+.sidebar-resizer {
+  transition: none;
+}
+
+/* The bar's own bottom edge: text that scrolls under it fades instead of
+   being cut. Only drawn once something is up there. */
+.panes[data-backdrop="false"] .thread-scrim {
+  background: linear-gradient(to bottom, var(--background), transparent);
+  display: block;
+  height: 16px;
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  right: var(--scrollbar-size);
+  top: 0;
+  z-index: var(--z-lift);
+}
+
+.pane-status {
+  font-size: var(--text-ui);
+  gap: 12px;
+}
+
+.pane-empty > svg {
+  opacity: 0.5;
+}
+
+.ended-bar {
+  background: none;
+  border-top: 0;
+  font-size: var(--text-ui);
+  gap: 12px;
+  justify-content: flex-start;
+  /* In the column, where the composer was. */
+  --side: max(24px, calc((100% - var(--column) - var(--aside-room)) / 2));
+  padding: 8px calc(var(--side) + var(--aside-room)) 24px var(--side);
+}
+
+.ended-bar[data-tone="error"] > svg {
+  color: var(--p-rose);
+}
+
+.ended-reason {
+  font-size: var(--text-meta);
+}
+
+/* Over a wallpaper the two bars and the list keep the ground; the image shows
+   in the column's pane only, as Klein draws it. */
+.panes[data-backdrop="true"] {
+  border-top-left-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat[data-active="true"],
+  .start[data-active="true"] {
+    animation: none;
+  }
+}

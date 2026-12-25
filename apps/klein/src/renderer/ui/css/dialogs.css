@@ -1,0 +1,529 @@
+/* Dialogs: a title, what it is about, its actions. One inset (20px) and one
+   list row for all of them, so a dialog never needs a box inside it. */
+
+.dialog {
+  --dialog-inset: 20px;
+  gap: 12px;
+  padding: var(--dialog-inset);
+}
+
+.dialog-compact {
+  gap: 12px;
+}
+
+.dialog-head {
+  gap: 8px;
+  min-height: 24px;
+  padding: 0;
+}
+
+/* The close glyph, not its hit area, sits on the dialog's edge. */
+.dialog .dialog-head > .icon-button:last-child {
+  margin: -4px -6px -4px 0;
+}
+
+.dialog-title {
+  line-height: 24px;
+}
+
+.dialog-body {
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+.dialog-list {
+  background: var(--well);
+  font-family: inherit;
+  line-height: 20px;
+  padding: 8px 12px;
+}
+
+.dialog-scroll,
+.mobile-body {
+  margin: 0 calc(-1 * var(--dialog-inset));
+  padding: 0 var(--dialog-inset);
+}
+
+.dialog-hint,
+.dialog-error {
+  line-height: 18px;
+}
+
+.dialog-actions {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dialog .settings-note {
+  color: var(--muted);
+  font-size: var(--text-ui);
+  margin: 0;
+}
+
+/* Lists in a dialog: the wash reaches 8px past the text, as everywhere. */
+
+.import-list,
+.worktrees-list,
+.project-folders {
+  gap: 0;
+  margin: 0 -8px;
+}
+
+.import-row,
+.dialog .server-row {
+  border-radius: var(--item-radius);
+  gap: 12px;
+  padding: 8px;
+}
+
+.import-row:hover,
+.dialog .server-row:hover {
+  background: var(--hover);
+}
+
+.dialog .server-label {
+  line-height: 20px;
+}
+
+.dialog .server-meta,
+.project-folder .server-meta {
+  font-family: inherit;
+  line-height: 18px;
+}
+
+.dialog .server-row > .btn:not(.primary, .danger) {
+  background: none;
+  color: var(--secondary);
+}
+
+.dialog .server-row > .btn:not(.primary, .danger):hover:not(:disabled) {
+  background: var(--selected);
+  color: var(--foreground);
+}
+
+.worktrees-empty,
+.import-empty {
+  justify-content: flex-start;
+  line-height: 20px;
+  padding: 8px 0;
+  text-align: left;
+}
+
+/* Import */
+
+.import-filters {
+  gap: 12px;
+}
+
+.import-search,
+.folder-filter {
+  background: var(--well);
+  border: 1px solid var(--border);
+  height: 32px;
+  padding: 0 11px;
+}
+
+.import-search:focus-within,
+.folder-filter:focus-within {
+  border-color: color-mix(in oklab, var(--accent) 80%, var(--foreground));
+  outline: 1px solid color-mix(in oklab, var(--accent) 80%, var(--foreground));
+  outline-offset: -1px;
+}
+
+.import-gone,
+.import-scope {
+  line-height: 18px;
+  padding: 0;
+}
+
+.import-gone + .import-gone {
+  margin-top: -8px;
+}
+
+/* Project settings and hatching a pet */
+
+.settings.dialog {
+  max-width: 560px;
+}
+
+.settings-body {
+  gap: 24px;
+  margin: 0 calc(-1 * var(--dialog-inset));
+  padding: 4px var(--dialog-inset) 12px;
+}
+
+.dialog .settings-section {
+  gap: 4px;
+}
+
+.dialog .settings-section h3 {
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  font-weight: var(--medium);
+  line-height: 20px;
+  margin: 0;
+}
+
+.dialog .settings-section .settings-note {
+  margin-bottom: 4px;
+}
+
+.dialog .settings-section > .btn {
+  margin-top: 4px;
+}
+
+.settings > .dialog-actions {
+  border-top: 1px solid var(--hairline);
+  margin: 0 calc(-1 * var(--dialog-inset)) calc(-1 * var(--dialog-inset));
+  padding: 12px var(--dialog-inset);
+}
+
+.project-icon-button {
+  background: none;
+  border: 1px solid var(--border);
+}
+
+.project-icon-button:hover,
+.project-icon-button[data-open="true"] {
+  background: var(--hover);
+  border-color: color-mix(in oklab, var(--foreground) 20%, var(--shade));
+}
+
+.icon-picker {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  gap: 12px;
+  padding: 8px 0 0;
+}
+
+.icon-picker-colors {
+  border-bottom: 0;
+  padding: 2px 4px;
+}
+
+.icon-picker-colors .menu-swatch[data-selected="true"] {
+  box-shadow: 0 0 0 2px var(--popover), 0 0 0 3.5px var(--foreground);
+}
+
+.icon-picker-cell:hover {
+  background: var(--hover);
+}
+
+.icon-picker-cell[aria-checked="true"] {
+  background: var(--selected);
+  box-shadow: none;
+  color: var(--foreground);
+}
+
+.project-settings-loading {
+  justify-content: flex-start;
+  padding: 8px 0;
+}
+
+.hatch-note {
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+/* Pairing a phone */
+
+.mobile-dialog {
+  max-width: 420px;
+}
+
+.mobile-tailscale-pill {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  letter-spacing: 0;
+  margin: 0 8px 0 0;
+  padding: 0;
+}
+
+.mobile-ts-help {
+  line-height: 18px;
+  margin-top: 8px;
+}
+
+.mobile-wait {
+  justify-content: flex-start;
+  line-height: 20px;
+  padding: 8px 0 24px;
+}
+
+.mobile-qr {
+  margin: 4px 0;
+  padding: 12px;
+}
+
+.mobile-center-hint {
+  text-align: left;
+}
+
+.mobile-pair-card {
+  align-items: flex-start;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.mobile-pair-label,
+.mobile-pair-sub {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.mobile-pair-code {
+  font-family: inherit;
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 40px;
+  padding: 0;
+}
+
+.mobile-pair-actions {
+  margin-top: 8px;
+}
+
+.mobile-status-strip {
+  background: none;
+  border-radius: 0;
+  border-top: 1px solid var(--hairline);
+  padding: 12px 0 0;
+}
+
+.mobile-status-item code,
+.mobile-meta-row code {
+  font-family: inherit;
+}
+
+.mobile-warning {
+  border: 0;
+  border-radius: 0;
+  color: var(--p-amber);
+  line-height: 18px;
+  padding: 0;
+}
+
+/* Backgrounds: the pictures are the dialog, everything else is words. */
+
+.dialog.wallpapers {
+  gap: 16px;
+  /* Wide enough for how the picture is drawn to stay one line under it. */
+  max-width: none;
+  width: min(1112px, calc(100vw - 64px));
+  padding: 16px var(--dialog-inset) var(--dialog-inset);
+}
+
+.wallpapers-search {
+  padding: 0;
+}
+
+.wallpapers-search input {
+  font-size: var(--text-title);
+}
+
+.wallpapers-tab {
+  border-radius: var(--radius-sm);
+  font-size: var(--text-meta);
+}
+
+.wallpapers-tab:hover {
+  background: var(--hover);
+}
+
+.wallpapers-tab[data-on="true"] {
+  background: var(--selected);
+}
+
+.wallpapers-head > .icon-button:last-child {
+  margin-right: -6px;
+}
+
+.wallpapers-grid {
+  gap: 8px;
+}
+
+.wallpaper {
+  background: var(--well);
+  border-radius: var(--radius-md);
+}
+
+.wallpaper[data-selected="true"] {
+  box-shadow: 0 0 0 2px var(--popover), 0 0 0 3.5px var(--foreground);
+}
+
+.wallpaper:has(> .wallpaper-use:focus-visible),
+.wallpaper[data-selected="true"]:has(> .wallpaper-use:focus-visible) {
+  box-shadow: 0 0 0 2px var(--popover), 0 0 0 4px color-mix(in oklab, var(--accent) 80%, var(--foreground));
+}
+
+.wallpapers-empty {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.wallpapers-pager {
+  margin-left: -6px;
+}
+
+.wallpapers-look > button {
+  border-radius: var(--radius-sm);
+}
+
+.wallpapers-look > button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+/* Folders on another computer */
+
+.dialog.folder-browser {
+  gap: 8px;
+}
+
+.folder-crumbs {
+  margin-left: -4px;
+}
+
+.folder-crumb {
+  border-radius: var(--radius-xs);
+}
+
+.folder-crumb:hover {
+  background: none;
+}
+
+.folder-crumb[data-current="true"] {
+  font-weight: var(--medium);
+}
+
+.folder-crumb-sep {
+  opacity: 1;
+}
+
+.folder-path-input,
+.folder-target {
+  font-family: inherit;
+}
+
+.folder-tools {
+  gap: 4px;
+  margin-top: 0;
+}
+
+.folder-list {
+  border: 0;
+  border-radius: 0;
+  gap: 0;
+  margin: 0 -8px;
+  padding: 0;
+}
+
+.folder-row {
+  gap: 10px;
+}
+
+.folder-row:hover {
+  background: var(--hover);
+}
+
+.folder-row[data-selected="true"] {
+  background: var(--selected);
+}
+
+.folder-empty,
+.folder-failed {
+  align-items: flex-start;
+  line-height: 20px;
+  margin: 0;
+  padding: 8px;
+  text-align: left;
+}
+
+.folder-badge {
+  font-size: var(--text-meta);
+}
+
+.folder-error,
+.folder-actions {
+  margin-top: 4px;
+}
+
+/* An image on its own */
+
+.overlay.image-viewer {
+  background: color-mix(in oklab, #000 78%, transparent);
+  gap: 12px;
+}
+
+.image-viewer img {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.image-viewer-caption {
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+  color: #c9c9cd;
+  padding: 0;
+}
+
+.image-viewer-caption :is(.btn, .icon-button) {
+  color: #c9c9cd;
+}
+
+.image-viewer-caption :is(.btn, .icon-button):hover:not(:disabled) {
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+}
+
+/* Something broke: what, why, and the way out, set as the start page is. */
+
+.pane-crash-card {
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  text-align: left;
+  width: 520px;
+}
+
+.pane-crash-card .pane-error {
+  font-size: var(--text-title);
+  font-weight: var(--medium);
+  line-height: 24px;
+}
+
+.pane-crash {
+  font-size: var(--text-code);
+  line-height: 20px;
+}
+
+.pane-crash-card .pane-actions {
+  margin-top: 16px;
+}
+
+/* An update waiting, in the toolbar */
+
+.wallpapers-look {
+  flex: 1 0 100%;
+  justify-content: flex-start;
+  margin-left: 0;
+}
+
+.wallpapers-look > button:last-child {
+  margin: 0 -8px 0 auto;
+}
+
+.mobile-meta-actions {
+  gap: 12px;
+}

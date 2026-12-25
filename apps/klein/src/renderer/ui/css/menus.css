@@ -1,0 +1,460 @@
+/* Menus, pickers, the palette: one floating surface, one row. */
+
+.menu,
+.mode-menu,
+.suggest,
+.stash-drawer {
+  animation: ui-pop var(--dur-fast) var(--ease);
+  background: var(--popover);
+  border-radius: var(--menu-radius);
+  box-shadow: var(--popover-shadow);
+}
+
+.menu,
+.mode-menu,
+.suggest,
+.stash-drawer {
+  gap: 0;
+  padding: var(--menu-pad);
+}
+
+.menu-item,
+.mode-option,
+.picker-row,
+.palette-row,
+.suggest-item,
+.stash-restore {
+  border-radius: var(--menu-row-radius);
+  font-size: var(--text-ui);
+  gap: 10px;
+  line-height: 20px;
+  min-height: 32px;
+  padding: 6px 10px;
+}
+
+.menu-item > svg:first-child {
+  color: var(--muted);
+}
+
+.menu-item[data-danger="true"],
+.menu-item[data-danger="true"] > svg:first-child {
+  color: var(--danger);
+}
+
+.menu-item-hint {
+  font-size: var(--text-meta);
+  line-height: 18px;
+  max-width: 280px;
+}
+
+/* A line that explains the choice, and the tick beside both. */
+.menu-item:has(.menu-item-hint) {
+  gap: 0;
+  padding-right: 34px;
+  position: relative;
+}
+
+.menu-item:has(.menu-item-hint) .menu-item-check {
+  position: absolute;
+  right: 10px;
+  top: calc(50% - 7px);
+}
+
+/* The chat's project is already named at the row's end. */
+.palette-lead:has(.select-swatch) {
+  display: none;
+}
+
+.menu-heading,
+.suggest-heading,
+.palette-group {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 20px;
+  padding: 8px 10px 4px;
+}
+
+.menu-separator {
+  background: var(--hairline);
+  margin: 6px 10px;
+}
+
+.tray-menu-divider {
+  border-top-color: var(--hairline);
+  margin: 6px 10px;
+}
+
+.menu-swatches {
+  border-bottom: 0;
+  gap: 8px;
+  margin-bottom: 0;
+  padding: 6px 10px 10px;
+}
+
+.menu-swatch:hover {
+  transform: none;
+}
+
+/* Model and permission menus open from the left now, so they grow that way. */
+
+.pearl-leading :is(.picker, .mode-menu) {
+  left: 0;
+  right: auto;
+  transform-origin: bottom left;
+}
+
+.mode-option-blurb {
+  font-size: var(--text-meta);
+  line-height: 18px;
+}
+
+/* One that is not installed is quiet, but its name can still be read. */
+.picker-row[data-installed="false"] {
+  background: none;
+}
+
+.picker-row[data-installed="false"] :is(.picker-row-label, .picker-row-icon) {
+  color: var(--dim);
+  opacity: 1;
+}
+
+.usage-bar {
+  height: 3px;
+}
+
+/* Overlays */
+
+.palette,
+.workspace,
+.dialog {
+  animation: ui-pop var(--dur-base) var(--ease);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 0 0 1px var(--border), var(--elevation-4);
+}
+
+.overlay {
+  animation-duration: var(--dur-fast);
+}
+
+.dialog {
+  padding: 20px;
+}
+
+.dialog-title {
+  font-size: var(--text-title);
+  font-weight: var(--medium);
+  letter-spacing: 0;
+}
+
+/* The palette: a line to type in and a list. The current row is the only fill. */
+
+.palette {
+  max-width: 600px;
+}
+
+.palette-input {
+  border-bottom: 1px solid var(--hairline);
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 20px;
+}
+
+.palette-input input {
+  font-size: var(--text-title);
+}
+
+.palette-list {
+  max-height: min(56vh, 520px);
+  padding: 6px 10px 10px;
+}
+
+.palette-group {
+  padding: 12px 10px 4px;
+}
+
+.palette-row {
+  gap: 0;
+}
+
+/* The cursor follows a moving pointer; a resting one lights nothing. */
+.palette-row:hover:not([data-cursor="true"]) {
+  background: none;
+}
+
+.palette-lead {
+  width: auto;
+}
+
+.palette-lead:empty {
+  display: none;
+}
+
+.palette-lead:not(:empty) {
+  margin-right: 10px;
+}
+
+.palette-label {
+  color: var(--secondary);
+}
+
+.palette-row[data-cursor="true"] .palette-label {
+  color: var(--foreground);
+}
+
+.palette-hint {
+  margin-left: 16px;
+}
+
+.palette-row:is([data-selected="true"], [aria-selected="true"], :hover) .palette-hint {
+  color: var(--secondary);
+}
+
+.palette-more {
+  padding: 6px 10px;
+}
+
+.palette-empty {
+  padding: 32px 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu,
+  .mode-menu,
+  .suggest,
+  .stash-drawer {
+    animation: none;
+  }
+}
+
+/* A list that scrolls keeps its insets equal: the bar lives in the padding. */
+.menu,
+.mode-menu,
+.suggest,
+.palette-list {
+  scrollbar-gutter: stable;
+}
+
+.menu,
+.mode-menu,
+.suggest {
+  --scrollbar-size: 6px;
+  padding-right: 0;
+}
+
+.palette-list {
+  padding-right: 0;
+}
+
+:is(.menu, .mode-menu, .suggest, .picker-models)::-webkit-scrollbar-thumb {
+  border-width: 1px;
+}
+
+/* The composer's menus (choice-menu.tsx): bare rows, and at most one list beside. */
+
+.choices {
+  bottom: calc(100% + 6px);
+  left: 0;
+  min-width: 168px;
+  position: absolute;
+  width: max-content;
+  z-index: var(--z-dropdown);
+}
+
+.choices[data-side="below"] {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+
+.choices[data-search="true"] {
+  width: 224px;
+}
+
+.choices .choice-panel {
+  gap: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--menu-pad);
+  position: relative;
+  scrollbar-gutter: auto;
+  transform-origin: bottom left;
+  width: 100%;
+  z-index: auto;
+}
+
+.choices[data-align="end"] .choice-panel {
+  transform-origin: bottom right;
+}
+
+.choices .choice-list {
+  --scrollbar-size: 4px;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  outline: none;
+  overflow-y: auto;
+}
+
+.choices .choice-beside {
+  left: calc(100% + 4px);
+  min-width: 168px;
+  position: absolute;
+  top: 0;
+  transform-origin: left center;
+  width: max-content;
+}
+
+.choices .choice {
+  background: none;
+  flex: none;
+  font-size: var(--text-meta);
+  gap: 6px;
+  line-height: 18px;
+  min-height: 28px;
+  padding: 5px 8px;
+}
+
+.choices .choice:is([data-active="true"], [data-open="true"]) {
+  background: var(--row-highlight);
+}
+
+.choice-hint::first-letter {
+  text-transform: uppercase;
+}
+
+/* Quiet, but why it can't be picked still has to be read: grey alone, not grey and faded. */
+.choices .choice[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+  opacity: 1;
+}
+
+.choices .choice[aria-disabled="true"] :is(.choice-lead, .choice-more) {
+  opacity: 0.6;
+}
+
+/* Room for the tick on every row, so what is said at the end lines up. */
+.choices[data-search="false"] .choice[aria-selected="false"]::after {
+  content: "";
+  flex: none;
+  width: 14px;
+}
+
+/* Groups are told apart by room alone. */
+.choices .choice[data-apart="true"] {
+  margin-top: 10px;
+}
+
+.choice-lead {
+  color: var(--secondary);
+  display: flex;
+  flex: none;
+  margin-right: 2px;
+}
+
+.choice-name {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.choice-quiet,
+.choice-hint {
+  color: var(--muted);
+}
+
+.choice-hint {
+  display: block;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  padding-left: 12px;
+}
+
+.choice:is([data-active="true"], [data-open="true"]) :is(.choice-quiet, .choice-hint) {
+  color: var(--secondary);
+}
+
+.choice-hint [data-tone="warning"] {
+  color: var(--p-amber);
+}
+
+.choice-hint [data-tone="error"] {
+  color: var(--danger);
+}
+
+.choices .choice > :is(.choice-more, .choice-check) {
+  color: var(--muted);
+  flex: none;
+}
+
+.choices .choice > .choice-check {
+  color: var(--foreground);
+}
+
+/* 14px like the tick, with a press area that fills the row's end. */
+.choice-pin {
+  align-items: center;
+  align-self: stretch;
+  color: var(--muted);
+  display: flex;
+  flex: none;
+  justify-content: center;
+  margin: -5px -8px;
+  padding: 0 8px;
+  width: 30px;
+}
+
+.choice-pin .choice-check {
+  color: var(--foreground);
+}
+
+.choice-pin-press,
+.choice:hover .choice-pin > :not(.choice-pin-press) {
+  display: none;
+}
+
+.choice:hover .choice-pin-press {
+  display: block;
+}
+
+.choice-pin:hover {
+  color: var(--foreground);
+}
+
+.choices .choice-search {
+  flex: none;
+  font-size: var(--text-meta);
+  height: 28px;
+  margin-bottom: 4px;
+  /* The caret says where typing goes. */
+  outline: none;
+  padding: 0 8px;
+}
+
+.choices .choice-search-unseen {
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  padding: 0;
+  position: absolute;
+  width: 1px;
+}
+
+.choice-note {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 18px;
+  padding: 5px 8px;
+}
+
+@media (forced-colors: active) {
+  .choices .choice[data-active="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}

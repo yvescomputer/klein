@@ -1,0 +1,597 @@
+/* What fills the panel beside files, changes and runs: the checklist, a
+   document, the agent's desktop, custom widgets. */
+
+/* Checklist */
+
+.cl-head {
+  border-bottom: 0;
+  gap: 4px;
+  padding: 4px 14px 8px var(--panel-x);
+}
+
+.cl-title-btn,
+.cl-title-btn:hover {
+  color: var(--foreground);
+  font-size: var(--text-title);
+  font-weight: var(--medium);
+  line-height: 28px;
+}
+
+.cl-title-input {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  font-weight: var(--medium);
+  line-height: 27px;
+  padding: 0;
+}
+
+.cl-meta-row {
+  justify-content: flex-start;
+  line-height: 20px;
+  padding-right: 6px;
+}
+
+.cl-origin-pill {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font-size: var(--text-meta);
+  margin-left: auto;
+  padding: 0;
+}
+
+.cl-progress-track {
+  background: var(--selected);
+  height: 2px;
+  margin: 6px 6px 4px 0;
+}
+
+.cl-progress-fill,
+.cl-progress-fill[data-tone] {
+  background: var(--foreground);
+}
+
+.cl-progress-fill[data-tone="done"] {
+  background: var(--p-green);
+}
+
+.cl-sync-hint {
+  font-size: var(--text-meta);
+  line-height: 18px;
+}
+
+.cl-import-box {
+  background: none;
+  border-bottom: 0;
+  padding: 4px var(--panel-x) 12px;
+}
+
+.cl-list {
+  gap: 0;
+  padding: 0 calc(var(--panel-x) - 8px) 16px;
+}
+
+.cl-section {
+  gap: 0;
+}
+
+.cl-section-head {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 20px;
+  padding: 16px 8px 4px;
+  text-transform: none;
+}
+
+.cl-item {
+  border-radius: var(--item-radius);
+  gap: 10px;
+  padding: 6px 8px 6px 4px;
+  position: relative;
+}
+
+.cl-item:hover,
+.cl-item:focus-within,
+.cl-item[data-editing="true"] {
+  background: var(--hover);
+}
+
+.cl-step-check,
+.cl-step-check[data-status="completed"] {
+  background: none;
+  color: var(--muted);
+  height: 20px;
+  margin-top: 0;
+  min-height: 20px;
+  min-width: 24px;
+  width: 24px;
+}
+
+.cl-step-check[data-status="in_progress"] {
+  color: var(--foreground);
+}
+
+.cl-step-check[data-status="blocked"] {
+  color: var(--p-amber);
+}
+
+.cl-step-check[data-status="skipped"] {
+  opacity: 1;
+}
+
+.cl-step-check:hover {
+  background: none;
+  color: var(--foreground);
+}
+
+.cl-item-body {
+  gap: 0;
+}
+
+.cl-item-text {
+  line-height: 20px;
+}
+
+.cl-item:is([data-status="completed"], [data-status="skipped"]) .cl-item-text {
+  text-decoration: none;
+}
+
+.cl-item[data-status="skipped"] .cl-item-text {
+  text-decoration: line-through;
+}
+
+.cl-item-note {
+  line-height: 18px;
+  padding-top: 2px;
+}
+
+/* Over the row's end, so a long step keeps its full measure until then. */
+.cl-item-actions {
+  background: linear-gradient(to right, transparent, var(--row-ground) 20px);
+  gap: 0;
+  height: 28px;
+  padding-left: 24px;
+  position: absolute;
+  right: 4px;
+  top: 2px;
+  --row-ground: color-mix(in oklab, var(--foreground) 5%, var(--shade));
+}
+
+.cl-file-chips {
+  gap: 4px 12px;
+  margin-top: 2px;
+}
+
+.cl-file-chip {
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  font-family: inherit;
+  font-size: var(--text-meta);
+  line-height: 18px;
+  padding: 0;
+}
+
+.cl-file-chip:not(:disabled):hover {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cl-edit-box {
+  gap: 4px;
+}
+
+.cl-edit-input,
+.cl-edit-note {
+  background: none;
+  border: 0;
+  line-height: 20px;
+  padding: 0;
+}
+
+.cl-edit-note {
+  color: var(--secondary);
+}
+
+.cl-edit-bar {
+  margin-top: 6px;
+}
+
+.cl-foot {
+  border-top: 0;
+  gap: 8px;
+  padding: 8px var(--panel-x) 16px;
+}
+
+.cl-add-form,
+.cl-add-form:focus-within {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  min-height: 40px;
+  padding: 5px 6px 5px 14px;
+}
+
+.cl-add-form:focus-within {
+  border-color: color-mix(in oklab, var(--foreground) 24%, var(--shade));
+}
+
+.cl-foot-actions {
+  margin-left: -10px;
+}
+
+.cl-foot-actions .btn:not(.primary) {
+  background: none;
+  color: var(--secondary);
+}
+
+.cl-foot-actions .btn:not(.primary):is(:hover, [aria-expanded="true"]) {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.cl-foot-actions .btn.primary {
+  margin-left: 10px;
+}
+
+.cl-handoff-menu {
+  border-radius: var(--menu-radius);
+  padding: 6px;
+}
+
+.cl-handoff-head {
+  font-size: var(--text-meta);
+  line-height: 20px;
+  padding: 6px 10px 4px;
+}
+
+.cl-handoff-option {
+  border-radius: var(--menu-row-radius);
+  gap: 10px;
+  min-height: 32px;
+  padding: 6px 10px;
+}
+
+.cl-handoff-option:is(:hover, :focus-visible) {
+  background: var(--hover);
+}
+
+/* With no steps yet: one sentence, then four ways in, as rows and fields. */
+.cl-empty-wrap {
+  gap: 24px;
+  padding: 4px var(--panel-x) 24px;
+}
+
+.cl-empty {
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px 0 0;
+  text-align: left;
+}
+
+.cl-empty-title {
+  font-size: var(--text-title);
+  font-weight: var(--medium);
+}
+
+.cl-empty-copy {
+  font-size: var(--text-ui);
+  line-height: 20px;
+  max-width: 46ch;
+}
+
+.cl-card-label {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 20px;
+  margin-bottom: 6px;
+  text-transform: none;
+}
+
+.cl-plan-card,
+.cl-manual-card,
+.cl-import-card {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+.cl-plan-row > .btn,
+.cl-import-card .btn {
+  min-height: 32px;
+}
+
+.cl-import-card textarea {
+  width: 100%;
+}
+
+.cl-autotrack-row {
+  color: var(--secondary);
+  font-size: var(--text-ui);
+  gap: 10px;
+  line-height: 20px;
+  padding: 0;
+}
+
+.cl-template-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-inline: -8px;
+}
+
+.cl-template-btn {
+  background: none;
+  border: 0;
+  border-radius: var(--item-radius);
+  flex-direction: row;
+  justify-content: space-between;
+  min-height: 32px;
+  padding: 6px 8px;
+}
+
+.cl-template-btn:hover {
+  background: var(--hover);
+}
+
+.cl-template-name {
+  font-size: var(--text-ui);
+  font-weight: 400;
+}
+
+.cl-template-count {
+  font-size: var(--text-meta);
+}
+
+/* Document */
+
+.document-status,
+.document-list-empty {
+  line-height: 20px;
+  padding: 12px var(--panel-x);
+}
+
+.document-list-empty {
+  padding-inline: 8px;
+}
+
+.document-error {
+  background: none;
+  border-bottom: 0;
+  line-height: 18px;
+  padding: 4px 14px 8px var(--panel-x);
+}
+
+.document-bar {
+  border-bottom: 1px solid var(--hairline);
+  height: 44px;
+  padding: 4px 14px 8px calc(var(--panel-x) - 8px);
+}
+
+.document-name {
+  font-size: var(--text-ui);
+  font-weight: 400;
+  height: 28px;
+  padding: 0 8px;
+}
+
+.document-name:hover,
+.document-zoom:hover,
+.document-list-row:hover {
+  background: var(--hover);
+}
+
+.document-zoom {
+  height: 28px;
+}
+
+.document-page-field {
+  background: var(--well);
+  border-radius: var(--radius-sm);
+  height: 24px;
+}
+
+.document-page-field:focus {
+  border-color: color-mix(in oklab, var(--accent) 80%, var(--foreground));
+}
+
+.document-bar-rule {
+  background: none;
+  margin: 0 2px;
+}
+
+.document-mode,
+.document-find {
+  background: none;
+  border-bottom: 1px solid var(--hairline);
+  height: 40px;
+  padding: 0 14px 0 var(--panel-x);
+}
+
+.document-scroller {
+  background: var(--card);
+}
+
+.document-thumbs {
+  border-right: 0;
+  padding: 16px 10px;
+}
+
+.document-thumb[aria-current="page"] .document-thumb-page {
+  box-shadow: 0 0 0 2px var(--foreground);
+}
+
+.document-thumb[aria-current="page"] .document-thumb-number {
+  font-weight: 400;
+}
+
+.document-ask {
+  animation: ui-in var(--dur-fast) var(--ease);
+}
+
+.document-ask-row {
+  border-radius: calc(var(--control-radius) + 3px);
+  padding: 3px;
+}
+
+.document-list-intro {
+  gap: 4px;
+  padding: 8px var(--panel-x) 12px;
+}
+
+.document-list-title {
+  font-size: var(--text-title);
+  font-weight: var(--medium);
+}
+
+.document-list-hint {
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+.document-list-hint > b {
+  font-weight: 400;
+}
+
+.document-list-search {
+  background: none;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  height: 36px;
+  margin: 0 var(--panel-x) 8px;
+  padding: 0 0 4px;
+}
+
+.document-list-rows {
+  padding: 0 calc(var(--panel-x) - 8px) 8px;
+}
+
+.document-list-row {
+  gap: 16px;
+}
+
+.document-list-foot {
+  border-top: 0;
+  padding: 8px var(--panel-x) 16px;
+}
+
+/* The agent's desktop */
+
+.computer-pane-head {
+  font-size: var(--text-ui);
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px var(--panel-x) 8px;
+}
+
+.computer-pane-title {
+  font-weight: var(--medium);
+}
+
+.computer-pane-apps {
+  gap: 10px;
+}
+
+.computer-chip {
+  background: none;
+  border-radius: 0;
+  font-size: var(--text-meta);
+  line-height: 20px;
+  padding: 0;
+}
+
+.computer-pill {
+  border: 0;
+  border-radius: 0;
+  font-size: var(--text-meta);
+  font-weight: 400;
+  padding: 0;
+}
+
+.computer-pill-dot {
+  display: none;
+}
+
+.computer-stage {
+  padding: 0 var(--panel-x);
+}
+
+.computer-view {
+  background: var(--card);
+  border-color: var(--border);
+}
+
+.computer-view-badge {
+  backdrop-filter: none;
+  background: var(--popover);
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--popover-shadow);
+  font-size: var(--text-meta);
+  line-height: 18px;
+  padding: 3px 10px;
+}
+
+.computer-empty {
+  align-items: flex-start;
+  border: 0;
+  border-radius: 0;
+  gap: 4px;
+  line-height: 20px;
+  padding: 4px 0 8px;
+  text-align: left;
+}
+
+.computer-empty small {
+  line-height: 18px;
+  max-width: 46ch;
+}
+
+.computer-controls {
+  border-bottom: 0;
+  padding: 12px var(--panel-x);
+}
+
+.computer-log {
+  padding: 4px 0 16px;
+}
+
+.computer-log-row {
+  animation: none;
+  gap: 10px;
+  line-height: 20px;
+  padding: 2px var(--panel-x);
+}
+
+.computer-log-empty {
+  padding: 4px var(--panel-x);
+}
+
+.computer-log-ms {
+  font-family: inherit;
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.computer-incoming {
+  background: none;
+  border-bottom: 0;
+}
+
+.computer-suspended {
+  border-left: 0;
+  margin: 4px 0;
+  padding: 4px var(--panel-x);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .document-ask {
+    animation: none;
+  }
+}

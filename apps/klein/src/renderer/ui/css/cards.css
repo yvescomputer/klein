@@ -1,0 +1,537 @@
+/* What asks the user to decide. An outline and no fill: a line in the thread
+   that waits, not a card on top of it. */
+
+.permission {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  gap: 12px;
+  padding: 12px;
+}
+
+/* An approval: one line, its answers at the end, all of it a click away. */
+.ask {
+  gap: 0;
+  padding: 3px;
+}
+
+.ask-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.ask-what {
+  align-items: center;
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  display: flex;
+  flex: 1 1 220px;
+  font-size: var(--text-ui);
+  gap: 8px;
+  line-height: 20px;
+  min-height: var(--control-compact);
+  min-width: 0;
+  padding: 4px 8px;
+  text-align: left;
+}
+
+.ask-what:disabled {
+  opacity: 1;
+}
+
+.ask-what > svg {
+  color: var(--muted);
+  flex: none;
+}
+
+.ask-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Beside its command a short title stays whole and a long one takes half the line. */
+.ask-title:has(+ .ask-summary) {
+  flex: none;
+  max-width: 50%;
+}
+
+/* Klein Computer asks in a whole sentence, so there the sentence comes first. */
+.ask[data-kind] .ask-title:not(:has(+ [data-warning])) {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+.ask[data-kind] .ask-summary:not([data-warning]) {
+  flex: 1 1 0;
+}
+
+.ask-what[aria-expanded="true"] .ask-title {
+  max-width: none;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.ask-summary {
+  color: var(--secondary);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-summary.mono {
+  font-family: var(--mono);
+  font-size: var(--text-meta);
+}
+
+.ask-summary[data-warning] {
+  color: var(--p-amber);
+}
+
+.ask-caret {
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.ask-caret[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+/* Nothing here hangs past the text, so the room for it would only spill out. */
+.ask > .expand > .expand-clip {
+  margin: 0;
+  padding: 0;
+}
+
+.ask-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 8px 8px 30px;
+}
+
+.ask .permission-actions {
+  flex: none;
+  gap: 2px;
+  margin: 0 0 0 auto;
+}
+
+.ask .btn.sm {
+  padding-inline: 8px;
+}
+
+.ask .btn.ghost {
+  color: var(--muted);
+}
+
+/* The way on is told by its colour alone. */
+.ask .btn.primary {
+  background: none;
+  color: var(--accent);
+}
+
+.ask .btn.primary:is(:hover, [aria-expanded="true"]):not(:disabled) {
+  background: var(--hover);
+  color: var(--accent);
+}
+
+.ask .split-button > .split-more {
+  padding-inline: 5px;
+}
+
+.ask .permission-actions kbd {
+  color: var(--muted);
+}
+
+.permission-head {
+  font-size: var(--text-body);
+  font-weight: var(--medium);
+  gap: 10px;
+  line-height: 20px;
+}
+
+.permission-command {
+  background: none;
+  border-radius: 0;
+  color: var(--secondary);
+  font-size: var(--text-code);
+  line-height: 20px;
+  max-height: 180px;
+  padding: 0;
+}
+
+.permission-actions {
+  gap: 8px;
+  justify-content: flex-start;
+  margin-top: 4px;
+}
+
+/* Under a question the way on comes first, where the reading ends. */
+.permission-question .permission-actions > .btn.primary {
+  order: -1;
+}
+
+.permission-actions kbd {
+  color: inherit;
+  font-size: var(--text-micro);
+  margin-left: 6px;
+  opacity: 1;
+}
+
+/* Answered: nothing left to decide, so nothing left to draw round it. */
+.permission-question:not(:has(.question, .permission-actions)) {
+  background: none;
+  border: 0;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.permission-question:not(:has(.question, .permission-actions)) .permission-head {
+  color: var(--muted);
+  font-size: var(--text-ui);
+  font-weight: 400;
+}
+
+/* A computer card once answered: the question and the answer on one line. */
+.computer-card:not(:has(.permission-actions)) {
+  background: none;
+  border: 0;
+  column-gap: 8px;
+  flex-flow: row wrap;
+  padding: 4px 0;
+  row-gap: 2px;
+}
+
+.computer-card:not(:has(.permission-actions)) :is(.permission-head, .permission-command) {
+  color: var(--muted);
+  font-size: var(--text-ui);
+  font-weight: 400;
+}
+
+.computer-card:not(:has(.permission-actions)) .computer-card-note {
+  display: none;
+}
+
+.computer-card:not(:has(.permission-actions)) .permission-command {
+  flex-basis: 100%;
+  order: 1;
+  padding-left: 24px;
+}
+
+/* On its own a quiet button starts where the text does. */
+.permission-actions > .btn.ghost:only-child {
+  margin-left: -10px;
+}
+
+.question-answers {
+  padding-left: 24px;
+}
+
+.permission-resolved {
+  font-size: var(--text-ui);
+}
+
+.question-step {
+  font-size: var(--text-meta);
+}
+
+.question {
+  gap: 8px;
+}
+
+.question-header {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.question-text {
+  font-size: var(--text-body);
+  line-height: 22px;
+}
+
+.question-options {
+  gap: 0;
+  margin: 0 -8px;
+}
+
+.question-option {
+  border-radius: var(--radius-md);
+  column-gap: 10px;
+  min-height: 36px;
+  padding: 8px;
+}
+
+.question-option:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--hover);
+}
+
+.question-option[data-selected="true"] {
+  background: var(--selected);
+}
+
+.question-option-label {
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.question-option-description {
+  line-height: 18px;
+}
+
+.question-other {
+  background: var(--well);
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  height: 36px;
+  padding: 0 12px;
+}
+
+.question-other:focus,
+.question-other:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* Changes made in a turn: one line, its files under it when opened. */
+
+.changes.changes-inline {
+  font-size: var(--text-ui);
+}
+
+/* Files are plain rows in the turn, as its steps are; only a diff is a surface. */
+:is(.changes-inline, .workflow-changes) .changes-files {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  margin-inline: -8px;
+  overflow: visible;
+}
+
+:is(.changes-inline, .workflow-changes) .file-diff + .file-diff {
+  border-top: 0;
+}
+
+:is(.changes-inline, .workflow-changes) .file-diff-head {
+  border-radius: var(--control-radius);
+}
+
+:is(.changes-inline, .workflow-changes) .file-diff-head:has(.file-diff-toggle:not(:disabled)):hover {
+  background: var(--hover);
+}
+
+:is(.changes-inline, .workflow-changes) .file-diff-toggle,
+:is(.changes-inline, .workflow-changes) .file-diff-toggle:hover {
+  background: none;
+  min-height: 30px;
+  padding: 4px 8px;
+}
+
+:is(.changes-inline, .workflow-changes) .file-diff-body {
+  background: var(--card);
+  border: 0;
+  border-radius: var(--card-radius);
+  margin: 2px 8px 10px;
+}
+
+:is(.changes-inline, .workflow-changes) .changes-note {
+  border-top: 0;
+  padding: 4px 8px;
+}
+
+button.changes-toggle {
+  border-radius: var(--radius-sm);
+  margin-left: -8px;
+  min-height: 28px;
+  padding: 4px 8px;
+}
+
+button.changes-toggle:hover {
+  background: var(--hover);
+}
+
+/* The caret follows the words, as on every line that opens. */
+.changes-caret {
+  order: 1;
+}
+
+.changes-title {
+  color: var(--foreground);
+  font-weight: 400;
+}
+
+.changes-note {
+  border-top-color: var(--hairline);
+}
+
+/* The spoken-length summary of a long answer. */
+
+.reply-summary {
+  animation: ui-in var(--dur-base) var(--ease);
+  background: var(--card);
+  border: 0;
+  border-radius: var(--card-radius);
+  gap: 12px;
+  padding: 14px 16px 16px;
+}
+
+.reply-summary-label {
+  color: var(--foreground);
+  font-size: var(--text-meta);
+  font-weight: var(--medium);
+  letter-spacing: 0;
+}
+
+.reply-summary-tldr {
+  font-size: var(--text-title);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 23px;
+}
+
+.reply-summary-stats {
+  gap: 4px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+}
+
+.reply-summary-stat {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+.reply-summary-stat::after {
+  content: none;
+}
+
+.reply-summary-value {
+  color: var(--foreground);
+  font-weight: var(--medium);
+  padding-right: 0;
+}
+
+.reply-summary-stat:is([data-tone="good"], [data-tone="bad"], [data-tone="warn"]) .reply-summary-value {
+  color: var(--tone);
+}
+
+.reply-summary-points {
+  gap: 6px;
+  line-height: 20px;
+}
+
+.reply-summary-points li::before {
+  background: var(--muted);
+  border-radius: 50%;
+  height: 3px;
+  left: 4px;
+  top: 9px;
+  width: 3px;
+}
+
+.reply-summary-table {
+  border: 0;
+  border-radius: 0;
+}
+
+.reply-summary-table :is(th, td) {
+  border-bottom-color: var(--hairline);
+  padding: 6px 16px 6px 0;
+}
+
+.reply-summary-table th {
+  background: none;
+  font-weight: 400;
+}
+
+/* Pictures, sites, computers */
+
+.image-board {
+  gap: 8px;
+}
+
+.image-board-more {
+  background: var(--well);
+  border-color: transparent;
+}
+
+.media-card figcaption {
+  font-weight: 400;
+}
+
+.viz-expand {
+  border-radius: var(--radius-sm);
+}
+
+.site-card {
+  border: 0;
+  border-radius: var(--card-radius);
+  padding: 12px 12px 12px 16px;
+}
+
+.site-card-icon {
+  border: 0;
+  height: 20px;
+  width: 20px;
+}
+
+.site-card-meta a {
+  font-family: inherit;
+  font-size: var(--text-meta);
+}
+
+/* The facts sit apart; no dots between them. */
+.site-card-meta > [aria-hidden="true"] {
+  overflow: hidden;
+  width: 4px;
+  visibility: hidden;
+}
+
+.computer-card-warning,
+.computer-suspended {
+  border-left: 0;
+  color: var(--p-amber);
+  padding-left: 0;
+}
+
+.computer-incoming {
+  background: var(--card);
+  border-bottom-color: var(--hairline);
+}
+
+/* A run's steps */
+
+.step-rail-track {
+  background: var(--border);
+  height: 1px;
+  top: 5px;
+}
+
+.step-rail-fill {
+  background: var(--foreground);
+  transition-duration: var(--dur-slow);
+}
+
+.step-rail-node {
+  border-radius: 50%;
+  height: 9px;
+  width: 9px;
+}
+
+.step-rail-item[data-status="completed"] .step-rail-node,
+.step-rail-item[data-status="skipped"] .step-rail-node {
+  background: var(--foreground);
+}
+
+.step-rail-item[data-status="running"] .step-rail-node {
+  background: var(--foreground);
+}
+
+.step-rail-label {
+  font-size: var(--text-meta);
+}

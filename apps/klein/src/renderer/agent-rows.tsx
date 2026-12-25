@@ -1,0 +1,116 @@
+import { Check, CircleStop, X } from "./icons/index.js";
+import { ItemButton } from "./controls.js";
+import type { AgentEntry } from "./agents.js";
+import { revealId, type RevealBus } from "./find-reveal.js";
+import { countTools, currentActivity, formatDuration, subagentIcon, subagentLabel } from "./items.js";
+import { OrbIcon, REASONING_ORB_STATE, TOOL_ORB_STATE } from "./orb.js";
+import { Facts } from "./facts.js";
+
+/** How long a shown card holds still while the folds above it finish easing open. */
+const ANCHOR_MS = 600;
+/** How long a shown card stays lit. */
+const FLASH_MS = 1200;
+
+/**
+ * Brings an agent's card into view: opens the folds it sits behind and the
+ * card itself, waits for it to be drawn, scrolls it near the top of the
+ * thread, and holds it there while the rows around it ease open.
+ */
+export function showAgent(thread: HTMLElement, bus: RevealBus, entry: AgentEntry): void {
+  const id = entry.item.id;
+  bus.reveal({ chain: [...entry.chain, revealId.agent(id)], segment: `${id}:task`, start: 0, length: 0 });
+  let tries = 0;
+  let anchored: { y: number; until: number } | null = null;
+  let frame = 0;
+  const letGo = () => {
+    anchored = null;
+    cancelAnimationFrame(frame);
+    thread.removeEventListener("wheel", letGo);
+    thread.removeEventListener("pointerdown", letGo);
+  };
+  thread.addEventListener("wheel", letGo, { passive: true });
+  thread.addEventListener("pointerdown", letGo);
+  const tick = () => {
+    const card = thread.querySelector<HTMLElement>(`[data-agent="${CSS.escape(id)}"]`);
+    if (anchored !== null) {
+      if (card === null || performance.now() > anchored.until) return letGo();
+      const y = card.getBoundingClientRect().top;
+      if (Math.abs(y - anchored.y) > 0.5) thread.scrollTop += y - anchored.y;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
+    // Rows mount a frame or two after they're opened.
+    if (card === null || card.closest('.expand[data-open="false"]') !== null) {
+      tries += 1;
+      if (tries < 45) frame = requestAnimationFrame(tick);
+      else {
+        bus.settle();
+        letGo();
+      }
+      return;
+    }
+    bus.settle();
+    const box = thread.getBoundingClientRect();
+    thread.scrollTop += card.getBoundingClientRect().top - (box.top + box.height / 4);
+    card.dataset["flash"] = "true";
+    setTimeout(() => delete card.dataset["flash"], FLASH_MS);
+    anchored = { y: card.getBoundingClientRect().top, until: performance.now() + ANCHOR_MS };
+    frame = requestAnimationFrame(tick);
+  };
+  frame = requestAnimationFrame(tick);
+}
+
+function StatusGlyph({ entry }: { entry: AgentEntry }) {
+  const { item } = entry;
+  if (item.status === "running") {
+    const activity = currentActivity(item);
+    return <OrbIcon state={activity?.toolKind !== undefined ? TOOL_ORB_STATE[activity.toolKind] : REASONING_ORB_STATE} />;
+  }
+  if (item.status === "error") return <X size={14} />;
+  if (item.status === "canceled") return <CircleStop size={14} />;
+  return <Check size={14} />;
+}
+
+export function AgentRow({ entry, now, onShow }: { entry: AgentEntry; now: number; onShow: (entry: AgentEntry) => void }) {
+  const { item, parent } = entry;
+  const running = item.status === "running";
+  const Icon = subagentIcon(item);
+  const tools = countTools(item.items);
+  const end = item.endedAt ?? (running ? now : undefined);
+  const elapsed = end !== undefined ? formatDuration(end - item.startedAt) : undefined;
+  const activity = running ? currentActivity(item) : undefined;
+  const meta = [tools > 0 ? `${tools} ${tools === 1 ? "tool" : "tools"}` : null, elapsed].filter(Boolean).join(" · ");
+  return (
+    <ItemButton
+      kind="row"
+      className="agents-row"
+      aria-description={running ? "Running" : item.status === "success" ? "Completed" : undefined}
+      data-status={item.status}
+      onClick={() => onShow(entry)}
+      title={item.task}
+    >
+      <span className="agents-row-status">
+        <StatusGlyph entry={entry} />
+      </span>
+      <span className="agents-row-main">
+        <span className="agents-row-line">
+          <Icon className="agents-row-kind" size={12} />
+          <span className="agents-row-name">{subagentLabel(item)}</span>
+          {parent !== undefined && <span className="agents-row-parent">in {subagentLabel(parent)}</span>}
+          {item.status === "error" && <span className="agents-row-failed">Failed</span>}
+          {item.status === "canceled" && <span className="agents-row-stopped">Stopped</span>}
+          {meta !== "" && <span className="agents-row-meta"><Facts text={meta} /></span>}
+        </span>
+        {item.task !== undefined && item.task !== "" && <span className="agents-row-task">{item.task}</span>}
+        {activity !== undefined && (
+          <span className="agents-row-activity">
+            {activity.label}
+            {activity.detail !== undefined && activity.detail !== "" && (
+              <span className="agents-row-detail"> {activity.detail}</span>
+            )}
+          </span>
+        )}
+      </span>
+    </ItemButton>
+  );
+}

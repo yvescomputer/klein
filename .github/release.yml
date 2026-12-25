@@ -1,0 +1,14 @@
+changelog:
+  categories:
+    - title: Security and privacy
+      labels: [security, privacy]
+    - title: New features
+      labels: [enhancement, feature]
+    - title: Accessibility
+      labels: [accessibility]
+    - title: Fixes
+      labels: [bug, fix]
+    - title: Dependencies
+      labels: [dependencies]
+    - title: Other changes
+      labels: ["*"]

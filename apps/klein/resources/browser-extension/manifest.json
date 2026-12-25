@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Klein",
+  "version": "0.1.4",
+  "description": "Lets your Klein agents use this browser, with your logins, in tabs of their own. They ask before each new site.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtkyM7uwQx74+yzCgXwMIsuWgtYuXpEYPednIOXa3SmAkZheC5keyRpUiLM5cAGBBJnIptu8nmJoS6kXKvnE9rJRdSeto2MLJAQ4+UhUYgU2p9T/ZBM6K5sgPKhD4mlHjLsPUZxo8btFCU++J84YTxx72GqdOKgk0834x/hS+2ZsIrTVbgN+/XBt3rUzJVVE6RQPkZRaG+GkIMGE4LRNZDR/U8KKH5ghvoJwoz0WY3vaSMqi84GGnyM7jfE/Td4vDu5Y06QNwXllgnsplZYJ6lDKwvo4o6Bnh69vtYRqpkEdDWFH+Fsx/UvYvWKn5TdK378jYxb1I2mtbBYAUxO9BSwIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["nativeMessaging", "tabs", "tabGroups", "scripting", "debugger", "storage", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": {
+    "default_title": "Klein",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
+  },
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
+}

@@ -1,0 +1,109 @@
+/* What the base sheets say to widgets that inject their own, unlayered styles (CodeMirror,
+   the composer in Vim mode). Those would otherwise beat the base layer. Import this first. */
+
+.pearl-editor :is(textarea, .cm-scroller, .composer-mirror) {
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black var(--fade-top),
+    black calc(100% - var(--fade-bottom)),
+    transparent 100%
+  );
+  scroll-padding-block: 12px;
+}
+
+.pearl-editor :is(textarea, .cm-scroller, .composer-mirror):is([data-overflow="top"], [data-overflow="both"]) {
+  --fade-top: 22px;
+}
+
+.pearl-editor :is(textarea, .cm-scroller, .composer-mirror):is([data-overflow="bottom"], [data-overflow="both"]) {
+  --fade-bottom: 22px;
+}
+
+.pearl-editor textarea:focus,
+.pearl-editor:has(> textarea:focus) > .composer-mirror,
+.pearl-editor .cm-focused .cm-scroller {
+  -webkit-mask-image: none;
+}
+
+.pearl-editor :is(textarea, .cm-scroller)::-webkit-scrollbar {
+  width: 8px;
+}
+
+.pearl-editor :is(textarea, .cm-scroller)::-webkit-scrollbar-thumb {
+  border-width: 2px;
+}
+
+.composer-vim .cm-editor {
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+}
+
+.composer-vim .cm-editor.cm-focused {
+  outline: none;
+}
+
+.composer-vim .cm-scroller {
+  font: inherit;
+  line-height: 1.625;
+  margin-left: -2px;
+  max-height: 200px;
+  min-height: 48px;
+  overflow-y: auto;
+}
+
+.composer-vim .cm-content {
+  padding: 0;
+  caret-color: var(--foreground);
+}
+
+.composer-vim .cm-line {
+  padding: 0 2px;
+}
+
+.composer-vim .cm-placeholder,
+.composer-vim .cm-vim-panel {
+  color: var(--muted);
+}
+
+.composer-vim .cm-panels.cm-panels-bottom {
+  background: transparent;
+  border: 0;
+  color: var(--foreground);
+  position: static;
+}
+
+.composer-vim .cm-vim-panel {
+  font-family: var(--mono);
+  font-size: var(--text-micro);
+  letter-spacing: 0.02em;
+  padding: 2px 0;
+}
+
+.composer-vim .cm-vim-panel input {
+  color: var(--foreground);
+  min-width: 0;
+  width: 100%;
+}
+
+.composer-vim .cm-cursor {
+  border-left: 2px solid var(--foreground);
+  margin-left: -1px;
+}
+
+.composer-vim .cm-editor:not(.cm-focused) .cm-fat-cursor {
+  visibility: hidden;
+}
+
+.composer-vim .cm-fat-cursor {
+  background: var(--foreground);
+  opacity: 0.5;
+}
+
+.composer-vim .cm-editor .cm-selectionBackground {
+  background: color-mix(in oklab, var(--accent) 24%, transparent);
+}

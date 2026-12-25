@@ -1,0 +1,181 @@
+.workflow-inner {
+  max-width: calc(var(--column) + 2 * var(--column-gutter));
+  padding: 24px var(--column-gutter) 64px;
+}
+
+.workflow-run {
+  gap: 24px;
+}
+
+.workflow-run-head {
+  gap: 4px;
+}
+
+.workflow-run-title {
+  font-size: var(--text-display);
+  font-weight: var(--medium);
+  letter-spacing: -0.02em;
+  line-height: 28px;
+}
+
+.workflow-run-meta {
+  font-size: var(--text-ui);
+  gap: 4px 12px;
+  line-height: 20px;
+}
+
+.workflow-run-meta > span {
+  font-variant-numeric: tabular-nums;
+}
+
+.workflow-run-meta code {
+  color: var(--secondary);
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.workflow-run-state {
+  border-radius: 0;
+  font-weight: 400;
+}
+
+.step-rail-wrap {
+  margin: 0;
+}
+
+.step-rail-label {
+  line-height: 18px;
+}
+
+/* Klein puts an arrow between the steps; here each follows the last. */
+.workflow-arrow {
+  display: none;
+}
+
+.workflow-step {
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.workflow-steps > .workflow-step:last-child {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.workflow-step[data-status="pending"] {
+  opacity: 1;
+}
+
+.workflow-step[data-status="pending"] .workflow-step-role {
+  color: var(--muted);
+}
+
+.workflow-step-head,
+.workflow-step-head[aria-expanded="true"] {
+  border-radius: var(--item-radius);
+  gap: 10px;
+  margin: 4px -8px;
+  min-height: 36px;
+  padding: 8px;
+  width: calc(100% + 16px);
+}
+
+.workflow-step-head:hover {
+  background: var(--hover);
+}
+
+.workflow-step-head:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* A line that opens has its caret at the end. */
+.workflow-step-caret {
+  order: 9;
+}
+
+.workflow-step-role {
+  font-weight: var(--medium);
+  line-height: 20px;
+}
+
+.workflow-step-agent {
+  line-height: 20px;
+}
+
+.workflow-step-command {
+  background: none;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: var(--text-code);
+  padding: 0;
+}
+
+.workflow-badge,
+.workflow-badge[data-tone="good"] {
+  background: none;
+  border-radius: 0;
+  color: var(--p-amber);
+  font-size: var(--text-meta);
+  line-height: 20px;
+  padding: 0;
+}
+
+.workflow-badge[data-tone="good"] {
+  color: var(--p-green);
+}
+
+.workflow-attempt {
+  font-size: var(--text-meta);
+}
+
+.workflow-step-body {
+  border-top: 0;
+  gap: 12px;
+  padding: 4px 0 20px 24px;
+}
+
+.workflow-step-summary {
+  font-size: var(--text-ui);
+  line-height: 20px;
+  margin: -4px 0 12px 24px;
+}
+
+.workflow-prompt-text,
+.workflow-verify {
+  background: var(--card);
+  line-height: 20px;
+  padding: 12px 14px;
+}
+
+.workflow-notes {
+  border-left: 0;
+  color: var(--p-amber);
+  line-height: 20px;
+  padding-left: 0;
+}
+
+.workflow-waiting {
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+/* The files a run changed are a turn's files: rows on the column's edge. */
+.workflow-changes {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.workflow-changes .changes-files {
+  border-top: 0;
+}
+
+.workflow-changes .changes-head {
+  padding-right: 0;
+}
+
+.workflow-changes .changes-toggle {
+  padding: 4px 0;
+}

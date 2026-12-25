@@ -1,0 +1,99 @@
+import type { ToolImage } from "../shared/ipc.js";
+import type { TimelineItem } from "./timeline.js";
+import type { TimelineRow, ToolItem } from "./workgroups.js";
+import { imageInputPath } from "../shared/image-reads.js";
+
+/** A tool-read image as its row shows it: a small copy inline, a larger one for the viewer. */
+export interface ToolImageView {
+  thumb: string;
+  full: string;
+  width: number;
+  height: number;
+}
+
+export type ToolImageLoader = (path: string) => Promise<ToolImage | null>;
+
+/** The image file a finished read looked at, if that's what it read. */
+export function imageReadPath(item: ToolItem): string | undefined {
+  if (item.toolKind !== "file_read" || item.status !== "success") return undefined;
+  return imageInputPath(item.input);
+}
+
+/** An image a turn looked at, for the board under its reply: the path, and the row whose snapshot shows it. */
+export interface BoardImage {
+  id: string;
+  path: string;
+}
+
+/**
+ * Every image a turn's work read, subagents' included: one per path, in the
+ * order first read, showing the last read of it.
+ */
+export function turnImages(rows: readonly TimelineRow[]): BoardImage[] {
+  const latest = new Map<string, string>();
+  const visit = (item: TimelineRow | TimelineItem) => {
+    if (item.kind === "group") item.entries.forEach(visit);
+    else if (item.kind === "subagent") item.items.forEach(visit);
+    else if (item.kind === "tool") {
+      const path = imageReadPath(item);
+      if (path !== undefined) latest.set(path, item.id);
+    }
+  };
+  rows.forEach(visit);
+  return [...latest].map(([path, id]) => ({ id, path }));
+}
+
+/** Long side of the inline copy: twice what the row shows, for sharp HiDPI. */
+const THUMB_EDGE = 480;
+const FULL_EDGE = 2400;
+/** Snapshots kept this session; the oldest go past it. */
+const MAX_CACHED = 200;
+
+/**
+ * Snapshots by tool row, taken when the row first shows finished: an agent
+ * that rewrites the file and reads it again sees each version in its own row.
+ * After a restart a row shows the file as it is now.
+ */
+const cache = new Map<string, Promise<ToolImageView | null>>();
+
+export function loadToolImage(rowId: string, path: string, load: ToolImageLoader): Promise<ToolImageView | null> {
+  const cached = cache.get(rowId);
+  if (cached !== undefined) return cached;
+  const pending = load(path)
+    .then((image) => (image === null ? null : snapshot(image)))
+    .catch(() => null);
+  cache.set(rowId, pending);
+  while (cache.size > MAX_CACHED) {
+    const [oldest, view] = cache.entries().next().value as [string, Promise<ToolImageView | null>];
+    cache.delete(oldest);
+    void view.then((value) => {
+      if (value === null) return;
+      URL.revokeObjectURL(value.thumb);
+      URL.revokeObjectURL(value.full);
+    });
+  }
+  return pending;
+}
+
+async function snapshot(image: ToolImage): Promise<ToolImageView | null> {
+  const bitmap = await createImageBitmap(new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.mime }));
+  try {
+    const { width, height } = bitmap;
+    if (width === 0 || height === 0) return null;
+    const [thumb, full] = await Promise.all([scaled(bitmap, THUMB_EDGE), scaled(bitmap, FULL_EDGE)]);
+    return { thumb: URL.createObjectURL(thumb), full: URL.createObjectURL(full), width, height };
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function scaled(bitmap: ImageBitmap, edge: number): Promise<Blob> {
+  const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
+  const context = canvas.getContext("2d");
+  if (context === null) throw new Error("No 2D canvas.");
+  context.imageSmoothingQuality = "high";
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  // WebP keeps transparency at a fraction of PNG's size.
+  return canvas.convertToBlob({ type: "image/webp", quality: 0.92 });
+}

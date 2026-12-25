@@ -1,0 +1,90 @@
+# Your first chat in Klein
+
+Klein brings your coding agents into a single desktop window. You need one supported agent and its own login or API access to send a message. The agent can use your provider’s subscription or API credits.
+
+## Install and sign in
+
+1. Use the Klein installer you received for your operating system. On macOS, open the disk image and drag Klein to Applications. On Windows, run the installer. On Linux, make the AppImage executable in its file properties and open it, or install the Arch package with your package manager.
+2. Open Klein. Choose a theme and review the usage sharing checkbox. It starts checked. Clear it to opt out of product analytics and remote feature flag checks. You can change this in **Settings → General → Privacy and data** later.
+3. Choose **Get started**. Under **Agents**, expand the agent you use. Run the steps shown in a terminal on this computer, finish sign-in, then choose **Check again**. If Klein already lists an available agent, you can continue. To add another agent later, open **Settings → Models**; the ones not set up yet are listed there with their commands.
+4. Under **Workspace**, choose a folder you trust. A small example project works well. You can also import past chats from Claude Code or Codex, or start without a project. Adding the terminal command to PATH is optional.
+5. Choose **Open Klein**. From the main window, press **F1** and choose **Show welcome** to revisit setup at any time.
+
+## Try a task you can verify
+
+Choose the agent and model below the message box. Pick **Just looking** if available. Permission options depend on the provider and server. Try this in a sample project with a README.
+
+> Read the README. Which command runs the tests? Quote the line that tells you. Leave the files unchanged and do not run commands.
+
+Compare the answer with the README. To give the agent a specific file, type `@` and select it. Review what you attach. Your chosen agent and its provider receive the material needed for the task.
+
+For a first edit, try **Ask me first** in a clean Git project. Ask for one small documentation change. Check the actual command or file changes in any approval request. Choose **Deny** if the action looks wrong. Open **Review changes** to inspect the diff. Keep backups of important work, including files outside Git.
+
+## Use a local or paired computer
+
+Open **Settings → Machines**. Pick a computer in **Overview**, then choose
+**Terminal** for a live shell or **Files** to browse. **Connections** lets
+you add a computer, open its terminal or pair a device. Shell commands
+change files directly on the selected computer. **More → Background jobs**
+can run work in a separate checkout. See the [compute guide](remote-compute.md#open-a-terminal)
+for permissions and keyboard shortcuts.
+
+## Keyboard reference
+
+Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **⌘K** to search chats, projects and commands. Move with the arrow keys, press Enter to select and Escape to dismiss.
+
+| Action | Windows and Linux | macOS |
+| --- | --- | --- |
+| Open Settings | Ctrl+, | ⌘, |
+| Open a project folder | Ctrl+O | ⌘O |
+| New chat | Ctrl+T | ⌘T |
+| New chat in this project | Ctrl+N | ⌘N |
+| Next chat that needs you | Ctrl+Shift+A | ⇧⌘A |
+| Find in the chat or document | Ctrl+F | ⌘F |
+| Restore a closed chat | Ctrl+Shift+T | ⇧⌘T |
+| Stash or restore a draft | Ctrl+S | ⌘S |
+| Review changes | Ctrl+Shift+D | ⇧⌘D |
+| Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
+| Stop the current turn from the message box | Esc | Esc |
+
+Close open menus or dialogs before using workspace shortcuts. When you take control of a remote desktop, keyboard input can go to that desktop. Return focus to Klein first.
+
+## Troubleshooting
+
+### Why can’t I send a message?
+
+Check the selected computer and agent. Open **Show welcome** and verify the agent is available. If it works in a terminal but Klein cannot find it after installation, let current tasks finish and relaunch Klein. For a remote chat, the agent must be installed and signed in on the remote computer. Remote chats need a folder there.
+
+### Why did my chat stop progressing?
+
+Check for a question or approval using **Next chat that needs you**. Check **Settings → Usage** for account limits. Some agents expose only part of their usage, so verify any billing or reset time with the provider. For a disconnected session, check **Settings → Machines → Connections** and wait for reconnection. The server may still be working. Check its status before submitting the task again.
+
+### Does Stop undo a task?
+
+No. Stop interrupts the current turn. Review any edits or external actions that already happened. For a Git project with checkpoints enabled, review the saved diff before choosing **Undo**. A file restore cannot reverse actions like sending a message.
+
+### Where did my chat go?
+
+Closing a chat keeps its history. Search by title in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
+
+### Can I back up conversations?
+
+Use **Settings → General → Chat history → Export…**. Store the unencrypted file privately. **Restore…** adds text copies to Archived. Keep separate backups of project files and attachments. A restored conversation is a record of the messages. It cannot resume the original provider session. See [Recovering Klein desktop data](1.0/recovery.md) to back up a full workspace.
+
+### What does usage sharing include?
+
+Klein’s product analytics include a random installation ID, app version, platform, feature use, crash counts, agent outcomes, token counts and reported costs. Prompts and replies are excluded. Turn off **Share usage data and check feature flags** under **Settings → General → Privacy and data** to stop both reporting and feature flag requests. Opting out leaves local chat history and your provider’s own data practices unchanged. Features like generated titles and composer suggestions can use a separately configured text model. Review these in **Settings → New chats**.
+
+### How do I check for updates?
+
+Open **Settings → Help and about** to find your version, release channel and update status. Some installations use a package manager. Follow the update instructions for your installation. Finish active work and back up important files before changing versions.
+
+## Get help or give feedback
+
+Press **F1** or choose **Settings → Help & feedback → Report issue**. Your default browser opens a GitHub draft with your Klein version and platform filled in. Finish the title, describe how to reproduce the issue and review the draft before submitting it on GitHub.
+
+If you lack repository access, prefer private feedback or have a security concern, use the email link in Help or write to [hello@yves.computer](mailto:hello@yves.computer?subject=Klein%20feedback).
+
+Explain which controls you used, what you expected and what happened instead. Include your operating system and Klein version if writing by email. **Copy diagnostics** copies the details in the preview only. Review them before pasting. Keep prompts, replies, chat exports, screenshots of private work, file paths, pairing codes and credentials out of reports.
+
+Read more about [working on other computers](remote-compute.md), [computer use](computer-use.md) and [desktop features](../apps/klein/README.md).

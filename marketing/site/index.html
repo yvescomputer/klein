@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Klein: six coding agents, one thread</title>
+  <meta name="description" content="A desktop app for Codex, Claude Code, Cursor, OpenCode, Pi and Antigravity. Switch agents in the middle of a chat, review what changed and undo any turn.">
+  <meta name="theme-color" content="#0a24b4">
+  <link rel="canonical" href="https://klein.yves.computer/">
+  <link rel="icon" href="assets/logo.svg">
+  <link rel="preload" as="font" type="font/woff2" href="assets/outremer.woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="modulepreload" href="pigment/bed.js">
+  <link rel="modulepreload" href="pigment/shaders.js">
+  <link rel="modulepreload" href="pigment/marks.js">
+  <link rel="modulepreload" href="pigment/thread.js">
+  <link rel="modulepreload" href="pigment/logos.js">
+  <script src="start.js"></script>
+  <script src="klein.js" type="module"></script>
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://klein.yves.computer/">
+  <meta property="og:title" content="Klein: six coding agents, one thread">
+  <meta property="og:description" content="Switch agents in the middle of a chat, review what changed and undo any turn.">
+  <meta property="og:image" content="https://klein.yves.computer/assets/preview.jpg">
+  <meta property="og:image:alt" content="The word Klein ploughed through ultramarine pigment, with a small blue tile with two eyes as the dot of the i.">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="home">
+  <a class="skip" href="#main">Skip to content</a>
+  <canvas id="bed" aria-hidden="true"></canvas>
+
+  <header class="bar">
+    <a class="brand" href="./"><img src="assets/logo.svg" width="36" height="36" alt="">Klein</a>
+    <nav aria-label="Main">
+      <a href="#thread">Switching</a>
+      <a href="#undo">Undo</a>
+      <a href="#worktrees">Worktrees</a>
+      <a href="#questions">Questions</a>
+    </nav>
+    <a class="button small" href="mailto:hello@yves.computer?subject=Klein%20access%20request">Request access</a>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="headline">
+      <div class="still" role="img" aria-label="The word Klein ploughed through ultramarine pigment. A small blue tile with two eyes sits as the dot of the i."></div>
+      <div>
+        <h1 id="headline">Six agents, <br>one thread.</h1>
+        <ul class="six" aria-label="Works with">
+          <li><svg role="img" aria-label="Codex"><use href="assets/agents.svg#codex"/></svg></li>
+          <li><svg role="img" aria-label="Claude Code"><use href="assets/agents.svg#claude-code"/></svg></li>
+          <li><svg role="img" aria-label="Cursor"><use href="assets/agents.svg#cursor"/></svg></li>
+          <li><svg role="img" aria-label="OpenCode"><use href="assets/agents.svg#opencode"/></svg></li>
+          <li><svg role="img" aria-label="Pi"><use href="assets/agents.svg#pi"/></svg></li>
+          <li><svg role="img" aria-label="Antigravity"><use href="assets/agents.svg#antigravity"/></svg></li>
+        </ul>
+      </div>
+      <div class="pitch">
+        <p>Klein is a desktop app for the coding agents you already use. Start with Codex, switch to Claude Code halfway, and the conversation keeps going.</p>
+        <a class="button" href="mailto:hello@yves.computer?subject=Klein%20access%20request">Request access</a>
+        <span class="aside">Private preview for macOS, Windows and Linux</span>
+      </div>
+    </section>
+
+    <section class="thread" id="thread" aria-labelledby="thread-title">
+      <div class="stage">
+        <ol class="who" aria-label="Agents in this thread">
+          <li><button type="button"><svg aria-hidden="true"><use href="assets/agents.svg#codex"/></svg>Codex</button></li>
+          <li><button type="button"><svg aria-hidden="true"><use href="assets/agents.svg#claude-code"/></svg>Claude Code</button></li>
+          <li><button type="button"><svg aria-hidden="true"><use href="assets/agents.svg#cursor"/></svg>Cursor</button></li>
+          <li><button type="button"><svg aria-hidden="true"><use href="assets/agents.svg#opencode"/></svg>OpenCode</button></li>
+          <li><button type="button"><svg aria-hidden="true"><use href="assets/agents.svg#pi"/></svg>Pi</button></li>
+          <li><button type="button"><svg aria-hidden="true"><use href="assets/agents.svg#antigravity"/></svg>Antigravity</button></li>
+        </ol>
+        <div class="talk">
+          <h2 id="thread-title">Switch whenever you like.</h2>
+          <p>Pick another agent between turns. Klein passes on the recent messages and the names of changed files, so the next one knows where you are.</p>
+          <div class="chat">
+            <div class="crumbs"><b>Calendar</b><i>/</i>Keyboard navigation</div>
+            <div class="scroll">
+              <ol class="turns">
+                <li><p class="ask">Add arrow key navigation to the calendar.</p><p class="by"><svg aria-hidden="true"><use href="assets/agents.svg#codex"/></svg>Codex worked for 18s</p><p>Left and right move by a day, up and down by a week. All 18 tests pass.</p><p class="file"><code>calendar.tsx</code><ins>+7</ins></p></li>
+                <li><p class="ask">Now make it work with a screen reader.</p><p class="by claude"><svg aria-hidden="true"><use href="assets/agents.svg#claude-code"/></svg>Claude Code worked for 41s</p><p>Each date is read out as you land on it, including today and any events.</p><p class="file"><code>calendar.tsx</code><ins>+11</ins><del>−2</del></p></li>
+                <li><p class="ask">The focus ring looks off. Use our tokens.</p><p class="by"><svg aria-hidden="true"><use href="assets/agents.svg#cursor"/></svg>Cursor worked for 12s</p><p>Swapped the hard-coded blue for <code>--focus-ring</code>.</p><p class="file"><code>calendar.css</code><ins>+1</ins><del>−1</del></p></li>
+                <li><p class="ask">What happens on February 29?</p><p class="by"><svg aria-hidden="true"><use href="assets/agents.svg#opencode"/></svg>OpenCode worked for 26s</p><p>It works, but nothing was testing it. Added a leap year case.</p><p class="file"><code>calendar.test.ts</code><ins>+14</ins></p></li>
+                <li><p class="ask">And in Arabic?</p><p class="by"><svg aria-hidden="true"><use href="assets/agents.svg#pi"/></svg>Pi worked for 33s</p><p>Left and right were the wrong way round in right-to-left layouts. Fixed.</p><p class="file"><code>calendar.tsx</code><ins>+3</ins><del>−1</del></p></li>
+                <li><p class="ask">Try it in a browser before I merge.</p><p class="by"><svg aria-hidden="true"><use href="assets/agents.svg#antigravity"/></svg>Antigravity worked for 1m 4s</p><p>Went through all of March with the keyboard, in both directions. No date is skipped.</p></li>
+              </ol>
+            </div>
+            <div class="composer" aria-hidden="true">
+              <span>Ask a follow-up…</span>
+              <div><b class="picker"><svg><use href="assets/agents.svg#codex"/></svg><em>Codex</em><svg class="chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></b><i><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></i></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="app" id="app" aria-labelledby="app-title">
+      <div class="stage">
+        <div class="note">
+          <h2 id="app-title">All of it in one window.</h2>
+          <p>Chats sit under their project. Each reply ends with the files it changed, and the diff opens right there.</p>
+        </div>
+        <img id="window" src="assets/desktop.webp" width="1140" height="696" loading="lazy" decoding="async" alt="The Klein desktop app. The sidebar lists chats under Calendar, Design system and Website. An agent has added arrow key navigation, and its seven new lines in calendar.tsx are shown with Review and Undo.">
+      </div>
+    </section>
+
+    <section class="undo" id="undo" aria-labelledby="undo-title">
+      <div class="stage">
+        <div class="note">
+          <h2 id="undo-title">Make a mess.</h2>
+          <p>Drag through the pigment, then undo it. Klein does the same for your code. It snapshots a Git project before every turn, so you can roll back any reply.</p>
+          <div class="act">
+            <button class="button" type="button" id="undo-button" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
+            <output id="undo-count"></output>
+          </div>
+          <p class="aside">Snapshots are kept as Git refs, away from your branches.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="worktrees" id="worktrees" aria-labelledby="worktrees-title">
+      <div class="stage">
+        <div class="note">
+          <h2 id="worktrees-title">Run them side by side.</h2>
+          <p>Give a chat its own Git worktree and it works on a separate branch and copy of the files. Merge the one you like from the review panel.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="tray" id="tools" aria-labelledby="tools-title">
+      <div class="stage">
+        <h2 id="tools-title">It gets along with your tools.</h2>
+        <ul>
+          <li><b>GitHub</b><span>Commit, push and open a pull request from the review panel.</span></li>
+          <li><b>Cloudflare</b><span>Ask an agent for a page, then publish it to Cloudflare Pages.</span></li>
+          <li><b>Tailscale</b><span>Share a site from your computer with just your tailnet.</span></li>
+          <li><b>MCP</b><span>Run your agents from Claude Desktop, Cursor or ChatGPT.</span></li>
+          <li><b>macOS</b><span>Agents use your apps in the background and leave your cursor alone.</span></li>
+          <li><b>Hyprland</b><span>Agents get a hidden desktop of their own to work on.</span></li>
+          <li><b>Linux</b><span>Host agents on a server with <code>klein serve</code>. No display needed.</span></li>
+          <li><b>Arch Linux</b><span>Type <code>klein .</code> in a terminal to open a folder.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="questions" id="questions" aria-labelledby="questions-title">
+      <div class="answers">
+        <h2 id="questions-title">Questions</h2>
+        <details>
+          <summary>How do I get Klein?</summary>
+          <p>Klein is in private preview. <a href="mailto:hello@yves.computer?subject=Klein%20access%20request">Request access by email</a> and tell us which operating system and coding agents you use.</p>
+        </details>
+        <details>
+          <summary>Do I need a new subscription?</summary>
+          <p>No. Klein uses the agents you’ve already installed and signed in to. Your existing plans, usage limits and charges still apply.</p>
+        </details>
+        <details>
+          <summary>What does the next agent see when I switch?</summary>
+          <p>Klein passes along recent messages and the names of changed files. The files themselves are already there, since every agent works in the same project folder.</p>
+        </details>
+        <details>
+          <summary>Where does my code go?</summary>
+          <p>Agents run on your computer or on a remote machine you connect. They send the context they need to your chosen model provider. Klein’s optional analytics leave out prompts, replies and file contents. <a href="privacy.html">Read about privacy</a>.</p>
+        </details>
+        <details>
+          <summary>Can I see what I’m using?</summary>
+          <p>Yes. Settings → Usage shows your plan limits and the last 30 days of tokens on this computer, with costs where the agent records them.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="end" id="access" aria-labelledby="access-title">
+      <div class="still" aria-hidden="true"></div>
+      <h2 id="access-title">Dig in.</h2>
+      <p>Klein is in private preview. Tell us which system you’re on and which agents you use.</p>
+      <a class="button" id="final" href="mailto:hello@yves.computer?subject=Klein%20access%20request">Request access</a>
+      <footer>
+        <a href="https://yves.computer/">Yves Computer Company</a>
+        <a href="assets/klein.zip" download>Press kit</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="mailto:hello@yves.computer">Contact</a>
+        <p>Logos belong to their owners.</p>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

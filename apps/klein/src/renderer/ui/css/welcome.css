@@ -1,0 +1,305 @@
+/* The first run: the start page's column and type, one step at a time. */
+
+.onb {
+  --muted: inherit;
+  --onb-hairline: var(--hairline);
+  --onb-success: var(--p-green);
+  font-size: var(--text-ui);
+}
+
+.onb-glow {
+  display: none;
+}
+
+/* Three words along the column; the one you are on is the bright one. */
+
+.onb-top {
+  justify-content: flex-start;
+  margin: 0 auto;
+  max-width: 640px;
+  padding: 56px 24px 0;
+  width: 100%;
+}
+
+.onb-progress {
+  gap: 20px;
+  grid-auto-columns: max-content;
+  max-width: none;
+  width: auto;
+}
+
+.onb-progress-seg::before {
+  content: none;
+}
+
+.onb-progress-seg:disabled {
+  opacity: 1;
+}
+
+.onb-progress-label {
+  font-size: var(--text-ui);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 28px;
+}
+
+.onb-progress-seg:not(:disabled):hover .onb-progress-label {
+  color: var(--foreground);
+}
+
+.onb-skip {
+  position: static;
+  margin: 0 -10px 0 auto;
+}
+
+.onb-stage {
+  /* It keeps room for a scrollbar on both sides; the rows above and below don't. */
+  max-width: calc(640px + 2 * var(--scrollbar-size));
+  padding-top: clamp(24px, 8vh, 72px);
+}
+
+.onb-stage[data-direction="forward"],
+.onb-stage[data-direction="back"] {
+  --onb-from: 0px;
+}
+
+/* The words above already say which step this is. */
+.onb-eyebrow {
+  display: none;
+}
+
+.onb-head {
+  margin-bottom: 24px;
+}
+
+.onb-title,
+.onb-hero {
+  font-size: var(--text-display);
+  font-weight: var(--medium);
+  letter-spacing: -0.02em;
+  line-height: 28px;
+}
+
+.onb-title-muted {
+  font-size: var(--text-body);
+  line-height: 20px;
+  margin-top: 4px;
+}
+
+/* Welcome */
+
+.onb-welcome {
+  align-items: stretch;
+  text-align: left;
+}
+
+.onb-mark-wrap {
+  filter: none;
+  margin-bottom: 20px;
+}
+
+.onb-mark {
+  height: 40px;
+  width: 40px;
+}
+
+.onb-lede {
+  font-size: var(--text-body);
+  line-height: 20px;
+  margin: 4px 0 0;
+  max-width: none;
+}
+
+.onb-lede br {
+  display: none;
+}
+
+.onb-sharing {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--hairline);
+  max-width: none;
+  padding: 20px 0 0;
+}
+
+.onb-sharing-title {
+  font-weight: 400;
+}
+
+.onb-sharing-detail,
+.onb-hints {
+  font-size: var(--text-meta);
+  line-height: 18px;
+}
+
+.onb-group {
+  max-width: none;
+}
+
+.onb-group-label {
+  font-size: var(--text-ui);
+  font-weight: 400;
+  line-height: 20px;
+  margin-bottom: 8px;
+}
+
+.onb-cards {
+  gap: 16px;
+}
+
+.onb-card {
+  background: none;
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  gap: 8px;
+  padding: 0;
+}
+
+.onb-card:active {
+  transform: none;
+}
+
+.onb-preview {
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.onb-card:hover .onb-preview {
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 30%, var(--shade));
+}
+
+.onb-card:has(:checked) {
+  box-shadow: none;
+}
+
+.onb-card:has(:checked) .onb-preview {
+  box-shadow: 0 0 0 2px var(--background), 0 0 0 3.5px var(--foreground);
+}
+
+.onb-card:has(:focus-visible) {
+  outline: none;
+}
+
+.onb-card:has(:focus-visible) .onb-preview {
+  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px color-mix(in oklab, var(--accent) 80%, var(--foreground));
+}
+
+.onb-card-label {
+  color: var(--secondary);
+  font-weight: 400;
+  line-height: 20px;
+  padding: 0;
+}
+
+.onb-card:has(:checked) .onb-card-label {
+  color: var(--foreground);
+}
+
+/* The picture's ring says which one is chosen; the radio stays for the keyboard. */
+.onb-card input {
+  height: 1px;
+  opacity: 0;
+  position: absolute;
+  width: 1px;
+}
+
+/* Agents and workspace: rows */
+
+.onb-list {
+  border-color: var(--hairline);
+  padding: 0;
+}
+
+.onb-list > .onb-row + .onb-row,
+.onb-agent {
+  border-color: var(--hairline);
+}
+
+.onb-row {
+  min-height: 56px;
+  padding: 8px 0;
+}
+
+.onb-row-muted {
+  min-height: 48px;
+}
+
+.onb-row-name {
+  font-weight: 400;
+}
+
+.onb-row-detail {
+  line-height: 18px;
+}
+
+.onb-ready {
+  font-weight: 400;
+}
+
+.onb-command,
+.onb-code {
+  background: var(--well);
+  border: 0;
+}
+
+.onb-command {
+  font-size: var(--text-code);
+}
+
+.onb-step-title {
+  font-weight: 400;
+}
+
+.onb-step-badge,
+.onb-step[data-state="current"] .onb-step-badge,
+.onb-step[data-state="todo"] .onb-step-badge {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: var(--text-ui);
+  font-weight: 400;
+}
+
+.onb-step[data-state="current"] .onb-step-badge {
+  color: var(--foreground);
+}
+
+.onb-kbd {
+  background: none;
+  border: 0;
+  font-size: inherit;
+  height: auto;
+  min-width: 0;
+  padding: 0;
+}
+
+.btn .onb-kbd {
+  display: none;
+}
+
+.onb-foot-start {
+  flex: none;
+}
+
+.onb-foot-start > .btn {
+  margin-left: -8px;
+  white-space: nowrap;
+}
+
+/* There is room for the pictures even in a short window. Without them the choice is the word that is underlined. */
+.onb-preview {
+  display: flex;
+}
+
+@media (max-height: 580px), (max-width: 400px) {
+  .onb-preview {
+    display: none;
+  }
+
+  .onb-card:has(:checked) .onb-card-label {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}

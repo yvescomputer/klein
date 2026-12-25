@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy — Klein</title>
+  <meta name="description" content="How Klein handles project data, provider requests, optional app analytics, and feature flags.">
+  <link rel="canonical" href="https://klein.yves.computer/privacy.html">
+  <link rel="icon" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="./"><img src="assets/logo.svg" width="44" height="48" alt="">Klein</a>
+    <a href="./">Back to Klein</a>
+  </header>
+  <main class="privacy wrap" id="main">
+    <h1>Privacy in Klein</h1>
+    <p>Yves Computer Company builds Klein. This page explains what the desktop preview shares, what it saves and how to change your preferences.</p>
+    <h2>Chats and files</h2>
+    <p>Klein saves chat history, including prompts and replies, on your computer so you can reopen a project. Connected machines and agent tools may keep their own copies. A remote session runs on the machine you select.</p>
+    <p>When you use an agent, it sends the prompt and relevant context to its configured model provider. If you switch agents, the new agent gets context from the conversation. The services you connect have their own terms and data practices.</p>
+    <h2>Optional analytics and feature flags</h2>
+    <p><strong>Product analytics never include your prompts, replies, file contents, screenshots or credentials.</strong> Klein does not use session replay.</p>
+    <p>To understand which features people use and where the app fails, Klein sends usage and diagnostic events to our self-hosted PostHog service. These can include a random installation identifier, app version, operating system, feature interactions, task outcomes, crash categories, provider information and token counts such as input, cached, reasoning and output totals, and provider-reported cost when available.</p>
+    <p>We also use PostHog to check which features to enable for an installation. The service receives network information such as the IP address when the app connects.</p>
+    <h2>How to opt out</h2>
+    <p>Analytics and remote feature checks are on by default. Turn them off during setup or under <strong>Settings → General → Privacy</strong> to stop future collection. This does not change the requests your agents send to their providers.</p>
+    <h2>This website</h2>
+    <p>This website uses no analytics scripts or advertising cookies. The hosting service receives standard web requests, including the page address and IP address. If you email us to request access, we receive your address and message so we can respond.</p>
+    <h2>Questions or data requests</h2>
+    <p>Contact <a href="mailto:legal@yves.computer">legal@yves.computer</a>. Please leave out passwords, private code and chat transcripts.</p>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="./"><img src="assets/logo.svg" width="40" height="40" alt="">Klein</a>
+    <a href="https://yves.computer/">Yves Computer Company</a>
+    <a href="mailto:hello@yves.computer">Contact</a>
+  </footer>
+</body>
+</html>

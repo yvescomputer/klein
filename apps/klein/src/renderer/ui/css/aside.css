@@ -1,0 +1,280 @@
+/* What the chat stands on (aside-host.ts): in the margin text on the ground, over the
+   thread the same rows on a card. */
+
+.aside {
+  /* The text ends where the window's own icons do. */
+  --edge: 6px;
+  border-radius: var(--radius-lg);
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 6px 4px;
+  position: absolute;
+  right: 10px;
+  scrollbar-width: none;
+  top: 8px;
+  transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  width: clamp(216px, calc((100vw - var(--chat-left) - var(--column)) / 2 - 32px), 272px);
+}
+
+.aside[hidden],
+.aside:not(:has(.context-group)) {
+  display: none;
+}
+
+/* Docked, the card is there all along and only shows itself to a pointer or the keyboard. */
+.aside:is(:hover, :focus-within) {
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+.aside[data-place="over"] {
+  box-shadow: var(--popover-shadow);
+  padding: 8px 6px;
+  transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease), visibility 0s;
+  width: min(272px, calc(100% - 20px));
+}
+
+/* Away, it is a little to the right, where the pointer goes to fetch it. */
+.aside[data-shown="false"] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(10px);
+  transition-delay: 0s, 0s, var(--dur-base);
+  visibility: hidden;
+}
+
+@starting-style {
+  .aside[data-shown="true"] {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+
+.aside-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aside-parts > * {
+  animation: ui-in var(--dur-base) var(--ease);
+  order: 2;
+}
+
+/* Portals land in mount order: the place, then checklist, agents, files, limits. */
+.aside-parts > .context-git {
+  order: 0;
+}
+
+.aside-parts > .cl-margin {
+  order: 1;
+}
+
+.aside-parts > .context-files {
+  order: 3;
+}
+
+.aside-parts > .context-limits {
+  order: 4;
+}
+
+.aside-parts > .context-actions {
+  order: 5;
+}
+
+.context-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.context-head {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 20px;
+  padding: 4px 10px;
+}
+
+.context-row > .ki {
+  color: var(--muted);
+  flex: none;
+}
+
+.context-row {
+  align-items: center;
+  border-radius: var(--radius-md);
+  color: var(--secondary);
+  display: flex;
+  font-size: var(--text-ui);
+  gap: 10px;
+  line-height: 20px;
+  min-height: 30px;
+  padding: 5px 10px;
+  width: 100%;
+}
+
+.context-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-dir {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  margin-left: 8px;
+}
+
+.context-value {
+  color: var(--muted);
+  flex: none;
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.context-row:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.context-row[data-status="running"] .context-value {
+  color: var(--foreground);
+}
+
+.context-row:is([data-status="error"], [data-pr="failing"], [data-state="failed"]) .context-value {
+  color: var(--p-rose);
+}
+
+.context-row:is([data-pr="pending"], [data-state="pending"]) .context-value {
+  color: var(--p-amber);
+}
+
+.context-row:is([data-pr="open"], [data-pr="merged"]) .context-value {
+  color: var(--p-green);
+}
+
+.context-value[data-tone="warning"] {
+  color: var(--p-amber);
+}
+
+.context-value[data-tone="error"] {
+  color: var(--p-rose);
+}
+
+/* A row whose own controls take the place of its value under the pointer. */
+.context-line {
+  position: relative;
+}
+
+.context-acts {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.context-line:is(:hover, :focus-within) .context-acts {
+  opacity: 1;
+}
+
+.context-line:has(.context-acts > *):is(:hover, :focus-within) .context-value {
+  opacity: 0;
+}
+
+.cl-margin .cl-dock-body {
+  padding: 2px 0 0;
+}
+
+.cl-margin .cl-dock-list {
+  gap: 0;
+  max-height: 46vh;
+}
+
+.cl-margin .cl-dock-row {
+  font-size: var(--text-meta);
+  gap: 8px;
+  min-height: 0;
+  padding: 2px var(--edge);
+}
+
+/* The steps stand under the row that names them: icon under icon, words under words. */
+.cl-margin .cl-dock-group {
+  line-height: 20px;
+  margin: 0;
+  padding: 4px var(--edge) 0 calc(var(--edge) + 24px);
+}
+
+.cl-margin .cl-dock-row {
+  gap: 5px;
+  position: relative;
+}
+
+.cl-margin .cl-step-check {
+  margin-left: -5px;
+}
+
+/* Over the row, so it doesn't make a step that can still be worked on taller. */
+.cl-margin .cl-dock-row-run {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+
+.cl-margin .cl-dock-row:is(:hover, :focus-within) .cl-dock-row-run {
+  background: var(--card);
+}
+
+.cl-margin .cl-dock-row-text {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 18px;
+}
+
+.cl-margin .cl-dock-row[data-status="in_progress"] .cl-dock-row-text {
+  color: var(--foreground);
+}
+
+.context-more {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.aside :is(.context-row, .context-head) {
+  padding-inline: var(--edge);
+}
+
+.aside .context-row {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  min-height: 24px;
+  padding-block: 2px;
+}
+
+.aside .context-head {
+  padding-block: 2px;
+}
+
+/* Under a row with an icon, in line with its words. */
+.aside :is(.context-file, .context-more, .context-part) {
+  padding-left: calc(var(--edge) + 24px);
+}
+
+.aside .context-row[data-status="running"],
+.aside :is(.context-branch, .context-open) {
+  color: var(--secondary);
+}
+
+.aside .merge-card {
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: 4px var(--edge) 6px;
+}

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+  <radialGradient id="klein" cx="0.3" cy="0.18" r="1.2" gradientUnits="objectBoundingBox">
+    <stop offset="0" stop-color="#4a76ff"/>
+    <stop offset="0.5" stop-color="#0a3ad0"/>
+    <stop offset="1" stop-color="#001c78"/>
+  </radialGradient>
+  <clipPath id="shape"><path d="M 285.4 100 h 453.2 a 185.4 185.4 0 0 1 185.4 185.4 v 453.2 a 185.4 185.4 0 0 1 -185.4 185.4 h -453.2 a 185.4 185.4 0 0 1 -185.4 -185.4 v -453.2 a 185.4 185.4 0 0 1 185.4 -185.4 Z"/></clipPath>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14.831999999999999"/></filter>
+  <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="28.840000000000003"/></filter>
+  <filter id="crisp" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="2.472"/></filter>
+</defs>
+<path d="M 285.4 111.536 h 453.2 a 185.4 185.4 0 0 1 185.4 185.4 v 453.2 a 185.4 185.4 0 0 1 -185.4 185.4 h -453.2 a 185.4 185.4 0 0 1 -185.4 -185.4 v -453.2 a 185.4 185.4 0 0 1 185.4 -185.4 Z" fill="#000a2e" fill-opacity="0.32" filter="url(#shadow)"/>
+<path d="M 285.4 100 h 453.2 a 185.4 185.4 0 0 1 185.4 185.4 v 453.2 a 185.4 185.4 0 0 1 -185.4 185.4 h -453.2 a 185.4 185.4 0 0 1 -185.4 -185.4 v -453.2 a 185.4 185.4 0 0 1 185.4 -185.4 Z" fill="url(#klein)"/>
+<g clip-path="url(#shape)">
+  <path d="M 285.4 100 h 453.2 a 185.4 185.4 0 0 1 185.4 185.4 v 453.2 a 185.4 185.4 0 0 1 -185.4 185.4 h -453.2 a 185.4 185.4 0 0 1 -185.4 -185.4 v -453.2 a 185.4 185.4 0 0 1 185.4 -185.4 Z M 285.4 111.536 h 453.2 a 185.4 185.4 0 0 1 185.4 185.4 v 453.2 a 185.4 185.4 0 0 1 -185.4 185.4 h -453.2 a 185.4 185.4 0 0 1 -185.4 -185.4 v -453.2 a 185.4 185.4 0 0 1 185.4 -185.4 Z" fill-rule="evenodd" fill="#ffffff" fill-opacity="0.3" filter="url(#crisp)"/>
+  <path d="M 285.4 100 h 453.2 a 185.4 185.4 0 0 1 185.4 185.4 v 453.2 a 185.4 185.4 0 0 1 -185.4 185.4 h -453.2 a 185.4 185.4 0 0 1 -185.4 -185.4 v -453.2 a 185.4 185.4 0 0 1 185.4 -185.4 Z M 285.4 58.8 h 453.2 a 185.4 185.4 0 0 1 185.4 185.4 v 453.2 a 185.4 185.4 0 0 1 -185.4 185.4 h -453.2 a 185.4 185.4 0 0 1 -185.4 -185.4 v -453.2 a 185.4 185.4 0 0 1 185.4 -185.4 Z" fill-rule="evenodd" fill="#000000" fill-opacity="0.32" filter="url(#soft)"/>
+</g>
+  <rect x="351.32" y="425.48" width="103.00" height="173.04" rx="51.50" fill="#ffffff"/>
+  <rect x="569.68" y="425.48" width="103.00" height="173.04" rx="51.50" fill="#ffffff"/>
+</svg>

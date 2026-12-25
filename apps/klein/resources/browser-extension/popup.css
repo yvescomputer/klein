@@ -1,0 +1,114 @@
+@font-face {
+  font-family: "Geist Klein";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("geist.woff2") format("woff2");
+}
+:root {
+  --popover: #fff;
+  --foreground: #27272a;
+  --muted: #676773;
+  --line: #e5e5ea;
+  --accent: #1b4ed8;
+  --ok: #14804a;
+  --off: #909099;
+  --text-ui: 13px;
+  --focus-ring: 2px solid var(--accent);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --popover: #111;
+    --foreground: #f5f5f5;
+    --muted: #a3a3a3;
+    --accent: #80a4ff;
+    --line: #2c2c2e;
+    --off: #929292;
+    --ok: #3ac584;
+  }
+}
+* { box-sizing: border-box; }
+[hidden], footer:not(:has(button:not([hidden]))) { display: none; }
+body {
+  margin: 0;
+  width: 300px;
+  background: var(--popover);
+  color: var(--foreground);
+  font: var(--text-ui)/1.5 "Geist Klein", system-ui, sans-serif;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 8px;
+}
+h1 {
+  margin: 0;
+  font-weight: 600;
+  font-size: 15px;
+}
+.status {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--off);
+}
+.status[data-on="true"]::before {
+  background: var(--ok);
+}
+.status[data-busy="true"]::before {
+  background: var(--accent);
+}
+.note {
+  margin: 0;
+  padding: 0 14px 10px;
+  color: var(--muted);
+}
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+ul:empty {
+  display: none;
+}
+li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+}
+li + li {
+  border-top: 1px solid var(--line);
+}
+li span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+li small {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 550;
+}
+footer {
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn { transition: none; }
+}

@@ -1,0 +1,608 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import type { ComponentProps } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { DEFAULT_COMPUTER_SETTINGS } from "@klein-kit/computer/settings";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_AUTO_PERMISSION_SETTINGS, formatAccelerator, SHORTCUTS, SUPPORT_EMAIL, type Settings } from "../src/shared/ipc.js";
+import { BUILTIN_THEMES } from "../src/shared/themes.js";
+import {
+  SettingsPage,
+  entryMatchTier,
+  searchSettingsSections,
+  settingsSearchEntries,
+  type SettingsSection,
+} from "../src/renderer/settings.js";
+import { DEFAULT_PET_SETTINGS } from "../src/shared/pets.js";
+
+const BASE_SETTINGS: Settings = {
+  theme: "system",
+  colorTheme: "klein",
+  pet: DEFAULT_PET_SETTINGS,
+  notifications: true,
+  notificationStyle: "island",
+  notifyFinished: false,
+  autoSummaries: false,
+  composerVimMode: false,
+  censorSwearWords: true,
+  defaultMode: "accept-edits",
+  defaultEffort: null,
+  worktreeByDefault: false,
+  checkpoints: true,
+  textProvider: "codex",
+  textModel: "gpt-5.1-codex-mini",
+  generatedTitles: true,
+  composerSuggestions: false,
+  defaultModels: {},
+  hiddenModels: {},
+  pinnedModels: [],
+  telemetryEnabled: true,
+  onboarded: true,
+  editorCommand: "",
+  terminalCommand: "",
+  mcpServers: [],
+  backdrop: {
+    enabled: true,
+    image: "",
+    rendering: "image",
+    style: "color",
+    density: "medium",
+    blur: "content",
+    strength: 0.25,
+    dim: 0,
+  },
+  presets: [],
+  computer: DEFAULT_COMPUTER_SETTINGS,
+  autoPermission: DEFAULT_AUTO_PERMISSION_SETTINGS,
+};
+
+describe("searchSettingsSections", () => {
+  const entries = settingsSearchEntries({
+    settings: {
+      ...BASE_SETTINGS,
+      mcpServers: [{ name: "postgres-db", command: "npx", args: ["-y", "pg-mcp"], enabled: true }],
+    },
+    themes: [
+      { id: "klein", name: "Klein", source: "builtin", light: {} as never, dark: {} as never },
+      { id: "catppuccin", name: "Catppuccin", source: "builtin", light: {} as never, dark: {} as never },
+    ],
+    defaultEditor: "nvim",
+    defaultTerminal: "ghostty",
+  });
+
+  it("indexes server names and environment keys without including credentials", () => {
+    const result = settingsSearchEntries({ settings: {
+      ...BASE_SETTINGS,
+      mcpServers: [
+        { name: "first", command: "npx", args: ["--key", "private-arg"], env: { ACCESS_KEY: "private-env" }, enabled: true },
+        { name: "second", url: "https://host/?key=private-url", enabled: true },
+      ],
+    } });
+    expect(JSON.stringify(result)).not.toContain("private-");
+    expect(searchSettingsSections(result, "access_key").firstSection).toBe("tools");
+  });
+
+  it("prioritizes setting titles over prose hints in earlier sections", () => {
+    // "background" appears in General's Notifications hint, but "Background" is a setting title in Appearance.
+    const background = searchSettingsSections(entries, "background");
+    expect(background.firstSection).toBe("appearance");
+    expect(background.matchingSections).toContain("general");
+    expect(background.matchingSections).toContain("appearance");
+
+    // Typing "th" -> "the" -> "theme" stays on Appearance rather than matching "the" in General's hints.
+    expect(searchSettingsSections(entries, "th").firstSection).toBe("appearance");
+    expect(searchSettingsSections(entries, "the").firstSection).toBe("appearance");
+    expect(searchSettingsSections(entries, "theme").firstSection).toBe("appearance");
+  });
+
+  it("finds settings by title, hint, or configured values across all sections", () => {
+    expect(searchSettingsSections(entries, "vim").firstSection).toBe("chats");
+    expect(searchSettingsSections(entries, "swear").firstSection).toBe("chats");
+    expect(searchSettingsSections(entries, "default model").firstSection).toBe("models");
+    expect(searchSettingsSections(entries, "worktree").firstSection).toBe("chats");
+    expect(searchSettingsSections(entries, "summaries").firstSection).toBe("chats");
+    expect(searchSettingsSections(entries, "catppuccin").firstSection).toBe("appearance");
+    expect(searchSettingsSections(entries, "ghostty").firstSection).toBe("tools");
+    expect(searchSettingsSections(entries, "postgres-db").firstSection).toBe("tools");
+    expect(searchSettingsSections(entries, "usage").firstSection).toBe("usage");
+    expect(searchSettingsSections(entries, "about").firstSection).toBe("help");
+    // It runs on a server: nothing to find, or to set, without one.
+    expect(searchSettingsSections(entries, "klein mcp").firstSection).toBeNull();
+    const server = { id: "s1", label: "Server", kind: "remote" as const, status: "connected" as const, url: "wss://server.test" };
+    expect(searchSettingsSections(settingsSearchEntries({ settings: BASE_SETTINGS, connections: [server] }), "klein mcp").firstSection).toBe("tools");
+    expect(searchSettingsSections(entries, "check now").firstSection).toBe("help");
+  });
+
+  it("finds Help through support and shortcut terms", () => {
+    for (const query of ["help", "feedback", "report issue", "report a bug", "GitHub issues", "keyboard shortcuts", "F1", "troubleshooting", "diagnostics", "what's new"]) {
+      expect(searchSettingsSections(entries, query).firstSection).toBe("help");
+    }
+  });
+
+  it.each([
+    ["Mobile", "Connections"], ["phone", "Connections"], ["iOS", "Connections"], ["Remote Access", "Connections"],
+    ["pair code", "Connections"], ["servers", "Connections"], ["CPU", "Overview"], ["remote control", "Screen"], ["let me control this computer", "Screen"], ["unlock", "Screen"],
+    ["project sharing", "Sharing"], ["limits", "Compute"], ["move", "Transfer"],
+    ["artifacts", "Jobs"], ["terminal", "Terminal"], ["shell", "Terminal"], ["command line", "Terminal"], ["patch", "Changes"], ["unpublish", "Sites"], ["browse machine files", "Files"],
+  ])("routes %s to the matching Machines view", (query, target) => {
+    const match = searchSettingsSections(entries, query);
+    expect(match.matchingSections).toContain("machines");
+    expect(match.machinePage).toBe(target);
+  });
+
+  it("scores exact, prefix, word-start, substring, and hint matches in descending order", () => {
+    const sample = { section: "chats" as const, title: "Work in a git worktree", text: "Snapshots and undo." };
+    expect(entryMatchTier({ section: "chats", title: "Worktree", text: "" }, "worktree")).toBe(4);
+    expect(entryMatchTier(sample, "worktree")).toBe(3);
+    expect(entryMatchTier(sample, "orktree")).toBe(2);
+    expect(entryMatchTier(sample, "snapshots")).toBe(1);
+    expect(entryMatchTier(sample, "nonexistent")).toBe(0);
+  });
+});
+
+describe("SettingsPage search UI", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let highlights: Map<string, unknown>;
+
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    highlights = new Map();
+    vi.stubGlobal("Highlight", class {
+      ranges: Range[];
+      constructor(...ranges: Range[]) {
+        this.ranges = ranges;
+      }
+    });
+    vi.stubGlobal("CSS", {
+      escape: (value: string) => value,
+      highlights: {
+        set: (name: string, value: unknown) => highlights.set(name, value),
+        delete: (name: string) => highlights.delete(name),
+      },
+    });
+    (window as unknown as { klein: unknown }).klein = {
+      detectProviders: vi.fn().mockResolvedValue([]),
+      probeModels: vi.fn().mockResolvedValue({ models: [] }),
+      about: vi.fn().mockResolvedValue({ version: "0.1.0", update: { state: "current" } }),
+      openIssueDraft: vi.fn().mockResolvedValue(undefined),
+      openFeedbackDraft: vi.fn().mockResolvedValue(undefined),
+      onUpdateStatus: vi.fn().mockReturnValue(() => {}),
+      computerOverview: vi.fn().mockResolvedValue(null),
+      onComputer: vi.fn().mockReturnValue(() => {}),
+      fetchUsage: vi.fn().mockResolvedValue([]),
+      onUsageUpdate: vi.fn().mockReturnValue(() => {}),
+      listBackdrops: vi.fn().mockResolvedValue([]),
+      readPetSheet: vi.fn().mockResolvedValue(null),
+    };
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    HTMLElement.prototype.getClientRects = () => [new DOMRect(0, 0, 100, 20)] as unknown as DOMRectList;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function setup(initialSection: SettingsSection = "general") {
+    let currentSection: SettingsSection = initialSection;
+    const onClose = vi.fn();
+    const onSection = vi.fn((next: SettingsSection) => {
+      currentSection = next;
+      render({ section: currentSection });
+    });
+    let props: ComponentProps<typeof SettingsPage> = {
+      settings: BASE_SETTINGS,
+      themes: [BUILTIN_THEMES[0]!],
+      section: currentSection,
+      saveError: null,
+      efforts: ["low", "medium", "high"],
+      defaultTerminal: "ghostty",
+      defaultEditor: "nvim",
+      onChange: vi.fn(),
+      onSection,
+      onClose,
+      onBrowseBackgrounds: vi.fn(),
+      onSavePreset: vi.fn(),
+      onRenamePreset: vi.fn(),
+      projects: [],
+      machines: { initial: {}, request: 0, chats: [], agent: vi.fn() },
+      servers: {
+        mobile: { running: false },
+        onOpenMobile: vi.fn(),
+        connections: [{ id: "local", label: "Local", kind: "local", status: "connected" }],
+        reconnecting: new Set(),
+        chatsOn: () => 0,
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onReconnect: vi.fn(),
+      },
+    };
+    const render = (patch: Partial<typeof props> = {}) => {
+      props = { ...props, ...patch };
+      act(() => root.render(<SettingsPage {...props} />));
+    };
+    render();
+    return { render, onSection, onClose, getSection: () => currentSection };
+  }
+
+  async function typeInSearch(input: HTMLInputElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  it("uses one notification choice and keeps the saved style when notifications are off", () => {
+    const { render } = setup();
+    const onChange = vi.fn();
+    render({ onChange });
+    const group = container.querySelector('[role="radiogroup"]')!;
+    const choices = [...group.querySelectorAll("button")];
+    expect(choices.map((b) => b.textContent)).toEqual(["Off", "Island", "System"]);
+    expect(group.closest(".settings-row")!.querySelector('[role="switch"]')).toBeNull();
+    expect(choices[1]!.getAttribute("aria-checked")).toBe("true");
+    act(() => choices[0]!.click());
+    expect(onChange).toHaveBeenLastCalledWith({ notifications: false });
+    render({ settings: { ...BASE_SETTINGS, notifications: false } });
+    expect(choices[0]!.getAttribute("aria-checked")).toBe("true");
+    act(() => choices[2]!.click());
+    expect(onChange).toHaveBeenLastCalledWith({ notifications: true, notificationStyle: "system" });
+  });
+
+  it("opens just the matching nested disclosures while keeping focus in the search box", async () => {
+    const { getSection, render } = setup();
+    const pet = { id: "cat", name: "Cat", description: "", folder: "/pets/cat", source: "klein", version: 1 } as never;
+    render({ pets: [pet], settings: { ...BASE_SETTINGS, pet: { ...DEFAULT_PET_SETTINGS, id: "cat" } } });
+    const input = container.querySelector<HTMLInputElement>(".settings-search-input")!;
+    input.focus();
+    await typeInSearch(input, "per agent");
+    expect(getSection()).toBe("appearance");
+    expect([...container.querySelectorAll("details[open] > summary > .disclosure-title")].map((el) => el.textContent))
+      .toEqual(["Pet", "Per agent"]);
+    expect(document.activeElement).toBe(input);
+    await typeInSearch(input, "F1");
+    expect(getSection()).toBe("help");
+    expect(container.querySelector<HTMLDetailsElement>(".help-shortcuts")?.open).toBe(true);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("finds the connection fields by label without indexing their values", async () => {
+    const { getSection } = setup();
+    const search = container.querySelector<HTMLInputElement>(".settings-search-input")!;
+    search.focus();
+    await typeInSearch(search, "manual setup");
+    expect(getSection()).toBe("machines");
+    expect(container.querySelector<HTMLDetailsElement>(".settings-servers details")?.open).toBe(true);
+    const address = container.querySelectorAll<HTMLInputElement>(".server-form input")[1]!;
+    const token = container.querySelector<HTMLInputElement>(".server-form input[type=password]")!;
+    await typeInSearch(address, "wss://sensitive.test:12199");
+    await typeInSearch(token, "sensitive-token");
+    await typeInSearch(search, "sensitive");
+    expect(container.querySelector(".settings-search-count")?.textContent).toBe("No matches");
+    expect(token.isConnected).toBe(true);
+    expect(container.querySelector("[data-search-match]")).toBeNull();
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("keeps the same Settings dialog for a deep link, including when filtered to another machine view", async () => {
+    const { render, getSection } = setup();
+    const input = container.querySelector<HTMLInputElement>(".settings-search-input")!;
+    const dialog = container.querySelector('[role="dialog"]');
+    await typeInSearch(input, "pair code");
+    expect(getSection()).toBe("machines");
+    expect(container.querySelector(".server-code-input")).not.toBeNull();
+    render({ machines: { initial: { section: "Changes" }, request: 1, agent: vi.fn(), chats: [] } });
+    expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(container.querySelector('[role="dialog"]')).toBe(dialog);
+    expect(input.value).toBe("");
+    expect(container.querySelector('.mc-pages [aria-current="page"]')?.textContent).toBe("Changes");
+    expect(container.querySelector('.section-link[aria-current="page"]')?.textContent).toBe("Machines");
+  });
+
+  it("exports only on request and announces completed, cancelled and failed history actions", async () => {
+    const exportChatHistory = vi.fn().mockResolvedValue({ count: 3, name: "Klein-chats.json" });
+    const restoreChatHistory = vi.fn().mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("Invalid export")).mockResolvedValue(2);
+    Object.assign(window.klein, { exportChatHistory, restoreChatHistory });
+    setup();
+    await typeInSearch(container.querySelector<HTMLInputElement>(".settings-search-input")!, "chat history");
+    const click = (text: string) => act(async () => {
+      [...container.querySelectorAll("button")].find((button) => button.textContent === text)!.click();
+    });
+    expect(exportChatHistory).not.toHaveBeenCalled();
+    await click("Export…");
+    expect(exportChatHistory.mock.calls).toEqual([[]]);
+    expect(container.textContent).toContain("Saved 3 chats to Klein-chats.json");
+    await click("Restore…");
+    expect(container.textContent).not.toContain("Saved 3 chats");
+    await click("Restore…");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Invalid export");
+    await click("Restore…");
+    expect(container.textContent).toContain("Added 2 chats to Archived");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(restoreChatHistory.mock.calls).toEqual([[], [], []]);
+  });
+
+  it("sets and resets one agent’s default chat model independently of menu visibility", async () => {
+    vi.mocked(window.klein.detectProviders).mockResolvedValue([{ provider: "claude", installed: true }]);
+    vi.mocked(window.klein.probeModels).mockResolvedValue({
+      models: [
+        { id: "opus", displayName: "Opus", isDefault: true },
+        { id: "sonnet", displayName: "Sonnet" },
+      ],
+      modelChangeSupported: true,
+      effortSupported: true,
+    });
+    const { render } = setup("models");
+    const settings = { ...BASE_SETTINGS, defaultModels: { codex: "gpt-6" }, hiddenModels: { claude: ["sonnet"] } };
+    const onChange = vi.fn();
+    await act(async () => render({ settings, onChange }));
+    const agent = [...container.querySelectorAll(".model-provider")].find((group) => group.querySelector("h4")?.textContent === "Claude Code");
+    const select = agent!.querySelector<HTMLButtonElement>(".model-default button")!;
+    const choose = (label: string) => {
+      act(() => select.click());
+      const option = [...document.querySelectorAll<HTMLButtonElement>('.select-menu [role="option"]')]
+        .find((button) => button.textContent === label);
+      act(() => option!.click());
+    };
+    expect(select.textContent).toBe("Agent default");
+    choose("Sonnet");
+    const defaultModels = { codex: "gpt-6", claude: "sonnet" };
+    expect(onChange).toHaveBeenLastCalledWith({ defaultModels });
+    render({ settings: { ...settings, defaultModels } });
+    expect(select.textContent).toBe("Sonnet");
+    choose("Agent default");
+    expect(onChange).toHaveBeenLastCalledWith({ defaultModels: { codex: "gpt-6" } });
+  });
+
+  it("lists the agents not set up yet with what to run, and looks again when asked", async () => {
+    vi.mocked(window.klein.detectProviders).mockResolvedValue([
+      { provider: "claude", installed: true, authenticated: true },
+      { provider: "codex", installed: true, authenticated: false },
+    ]);
+    const { render } = setup("models");
+    await act(async () => render({}));
+    const group = container.querySelector(".agent-setup")!;
+    const steps = [...group.querySelectorAll("code")].map((code) => code.textContent);
+    expect(steps).toContain("codex login");
+    expect(steps).toContain("npm i -g opencode-ai");
+    expect(group.textContent).not.toContain("Claude Code");
+    expect([...container.querySelectorAll(".model-provider h4")].map((title) => title.textContent)).toEqual(["Claude Code"]);
+    vi.mocked(window.klein.detectProviders).mockResolvedValue([{ provider: "codex", installed: true, authenticated: true }]);
+    await act(async () => [...group.querySelectorAll("button")].find((button) => button.textContent === "Check again")!.click());
+    expect(container.querySelector(".agent-setup")!.textContent).not.toContain("codex login");
+  });
+
+  it("shows only what there is to do for computer use, and nothing about how desktops run", async () => {
+    const overview = {
+      support: { available: true, dependencies: [{ id: "grim", label: "grim", found: true, needed: "screenshots" }] },
+      state: { paused: false, chats: [] }, profiles: ["chromium"], auditDir: "audit",
+      apps: [{ id: "foot", name: "Foot", kind: "terminal" }, { id: "chromium", name: "Chromium" }],
+    } as never;
+    vi.mocked(window.klein.computerOverview).mockResolvedValue(overview);
+    Object.assign(window.klein, { computerOmarchy: vi.fn().mockResolvedValue({ bind: { state: "installed", file: "b" }, plugin: { state: "installed", enabled: true, outdated: false } }) });
+    const { render } = setup("computer");
+    await act(async () => render({ settings: { ...BASE_SETTINGS, computer: { ...DEFAULT_COMPUTER_SETTINGS, enabled: true } } }));
+    const section = container.querySelector(".computer-settings")!;
+    expect([...section.querySelectorAll(".settings-row .settings-label > span, .disclosure-title")].map((el) => el.textContent))
+      .toEqual(["Let agents use this computer", "Allow paired computers", "Ask before risky actions", "Apps"]);
+    // A terminal is asked about in every chat, so there is no Allow to save.
+    const choices = (name: string) => [...section.querySelectorAll(`[aria-label="Access to ${name}"] button`)].map((el) => el.textContent);
+    expect(choices("Foot")).toEqual(["Ask", "Never"]);
+    expect(choices("Chromium")).toEqual(["Ask", "Allow", "Never"]);
+  });
+
+  it("offers browser setup and an enabled switch when native desktop control is unavailable", async () => {
+    vi.mocked(window.klein.computerOverview).mockResolvedValue({
+      support: { available: false, dependencies: [], reason: "Private agent desktops require Linux with Hyprland." },
+      state: { paused: false, chats: [] }, apps: [], profiles: [], auditDir: "audit",
+      browser: {
+        serving: true, connections: [],
+        setup: { browsers: [{ id: "chrome", name: "Google Chrome", command: "chrome", installed: false }], extensionDir: "extension", setUp: false },
+      },
+    });
+    const onChange = vi.fn();
+    const { render } = setup("computer");
+    await act(async () => render({ onChange }));
+    const section = container.querySelector(".computer-settings")!;
+    expect(section.textContent).toContain("Let agents use your browser");
+    expect(section.textContent).toContain("Native app control is unavailable");
+    expect(section.textContent).toContain("Agents in your browser");
+    expect([...section.querySelectorAll("button")].some((button) => button.textContent === "Set up" && !button.disabled)).toBe(true);
+    const toggle = section.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    act(() => toggle.click());
+    expect(onChange).toHaveBeenCalledWith({ computer: expect.objectContaining({ enabled: true }) });
+  });
+
+  it.each(["linux", "darwin", "win32"])("shows every %s menu shortcut and keeps help groups independently expandable", async (platform) => {
+    document.body.dataset.platform = platform;
+    try {
+      const { render } = setup("general");
+      const onShowWelcome = vi.fn();
+      await act(async () => render({ section: "help", onShowWelcome }));
+      const keys = Array.from(container.querySelectorAll("kbd"), (el) => el.textContent);
+      for (const shortcut of Object.values(SHORTCUTS)) expect(keys).toContain(formatAccelerator(shortcut, platform));
+      const click = (label: string) => act(() => {
+        [...container.querySelectorAll("button")].find((el) => el.textContent?.trim() === label)!.click();
+      });
+      const group = container.querySelector<HTMLDetailsElement>(".help-shortcuts")!;
+      expect(group.open).toBe(false);
+      act(() => group.querySelector("summary")!.click());
+      expect(group.open).toBe(true);
+      expect(container.querySelector<HTMLDetailsElement>(".help-diagnostics")!.open).toBe(false);
+      click("Show welcome");
+      expect(onShowWelcome).toHaveBeenCalledOnce();
+    } finally {
+      delete document.body.dataset.platform;
+    }
+  });
+
+  it("opens the GitHub draft only on request and offers email if the browser fails", async () => {
+    setup();
+    await typeInSearch(container.querySelector<HTMLInputElement>(".settings-search-input")!, "report issue");
+    const draft = vi.mocked(window.klein.openIssueDraft);
+    expect(draft).not.toHaveBeenCalled();
+    draft.mockRejectedValueOnce(new Error("sensitive browser error"));
+    const button = [...container.querySelectorAll("button")].find((el) => el.textContent?.trim() === "Report issue")!;
+    await act(async () => button.click());
+    expect(draft.mock.calls).toEqual([[]]);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(SUPPORT_EMAIL);
+    expect(container.textContent).not.toContain("sensitive browser error");
+    await act(async () => button.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(window.klein.openFeedbackDraft).not.toHaveBeenCalled();
+  });
+
+  it("keeps private feedback in the mail app and provides a safe fallback", async () => {
+    setup();
+    await typeInSearch(container.querySelector<HTMLInputElement>(".settings-search-input")!, "feedback");
+    const draft = vi.mocked(window.klein.openFeedbackDraft);
+    expect(draft).not.toHaveBeenCalled();
+    draft.mockRejectedValueOnce(new Error("sensitive mail handler error"));
+    const button = [...container.querySelectorAll("button")].find((el) => el.textContent?.trim() === SUPPORT_EMAIL)!;
+    await act(async () => button.click());
+    expect(draft.mock.calls).toEqual([[]]);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(SUPPORT_EMAIL);
+    expect(container.textContent).not.toContain("sensitive mail handler error");
+    expect(window.klein.openIssueDraft).not.toHaveBeenCalled();
+    await act(async () => button.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("keeps settings open for inside clicks and dismisses on the backdrop", () => {
+    const { onClose } = setup("general");
+    const modal = container.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
+    act(() => modal.click());
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => container.querySelector<HTMLElement>(".overlay")!.click());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters navigation while searching and restores the groups on clear", async () => {
+    setup("general");
+    const input = container.querySelector<HTMLInputElement>(".settings-search-input")!;
+    const labels = () => Array.from(container.querySelectorAll(".section-nav-label"), el => el.textContent);
+    const groups = labels();
+    expect(groups.length).toBeGreaterThan(1);
+    await typeInSearch(input, "worktree");
+    expect(labels()).toEqual(["Matching sections"]);
+    expect(container.querySelectorAll(".section-nav button")).toHaveLength(1);
+    expect(container.querySelector(".section-nav button")?.textContent).toBe("New chats");
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click());
+    expect(labels()).toEqual(groups);
+  });
+
+  it("navigates to the first matching section in the background without interrupting typing and highlights matches", async () => {
+    const { onSection, getSection } = setup("general");
+    const searchInput = container.querySelector<HTMLInputElement>(".settings-search-input")!;
+    expect(searchInput).not.toBeNull();
+    act(() => searchInput.focus());
+    expect(document.activeElement).toBe(searchInput);
+
+    // Type character by character for "worktree" (lives in "chats").
+    for (const prefix of ["w", "wo", "wor", "work", "workt", "worktree"]) {
+      await typeInSearch(searchInput, prefix);
+      expect(document.activeElement).toBe(searchInput);
+    }
+
+    expect(getSection()).toBe("chats");
+    expect(onSection).toHaveBeenCalledWith("chats");
+    expect(searchInput.value).toBe("worktree");
+
+    // The highlighted row in the UI: "Work in a git worktree".
+    const matchedRows = container.querySelectorAll<HTMLElement>('.settings-row[data-search-match="true"]');
+    expect(matchedRows.length).toBe(1);
+    const currentRow = container.querySelector<HTMLElement>('.settings-row[data-search-current="true"]');
+    expect(currentRow?.textContent).toContain("Work in a git worktree");
+
+    // CSS Custom Highlights are populated.
+    expect(highlights.has("klein-settings-find")).toBe(true);
+    expect(highlights.has("klein-settings-find-current")).toBe(true);
+
+    // Sidebar marks matching section.
+    const activeNav = container.querySelector<HTMLElement>('.workspace-nav .section-link[data-search-match="true"]');
+    expect(activeNav?.textContent).toContain("New chats");
+  });
+
+  it("steps through matches on Enter, crosses sections, and clears the search on Escape before closing", async () => {
+    const { onClose, getSection } = setup("general");
+    const searchInput = container.querySelector<HTMLInputElement>(".settings-search-input")!;
+    act(() => searchInput.focus());
+
+    await typeInSearch(searchInput, "summar");
+    const countEl = container.querySelector(".settings-search-count");
+    expect(countEl?.textContent).toBe("1 of 2");
+
+    // Press Enter to step from the heading to the row under it.
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector(".settings-search-count")?.textContent).toBe("2 of 2");
+    expect(container.querySelector('.settings-row[data-search-current="true"]')?.textContent).toContain(
+      "Summarize long replies",
+    );
+    expect(document.activeElement).toBe(searchInput);
+
+    // Background is a title in Appearance and Machines, and a hint in General, Computer use and About.
+    await typeInSearch(searchInput, "background");
+    expect(getSection()).toBe("appearance");
+    expect(container.querySelector(".settings-search-count")?.textContent).toBe("1 of 1");
+
+    await act(async () => {
+      searchInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    expect(getSection()).toBe("general");
+    expect(container.querySelector('.settings-row[data-search-current="true"]')?.textContent).toContain(
+      "Notifications",
+    );
+    expect(document.activeElement).toBe(searchInput);
+
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(getSection()).toBe("appearance");
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(getSection()).toBe("machines");
+    expect(container.querySelector('.mc-pages [aria-current="page"]')?.textContent).toBe("Background jobs");
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(getSection()).toBe("computer");
+    expect(container.querySelector('.settings-row[data-search-current="true"]')?.textContent).toContain(
+      "Let agents use this computer",
+    );
+    expect(document.activeElement).toBe(searchInput);
+
+    // First Escape clears the search query without closing Settings.
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(searchInput.value).toBe("");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(highlights.has("klein-settings-find")).toBe(false);
+  });
+});

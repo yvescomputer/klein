@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Klein</title>
+    <link rel="stylesheet" href="controls.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon-32.png" alt="" width="20" height="20" />
+      <h1>Klein</h1>
+      <span id="status" class="status" role="status">…</span>
+    </header>
+    <main>
+      <p id="note" class="note"></p>
+      <ul id="chats"></ul>
+    </main>
+    <footer>
+      <button type="button" class="btn primary" id="stop" hidden>Stop all agents</button>
+      <button type="button" class="btn primary" id="connect" hidden>Try again</button>
+    </footer>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

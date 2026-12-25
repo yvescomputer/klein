@@ -1,0 +1,875 @@
+/* Settings lies over the window: its sections on the left, one page beside them.
+   The glass and the soft window behind it are in soft.css. */
+
+.workspace {
+  --control-active: var(--selected);
+  --control-label: var(--foreground);
+  --page-inset: 32px;
+  --page-line: var(--hairline);
+  --rail-color: var(--well);
+  grid-template-columns: 208px minmax(0, 1fr);
+}
+
+/* The sections */
+
+.workspace-nav {
+  gap: 12px;
+  padding: 14px 10px 0;
+}
+
+.settings-search {
+  background: var(--well);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  min-height: 32px;
+  padding: 0 4px 0 11px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.settings-search:focus-within {
+  border-color: color-mix(in oklab, var(--accent) 80%, var(--foreground));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 80%, var(--foreground));
+}
+
+.settings-search-input {
+  height: 30px;
+}
+
+.section-nav {
+  gap: 1px;
+  padding: 0 0 16px;
+}
+
+.section-nav-label {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  line-height: 20px;
+  padding: 5px 12px;
+}
+
+.section-destination + .section-destination:has(.section-nav-label) {
+  margin-top: 16px;
+}
+
+.section-link {
+  border-radius: var(--radius-md);
+  color: var(--secondary);
+  font-weight: 400;
+  gap: 10px;
+  letter-spacing: 0;
+  line-height: 20px;
+  min-height: 30px;
+  padding: 5px 12px;
+}
+
+.section-link:hover {
+  background: var(--hover);
+}
+
+.section-link[aria-current="page"] {
+  background: var(--selected);
+  color: var(--foreground);
+  font-weight: 400;
+}
+
+/* The page */
+
+.workspace-main > .dialog-head {
+  /* Its line is drawn over the page, and over the blur the page leaves under. */
+  position: relative;
+  z-index: calc(var(--z-lift) + 1);
+  min-height: 60px;
+  padding: 14px 14px 6px var(--page-inset);
+}
+
+.workspace-main > .dialog-head .dialog-title {
+  font-size: var(--text-title);
+  font-weight: var(--medium);
+  letter-spacing: -0.005em;
+  line-height: 20px;
+}
+
+.workspace-main > .dialog-head > .dialog-title {
+  flex: 0 1 auto;
+  margin-right: auto;
+}
+
+.workspace-content {
+  animation: ui-in var(--dur-base) var(--ease);
+  gap: 20px;
+  padding-top: 8px;
+}
+
+.settings-blurb,
+.settings-note {
+  line-height: 20px;
+  max-width: 66ch;
+}
+
+.settings-section {
+  gap: 0;
+}
+
+.settings-section h3,
+.settings-subhead {
+  color: var(--muted);
+  font-size: var(--text-ui);
+  margin-bottom: 4px;
+}
+
+.workspace-content :is(h3, .settings-subhead),
+.settings-section .theme-head h3,
+.settings-servers :is(.server-heading, .server-list) > h3,
+.mc-content h3,
+.usage-card-head h2 {
+  color: var(--foreground);
+  font-size: var(--text-title);
+  font-weight: var(--medium);
+  letter-spacing: -0.005em;
+  line-height: 20px;
+}
+
+.workspace .settings-section > .settings-subhead {
+  margin: 36px 0 4px;
+}
+
+.workspace .settings-section > .settings-subhead:first-child {
+  margin-top: 0;
+}
+
+.settings-subhead + :is(.settings-blurb, .settings-note) {
+  margin-bottom: 8px;
+}
+
+/* One row: what it is, what it does, its control. */
+
+.workspace .settings-label > span {
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.workspace .settings-label small {
+  line-height: 18px;
+  margin-top: 2px;
+  max-width: 62ch;
+}
+
+.workspace :where(.settings-group, .settings-section) > .settings-row {
+  min-height: 48px;
+  padding: 12px 0;
+}
+
+.workspace .settings-control {
+  max-width: min(280px, 100%);
+}
+
+.agent-setup {
+  margin-top: 28px;
+}
+
+.agent-setup:first-child {
+  margin-top: 0;
+}
+
+/* Commands need more room than a control. */
+.workspace .agent-setup .settings-control {
+  max-width: min(400px, 100%);
+}
+
+.row-more > summary {
+  color: var(--secondary);
+  line-height: 18px;
+  text-decoration: none;
+}
+
+.row-more > summary:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.disclosure-hint {
+  font-size: var(--text-meta);
+}
+
+/* Nothing yet: a sentence where the first row will be. */
+.settings-empty {
+  align-items: flex-start;
+  border: 0;
+  border-radius: 0;
+  gap: 12px;
+  line-height: 20px;
+  max-width: 62ch;
+  padding: 8px 0 16px;
+  text-align: left;
+}
+
+.settings-empty code,
+.settings-note code,
+.dialog-hint code {
+  background: none;
+  color: var(--foreground);
+  font-size: var(--text-code);
+  padding: 0;
+}
+
+/* Something wrong is a sentence in its colour. */
+.computer-alert,
+.project-settings-warning {
+  border: 0;
+  color: var(--p-amber);
+  font-size: var(--text-meta);
+  line-height: 18px;
+  margin-block: 4px 8px;
+  padding: 0;
+}
+
+/* The found words are marked; only the row at hand has a ground. */
+.settings-content
+  :is(.settings-row, .theme-card, .mcp-server, .server-row, .usage-card, .computer-app, .computer-dep, .computer-profile)[data-search-match="true"] {
+  background: none;
+}
+
+.settings-content
+  :is(.settings-row, .theme-card, .mcp-server, .server-row, .usage-card, .computer-app, .computer-dep, .computer-profile)[data-search-current="true"] {
+  background: var(--hover);
+  border-radius: 0;
+  box-shadow: -10px 0 0 var(--hover), 10px 0 0 var(--hover);
+}
+
+/* Appearance: themes, presets, pets */
+
+.theme-head {
+  margin-top: 36px;
+}
+
+.settings-section > .theme-head:first-child {
+  margin-top: 0;
+}
+
+.theme-grid {
+  gap: 12px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  margin: 12px 0 16px;
+}
+
+.theme-card {
+  border-radius: var(--radius-md);
+  gap: 0;
+  padding: 0;
+}
+
+.theme-card:hover:not(:disabled) {
+  background: none;
+}
+
+.theme-preview {
+  border-radius: var(--radius-md);
+  height: 76px;
+  margin-bottom: 8px;
+  padding: 8px 0 0 28px;
+}
+
+.theme-card:hover:not(:disabled, [data-selected="true"]) .theme-preview {
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 30%, var(--shade));
+}
+
+.theme-card[data-selected="true"] .theme-preview {
+  box-shadow:
+    0 0 0 2px var(--popover),
+    0 0 0 3.5px var(--foreground);
+}
+
+.theme-card:focus-visible {
+  outline: none;
+}
+
+.theme-card:focus-visible .theme-preview,
+.theme-card:focus-visible:not([data-selected="true"]) .theme-preview {
+  box-shadow:
+    0 0 0 2px var(--popover),
+    0 0 0 4px color-mix(in oklab, var(--accent) 80%, var(--foreground));
+}
+
+.theme-card-name {
+  color: var(--secondary);
+  font-weight: 400;
+  line-height: 18px;
+  padding: 0;
+}
+
+.theme-card:hover .theme-card-name,
+.theme-card[data-selected="true"] .theme-card-name {
+  color: var(--foreground);
+  font-weight: 400;
+}
+
+.theme-card-meta {
+  font-size: var(--text-micro);
+  line-height: 16px;
+  padding: 0;
+}
+
+.theme-card[data-search-match="true"] {
+  outline: 6px solid color-mix(in oklab, var(--p-amber) 8%, transparent);
+}
+
+.theme-card[data-search-current="true"] {
+  outline-color: color-mix(in oklab, var(--p-amber) 17%, transparent);
+}
+
+.pet-grid {
+  gap: 4px;
+}
+
+.pet-card {
+  background: none;
+  border-color: transparent;
+  border-radius: var(--radius-lg);
+}
+
+.pet-card:hover {
+  background: var(--hover);
+  border-color: transparent;
+}
+
+.pet-card[data-selected="true"] {
+  background: var(--selected);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* The button sits beside the card, so the pair answers the pointer. */
+.pet-card-wrap:hover .pet-card-remove {
+  opacity: 1;
+}
+
+.pet-card-name {
+  font-weight: 400;
+}
+
+/* Models and tools: groups are set apart by a heading and a line, not a box. */
+
+.model-provider,
+.mcp-server {
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--hairline);
+  margin: 0;
+  padding: 4px 0;
+}
+
+.model-default {
+  padding: 10px 0;
+}
+
+.model-default h4 {
+  font-weight: var(--medium);
+}
+
+.model-provider .disclosure-title,
+.model-picks-more {
+  font-weight: 400;
+}
+
+.mcp-server {
+  gap: 8px;
+  padding: 16px 0;
+}
+
+.mcp-server + .btn,
+.settings-section > .btn:not(.ghost) {
+  align-self: flex-start;
+}
+
+.mcp-error {
+  padding: 0;
+}
+
+.mcp-secret {
+  background: var(--card);
+  border-color: var(--border);
+  gap: 12px;
+  padding: 16px;
+}
+
+.mcp-secret-head {
+  color: var(--p-green);
+  font-weight: 400;
+}
+
+.mcp-code {
+  background: var(--well);
+  border: 0;
+}
+
+.mcp-address code {
+  font-size: var(--text-code);
+}
+
+/* Computer use */
+
+.computer-dep,
+.computer-install {
+  font-size: var(--text-ui);
+  min-height: 32px;
+}
+
+.computer-dep-name {
+  min-width: 160px;
+}
+
+.computer-dot {
+  height: 6px;
+  width: 6px;
+}
+
+.computer-install {
+  padding-left: 14px;
+}
+
+.computer-command {
+  background: var(--well);
+  font-size: var(--text-code);
+}
+
+.computer-diff {
+  background: var(--well);
+  font-size: var(--text-code);
+}
+
+.computer-apps {
+  border: 0;
+  border-radius: 0;
+  max-height: 360px;
+  padding: 0;
+}
+
+.computer-app {
+  min-height: 40px;
+}
+
+.computer-app + .computer-app {
+  border-color: var(--hairline);
+}
+
+.computer-profile {
+  font-family: var(--sans);
+  font-size: var(--text-ui);
+  min-height: 36px;
+}
+
+/* Usage: a heading, its meters and its days, straight on the page. */
+
+.usage-section {
+  gap: 40px;
+}
+
+.usage-toolbar {
+  margin-bottom: -16px;
+}
+
+.usage-card {
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.usage-card-head {
+  align-items: baseline;
+  border-bottom: 1px solid var(--hairline);
+  gap: 10px;
+  min-height: 0;
+  padding: 0 0 10px;
+}
+
+.usage-card-head > :is(svg, .brand-icon) {
+  align-self: center;
+}
+
+.usage-plan {
+  border: 0;
+  border-radius: 0;
+  font-size: var(--text-ui);
+  line-height: 20px;
+  padding: 0;
+}
+
+.usage-card-section {
+  border-top: 0;
+  gap: 16px;
+  padding: 16px 0 0;
+}
+
+.usage-card-section + .usage-card-section {
+  padding-top: 24px;
+}
+
+.usage-bar {
+  background: var(--selected);
+}
+
+.usage-meter .usage-bar {
+  height: 4px;
+}
+
+.usage-meter-label,
+.usage-activity-head {
+  line-height: 20px;
+}
+
+.usage-chart {
+  height: 72px;
+}
+
+.usage-chart-bar {
+  background: color-mix(in oklab, var(--foreground) 34%, var(--shade));
+}
+
+.usage-chart-bar[data-empty="true"] {
+  background: var(--selected);
+}
+
+.usage-chart-tip strong,
+.usage-card strong {
+  font-weight: var(--medium);
+}
+
+.usage-breakdown {
+  gap: 4px 24px;
+}
+
+.usage-account-row {
+  border-color: var(--hairline);
+}
+
+.usage-account-login code {
+  font-size: var(--text-code);
+}
+
+/* Machines */
+
+.mc-toolbar strong,
+.mc-content strong {
+  font-weight: var(--medium);
+}
+
+.mc-state {
+  font-weight: 400;
+}
+
+.mc-state::before {
+  height: 6px;
+  width: 6px;
+}
+
+.mc-card,
+.mc-notice {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--hairline);
+  padding: 12px 0;
+}
+
+/* A row that can be ticked keeps its wash past the text, as every row does. */
+.mc-card:has(input:checked) {
+  background: none;
+  border-color: var(--hairline);
+}
+
+.mc-notice {
+  border: 0;
+  padding: 0;
+}
+
+.mc-notice > :is(strong, h3):first-child {
+  color: var(--p-amber);
+}
+
+.mc-stats {
+  border: 0;
+  border-radius: 0;
+  padding: 4px 0 8px;
+}
+
+.mc-stat,
+.mc-stat + .mc-stat {
+  border: 0;
+  padding: 0 32px 0 0;
+}
+
+.mc-stat dt {
+  font-weight: 400;
+}
+
+.mc-stat dd strong {
+  font-size: var(--text-display);
+  letter-spacing: -0.02em;
+}
+
+.mc-graph,
+.mc-graph[data-series="ram"] {
+  color: var(--secondary);
+}
+
+.mc-expand {
+  border-radius: var(--radius-md);
+  font-weight: 400;
+  margin-inline: -8px;
+  padding: 8px;
+  width: calc(100% + 16px);
+}
+
+.mc-log {
+  background: var(--well);
+  border: 0;
+  font-size: var(--text-code);
+}
+
+.mc-message {
+  background: var(--popover);
+  border: 0;
+  box-shadow: var(--popover-shadow);
+}
+
+.mc-console {
+  background: #0c0c0d;
+  border-color: var(--border);
+}
+
+.mc-console:focus-within {
+  border-color: color-mix(in oklab, var(--foreground) 34%, var(--shade));
+}
+
+.mc-terminal-hint kbd {
+  font-weight: 400;
+}
+
+.server-list .server-label,
+.server-peer-name {
+  font-weight: 400;
+}
+
+.server-list > div + div,
+.server-host {
+  border-color: var(--hairline);
+}
+
+.server-peers {
+  border-color: var(--hairline);
+}
+
+.server-peers-head {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.server-peer-row {
+  border-radius: var(--radius-md);
+  margin-inline: -8px;
+  padding: 6px 8px;
+}
+
+.server-peer-ip {
+  font-family: inherit;
+  font-size: var(--text-meta);
+}
+
+.server-peer-badge,
+.server-peer-badge[data-ready="true"] {
+  background: none;
+  border-radius: 0;
+  font-size: var(--text-meta);
+  font-weight: 400;
+  padding: 0;
+}
+
+/* Sites */
+
+.site-row-main .settings-label a,
+/* Help */
+
+.help-shortcuts dl > div {
+  padding-block: 10px;
+}
+
+.help-shortcuts dl > div + div {
+  border-color: var(--hairline);
+}
+
+/* The terminal, expanded, takes the overlay. */
+.workspace:has(.mc-terminal[data-expanded]:not([hidden])) {
+  --page-inset: 24px;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: none;
+}
+
+@media (max-width: 850px) {
+  .workspace {
+    --page-inset: 22px;
+    grid-template-columns: 178px minmax(0, 1fr);
+  }
+
+  .workspace .settings-control {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 620px) {
+  .workspace,
+  .workspace:has(.mc-terminal[data-expanded]:not([hidden])) {
+    --page-inset: 16px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-nav {
+    border-bottom: 1px solid var(--hairline);
+    padding: 8px;
+  }
+
+  .workspace-main > .dialog-head {
+    padding-right: 10px;
+  }
+
+  .workspace-main > .dialog-head .dialog-title {
+    font-size: var(--text-title);
+  }
+}
+
+/* The page has one accent at most, and it belongs to a form being filled in. */
+.workspace-content .btn.primary:not(form *, :disabled) {
+  background: var(--selected);
+  color: var(--foreground);
+  font-weight: 450;
+}
+
+.workspace-content .btn.primary:not(form *, :disabled):hover {
+  background: var(--pressed);
+  color: var(--foreground);
+}
+
+/* A quiet button at a row's end lines its words up with the row, not its wash. */
+.theme-head > .btn.ghost {
+  margin-right: -10px;
+}
+
+.preset-more {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.preset-card:is(:hover, :focus-within) .preset-more,
+.preset-more[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.usage-daily summary {
+  list-style: none;
+  width: fit-content;
+}
+
+.usage-daily summary::-webkit-details-marker {
+  display: none;
+}
+
+.usage-daily summary::after {
+  border: solid currentcolor;
+  border-width: 0 1.25px 1.25px 0;
+  content: "";
+  display: inline-block;
+  height: 5px;
+  margin-left: 8px;
+  rotate: -45deg;
+  transition: rotate var(--dur-fast) var(--ease);
+  translate: 0 -2px;
+  width: 5px;
+}
+
+.usage-daily[open] summary::after {
+  rotate: 45deg;
+}
+
+.usage-daily :is(td, th) {
+  border-color: var(--hairline);
+}
+
+.usage-daily th {
+  background: var(--popover);
+  font-weight: 400;
+}
+
+@media (hover: none) {
+  .preset-more {
+    opacity: 1;
+  }
+}
+
+/* A heading that stands straight on the page keeps to what it heads. */
+.workspace-content > .settings-subhead {
+  margin: 16px 0 -16px;
+}
+
+.model-default h4,
+.model-provider .disclosure-title {
+  color: var(--foreground);
+}
+
+/* Tabs start and end on the page's own edges. */
+.page-links {
+  gap: 8px;
+  margin: 0 -6px;
+}
+
+.page-link {
+  font-weight: 400;
+  padding-inline: 6px;
+}
+
+.page-link[aria-current="page"]::after {
+  left: 6px;
+  right: 6px;
+}
+
+.usage-missing {
+  padding: 0;
+}
+
+.mc-content .settings-group + .disclosure {
+  margin-top: 0;
+}
+
+.mc-toolbar > strong + .mc-filter-label {
+  margin-left: 12px;
+}
+
+.model-picks-actions .btn.link {
+  min-height: 24px;
+  min-width: 24px;
+}
+
+/* Labels in one column, so the fields start on one line. */
+.usage-account-form label:not(:has(> [type="checkbox"], > textarea)) {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 112px minmax(0, 1fr);
+}
+
+.usage-account-head > label {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Presets has its button in a settings row, but it heads a grid as Theme does. */
+.settings-row:has(.preset-save) .settings-label > span {
+  font-size: var(--text-title);
+  font-weight: var(--medium);
+  letter-spacing: -0.005em;
+  line-height: 20px;
+}

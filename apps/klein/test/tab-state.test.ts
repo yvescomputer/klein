@@ -1,0 +1,299 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyToTab,
+  draftTab,
+  dropDuplicateDrafts,
+  formatAge,
+  groupTabs,
+  handoffBlocker,
+  initialTimeline,
+  insertTab,
+  openFolderChats,
+  pinProjectTabs,
+  pinTab,
+  pickProvider,
+  replaceableDraft,
+  sortChats,
+  sortProjects,
+  type Tab,
+} from "../src/renderer/state.js";
+import { workflowRun } from "./workflow-fixture.js";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+describe("context handoff", () => {
+  const tab: Tab = {
+    ...draftTab("project", "server"),
+    status: "live", chatId: "chat", sessionId: "session", provider: "claude",
+    model: "sonnet", effort: "high", mode: "read-only",
+    items: [{ kind: "user", id: "prompt", text: "Keep this" }],
+  };
+
+  it("shows switches made from a phone while the desktop tab was closed", () => {
+    const handoff = { from: "claude", to: "codex" } as const;
+    const items = initialTimeline({
+      timeline: tab.items,
+      transcript: [
+        { role: "user", text: "Keep this" },
+        { role: "user", text: "Continue", handoff },
+        { role: "assistant", text: "Ready" },
+      ],
+    });
+    expect(items).toMatchObject([
+      { kind: "user", text: "Keep this" },
+      { kind: "notice", handoff, message: "Context handoff · Claude Code → Codex" },
+      { kind: "user", text: "Continue" },
+      { kind: "assistant", text: "Ready" },
+    ]);
+  });
+
+  it("stages only the next send and lets the user return to the original model and effort", () => {
+    const selected = pickProvider(tab, "codex");
+    expect(selected).toMatchObject({ ...tab, handoff: { provider: "codex", model: null, effort: null } });
+    expect(selected.items).toBe(tab.items);
+    const changed = pickProvider(selected, "pi");
+    expect(changed.handoff?.provider).toBe("pi");
+    expect(pickProvider(changed, "claude")).toStrictEqual(tab);
+  });
+
+  it("stages an agent with its model and level in one step, and changes them the same way", () => {
+    const models = [{ id: "gpt-6.3-astra", displayName: "GPT-6.3-Astra", reasoningEfforts: ["low", "high"] }];
+    const selected = pickProvider(tab, "codex", { model: "gpt-6.3-astra", effort: "high", models });
+    expect(selected.handoff).toEqual({ provider: "codex", model: "gpt-6.3-astra", effort: "high", models, effortSupported: true });
+    expect(pickProvider(selected, "codex", { model: "gpt-6.2-sol" }).handoff).toMatchObject({ model: "gpt-6.2-sol", effort: null });
+    expect(pickProvider(selected, "claude", { model: "any" })).toStrictEqual(tab);
+  });
+
+  it.each<Partial<Tab>>([
+    { running: true },
+    { queue: [{ turnId: "next", text: "wait", attachments: [] }] },
+    { restoring: "undo" },
+    { ended: true },
+    { status: "starting" },
+    { items: [{ kind: "subagent", id: "1", subId: "task", status: "running", items: [], startedAt: 0, background: true, native: true }] },
+  ])("leaves a busy or unavailable session alone (%j)", (state) => {
+    const unavailable = { ...tab, ...state };
+    expect(handoffBlocker(unavailable)).toBeTruthy();
+    expect(pickProvider(unavailable, "codex")).toBe(unavailable);
+  });
+});
+
+describe("formatAge", () => {
+  it("rounds down at every step", () => {
+    expect(formatAge(30_000)).toBe("now");
+    expect(formatAge(59 * MINUTE)).toBe("59m");
+    expect(formatAge(100 * MINUTE)).toBe("1h");
+    expect(formatAge(47 * HOUR)).toBe("1d");
+    expect(formatAge(10 * DAY)).toBe("1w");
+    expect(formatAge(45 * DAY)).toBe("1mo");
+  });
+
+  it("gives the same number with or without the suffix", () => {
+    expect(formatAge(30_000, true)).toBe("just now");
+    expect(formatAge(100 * MINUTE, true)).toBe("1h ago");
+    expect(formatAge(10 * DAY, true)).toBe("1w ago");
+  });
+});
+
+describe("groupTabs", () => {
+  it("keys groups by project, so opening a tab doesn't re-key the groups after it", () => {
+    const a = draftTab("a", "local");
+    const b = draftTab("b", "local");
+    const before = groupTabs([a, b]);
+    const after = groupTabs(insertTab([a, b], draftTab("a", "local")));
+    expect(before.map((group) => group.key)).toEqual(["a", "b"]);
+    expect(after.map((group) => group.key)).toEqual(["a", "b"]);
+    expect(after.map((group) => group.offset)).toEqual([0, 2]);
+  });
+
+  it("gives a project's second run of tabs a key of its own", () => {
+    const tabs = [draftTab("a", "local"), draftTab("b", "local"), draftTab("a", "local")];
+    expect(groupTabs(tabs).map((group) => group.key)).toEqual(["a", "b", "a#1"]);
+  });
+});
+
+describe("openFolderChats", () => {
+  const local = (projectId: string) => ({ projectId, connectionId: "local" });
+
+  it("goes back to a folder's blank new chat rather than adding another", () => {
+    const front = draftTab("long", "local");
+    const beta = draftTab("beta", "local");
+    const opened = openFolderChats([front, beta], front.id, [local("beta")], "high");
+    expect(opened.tabs).toEqual([front, beta]);
+    expect(opened.activeId).toBe(beta.id);
+  });
+
+  it("points the empty draft in front at the first folder when it has no blank chat", () => {
+    const front = draftTab("long", "local");
+    const chat = { ...draftTab("beta", "local"), status: "live" as const, chatId: "c1" };
+    const opened = openFolderChats([front, chat], front.id, [local("beta")], "high");
+    expect(opened.tabs.map((tab) => [tab.id, tab.projectId])).toEqual([
+      [chat.id, "beta"],
+      [front.id, "beta"],
+    ]);
+    expect(opened.activeId).toBe(front.id);
+  });
+
+  it.each<[string, Partial<Tab>]>([
+    ["a typed prompt", { typed: true }],
+    ["a workflow run", { workflow: workflowRun() }],
+    ["a failed first send", { error: "No agent" }],
+  ])("leaves a draft in front with %s where it is", (_, extra) => {
+    const front = { ...draftTab("alpha", "local"), ...extra };
+    const opened = openFolderChats([front], front.id, [local("beta")], "high");
+    expect(opened.tabs.map((tab) => [tab.id === front.id, tab.projectId])).toEqual([
+      [true, "alpha"],
+      [false, "beta"],
+    ]);
+    expect(opened.tabs[0]).toEqual(front);
+    expect(opened.activeId).toBe(opened.tabs[1]?.id);
+  });
+
+  it("opens the rest in new chats on the default effort, the last in front", () => {
+    const front = draftTab("long", "local");
+    const opened = openFolderChats([front], front.id, [local("alpha"), local("beta")], "high");
+    expect(opened.tabs.map((tab) => [tab.projectId, tab.effort])).toEqual([
+      ["alpha", null],
+      ["beta", "high"],
+    ]);
+    expect(opened.activeId).toBe(opened.tabs[1]?.id);
+    // Opened again, alpha goes back to the chat it already has.
+    const again = openFolderChats(opened.tabs, opened.activeId, [local("alpha")], "high");
+    expect(again.tabs).toEqual(opened.tabs);
+    expect(again.activeId).toBe(front.id);
+  });
+
+  it("leaves a draft on another machine alone", () => {
+    const remote = draftTab("server-repo", "box");
+    const opened = openFolderChats([remote], remote.id, [local("alpha")], null);
+    expect(opened.tabs.map((tab) => [tab.projectId, tab.connectionId])).toEqual([
+      ["server-repo", "box"],
+      ["alpha", "local"],
+    ]);
+    expect(opened.activeId).toBe(opened.tabs[1]?.id);
+  });
+});
+
+
+describe("shared device prompts", () => {
+  const event = (type: "turn.queued" | "turn.started", turnId = "phone-turn") => {
+    const base = { turnId, provider: "pi" as const, sessionId: "session", timestamp: 100, raw: undefined };
+    return type === "turn.queued" ? { ...base, type, position: 1 } : { ...base, type };
+  };
+  const input = { role: "user" as const, text: "Sent from iOS" };
+
+  it("shows a phone prompt in an open desktop tab, without duplicating local optimistic prompts", () => {
+    const tab = draftTab("project", "local");
+    const started = applyToTab(tab, event("turn.started"), true, input);
+    expect(started.items.filter((item) => item.kind === "user")).toMatchObject([{ text: "Sent from iOS", turnId: "phone-turn" }]);
+    const again = applyToTab(started, event("turn.started"), true, input);
+    expect(again.items.filter((item) => item.kind === "user")).toHaveLength(1);
+  });
+
+  it("moves a queued phone prompt into the conversation only when its turn starts", () => {
+    const tab = { ...draftTab("project", "local"), running: true };
+    const queued = applyToTab(tab, event("turn.queued"), true, input);
+    expect(queued.queue).toMatchObject([{ text: "Sent from iOS", turnId: "phone-turn" }]);
+    expect(queued.items.filter((item) => item.kind === "user")).toHaveLength(0);
+    const started = applyToTab(queued, event("turn.started"), true, input);
+    expect(started.queue).toEqual([]);
+    expect(started.items.filter((item) => item.kind === "user")).toHaveLength(1);
+  });
+});
+
+describe("turns the agent starts itself", () => {
+  const base = { provider: "claude" as const, sessionId: "session", raw: undefined };
+
+  it("goes on with the last prompt's work, running, and ends with the new turn", () => {
+    const tab: Tab = {
+      ...draftTab("project", "local"),
+      status: "live",
+      items: [
+        { kind: "user", id: "u1", text: "Audit it in the background", at: 1_000, turnId: "t1", turnEndedAt: 5_000 },
+        { kind: "assistant", id: "a1", text: "Started an agent.", streaming: false },
+      ],
+    };
+    const started = applyToTab(tab, { ...base, type: "turn.started", turnId: "own", timestamp: 9_000 }, true);
+    expect(started.running).toBe(true);
+    expect(started.items[0]).not.toHaveProperty("turnEndedAt");
+    const result = { turnId: "own", text: "Done", stopReason: "completed" as const, filesChanged: [] };
+    const ended = applyToTab(started, { ...base, type: "turn.completed", turnId: "own", timestamp: 12_000, result }, true);
+    expect(ended.running).toBe(false);
+    expect(ended.items[0]).toMatchObject({ turnEndedAt: 12_000 });
+  });
+});
+
+describe("pinning tabs and projects", () => {
+  const makeTab = (id: string, projectId: string, pinned = false): Tab => ({
+    ...draftTab(projectId, "local"),
+    id,
+    title: id,
+    status: "live",
+    chatId: `chat-${id}`,
+    ...(pinned ? { pinned: true } : {}),
+  });
+
+  it("moves a pinned tab ahead of unpinned tabs in its project and back when unpinned", () => {
+    const initial = [makeTab("a1", "a", true), makeTab("a2", "a"), makeTab("a3", "a"), makeTab("b1", "b")];
+    const pinned = pinTab(initial, "a3", true);
+    expect(pinned.map((tab) => [tab.id, tab.pinned])).toEqual([
+      ["a1", true],
+      ["a3", true],
+      ["a2", undefined],
+      ["b1", undefined],
+    ]);
+
+    const unpinned = pinTab(pinned, "a1", false);
+    expect(unpinned.map((tab) => [tab.id, tab.pinned])).toEqual([
+      ["a3", true],
+      ["a1", undefined],
+      ["a2", undefined],
+      ["b1", undefined],
+    ]);
+  });
+
+  it("reorders project groups when a project is pinned or unpinned", () => {
+    const tabs = [makeTab("a1", "a"), makeTab("b1", "b"), makeTab("c1", "c")];
+    const afterPinB = pinProjectTabs(tabs, "b", true, new Set(["b"]));
+    expect(afterPinB.map((tab) => tab.id)).toEqual(["b1", "a1", "c1"]);
+
+    const afterPinC = pinProjectTabs(afterPinB, "c", true, new Set(["b", "c"]));
+    expect(afterPinC.map((tab) => tab.id)).toEqual(["b1", "c1", "a1"]);
+
+    const afterUnpinB = pinProjectTabs(afterPinC, "b", false, new Set(["c"]));
+    expect(afterUnpinB.map((tab) => tab.id)).toEqual(["c1", "b1", "a1"]);
+  });
+
+  it("inserts pinned tabs and pinned project groups in their partitions", () => {
+    const tabs = [makeTab("a1", "a", true), makeTab("a2", "a"), makeTab("b1", "b")];
+    const withPinnedInA = insertTab(tabs, makeTab("a3", "a", true), "a2");
+    expect(withPinnedInA.map((tab) => tab.id)).toEqual(["a1", "a3", "a2", "b1"]);
+
+    const withNewPinnedProject = insertTab(tabs, makeTab("p1", "p"), "b1", new Set(["p"]));
+    expect(withNewPinnedProject.map((tab) => tab.id)).toEqual(["p1", "a1", "a2", "b1"]);
+  });
+
+  it("protects pinned drafts from replacement and deduplication", () => {
+    const pinnedDraft: Tab = { ...draftTab("a", "local"), id: "d1", pinned: true };
+    const blank: Tab = { ...draftTab("a", "local"), id: "d2" };
+    expect(replaceableDraft(pinnedDraft)).toBe(false);
+    expect(dropDuplicateDrafts([pinnedDraft, blank]).map((tab) => tab.id)).toEqual(["d1", "d2"]);
+  });
+
+  it("sorts pinned projects and chats before newer unpinned ones", () => {
+    const projects = sortProjects([
+      { id: "p1", path: "/a", name: "a", color: "blue", createdAt: 0, lastOpenedAt: 200 },
+      { id: "p2", path: "/b", name: "b", color: "green", createdAt: 0, lastOpenedAt: 100, pinned: true },
+    ]);
+    expect(projects.map((project) => project.id)).toEqual(["p2", "p1"]);
+
+    const chats = sortChats([
+      { id: "c1", projectId: "p1", connectionId: "local", provider: "claude", title: "1", createdAt: 0, updatedAt: 200, messageCount: 1 },
+      { id: "c2", projectId: "p1", connectionId: "local", provider: "claude", title: "2", createdAt: 0, updatedAt: 100, messageCount: 1, pinned: true },
+    ]);
+    expect(chats.map((chat) => chat.id)).toEqual(["c2", "c1"]);
+  });
+});
+

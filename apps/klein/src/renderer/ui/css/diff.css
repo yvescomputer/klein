@@ -1,0 +1,85 @@
+.diff {
+  font-size: var(--text-code);
+  line-height: 20px;
+}
+
+.diff-line[data-kind="add"] {
+  --diff-tint: color-mix(in oklab, var(--p-green) 10%, transparent);
+}
+
+.diff-line[data-kind="del"] {
+  --diff-tint: color-mix(in oklab, var(--p-rose) 10%, transparent);
+}
+
+.diff-no {
+  color: var(--muted);
+  font-size: var(--text-micro);
+}
+
+.diff-hunk {
+  background: none;
+  color: var(--muted);
+  padding: 6px 12px;
+}
+
+.diff-gap {
+  border-top: 1px solid var(--hairline);
+}
+
+.diff-stat {
+  font-family: inherit;
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.file-diff + .file-diff {
+  border-top-color: var(--hairline);
+}
+
+.file-diff-head {
+  padding-right: 8px;
+}
+
+.file-diff-toggle {
+  gap: 10px;
+  min-height: 36px;
+  padding: 8px 8px 8px 14px;
+}
+
+.file-diff-toggle:hover:not(:disabled) .file-diff-name {
+  text-decoration: none;
+}
+
+/* A file with no diff kept is still a file: it reads in full and doesn't open. */
+.file-diff-toggle:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.file-diff-toggle:disabled .file-diff-caret {
+  display: none;
+}
+
+.file-diff-caret {
+  order: 1;
+}
+
+.file-diff-path {
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: var(--text-ui);
+}
+
+.file-diff-body {
+  border-top-color: var(--hairline);
+}
+
+/* The unnumbered diff under a step: signs stand clear of the edge, as the
+   command output beside it does. */
+.tool-diff .diff[data-numbered="false"] {
+  padding-block: 8px;
+}
+
+.diff[data-numbered="false"] .diff-line {
+  grid-template-columns: 28px minmax(max-content, 1fr);
+}

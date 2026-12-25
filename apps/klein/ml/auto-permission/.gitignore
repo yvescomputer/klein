@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+data-*/
+runs/
+artifacts/
+*.onnx
+*.onnx.data
+.cache/
