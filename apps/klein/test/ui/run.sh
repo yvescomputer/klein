@@ -27,6 +27,8 @@ if [[ ${UI_GALLERY:-0} == 1 ]]; then
 elif [[ ${UI_ONBOARDING:-0} == 1 ]]; then
   echo '{"version":2,"projects":[],"chats":[],"layout":{"tabs":[]},"settings":{"theme":"light","generatedTitles":false,"notifications":false}}' > "$scratch/profile/workspace.json"
   cp test/ui/onboarding.cjs "$scratch/probe.cjs"
+  cp test/ui/saved.cjs "$scratch/"
+  node_modules/.bin/esbuild src/main/workspace-journal.ts --format=cjs --platform=node --log-level=warning --outfile="$scratch/journal.cjs"
 else
   node test/ui/seed.mjs "${1:-test/ui/workspace.json}" "$scratch/profile/workspace.json"
   cp test/ui/probe.cjs "$scratch/"

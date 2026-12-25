@@ -28,7 +28,10 @@ case ${1:-restart} in
   attention)
     cp test/ui/attention.cjs "$scratch/"
     ;;
-  handoff|retry) cp "test/ui/$1.cjs" "$scratch/" ;;
+  handoff|retry)
+    cp "test/ui/$1.cjs" test/ui/saved.cjs "$scratch/"
+    node_modules/.bin/esbuild src/main/workspace-journal.ts --format=cjs --platform=node --log-level=warning --outfile="$scratch/journal.cjs"
+    ;;
   *) echo "Usage: bash test/ui/restart.sh [restart|attention|handoff|projectless|retry]" >&2; exit 1 ;;
 esac
 ln -s "$PWD/node_modules" "$scratch/"
