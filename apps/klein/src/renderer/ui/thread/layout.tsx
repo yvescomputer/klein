@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import type { ChatLayoutProps } from "../layout-props.js";
 import { AsideHost, PaneAside } from "../aside-host.js";
+import { ThreadScrim } from "./scrim.js";
 
 /** One chat: the thread, and what floats over it. */
 export function ChatLayout({ rootRef, active, hasHistory, announce, thread, findBar, sideChat, jump, footer }: ChatLayoutProps) {
@@ -14,7 +15,7 @@ export function ChatLayout({ rootRef, active, hasHistory, announce, thread, find
         ref={rootRef}
       >
         {announce}
-        {hasHistory && <div aria-hidden="true" className="thread-scrim" />}
+        {hasHistory && <ThreadScrim active={active} />}
         {thread}
         {/* Text going out of focus as it passes under the bar: three steps of blur, each deeper and shorter. */}
         <div aria-hidden="true" className="haze"><i /><i /><i /></div>

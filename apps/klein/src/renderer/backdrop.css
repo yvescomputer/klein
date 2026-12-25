@@ -92,8 +92,29 @@
   position: absolute;
 }
 
+/* The same band drawn once (ThreadScrim), in place of the live blur while nothing behind it moves. */
+.panes[data-backdrop="true"] .thread-scrim canvas {
+  display: none;
+  height: 100%;
+  inset: 0;
+  position: absolute;
+  width: 100%;
+}
+
+.panes[data-backdrop="true"]:not([data-backdrop-blur="full"]) .thread-scrim[data-still] canvas {
+  display: block;
+}
+
+.panes[data-backdrop="true"] .thread-scrim[data-still]::before {
+  content: none;
+}
+
 .panes[data-backdrop="true"] .thread-scrim::before {
   backdrop-filter: blur(4px);
+}
+
+.panes[data-backdrop="true"] .thread-scrim::before,
+.panes[data-backdrop="true"] .thread-scrim canvas {
   mask-image: linear-gradient(
     to right,
     transparent,
