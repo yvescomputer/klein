@@ -40,10 +40,10 @@ gpg --armor --detach-sign release/SHA256SUMS-mac
 gh release upload "$tag" release/*
 ```
 
-The script checks both architectures, signatures, notarization tickets, ZIP and DMG hashes and blockmaps. Use the same trusted signing key for the checksum file. Verify the target is still a draft before uploading. Run the iOS simulator build in the [development guide](../../README.md#ci) separately for mobile changes.
+The script checks both architectures, signatures, notarization tickets, ZIP and DMG hashes and blockmaps. Use the same trusted signing key for the checksum file. Verify the target is still a draft before uploading. Run the iOS simulator build in the [development guide](../building.md#ci) separately for mobile changes.
 
 ## Verify and recover
 
 Download each platform's installers, blockmaps, feed, checksum file and signature to an empty folder. Verify the trusted fingerprint, then run `gpg --verify SHA256SUMS-linux.asc SHA256SUMS-linux` and `sha256sum -c SHA256SUMS-linux` or the platform equivalent. The detached signatures are for manual verification. Automatic updates use the GitHub feed, SHA-512 hashes and platform signing checks. Linux auto-update does not verify the detached OpenPGP signature.
 
-If a published build breaks a critical flow, stop promotion, suspend rollout flags where appropriate, publish recovery guidance and prepare a higher patch version from the last known good source. Keep existing artifacts immutable. Test the fix on a copy of a profile already opened by the faulty build. Use the [rollback steps](../../README.md#recovering-an-earlier-build) and [workspace backup instructions](recovery.md) before trying an older binary.
+If a published build breaks a critical flow, stop promotion, suspend rollout flags where appropriate, publish recovery guidance and prepare a higher patch version from the last known good source. Keep existing artifacts immutable. Test the fix on a copy of a profile already opened by the faulty build. Use the [rollback steps](../building.md#recovering-an-earlier-build) and [workspace backup instructions](recovery.md) before trying an older binary.

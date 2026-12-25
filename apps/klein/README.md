@@ -17,7 +17,7 @@ pnpm install
 pnpm --filter klein start
 ```
 
-From a checkout, `pnpm --filter klein exec electron . <folder>` opens a folder the way the packaged `klein <folder>` does (see [the root README](../../README.md#opening-folders-from-a-terminal)).
+From a checkout, `pnpm --filter klein exec electron . <folder>` opens a folder the way the packaged `klein <folder>` does (see [Klein in a terminal](../../docs/command-line.md#opening-folders-from-a-terminal)).
 
 ### Reload and update with active chats
 
@@ -72,7 +72,7 @@ Use **Local** or the server name before the project title to switch workspaces. 
 - **Local** — agents run on this computer through `@klein-kit/core`.
 - **A server** — `@klein-kit/client` drives a `@klein-kit/server` over klein-remote/1. Sessions live on that machine and keep running when the app quits; the toolbar dot shows connected / reconnecting / rejected.
 
-Start a server with [`klein serve`](../../README.md#hosting-sessions-with-klein-serve). Open **Settings → Machines → Connections** or choose **Manage connections** in the command palette. Choose **Add computer** if you already have a connection. Enter the pair code, paste a connection link or open **Manual setup** for the URL and token. For a `wss://` server with a self-signed certificate, also paste its SHA-256 fingerprint to pin it. Tokens are stored with Electron's `safeStorage` when the OS provides a keychain. A dropped server is retried with backoff; its running sessions are reattached when it comes back, and a session that dies outright offers **Resume** through the provider's native session id.
+Start a server with [`klein serve`](../../docs/server.md#hosting-sessions-with-klein-serve). Open **Settings → Machines → Connections** or choose **Manage connections** in the command palette. Choose **Add computer** if you already have a connection. Enter the pair code, paste a connection link or open **Manual setup** for the URL and token. For a `wss://` server with a self-signed certificate, also paste its SHA-256 fingerprint to pin it. Tokens are stored with Electron's `safeStorage` when the OS provides a keychain. A dropped server is retried with backoff; its running sessions are reattached when it comes back, and a session that dies outright offers **Resume** through the provider's native session id.
 
 ### Machines
 
@@ -156,7 +156,7 @@ The first message carries up to 60,000 characters of context. Klein prioritizes 
 
 - `src/main` — Electron main process. `connections.ts` hides the local/remote split behind one `AgentSession`-shaped interface; `store.ts` persists projects, chats, servers, sidebar and open chats, and window bounds to `workspace.json` in `userData` (written atomically with the previous version kept as `workspace.json.bak`; small changes since then go to `workspace.journal`, see `workspace-journal.ts`; an unreadable file is moved aside as `workspace.json.corrupt-<timestamp>`, never overwritten; migrating the old `sessions.json` on first launch); `mobile.ts` hosts the phone server; attachment previews are served via `klein-attachment://`; `main.ts` owns sessions, IPC, and the app menu. On Linux, `session-service.ts` carries requests between the window and the workspace owner. `window-handoff.ts` buffers events during a restart.
 - `src/preload.ts` — `contextBridge` surface (`window.klein`).
-- `src/renderer` — React. `state.ts` holds the tab model and event folding, `ui/` the window's parts and its look ([notes](src/renderer/ui/NOTES.md)): the list, the thread's own parts, the composer's menus and the stylesheets, `sidebar-navigation.ts` keyboard navigation, `chat.tsx` one conversation (every tab stays mounted, so switching keeps scroll and drafts), `composer.tsx` notebook's pearl input.
+- `src/renderer` — React. `state.ts` holds the tab model and event folding, `ui/` the window's parts and its look ([notes](src/renderer/ui/NOTES.md)): the list, the thread's own parts, the composer's menus and the stylesheets, `sidebar-navigation.ts` keyboard navigation, `chat.tsx` one conversation (every tab stays mounted, so switching keeps scroll and drafts), `composer.tsx` the message box.
 
 Tests: `pnpm --filter klein test` (vitest).
 
