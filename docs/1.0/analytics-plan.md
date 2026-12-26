@@ -14,7 +14,9 @@ Use the [release dashboard](dashboard.md) for these questions. Record feedback s
 
 ## Consent and network behavior
 
-Production builds use one default-on switch in setup and **Settings → General → Privacy and data**. A new profile makes no analytics or flag requests before setup finishes or is skipped. Existing workspaces start after bootstrap. Source builds, `DO_NOT_TRACK=1` and `KLEIN_DISABLE_TELEMETRY=1` suppress both. Set process overrides before launching the background service.
+Source and packaged builds use one default-on switch in setup and **Settings → General → Privacy and data**. A new profile makes no analytics or flag requests before setup finishes or is skipped. Existing workspaces start after bootstrap. Set `DO_NOT_TRACK=1` or `KLEIN_DISABLE_TELEMETRY=1` to suppress both. Source runs also skip both when `CI` is nonempty or `NODE_ENV=test`. Set process overrides before launching the background service.
+
+The `pnpm app` command uses a separate `Klein-dev` profile and reports `channel=source`. A person running both source and packaged builds can count as two installations.
 
 The workspace owner stores a random UUID or the word `off` in the profile's `analytics-preference` file. A separate opt-out marker prevents an older workspace backup from silently enabling collection. Switching off cancels pending requests, clears flag decisions and replaces the ID. Switching back on creates a fresh ID. It cannot retract data already transmitted. Network infrastructure still processes source addresses. There is no offline spool or request replay.
 
