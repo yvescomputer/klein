@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { statfsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, copyFile, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, copyFile, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,7 +88,7 @@ async function brokenGit(command: string): Promise<string> {
 let dir: string;
 beforeEach(async () => {
   Object.assign(sparing, eager);
-  dir = await mkdtemp(join(tmpdir(), "klein-untracked-"));
+  dir = await realpath(await mkdtemp(join(tmpdir(), "klein-untracked-")));
   await git(dir, ["init", "-q", "-b", "main"]);
   await git(dir, ["config", "user.email", "test@example.com"]);
   await git(dir, ["config", "user.name", "Test"]);

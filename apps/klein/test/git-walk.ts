@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, realpath, readFile, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { git } from "../src/main/git.js";
@@ -34,7 +34,7 @@ export class RandomRepo {
   private constructor(readonly dir: string, private readonly random: () => number) {}
 
   static async create(seed: number): Promise<RandomRepo> {
-    const dir = await mkdtemp(join(tmpdir(), "klein-git-walk-"));
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "klein-git-walk-")));
     const repo = new RandomRepo(dir, randomFrom(seed));
     await repo.git("init", "-q", "-b", "main");
     await repo.git("config", "user.email", "test@example.com");
