@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { setTimeout: wait } = require("node:timers/promises");
 const { app, ipcMain } = require("electron");
+const saved = require("./saved.cjs");
 
 app.once("browser-window-created", (_, win) => {
   ipcMain.removeHandler("providers:detect");
@@ -47,7 +48,7 @@ async function run(win) {
     const image = await web.capturePage();
     writeFileSync(`/work/shots/onboarding-${name}.png`, image.toPNG());
   }
-  const settings = () => JSON.parse(readFileSync("/work/profile/workspace.json", "utf8")).settings;
+  const settings = () => saved().settings;
   win.setSize(1080, 850);
   await step("Welcome");
   await key("Tab");
