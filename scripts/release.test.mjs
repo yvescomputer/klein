@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { stringify } from "yaml";
+import { skipReason, stableVersion } from "./daily-release.mjs";
 import { nightlyVersion, release, stage } from "./release.mjs";
 
 test("nightly versions use the desktop base and a numeric run number", () => {
@@ -31,30 +32,39 @@ test("release planning pins the source branch and rejects mismatched or reused t
   const commit = () => git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "--allow-empty", "-qm", "test");
   commit();
   git("update-ref", "refs/remotes/origin/main", "HEAD");
+  const checkDaily = (branch, tag) => execFileSync(process.execPath,
+    [join(import.meta.dirname, "release.mjs"), "check", tag], {
+      cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, KLEIN_DAILY_BRANCH: branch },
+    }).trim();
+  assert.equal(checkDaily("main", "v0.1.1"), "latest");
+  assert.throws(() => checkDaily("main", "v0.1.0-next.123"), /Wrong daily branch/);
   git("tag", "v0.1.0");
+  assert.throws(() => checkDaily("main", "v0.1.0"), /reused/);
   assert.equal(run("", "plan", "v0.1.0"), "v0.1.0");
   assert.equal(run("", "check", "v0.1.0"), "latest");
   assert.throws(() => run("", "plan", "v0.2.0"), /matching/);
 
   commit();
-  git("update-ref", "refs/remotes/origin/next", "HEAD");
+  git("update-ref", "refs/remotes/origin/nightly", "HEAD");
   assert.throws(() => run("", "plan", "v0.1.0"), /Check out/);
   const tag = run("123", "plan", "main");
   assert.equal(tag, "v0.1.0-next.123");
+  assert.equal(checkDaily("nightly", tag), "next");
+  assert.throws(() => checkDaily("main", "v0.1.1"), /merge-base/);
   assert.equal(run("123", "check", tag), "next");
   assert.throws(() => run("124", "check", tag), /matching/);
   git("tag", tag);
   assert.throws(() => run("123", "check", tag), /new nightly/);
   commit();
   assert.throws(() => run("124", "plan", "main"), /merge-base/);
-  git("update-ref", "refs/remotes/origin/next", "HEAD");
+  git("update-ref", "refs/remotes/origin/nightly", "HEAD");
   await writeFile(join(cwd, "untracked"), "change");
   assert.throws(() => run("124", "plan", "main"), /clean/);
 });
 
 test("stable and next tags select distinct branches and feeds", () => {
   assert.deepEqual(release("v1.2.3", "1.2.3"), { branch: "main", channel: "latest", version: "1.2.3" });
-  assert.deepEqual(release("v1.0.0-next.2", "1.0.0-next.2"), { branch: "next", channel: "next", version: "1.0.0-next.2" });
+  assert.deepEqual(release("v1.0.0-next.2", "1.0.0-next.2"), { branch: "nightly", channel: "next", version: "1.0.0-next.2" });
   for (const name of ["1.2.3", "v1.2", "v01.2.3", "v1.2.3-next", "v1.2.3-next.01", "v1.2.3-rc.2", "v1.2.3\n"]) {
     assert.throws(() => release(name, name.slice(1)));
   }
@@ -137,3 +147,19 @@ for (const [platform, feed, names] of [
     assert.equal(contents.filter((name) => name.endsWith(".blockmap")).length, names.length);
   });
 }
+
+test("daily releases skip the same UTC day and identical source trees on later days", () => {
+  const previous = { created_at: "2026-12-25T23:59:59Z", tree: "abc" };
+  assert.equal(skipReason("2026-12-25", "abc", undefined), "");
+  assert.match(skipReason("2026-12-25", "def", previous), /today/);
+  assert.match(skipReason("2026-12-26", "abc", previous), /unchanged/);
+  assert.equal(skipReason("2026-12-26", "def", previous), "");
+});
+
+test("stable drafts advance past previous reservations and tags, respecting explicit version bumps", () => {
+  assert.equal(stableVersion("0.1.0", []), "0.1.1");
+  assert.equal(stableVersion("0.1.0", ["v0.1.10", "v0.1.9", "v1.0.0-next.20"]), "0.1.11");
+  assert.equal(stableVersion("0.2.0", ["v0.1.10"]), "0.2.0");
+  assert.equal(stableVersion("0.2.0", ["v0.2.0"]), "0.2.1");
+  assert.throws(() => stableVersion("0.1.0-next.1", []), /stable/);
+});
