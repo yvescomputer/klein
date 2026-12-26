@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Sun,
   Terminal,
+  Volume2,
 } from "./icons/index.js";
 import type { ProviderId, ProviderStatus } from "@klein-kit/core";
 import { Facts } from "./facts.js";
@@ -60,6 +61,8 @@ export function Onboarding(props: OnboardingProps) {
   const { providers, onFinish } = props;
   // Before the steps: a moment that asks for nothing.
   const [opening, setOpening] = useState(true);
+  const [reaching, setReaching] = useState(false);
+  const [muted, setMuted] = useState(false);
   // The first step waits for the pigment to get out of its way.
   const [arriving, setArriving] = useState(true);
   const [index, setIndex] = useState(0);
@@ -101,6 +104,8 @@ export function Onboarding(props: OnboardingProps) {
       className="onb"
       data-leaving={leaving ? "true" : "false"}
       data-arriving={arriving ? "true" : "false"}
+      data-reaching={reaching ? "true" : "false"}
+      onPointerMove={opening && !reaching ? () => setReaching(true) : undefined}
       ref={rootRef}
       onKeyDown={(event) => {
         // Keep Enter and arrows native on controls and in the import dialog.
@@ -114,12 +119,15 @@ export function Onboarding(props: OnboardingProps) {
       role="dialog"
       tabIndex={-1}
     >
-      <Pigment step={opening ? "Opening" : step} ready={ready} />
+      <Pigment step={opening ? "Opening" : step} ready={ready} muted={muted} />
       <div className="onb-drag" />
 
       {opening ? (
         <main aria-label="Klein" className="onb-opening" ref={stageRef} tabIndex={-1}>
           <Button size="lg" className="onb-begin" onClick={next}>Begin</Button>
+          <Button size="sm" variant="ghost" className="onb-sound" onClick={() => setMuted(!muted)}>
+            <Volume2 size={16} /> {muted ? "Sound off" : "Sound on"}
+          </Button>
         </main>
       ) : <>
       <header className="onb-top">

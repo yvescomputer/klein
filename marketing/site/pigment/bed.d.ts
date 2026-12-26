@@ -11,6 +11,9 @@ export interface Bed {
   draw(scene: {
     head: number; tiles: Tile[]; logos: Logo[]; sun: number[]; pool?: number[]; fade?: number; nest?: number[];
     slab?: { x: number; y: number; w: number; h: number; on: number };
+    /** A figure shaken into the powder, between two pairs of modes; `still` is an ellipse kept calm. */
+    wave?: { x: number; y: number; high: number; reach: number; figure: number[]; morph: number; still: number[] } | undefined;
+    shock?: { x: number; y: number; r: number; high: number } | undefined;
     rake?: { x: number; y: number; r: number; on: number };
   }): void;
   ray(nx: number, ny: number, z?: number): [number, number];

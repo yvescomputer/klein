@@ -66,7 +66,9 @@ describe("desktop onboarding", () => {
     expect(modalOpen()).toBe(true);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Klein");
     expect(container.querySelector(".onb-pigment")?.getAttribute("data-full")).toBe("true");
-    expect([...container.querySelectorAll("button")].map((element) => element.textContent)).toEqual(["Begin"]);
+    expect([...container.querySelectorAll("button")].map((element) => element.textContent)).toEqual(["Begin", " Sound on"]);
+    act(() => button("Sound on").click());
+    expect(button("Sound off")).toBeDefined();
     press("Escape");
     act(() => vi.advanceTimersByTime(1000));
     expect(props.onFinish).not.toHaveBeenCalled();

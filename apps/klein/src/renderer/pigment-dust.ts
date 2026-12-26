@@ -1,11 +1,11 @@
 import type { Bed } from "../../../../marketing/site/pigment/bed.js";
+import { createProgram } from "./pigment-program.js";
 
 /** Pigment in the air: thrown up where Klein lands and where it ploughs. */
 const MOST = 1400;
 const STRIDE = 5; // x y z size alpha
 
-const VERTEX = `#version 300 es
-layout(location = 0) in vec3 aAt;
+const VERTEX = `layout(location = 0) in vec3 aAt;
 layout(location = 1) in vec2 aLook;
 uniform vec3 uEye, uRight, uUp, uAhead;
 uniform vec4 uLens; // tan half fov x y, shift x y
@@ -18,8 +18,7 @@ void main() {
   gl_PointSize = clamp(aLook.x * uHeight / (uLens.y * max(depth, .05)), 1., 64.);
   vAlpha = aLook.y;
 }`;
-const FRAGMENT = `#version 300 es
-precision mediump float;
+const FRAGMENT = `precision mediump float;
 in float vAlpha;
 out vec4 o;
 void main() {
@@ -37,17 +36,9 @@ export interface Dust {
 
 export function createDust(bed: Bed): Dust | null {
   const { gl } = bed;
-  const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-    const shader = gl.createShader(type);
-    if (shader === null) return null;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
-  const at = (name: string) => gl.getUniformLocation(program, name);
+  const built = createProgram(gl, VERTEX, FRAGMENT);
+  if (built === null) return null;
+  const { program, at } = built;
   const uniforms = { eye: at("uEye"), right: at("uRight"), up: at("uUp"), ahead: at("uAhead"), lens: at("uLens"), height: at("uHeight") };
   const vertices = gl.createVertexArray();
   const buffer = gl.createBuffer();

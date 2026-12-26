@@ -69,14 +69,43 @@
 }
 
 .onb-begin {
-  animation: onb-begin 900ms 4s var(--onb-ease) both;
+  animation: onb-begin 900ms 9s var(--onb-ease) both;
   min-width: 128px;
   pointer-events: auto;
 }
 
-/* Nothing to watch first. */
-.onb-pigment[data-state="still"] ~ .onb-opening .onb-begin {
+/* Nothing to watch first, or someone reaching for the mouse. */
+.onb-pigment[data-state="still"] ~ .onb-opening .onb-begin,
+.onb[data-reaching="true"] .onb-begin {
   animation-delay: 200ms;
+}
+
+.onb-opening .btn.onb-sound {
+  bottom: 20px;
+  opacity: 0.75;
+  pointer-events: auto;
+  position: absolute;
+  right: 20px;
+}
+
+.onb-opening .btn.onb-sound,
+.onb-opening .btn.onb-sound:hover:not(:disabled) {
+  background: none;
+  color: #ffffff;
+}
+
+.onb-opening .btn.onb-sound:hover:not(:disabled),
+.onb-opening .btn.onb-sound:focus-visible {
+  opacity: 1;
+}
+
+.onb-opening .btn.onb-sound:focus-visible {
+  outline: 2px solid #ffffff;
+}
+
+/* Without the scene there is no sound to turn off. */
+.onb-pigment:not([data-state="alive"]) ~ .onb-opening .btn.onb-sound {
+  display: none;
 }
 
 .onb-begin:hover:not(:disabled) {
@@ -406,5 +435,12 @@
   .onb-card:has(:checked) .onb-card-label {
     text-decoration: underline;
     text-underline-offset: 4px;
+  }
+}
+
+/* The opening holds still here, and makes no sound to turn off. */
+@media (prefers-reduced-motion: reduce) {
+  .onb-opening .btn.onb-sound {
+    display: none;
   }
 }
