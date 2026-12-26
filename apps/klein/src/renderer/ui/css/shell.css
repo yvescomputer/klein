@@ -217,8 +217,31 @@ body[data-platform="darwin"] .sidebar-toggle {
   width: 5px;
 }
 
+/* When space runs out the title gives way first, then a long computer name. */
+.bar-title {
+  flex-shrink: 1000;
+  min-width: 0;
+}
+
+.bar-news:has(> .bar-alert:only-child:empty) {
+  margin-left: 0;
+}
+
+.bar-tools {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.bar-tools > :not(.toolbar-switcher, .menu) {
+  flex: none;
+}
+
 .toolbar-switcher {
+  color: var(--secondary);
+  flex: 0 1 auto;
   max-width: 180px;
+  /* The icon and the caret always fit. */
+  min-width: 54px;
   border-radius: var(--radius-sm);
   font-size: var(--text-meta);
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -226,6 +249,10 @@ body[data-platform="darwin"] .sidebar-toggle {
 
 .toolbar-switcher:is(:hover, [aria-expanded="true"]) {
   background: var(--hover);
+}
+
+.toolbar-switcher:not(:hover, [aria-expanded="true"]) svg {
+  color: var(--muted);
 }
 
 /* Who else is using this computer, above every chat. */
@@ -236,6 +263,11 @@ body[data-platform="darwin"] .sidebar-toggle {
 .conn-dot {
   height: 5px;
   width: 5px;
+}
+
+.switcher-icon > .conn-dot {
+  height: 6px;
+  width: 6px;
 }
 
 /* The pane */

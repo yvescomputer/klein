@@ -6,6 +6,11 @@ to see its load and running tasks before you share a project. In a narrow
 window, choose a view from the menu at the top. **More** contains Background
 jobs, Changes, Compute, Sharing and Transfer.
 
+The toolbar names the computer you're working on. A dot on its icon shows a
+remote connection's status, or amber when the computer is under load or a
+transfer is paused. Hover over it for details, including mobile access, or
+select it to switch computers.
+
 ## Open a terminal
 
 In **Settings → Machines**, select a computer in **Overview** and open

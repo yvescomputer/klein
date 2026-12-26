@@ -10986,12 +10986,24 @@ body[data-easing] .side-panel {
   width: 6px;
 }
 
-.workspace-mobile[data-state="connected"] {
-  color: var(--p-green);
+/* An icon and the dot on its corner, which cuts its own gap out of the drawing. */
+.switcher-icon {
+  display: flex;
+  flex: none;
+  position: relative;
 }
 
-.workspace-mobile[data-state="warning"] {
-  color: var(--p-amber);
+.switcher-icon > svg:not(:only-child) {
+  mask: radial-gradient(circle 4.5px at 12.5px 12px, transparent 4px, #000 4.5px);
+}
+
+.switcher-icon > span {
+  forced-color-adjust: none;
+  height: 6px;
+  left: 9.5px;
+  position: absolute;
+  top: 9px;
+  width: 6px;
 }
 
 .toolbar > .menu {

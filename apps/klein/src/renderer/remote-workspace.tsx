@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { ChevronDown, Smartphone } from "./icons/index.js";
+import { ChevronDown, Monitor } from "./icons/index.js";
 import { ItemButton } from "./controls.js";
 import {
   LOCAL_CONNECTION_ID,
@@ -14,7 +14,7 @@ import {
 } from "../shared/ipc.js";
 import { ContextMenu, MENU_SEPARATOR, type MenuEntry } from "./menu.js";
 import { machineBrief, machineLabel, machineState, showMachines, useMachines } from "./machine-status.js";
-import { mobileAttention, mobileStatusText } from "./mobile.js";
+import { mobileStatusText } from "./mobile.js";
 import { coldTab, connectionStatusText, sortProjects, type Tab } from "./state.js";
 
 export const REMOTE_PROJECT_PREFIX = "remote-proj:";
@@ -275,9 +275,15 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher({
   const overloaded = machine?.health?.pressure === "overloaded";
   const jobs = machines?.jobs.filter((job) => job.summary?.status === "running").length ?? 0;
   const label = transfer ? transfer.error ? "Transfer paused" : "Move queued" : isRemote ? current.label : "Local";
-  const state = overloaded && machine ? `${machineLabel(machine)} is under load` : "";
+  const offline = isRemote && current.status !== "connected";
+  const state = [
+    offline ? connectionStatusText(current) : "",
+    overloaded && machine ? `${machineLabel(machine)} is under load` : "",
+  ].filter(Boolean).join(", ");
   const mobileActive = mobile.running || mobile.waiting !== undefined;
   const mobileHint = mobileActive ? mobileStatusText(mobile) : "";
+  const mobileName = !mobile.running ? "waiting" : mobile.portMoved !== undefined ? "needs attention"
+    : mobile.phones ? `on, ${mobile.phones} ${mobile.phones === 1 ? "device" : "devices"} connected` : "on";
   const openMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (menu !== null) {
       setMenu(null);
@@ -333,7 +339,7 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher({
         kind="trigger"
         aria-expanded={menu !== null}
         aria-haspopup="menu"
-        aria-label={`Switch computer, ${label}${state ? `, ${state}` : ""}${mobileActive ? `, mobile access ${mobile.running ? "on" : "waiting"}` : ""}`}
+        aria-label={`Switch computer, ${label}${state ? `, ${state}` : ""}${mobileActive ? `, mobile access ${mobileName}` : ""}`}
         className="toolbar-switcher"
         onClick={openMenu}
         onPointerDown={(event) => {
@@ -341,19 +347,14 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher({
         }}
         title={[`Switch computer · ${label}`, state, mobileActive ? `Mobile access · ${mobileHint}` : ""].filter(Boolean).join("\n")}
       >
-        {isRemote && (
-          <span className="conn-dot" data-error={current.error !== undefined ? "" : undefined} data-status={current.status} />
-        )}
+        {/* The dot says whether the computer can take work. Mobile access is in the name, tooltip and menu. */}
+        <span aria-hidden="true" className="switcher-icon">
+          <Monitor size={14} />
+          {(overloaded || transfer?.error) && !offline ? <span className="workspace-load" /> : isRemote && (
+            <span className="conn-dot" data-error={current.error !== undefined ? "" : undefined} data-status={current.status} />
+          )}
+        </span>
         <span className="workspace-switcher-label">{label}</span>
-        {(overloaded || transfer?.error) && <span aria-hidden="true" className="workspace-load" />}
-        {mobileActive && (
-          <Smartphone
-            aria-hidden="true"
-            className="workspace-mobile"
-            data-state={mobileAttention(mobile) ? "warning" : mobile.phones ? "connected" : "idle"}
-            size={12}
-          />
-        )}
         <ChevronDown aria-hidden="true" size={12} />
       </ItemButton>
       {menu !== null && (
