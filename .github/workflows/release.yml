@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Build, notarize and verify without creating a tag or release
+        type: boolean
+        default: true
   push:
     tags: ['v*', '!v*-*']
 
@@ -88,10 +93,15 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: bash scripts/package-release.sh "$TAG"
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          export APPLE_API_KEY="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          (umask 077 && printf '%s\n' "${APPLE_API_KEY_P8:?Missing notary key}" > "$APPLE_API_KEY")
+          unset APPLE_API_KEY_P8
+          bash scripts/package-release.sh "$TAG"
       - uses: actions/upload-artifact@v4
         with:
           path: release/*
@@ -128,6 +138,7 @@ jobs:
             gpg --verify "$manifest.asc" "$manifest"
           done
       - name: Publish nightly or draft stable release
+        if: github.event_name != 'workflow_dispatch' || !inputs.verify_only
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}

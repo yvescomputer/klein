@@ -17,14 +17,15 @@ The [desktop release workflow](../../.github/workflows/release.yml) builds Linux
 | --- | --- |
 | `CSC_LINK` | Base64-encoded Developer ID Application certificate and private key exported as a password-protected P12 |
 | `CSC_KEY_PASSWORD` | P12 password |
-| `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | Apple notarization credentials |
+| `APPLE_API_KEY_P8` | Contents of the App Store Connect team key file (.p8) for notarization, with the Developer role |
+| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | Key ID and issuer ID from App Store Connect |
 | `RELEASE_GPG_PRIVATE_KEY`, `RELEASE_GPG_PASSPHRASE` | ASCII-armored checksum signing key and passphrase |
 
-Publish the public key fingerprint through an independently trusted channel. Keep recovery material offline. Confirm the app's `build.publish` repository serves the feeds and assets to signed-out users.
+The [checksum verification key](Klein-Releases.asc) has fingerprint `DA99 8249 246D F869 8530 E651 360E A5C3 E336 581F`. Verify it through an independently trusted channel before importing it. Keep recovery material offline. Confirm the app's `build.publish` repository serves the feeds and assets to signed-out users.
 
 ## Run a nightly
 
-Use **Actions → Desktop release → Run workflow** on `main` for an extra run. The workflow resolves `next` once and uses that commit for CI, both builds and the new tag. A commit with a nightly tag is skipped. The version combines the desktop base in `apps/klein/package.json` with `-next.` and the workflow run number. The source manifest and SDK versions stay unchanged. Keep the base version moving forward and never reuse tags.
+Use **Actions → Desktop release → Run workflow** on `main` for an extra run. Manual runs default to verification only. Clear that option to publish a nightly. The workflow resolves `next` once and uses that commit for CI, both builds and the new tag. A commit with a nightly tag is skipped. The version combines the desktop base in `apps/klein/package.json` with `-next.` and the workflow run number. The source manifest and SDK versions stay unchanged. Keep the base version moving forward and never reuse tags.
 
 Both channels rerun CI on Ubuntu and macOS, verify the packaged Linux helpers, verify Mac signatures and notarization, compare installers against the SHA-512 update feeds and sign both SHA-256 manifests. Missing signing credentials or a failed build blocks publication. Once all assets are ready, a nightly is published as a prerelease and never marked latest.
 
