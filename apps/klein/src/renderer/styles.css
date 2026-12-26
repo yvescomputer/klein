@@ -1926,19 +1926,19 @@ button.message-report:hover {
 .message-attachments {
   display: grid;
   gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: end;
+  max-width: 100%;
 }
 
+/* Previews beside the words, never wider than the message; a click opens the
+   whole image. Several are square tiles, one keeps its own shape. */
 .message-image-grid {
-  display: grid;
-  gap: 4px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  max-width: 480px;
-  overflow: hidden;
-}
-
-.message-image-grid[data-count="1"] {
-  display: block;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  max-width: 100%;
 }
 
 .message-image {
@@ -1946,16 +1946,17 @@ button.message-report:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   display: block;
-  height: 150px;
+  height: 96px;
   object-fit: cover;
-  width: 100%;
+  width: 96px;
 }
 
 .message-image-button {
   border-radius: var(--radius-lg);
   cursor: zoom-in;
   display: block;
-  width: 100%;
+  flex: none;
+  max-width: 100%;
 }
 
 .message-image-button:hover .message-image {
@@ -1967,10 +1968,16 @@ button.message-report:hover {
   outline-offset: 2px;
 }
 
+.message-image-grid[data-count="1"] .message-image-button {
+  flex: 0 1 auto;
+  max-width: 240px;
+  min-width: 0;
+}
+
 .message-image-grid[data-count="1"] .message-image {
   height: auto;
-  max-height: 240px;
-  max-width: min(480px, 70vw);
+  max-height: 160px;
+  max-width: 100%;
   width: auto;
 }
 
@@ -2191,7 +2198,8 @@ button.image-board-more:hover {
   border-radius: var(--radius-lg);
   display: flex;
   gap: 8px;
-  min-width: 220px;
+  max-width: min(320px, 100%);
+  min-width: min(220px, 100%);
   padding: 8px 10px;
 }
 
