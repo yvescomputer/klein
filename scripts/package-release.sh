@@ -22,7 +22,12 @@ case "$(uname -s)" in
     ;;
   Darwin)
     : "${CSC_LINK:?Missing Developer ID certificate}" "${CSC_KEY_PASSWORD:?Missing certificate password}"
-    : "${APPLE_ID:?Missing notarization ID}" "${APPLE_APP_SPECIFIC_PASSWORD:?Missing notarization password}" "${APPLE_TEAM_ID:?Missing Apple team ID}"
+    if [[ -n "${APPLE_API_KEY:-}" ]]; then
+      : "${APPLE_API_KEY_ID:?Missing API key ID}" "${APPLE_API_ISSUER:?Missing API issuer}"
+      test -s "$APPLE_API_KEY" || { echo "Missing notarization key file" >&2; exit 1; }
+    else
+      : "${APPLE_ID:?Missing notarization ID}" "${APPLE_APP_SPECIFIC_PASSWORD:?Missing notarization password}" "${APPLE_TEAM_ID:?Missing Apple team ID}"
+    fi
     export KLEIN_MAC_ARCHS='arm64 x86_64'
     platform=mac
     args=(--mac --arm64 --x64 -c.forceCodeSigning=true)

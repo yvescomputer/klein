@@ -53,7 +53,8 @@ Artifacts land in `apps/klein/release/`, next to the `latest*.yml` files the upd
 macOS builds are signed with the hardened runtime, using `build/entitlements.mac.plist` for the app and `build/entitlements.mac.inherit.plist` for Electron's helper processes. They grant only JIT for V8, plus network client/server (which only take effect under the App Sandbox). Signing and notarization use env vars picked up by electron-builder:
 
 - `CSC_LINK` / `CSC_KEY_PASSWORD` — signing certificate (.p12)
-- `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` — notarization (`mac.notarize`); the build is notarized and stapled when these are set, and skipped with a warning otherwise
+- `APPLE_API_KEY` (path to the .p8 file), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` — notarization and stapling in CI
+- Local builds can also use `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` for notarization.
 
 Windows uses `CSC_LINK` / `CSC_KEY_PASSWORD` with an EV certificate. Without credentials the builds stay unsigned.
 
