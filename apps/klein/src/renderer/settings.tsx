@@ -83,14 +83,12 @@ import type { UiActionRunner } from "./live-ui-frame.js";
 /** Every agent, in the labels' order: the core package's index is Node-only. */
 const PROVIDER_ORDER = Object.keys(PROVIDER_LABELS) as ProviderId[];
 
-const NOTIFICATIONS_HINT = "Get alerts when a background chat needs an answer, fails or hits a limit.";
-const FINISHED_HINT = "Off, finished chats wait quietly under Ready to review.";
-const FINISHED_MORE = "To hear about just one chat, right-click it and choose Tell me when it’s done.";
-const AUTO_SUMMARY_HINT = "Put a TL;DR over long replies. Each reply is sent to that agent.";
-const PRIVACY_HINT = "Sends usage and crash counts to PostHog. Never prompts, replies or files.";
-const PRIVACY_MORE = "Klein sends a random installation ID, app version, platform, feature use, crash counts, agent outcomes, token counts and reported cost. Turning this off also stops feature checks.";
-const HISTORY_HINT = "Exports are unencrypted JSON, so keep them private.";
-const HISTORY_MORE = "Export saves titles and messages, including archived chats. Restore adds text copies to Archived from a trusted export. Files, settings and sessions stay separate.";
+const NOTIFICATIONS_HINT = "Alerts for background chat requests, errors and limits.";
+const AUTO_SUMMARY_HINT = "Sends long replies to the selected agent.";
+const PRIVACY_HINT = "Sends usage and crash data to PostHog. Excludes prompts, replies and files.";
+const PRIVACY_MORE = "Includes a random installation ID, app version, platform, feature use, crash counts, agent outcomes, token counts and reported cost.";
+const HISTORY_HINT = "Exports are unencrypted. Keep them private.";
+const HISTORY_MORE = "JSON exports include titles and messages from all chats. Restore adds text copies to Archived, excluding files, settings and sessions. Only restore trusted exports.";
 
 function ChatHistorySettings() {
   const [busy, setBusy] = useState(false);
@@ -143,7 +141,7 @@ function updateText(status: UpdateStatus): string {
     case "downloading":
       return `Downloading ${status.version ?? "an update"}…`;
     case "ready":
-      return `${status.version ?? "An update"} is ready. Restart to install it.`;
+      return `${status.version ?? "An update"} is ready.`;
     case "available":
       return `${status.version !== undefined ? `Klein ${status.version}` : "A newer Klein"} is out. Install its package to update.`;
     case "error":
@@ -200,7 +198,7 @@ function About() {
         ) : null}
       </Row>
       {status.state !== "available" && (
-        <Row title="Release history" hint="Back up your workspace before downgrading." more="Download a previous version or switch channels.">
+        <Row title="Release history" hint="Back up your workspace before downgrading.">
           {(label) => (
             <Button aria-describedby={label["aria-describedby"]} onClick={() => window.open(RELEASES_URL)}>
               <ExternalLink size={14} />
@@ -383,7 +381,7 @@ function OmarchyRows() {
     <>
       <h4 className="settings-subhead">Your desktop</h4>
       {bind?.state === "available" && (
-        <Row hint="Super+Shift+Esc stops every agent, from anywhere." more="Klein shows the lines it adds to your Hyprland bindings first." title="Stop key">
+        <Row hint="Super+Shift+Esc stops all agents system-wide." title="Stop key">
           {() => (
             <Button disabled={busy !== null} onClick={() => setConfirm(true)}>
               {busy === "bind" ? "Adding…" : "Add the key"}
@@ -392,7 +390,7 @@ function OmarchyRows() {
         </Row>
       )}
       {addWidget && (
-        <Row hint="Shows in your Omarchy bar while an agent uses the computer, with Watch and Stop for each chat." title="Bar widget">
+        <Row hint="Watch or stop agents from the Omarchy bar." title="Bar widget">
           {() => (
             <Button disabled={busy !== null} onClick={() => run("plugin", () => window.klein.installComputerPlugin())}>
               {busy === "plugin" ? "Installing…" : plugin?.state === "installed" ? (plugin.outdated ? "Update" : "Enable") : "Add to the bar"}
@@ -406,7 +404,7 @@ function OmarchyRows() {
           title="Add the stop key to your Hyprland bindings?"
           body={
             <>
-              Klein appends these lines to <code>{bind.file}</code> and keeps a backup next to it. Hyprland reloads the file when it changes.
+              Klein backs up <code>{bind.file}</code> and adds these lines. Hyprland reloads automatically.
               <pre className="computer-diff">
                 {bind.lines
                   .split("\n")
@@ -432,12 +430,12 @@ const MAC_PERMISSIONS: Array<{ id: MacPermission; title: string; missing: string
   {
     id: "accessibility",
     title: "Accessibility",
-    missing: "Needed for everything: Klein Computer reads your apps' windows and acts in them through it. macOS lists it as Klein Computer.",
+    missing: "Lets Klein Computer read and control app windows.",
   },
   {
     id: "screen_recording",
     title: "Screen Recording",
-    missing: "Needed for screenshots of the window an agent works in (only that window, never your screen). Without it, agents see only each window's elements.",
+    missing: "Captures only the window the agent uses. Otherwise, agents see only UI elements.",
   },
 ];
 
@@ -472,7 +470,7 @@ function MacPermissionRows({ support, onCheck }: { support: NonNullable<Computer
         </Row>
       ))}
       {!(support.accessibility && support.screenRecording) && (
-        <Row hint="Accessibility counts at the next check. A Screen Recording grant counts once Klein Computer starts again, which Check again does." title="Turned it on?">
+        <Row hint="Checking restarts Klein Computer to apply Screen Recording access." title="Permissions">
           {() => (
             <Button onClick={onCheck}>
               Check again
@@ -527,10 +525,12 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
       <Row
         hint={
           unsupported
-            ? "In your browser through the Klein extension, signed in as you. Agents ask before each new website. Native app control is unavailable on this platform."
+            ? browserAvailable
+              ? "The extension uses your browser login. Native app control is unavailable."
+              : "Native app control is unavailable."
             : mac
-            ? "In the background, in your own apps. Klein waits until you pause typing and clicking, never moves your pointer, and asks before each app."
-            : "In the background, on a private desktop. Your cursor, windows and clipboard stay yours."
+            ? "Agents work in the background, ask before using each app and wait while you type or click."
+            : "Agents use a private desktop in the background."
         }
         title={unsupported && browserAvailable ? "Let agents use your browser" : "Let agents use this computer"}
       >
@@ -543,13 +543,13 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
       {value.enabled && (
         <Row
           title="Allow paired computers"
-          hint="Paired desktops can ask to see and control apps here. You approve each one." more="Needs Remote Access. You approve each connection on this screen. Turning this off ends all incoming sessions."
+          hint="Paired computers need your approval to view and control apps." more="Requires Remote Access. Turning this off ends all incoming sessions."
         >
           {(label) => <Toggle {...label} checked={value.allowPaired === true} onChange={(next) => set("allowPaired", next)} />}
         </Row>
       )}
       {value.enabled && (!unsupported || browserAvailable) && (
-        <Row hint="Before deleting, sending, installing or changing settings." more="What you ask for in a chat allows the steps it takes: ask for a website and its DNS records are included. Payments and final submissions (exams, applications) always ask. So does entering credentials you didn't ask it to use." title="Ask before risky actions">
+        <Row hint="Covers deleting, sending, installing and changing settings." more="Requests cover the steps they require, such as DNS changes for a website. Agents always ask before payments, final submissions or using credentials you didn’t request." title="Ask before risky actions">
           {(label) => (
             <Select<ConfirmRisky>
               {...label}
@@ -606,7 +606,7 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
           title={running > 0 ? "Agent desktops" : "Agents"}
           hint={
             state?.paused
-              ? "Stopped. Agents cannot use this computer until you resume."
+              ? "Paused"
               : running > 0
                 ? `${running} running.`
                 : "An agent is using your apps or browser."
@@ -628,7 +628,7 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
       )}
       {value.enabled && (mac || (unsupported && browserAvailable)) && (state?.suspended ?? []).map((entry) => (
         <Row
-          hint={`Klein stopped acting on it: ${entry.reason}. Agents leave it alone until you resume it.`}
+          hint={entry.reason}
           key={entry.pid}
           title={`Suspended: ${entry.name ?? overview?.apps.find((app) => app.id === entry.appId)?.name ?? entry.appId ?? `process ${entry.pid}`}`}
         >
@@ -714,9 +714,9 @@ function AppsRows({
       )}
       <p className="settings-note">
         {mac || linuxScope === "agent"
-          ? "Agents ask the first time they use an app in each chat."
-          : "Your own open windows. Agents never use your mouse or keyboard there, and leave the window you are using alone."}
-        {asking.length > 0 && ` They ask in every chat for ${new Intl.ListFormat("en").format(asking)}.`} Password managers are never used.
+          ? "By default, agents ask once per app per chat."
+          : "Agents leave your active window, mouse and keyboard alone."}
+        {asking.length > 0 && ` Approval is required in every chat for ${new Intl.ListFormat("en").format(asking)}.`} Password managers are blocked.
       </p>
       <TextField
         className="computer-filter"
@@ -761,7 +761,7 @@ function AppsRows({
         <div className="computer-profiles">
           <div className="settings-label">
             <span>Agent logins</span>
-            <small>The agent's own logins and history in each app. Resetting one signs it out there.</small>
+            <small>Reset signs the agent out of that app.</small>
           </div>
           {profiles.map((profile) => (
             <div className="computer-profile" key={profile}>
@@ -832,16 +832,15 @@ function BrowserRows({
 
   return (
     <>
-      <h4 className="settings-subhead">Your browser</h4>
       <Row
         hint={
           browser.busy
-            ? "Another Klein running beside this one has the browser connection."
+            ? "Another Klein instance is connected."
             : connection
-              ? `Connected: ${connection.browser}, extension ${connection.version}. Agents work signed in as you, in a tab group of their own, and ask before each new site.`
+              ? `${connection.browser} · Extension ${connection.version}. Agents use your login in a separate tab group and ask before visiting new sites.`
               : setup.setUp
-                ? "Set up. Load the extension in your browser (below) and it connects by itself."
-                : "Agents can work in your own browser, signed in as you (your mail, accounts, internal tools), in a tab group of their own, asking before each new site. Set up connects Klein to the browsers on this computer."
+                ? "Load the extension to connect."
+                : "Agents use your login in a separate tab group and ask before visiting new sites."
         }
         title="Agents in your browser"
       >
@@ -894,13 +893,13 @@ function BrowserRows({
             </span>
           </li>
           <li>
-            <span>Klein connects by itself. Pin the Klein icon to see when an agent is working, and to stop it.</span>
+            <span>Pin Klein to monitor or stop agents.</span>
           </li>
         </ol>
       )}
       <Disclosure title="Websites" hint={sites.length ? `${sites.length} saved` : "Ask on first use"} open={sites.length > 0}>
         <p className="settings-note">
-          Agents ask the first time they use a site in each chat. Saved answers cover a site's subdomains. Password vaults and extension stores are never used.
+          By default, agents ask once per site per chat. Saved rules include subdomains. Password vaults and extension stores are blocked.
         </p>
         {sites.map(([entry, access]) => (
           <div className="computer-profile" key={entry}>
@@ -1115,12 +1114,12 @@ function ProviderModels({
           <Select aria-label={`Default chat model for ${label}`} value={defaultModel} options={options} onChange={onDefaultModel} />
         )}
       </div>
-      {missing && Array.isArray(entry) && <p className="settings-note">This model is unavailable. New chats use the agent default.</p>}
+      {missing && Array.isArray(entry) && <p className="settings-note">Model unavailable. New chats use the agent default.</p>}
       {!installed && <p className="settings-note">Not installed on this computer.</p>}
       {installed && (entry === undefined || entry === "loading") && (
         <div className="settings-row settings-loading">
           <Loader2 className="spin" size={14} />
-          Asking {label} for its models…
+          Loading models…
         </div>
       )}
       {installed && entry !== undefined && !Array.isArray(entry) && entry !== "loading" && (
@@ -1172,7 +1171,7 @@ function AgentSetupRow({ status }: { status: ProviderStatus }) {
   return (
     <Row
       title={<span className="agent-setup-name"><BrandIcon brand={PROVIDER_BRANDS[status.provider]} size={14} />{label}</span>}
-      hint={status.installed ? "Installed, not signed in. Run this in a terminal." : "Not installed. Run this in a terminal, then sign in."}
+      hint={status.installed ? "Sign in" : "Install, then sign in"}
     >
       {() => steps.map((step) => (
         <span className="computer-buttons" key={step}>
@@ -1275,13 +1274,15 @@ function ModelsSection({
         />
       ))}
       {waiting.length > 0 && (
-        <div className="settings-group agent-setup">
-          <div className="model-default">
-            <h4 className="settings-subhead">Not set up yet</h4>
-            <Button onClick={onRetryAgents}>Check again</Button>
+        <Disclosure className="agent-setup" title="Set up agents" open={!agents.some(agentReady)}>
+          <div className="settings-group">
+            <div className="model-default">
+              <span className="settings-note">Run in a terminal</span>
+              <Button onClick={onRetryAgents}>Check again</Button>
+            </div>
+            {waiting.map((status) => <AgentSetupRow key={status.provider} status={status} />)}
           </div>
-          {waiting.map((status) => <AgentSetupRow key={status.provider} status={status} />)}
-        </div>
+        </Disclosure>
       )}
     </section>
   );
@@ -1308,25 +1309,20 @@ function textProviderOptions(agents: ProviderStatus[] | "failed" | null, current
   }));
 }
 
-const SUGGESTIONS_HINT = "Sends the last prompt and reply to that agent. Press Tab to insert its suggestion.";
+const SUGGESTIONS_HINT = "Sends the last prompt and reply to the selected agent. Press Tab to accept.";
 
-/** What the text model's agent does, or why it can't. */
-function textModelHint(provider: ProviderId, agents: ProviderStatus[] | "failed" | null): string {
+/** Explain the fallback only when the selected agent is unavailable. */
+function textModelHint(provider: ProviderId, agents: ProviderStatus[] | "failed" | null): string | undefined {
   return Array.isArray(agents) && !agents.some((agent) => agent.provider === provider && agentReady(agent))
-    ? `${PROVIDER_LABELS[provider]} isn't available on this computer. Until you pick another agent, chats keep their first message as the title.`
-    : "A small, quick model of this agent.";
+    ? `${PROVIDER_LABELS[provider]} unavailable. Chats use the first message as the title.`
+    : undefined;
 }
 
-const SECTIONS: Array<{ id: SettingsSection; group: string; label: string; icon: typeof Server; blurb?: string }> = [
+const SECTIONS: Array<{ id: SettingsSection; group: string; label: string; icon: typeof Server }> = [
   { id: "general", group: "Preferences", label: "General", icon: SlidersHorizontal },
   { id: "appearance", group: "Preferences", label: "Appearance", icon: Palette },
   { id: "chats", group: "Agents", label: "New chats", icon: MessageSquarePlus },
-  {
-    id: "models", group: "Agents",
-    label: "Models",
-    icon: Bot,
-    blurb: "Each agent’s default model, which ones its menu shows, and how to set up more agents.",
-  },
+  { id: "models", group: "Agents", label: "Models", icon: Bot },
   { id: "tools", group: "Agents", label: "Tools and MCP", icon: Wrench },
   { id: "machines", group: "Connections", label: "Machines", icon: Network },
   { id: "computer", group: "Connections", label: "Computer use", icon: MonitorSmartphone },
@@ -1370,7 +1366,7 @@ function McpServersSection({
       }}
     >
       <p className="settings-note">
-        Saved as plain text in the workspace and its backups, so keep secrets in your keychain and use a launcher that reads them.
+        The workspace and backups store these settings in plain text. Keep secrets in your keychain.
       </p>
       {draft.map((server, index) => (
         <McpEditor
@@ -1465,8 +1461,6 @@ export function entryMatchTier(entry: SettingsSearchEntry, query: string): numbe
   return Math.max(textMatchTier(entry.title, needle, true), textMatchTier(entry.text, needle, false));
 }
 
-const EFFORT_HINT = "Default leaves it to each model.";
-
 /** Keep the saved level visible even if no connected agent reports it. */
 function defaultEffortChoices(efforts: readonly ReasoningEffort[], saved: ReasoningEffort | null) {
   return EFFORT_LEVELS.filter((effort) => efforts.includes(effort) || effort === saved);
@@ -1497,7 +1491,7 @@ export function settingsSearchEntries({
     { section: "general", title: "Restore chat history", text: "Import backup" },
     { section: "general", title: "Share usage data and check feature flags", text: `Privacy telemetry analytics diagnostics ${PRIVACY_HINT} ${PRIVACY_MORE}` },
     { section: "general", title: "Notifications", text: NOTIFICATIONS_HINT },
-    ...(settings.notifications ? [{ section: "general" as const, title: "Notify when chats finish", text: `${FINISHED_HINT} ${FINISHED_MORE}` }] : []),
+    ...(settings.notifications ? [{ section: "general" as const, title: "Notify when chats finish", text: "Ready to review. Right-click a chat for Tell me when it’s done." }] : []),
     { section: "general", title: "Notification style", text: "Choose Island to approve requests at the bottom of your screen. Island or system." },
 
     // Appearance
@@ -1539,7 +1533,7 @@ export function settingsSearchEntries({
     },
     ...pets.map((pet) => ({ section: "appearance" as const, title: pet.name, text: `pet ${pet.description}` })),
     ...(settings.pet.id === "" ? [] : [
-      { section: "appearance" as const, title: "Show", text: "All the time, or only while a chat is working or needs you. Always While working" },
+      { section: "appearance" as const, title: "Show", text: "Always While working Working or waiting Needs you" },
       { section: "appearance" as const, title: "Size", text: "Pet size Small Medium Large" },
       { section: "appearance" as const, title: "In the chat list", text: "Pets beside chats that are working, need you, or finished unseen." },
       { section: "appearance" as const, title: "Per agent", text: `Pet per agent ${Object.values(PROVIDER_LABELS).join(" ")}` },
@@ -1569,14 +1563,14 @@ export function settingsSearchEntries({
     },
     {
       section: "chats",
-      title: "Filter swear words",
-      text: "Replaces swear words in your prompt with stars (*) before sending. Profanity censor.",
+      title: "Mask swear words before sending",
+      text: "Filter swear words. Replaces swear words in your prompt with stars (*) before sending. Profanity censor.",
     },
     { section: "chats", title: "Permission mode", text: Object.values(MODE_LABELS).join(" ") },
     {
       section: "chats",
       title: "Reasoning effort",
-      text: `${EFFORT_HINT} ${defaultEffortChoices(efforts, settings.defaultEffort).map(effortLabel).join(" ")}`,
+      text: `Default leaves it to each model. ${defaultEffortChoices(efforts, settings.defaultEffort).map(effortLabel).join(" ")}`,
     },
     {
       section: "chats",
@@ -1588,7 +1582,7 @@ export function settingsSearchEntries({
       title: "Titles and summaries",
       text: `Written by. Which agent on this computer writes chat titles, TL;DR summaries and suggested follow-ups. Text model. ${PROVIDER_LABELS[settings.textProvider]}`,
     },
-    { section: "chats", title: "Summarize long replies", text: AUTO_SUMMARY_HINT },
+    { section: "chats", title: "Summarize long replies", text: `TL;DR ${AUTO_SUMMARY_HINT}` },
     { section: "chats", title: "Composer suggestions", text: SUGGESTIONS_HINT },
 
     // Models
@@ -1596,13 +1590,14 @@ export function settingsSearchEntries({
     {
       section: "models",
       title: "Models",
-      text: `Which models each agent offers in the menu. A chat already using one you hide keeps it, and you can still type its id. Show all Hide all Filter models ${PROVIDER_ORDER.map((provider) => PROVIDER_LABELS[provider]).join(" ")}`,
+      text: "Which models each agent offers in the menu. A chat already using one you hide keeps it, and you can still type its id. Show all Hide all Filter models",
     },
     {
       section: "models",
-      title: "Set up an agent",
-      text: `Not set up yet. Install or sign in to an agent. Run this in a terminal. Check again ${PROVIDER_ORDER.map((provider) => PROVIDER_LABELS[provider]).join(" ")}`,
+      title: "Set up agents",
+      text: "Set up an agent. Not set up yet. Install or sign in. Run in a terminal. Check again",
     },
+    ...PROVIDER_ORDER.map((provider) => ({ section: "models" as const, title: PROVIDER_LABELS[provider], text: "" })),
     ...PROVIDER_ORDER.flatMap((provider) => {
       const catalogEntry = catalogModels?.[provider];
       const list = Array.isArray(catalogEntry) ? catalogEntry : [];
@@ -2295,7 +2290,6 @@ export function SettingsPage({
       >
         <div className="workspace-content settings-content" data-section={current.id} ref={contentRef}>
           {notice}
-          {current.blurb !== undefined && <p className="settings-blurb">{current.blurb}</p>}
           {saveError !== null && <div className="dialog-error" role="alert">Couldn't save: {saveError}</div>}
 
           {current.id === "general" && (
@@ -2318,7 +2312,7 @@ export function SettingsPage({
                   )}
                 </Row>
                 {settings.notifications && (
-                  <Row hint={FINISHED_HINT} more={FINISHED_MORE} title="Notify when chats finish">
+                  <Row title="Notify when chats finish">
                     {(label) => <Toggle {...label} checked={settings.notifyFinished} onChange={(value) => update("notifyFinished", value)} />}
                   </Row>
                 )}
@@ -2354,10 +2348,10 @@ export function SettingsPage({
                     />
                   )}
                 </Row>
-                <Row title="Background" hint="Show a wallpaper or ASCII art behind chats.">
+                <Row title="Background">
                   {(label) => (
                     <>
-                      <Button aria-describedby={label["aria-describedby"]} onClick={onBrowseBackgrounds}>
+                      <Button aria-label={settings.backdrop.image === "" ? "Choose background" : "Change background"} onClick={onBrowseBackgrounds}>
                         <ImageIcon size={14} />
                         {settings.backdrop.image === "" ? "Choose…" : "Change…"}
                       </Button>
@@ -2418,7 +2412,7 @@ export function SettingsPage({
                     />
                   )}
                 </Row>
-                <Row hint={EFFORT_HINT} title="Reasoning effort">
+                <Row title="Reasoning effort">
                   {(label) => (
                     <Select<ReasoningEffort | "">
                       {...label}
@@ -2432,7 +2426,7 @@ export function SettingsPage({
                   )}
                 </Row>
                 <Row
-                  hint="Each chat gets its own branch, so parallel chats never collide." more="Right-click a project for files to copy and a setup command."
+                  hint="Each chat gets its own branch."
                   title="Work in a git worktree"
                 >
                   {(label) => (
@@ -2446,12 +2440,12 @@ export function SettingsPage({
               </div>
               <h3 className="settings-subhead">Writing</h3>
               <div className="settings-group">
-                <Row hint="Press i to type and Esc for Normal mode." more="Enter sends, Shift+Enter adds a line." title="Vim mode">
+                <Row hint="i to type, Esc for Normal mode." title="Vim mode">
                   {(label) => (
                     <Toggle {...label} checked={settings.composerVimMode} onChange={(value) => update("composerVimMode", value)} />
                   )}
                 </Row>
-                <Row hint="Replaces swear words in your prompt with stars (*) before sending." title="Filter swear words">
+                <Row title="Mask swear words before sending">
                   {(label) => (
                     <Toggle {...label} checked={settings.censorSwearWords} onChange={(value) => update("censorSwearWords", value)} />
                   )}
@@ -2502,11 +2496,7 @@ export function SettingsPage({
             <section className="settings-section">
               <div className="settings-group">
                 <Row
-                  hint={
-                    defaultEditor !== undefined
-                      ? `Leave empty to use your default editor (${defaultEditor}).`
-                      : "Leave empty to use the first one found (Cursor, VS Code, Zed…)."
-                  }
+                  hint={defaultEditor === undefined ? "Leave blank to auto-detect." : undefined}
                   title="Editor command"
                 >
                   {(label) => (
@@ -2521,12 +2511,7 @@ export function SettingsPage({
                   )}
                 </Row>
                 <Row
-                  hint={
-                    defaultTerminal !== undefined
-                      ? // Non-breaking hyphens keep a name like xdg-terminal-exec on one line.
-                        `Leave empty to use your default terminal (${defaultTerminal.replaceAll("-", "\u2011")}).`
-                      : "No terminal found. Set the command that opens one."
-                  }
+                  hint={defaultTerminal === undefined ? "No terminal found. Enter a command." : undefined}
                   title="Terminal"
                 >
                   {(label) => (
@@ -2543,12 +2528,12 @@ export function SettingsPage({
               </div>
             </section>
             <h3 className="settings-subhead" id="settings-mcp">MCP servers</h3>
-            <p className="settings-blurb">Extra tools for new Claude Code and Codex chats on this computer. Open chats keep the ones they started with.</p>
+            <p className="settings-blurb">Applies only to new local Claude Code and Codex chats.</p>
             <McpServersSection servers={settings.mcpServers} onChange={(next) => update("mcpServers", next)} />
             {servers.connections.some((connection) => connection.kind === "remote") && (
               <>
                 <h3 className="settings-subhead" id="settings-klein-mcp">Klein MCP</h3>
-                <p className="settings-blurb">Lets Claude, ChatGPT or Cursor run the coding agents on one of your servers.</p>
+                <p className="settings-blurb">Let MCP clients run agents on your server.</p>
                 <KleinMcpSection connections={servers.connections} onAddServer={() => showMachines({ section: "Connections" })} />
               </>
             )}

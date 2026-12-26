@@ -70,7 +70,7 @@ export function ThisScreen({ onConnections }: { onConnections: () => void }) {
       {asking && (
         <ConfirmDialog
           title="Let your devices control this computer?"
-          body="Any device you paired can then see this screen, type and click here, and unlock it with your password."
+          body="Any paired device can view and control this screen and unlock it with your password."
           confirmLabel="Turn on"
           onClose={() => setAsking(false)}
           onConfirm={() => load(window.klein.remote.setEnabled(true))}
@@ -79,8 +79,8 @@ export function ThisScreen({ onConnections }: { onConnections: () => void }) {
       <div className="settings-group">
         <Row
           title="Let me control this computer from my devices"
-          hint="See this screen, type and click from your iPhone or another Klein. Any device you paired can."
-          more="Works while Klein runs here. Klein shows who is controlling it, and you can stop them. What they type is never saved and agents never see it. Only this switch turns it on."
+          hint="Any paired device can see this screen, type and click."
+          more="While Klein runs, you can see and stop remote sessions. Klein never saves typed input or shows it to agents."
         >
           {(label) => possible || enabled ? (
             <Toggle {...label} checked={enabled} onChange={(next) => (next ? setAsking(true) : load(window.klein.remote.setEnabled(false)))} />
@@ -90,7 +90,7 @@ export function ThisScreen({ onConnections }: { onConnections: () => void }) {
           <Row
             key={permission}
             title={permission === "screenRecording" ? "Screen Recording" : "Accessibility"}
-            hint={permission === "screenRecording" ? "Lets Klein Computer show your devices this screen." : "Lets Klein Computer type and click for you."}
+            hint={permission === "screenRecording" ? "Shares this screen." : "Enables typing and clicking."}
           >
             {(label) => mac[permission]
               ? <span className="computer-done"><Check size={14} /> Granted</span>
@@ -98,12 +98,12 @@ export function ThisScreen({ onConnections }: { onConnections: () => void }) {
           </Row>
         ))}
         {mac && !(mac.screenRecording && mac.accessibility) && (
-          <Row title="Turned them on?" hint="Look for Klein Computer in System Settings → Privacy & Security.">
+          <Row title="Permissions" hint="Look for Klein Computer in System Settings → Privacy & Security.">
             {() => <Button onClick={() => load()}>Check again</Button>}
           </Row>
         )}
         {enabled && !remoteAccess && (
-          <Row title="Remote Access is off" hint="Your devices reach this computer through it.">
+          <Row title="Remote Access is off">
             {() => <Button onClick={onConnections}>Set up…</Button>}
           </Row>
         )}

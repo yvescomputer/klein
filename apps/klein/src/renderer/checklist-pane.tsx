@@ -161,7 +161,7 @@ export const ChecklistPane = memo(function ChecklistPane({
         <div className="cl-empty">
           <ListChecks className="cl-empty-icon" size={20} />
           <div className="cl-empty-title">No active chat</div>
-          <p className="cl-empty-copy">Open or start a chat to create and track a live checklist across any agent.</p>
+          <p className="cl-empty-copy">Open a chat to start a checklist.</p>
         </div>
       </div>
     );
@@ -399,7 +399,7 @@ export const ChecklistPane = memo(function ChecklistPane({
                           <TextField
                             inline
                             aria-label="Step note" className="cl-edit-note"
-                            placeholder="Optional note or verification detail…"
+                            placeholder="Optional note…"
                             value={editStepNote}
                             onChange={(event) => setEditStepNote(event.target.value)}
                             onKeyDown={(event) => {
@@ -593,7 +593,7 @@ export const ChecklistPane = memo(function ChecklistPane({
             <ListChecks className="cl-empty-icon" size={20} />
             <div className="cl-empty-title">Live checklist</div>
             <p className="cl-empty-copy">
-              Track multi-step work in real time with any provider—{provider !== undefined ? PROVIDER_LABELS[provider] : "your agent"} updates it live as it works, and you can edit or hand off steps at any time.
+              Your agent updates progress. You can edit or hand off steps.
             </p>
           </div>
 
@@ -612,7 +612,7 @@ export const ChecklistPane = memo(function ChecklistPane({
               <div className="cl-plan-row">
                 <TextField
                   id="cl-plan-goal"
-                  placeholder="Optional goal (or leave blank for current task)…"
+                  placeholder="Leave blank for the current task…"
                   value={planGoal}
                   onChange={(event) => setPlanGoal(event.target.value)}
                 />
@@ -631,7 +631,7 @@ export const ChecklistPane = memo(function ChecklistPane({
                 onChange={(event) => onSetAutoTrack(event.target.checked)}
               />
               <span>
-                Always ask {provider !== undefined ? PROVIDER_LABELS[provider] : "this agent"} to report checklist progress inline
+                Always ask {provider !== undefined ? PROVIDER_LABELS[provider] : "this agent"} for inline progress updates
               </span>
             </label>
           )}
@@ -654,7 +654,7 @@ export const ChecklistPane = memo(function ChecklistPane({
           </div>
 
           <form className="cl-manual-card" onSubmit={submitNewStep}>
-            <div className="cl-card-label">Or create manually</div>
+            <div className="cl-card-label">Create manually</div>
             <div className="cl-add-form">
               <Plus className="cl-add-icon" size={14} />
               <TextField

@@ -63,7 +63,7 @@ export function AgentHelp({
   return (
     <div className="agent-help">
       <div className="agent-help-title">
-        {providers.length === 0 ? "No agents reachable on this connection." : "No agent is ready to start a chat."}
+        {providers.length === 0 ? "No agents reachable." : "Set up an agent to chat."}
       </div>
       {providers.length > 0 && (
         <dl className="agent-help-steps">

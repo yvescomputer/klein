@@ -678,8 +678,8 @@ function ReviewTab({
     return (
       <div className="side-empty">
         {status.gitMissing === true
-          ? "Git isn't installed, so Klein can't track changes or checkpoints here. Install git, then reopen the panel."
-          : "This folder isn't a git repository. Changes still show under each turn, as the agent reports them."}
+          ? "Install Git and reopen this panel to track changes and checkpoints."
+          : "No Git repository. See each reply for changes reported by the agent."}
       </div>
     );
   }
@@ -1034,7 +1034,7 @@ function ReviewTab({
             onChange={(event) => setPrBody(event.target.value)}
           />
           <div className="review-commit-actions">
-            <span className="review-hint">Pushes the branch first if it needs it.</span>
+            <span className="review-hint">Pushes the branch if needed.</span>
             <Button disabled={busy === "pr"} onClick={() => closePr(true)}>
               Cancel
             </Button>

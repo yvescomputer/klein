@@ -375,7 +375,7 @@ export function SitesSection() {
         <div className="settings-empty">
           <Globe size={20} />
           <p>
-            No sites yet. Ask an agent to publish a page or a folder, and choose Cloudflare Pages, GitHub Pages or Tailscale when it asks.
+            Ask an agent to publish a page or folder.
           </p>
         </div>
       </section>
@@ -390,8 +390,8 @@ export function SitesSection() {
         ))}
       </div>
       <p className="settings-note">
-        Klein serves Tailscale sites in the background while this computer is on and connected. Password protection encrypts the page in the browser.
-        Images and other files remain public to anyone who can reach their links. Klein saves generated passwords in your keyring and never stores passwords you type.
+        Tailscale sites require this computer to stay online. Passwords encrypt the page only. Anyone with a link can access images and files.
+        Klein saves generated passwords in your keyring and never stores passwords you enter.
       </p>
     </section>
   );

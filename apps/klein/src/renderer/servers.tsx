@@ -28,7 +28,7 @@ function cleanIpcError(failure: unknown): string {
 
 export function remoteAccessHint(mobile?: MobileStatus): string {
   if (mobile?.waiting !== undefined) return "On, waiting for Tailscale to connect.";
-  if (!mobile?.running) return "Allow a phone or another computer to connect here over Tailscale.";
+  if (!mobile?.running) return "Connect devices over Tailscale.";
   if (mobile.portMoved !== undefined) return `Listening on port ${mobile.portMoved.port}. Paired devices need the new code.`;
   const devices = mobile.phones ?? 0;
   return `On via Tailscale. ${devices === 0 ? "No device" : devices === 1 ? "1 device" : `${devices} devices`} connected.`;
@@ -456,7 +456,7 @@ export function ConnectionsSection({
             </Button>
           )}
         </Row>
-        <Row title="Remote control" hint="Use this computer’s screen from your phone, even to enter a password.">
+        <Row title="Remote control" hint="Control this screen from a paired device.">
           {(label) => <Button aria-describedby={label["aria-describedby"]} onClick={() => showMachines({ section: "Screen", id: "local" })}>Set up…</Button>}
         </Row>
       </div>

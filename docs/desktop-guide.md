@@ -6,7 +6,7 @@ Klein brings your coding agents into a single desktop window. You need one suppo
 
 1. Use the Klein installer you received for your operating system. On macOS, open the disk image and drag Klein to Applications. On Windows, run the installer. On Linux, make the AppImage executable in its file properties and open it, or install the Arch package with your package manager.
 2. Open Klein. Choose a theme and review the usage sharing checkbox. It starts checked. Clear it to opt out of product analytics and remote feature flag checks. You can change this in **Settings → General → Privacy and data** later.
-3. Choose **Get started**. Under **Agents**, expand the agent you use. Run the steps shown in a terminal on this computer, finish sign-in, then choose **Check again**. If Klein already lists an available agent, you can continue. To add another agent later, open **Settings → Models**; the ones not set up yet are listed there with their commands.
+3. Choose **Get started**. Under **Agents**, expand the agent you use. Run the steps shown in a terminal on this computer, finish sign-in, then choose **Check again**. If Klein already lists an available agent, you can continue. To add another agent later, open **Settings → Models → Set up agents** or search Settings for its name.
 4. Under **Workspace**, choose a folder you trust. A small example project works well. You can also import past chats from Claude Code or Codex, or start without a project. Adding the terminal command to PATH is optional.
 5. Choose **Open Klein**. From the main window, press **F1** and choose **Show welcome** to revisit setup at any time.
 

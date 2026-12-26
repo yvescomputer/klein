@@ -375,14 +375,23 @@ describe("SettingsPage search UI", () => {
     expect(onChange).toHaveBeenLastCalledWith({ defaultModels: { codex: "gpt-6" } });
   });
 
-  it("lists the agents not set up yet with what to run, and looks again when asked", async () => {
+  it("shows setup commands by default when no agent is ready", async () => {
+    const { render } = setup("models");
+    await act(async () => render({}));
+    expect(container.querySelector<HTMLDetailsElement>(".agent-setup")?.open).toBe(true);
+  });
+
+  it("reveals setup commands on search and checks again on request", async () => {
     vi.mocked(window.klein.detectProviders).mockResolvedValue([
       { provider: "claude", installed: true, authenticated: true },
       { provider: "codex", installed: true, authenticated: false },
     ]);
     const { render } = setup("models");
     await act(async () => render({}));
-    const group = container.querySelector(".agent-setup")!;
+    const group = container.querySelector<HTMLDetailsElement>(".agent-setup")!;
+    expect(group.open).toBe(false);
+    await typeInSearch(container.querySelector<HTMLInputElement>(".settings-search-input")!, "codex");
+    expect(group.open).toBe(true);
     const steps = [...group.querySelectorAll("code")].map((code) => code.textContent);
     expect(steps).toContain("codex login");
     expect(steps).toContain("npm i -g opencode-ai");

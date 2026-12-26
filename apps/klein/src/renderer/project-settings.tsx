@@ -276,8 +276,7 @@ export function ProjectSettingsDialog({
           <section className="settings-section">
             <h3>Folders</h3>
             <p className="settings-note">
-              Agents in this project can read and edit every folder here. Chats run in the main folder, or in a
-              worktree cut from it; the others are used as they are.
+              Agents can read and edit all listed folders. Worktrees isolate only the main folder.
             </p>
             <div className="project-folders" role="list">
               <div className="server-row project-folder" role="listitem">
@@ -320,8 +319,7 @@ export function ProjectSettingsDialog({
             <section className="settings-section">
               <h3>Runs without asking</h3>
               <p className="settings-note">
-                Checks you allowed for this project from an approval. Each runs whatever the project's own scripts say.
-                Read-only chats still ask.
+                These checks run the project’s scripts. Read-only chats still ask.
               </p>
               <div className="project-folders" role="list">
                 {commands.map((entry) => (
@@ -346,7 +344,7 @@ export function ProjectSettingsDialog({
           {pets.length > 0 && (
             <section className="settings-section">
               <div className="settings-group">
-                <Row hint="Its chats' pet, over the one Settings picks for every chat or for their agent." title="Pet">
+                <Row hint="Overrides global and agent preferences." title="Pet">
                   {(label) => (
                     <ProjectPetSelect label={label} pets={pets} value={pet} onChange={(id) => setPet(id ?? undefined)} />
                   )}
@@ -360,9 +358,7 @@ export function ProjectSettingsDialog({
             <section className="settings-section">
               <h3>New worktrees</h3>
               <p className="settings-note">
-                When a chat or workflow gets its own worktree, Klein copies these ignored files in from the project folder,
-                then runs the setup command there. Its output streams to the Terminal panel, and a failure doesn't hold the chat
-                up.
+                Klein copies ignored files before setup. See Terminal for output. Chats continue if setup fails.
               </p>
               {info === null && error === null && (
                 <div className="project-settings-loading" role="status" aria-label="Loading">
@@ -392,7 +388,7 @@ export function ProjectSettingsDialog({
                     </div>
                   )}
                   <StackedRow
-                    hint="One pattern per line, matched like .gitignore. A wildcard picks files; name a folder, such as node_modules, to copy it whole."
+                    hint="One .gitignore pattern per line. Wildcards match files. Name a folder to copy it whole."
                     title="Copy ignored files"
                   >
                     {(label) => (
@@ -408,7 +404,7 @@ export function ProjectSettingsDialog({
                       />
                     )}
                   </StackedRow>
-                  <StackedRow hint="Runs in each new worktree, through your login shell." title="Setup command">
+                  <StackedRow hint="Runs in your login shell." title="Setup command">
                     {(label) => (
                       <TextField
                         mono
@@ -425,8 +421,8 @@ export function ProjectSettingsDialog({
                     <Row
                       hint={[
                         info.repoAllowedBefore !== undefined && !allow
-                          ? `You allowed ${quoted(info.repoAllowedBefore)}; the repository's command has changed since.`
-                          : "A committed command runs only once you allow it here, and again whenever it changes.",
+                          ? `The command changed. You approved ${quoted(info.repoAllowedBefore)}.`
+                          : "Requires approval here and after each change.",
                         ...(onSaved !== undefined && allow ? ["Saving also runs it in this chat's worktree."] : []),
                       ].join(" ")}
                       title="Run the repository's command"
@@ -436,7 +432,7 @@ export function ProjectSettingsDialog({
                   )}
                   {info.repo === undefined && info.repoError === undefined && (
                     <p className="settings-note">
-                      To share this with everyone working on the repository, commit it as{" "}
+                      Share by committing{" "}
                       <code>{WORKTREE_SETUP_FILE}</code>.
                     </p>
                   )}
@@ -445,15 +441,8 @@ export function ProjectSettingsDialog({
             </section>
 
             <section className="settings-section">
-              <h3>Worktrees</h3>
               <Row
-                hint={
-                  orphans === null
-                    ? "Looking for worktrees no chat or workflow uses…"
-                    : unused === 0
-                      ? "None: every worktree Klein made here is in use."
-                      : `${unused === 1 ? "One worktree" : `${unused} worktrees`} no chat or workflow uses any more.`
-                }
+                hint={orphans === null ? "Checking…" : unused === 0 ? "None" : `${unused} found`}
                 title="Unused worktrees"
               >
                 {(label) => (
@@ -744,8 +733,7 @@ export function WorktreesDialog({
       <Dialog aria-labelledby={titleId} className="worktrees-dialog" ref={ref} onClose={onClose}>
         <DialogHeader id={titleId} icon={<FolderGit2 size={16} />} onClose={onClose}>{project !== undefined ? `Unused worktrees in ${project.name}` : "Unused worktrees"}</DialogHeader>
         <p className="settings-note">
-          Worktrees Klein made that no chat or workflow uses any more. Removing one deletes its folder and its klein/
-          branch.
+          Removing a worktree deletes its folder and its klein/ branch.
         </p>
         {orphans === null ? (
           <div className="project-settings-loading" role="status" aria-label="Loading">
