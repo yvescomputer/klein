@@ -263,7 +263,7 @@ export class MachineFleet {
     return id === LOCAL ? this.local.workspaces : this.client(id);
   }
 
-  async inspect(params: MachineCalls["inspect"]["params"]): Promise<MachineCalls["inspect"]["result"]> {
+  async inspect(params: MachineCalls["inspect"]["params"], { includeWorkspaces = true } = {}): Promise<MachineCalls["inspect"]["result"]> {
     const { connectionId: id, limits } = params;
     const view = this.views.get(id);
     const local = id === LOCAL;
@@ -273,7 +273,7 @@ export class MachineFleet {
     if (!local && !view?.health?.compute) return { projects, workspaces: [] };
     const channel: WorkspaceChannel = client ?? this.local.workspaces;
     const [workspaces, plans, folders] = await Promise.all([
-      channel.request("workspace.list", {}),
+      includeWorkspaces ? channel.request("workspace.list", {}) : [],
       limits ? (client ? client.request("machine.limits", {}) : this.local.monitor.limits()).catch(() => undefined) : undefined,
       Promise.all(projects.slice(0, 15).map(async (folder) => {
         const state = await channel.request("workspace.info", { cwd: folder.path }).catch(() => undefined);

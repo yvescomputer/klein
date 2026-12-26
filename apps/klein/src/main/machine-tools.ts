@@ -46,7 +46,8 @@ export async function machineTool(
     const id = target && fleet.resolveName(target);
     const provider = optional(args, "provider") as ProviderId | undefined;
     if (provider && !THREAD_AGENTS.includes(provider)) throw new Error("Unknown agent.");
-    const details = id ? await fleet.inspect({ connectionId: id, limits: args.limits === true }) : undefined;
+    // The tool returns project folders and plan limits, never the saved isolated checkouts.
+    const details = id ? await fleet.inspect({ connectionId: id, limits: args.limits === true }, { includeWorkspaces: false }) : undefined;
     const catalog = id && details && provider ? await models(id, provider, projectId) : undefined;
     const preferred = fleet.preference(projectId, chat.id);
     const common = { origin: chat.connectionId, projectId, compute: true, background: true, anywhere: true,
