@@ -2998,7 +2998,13 @@ button.image-board-more:hover {
 }
 
 /* The sheen is painted through the text, so a frozen frame would leave the
-   label half-lit: drop it and show plain muted text instead. */
+   label half-lit: drop it and show plain muted text instead. It is frozen
+   while another window has the keyboard (ambient.ts). */
+:root[data-resting] .shimmer-text {
+  background: none;
+  color: var(--live);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .shimmer-text {
     background: none;
