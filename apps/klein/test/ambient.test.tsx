@@ -7,10 +7,13 @@ import { AMBIENT_FPS, adoptAmbientAnimations, onAmbientTick, untilNextStep } fro
 const STEP = 1000 / AMBIENT_FPS;
 /** A 240 Hz screen: a frame every ~4 ms for whoever asked. `false` is a hidden window, which gets none. */
 let screen = true;
+/** Whether Klein's window has the keyboard. */
+let focused = true;
 let frames: Map<number, FrameRequestCallback>;
 let asked = 0;
 let refresh: ReturnType<typeof setInterval>;
 let observers: FakeObserver[];
+const counts = new WeakMap<Element, string>();
 
 class FakeObserver {
   targets = new Set<Element>();
@@ -33,8 +36,11 @@ class FakeAnimation extends EventTarget {
 }
 
 function start(target: Element, animations: FakeAnimation[], name: string, pseudoElement = "") {
-  (target as unknown as { getAnimations: () => FakeAnimation[] }).getAnimations = () => animations;
+  const lookup = vi.fn(() => animations);
+  (target as unknown as { getAnimations: () => FakeAnimation[] }).getAnimations = lookup;
+  counts.set(target, animations.map((animation) => (animation.effect.iterations === Infinity ? "infinite" : String(animation.effect.iterations))).join(", "));
   target.dispatchEvent(Object.assign(new Event("animationstart", { bubbles: true }), { animationName: name, pseudoElement }));
+  return lookup;
 }
 const show = (target: Element, isIntersecting: boolean) => {
   for (const observer of observers) if (observer.targets.has(target)) observer.report([{ target, isIntersecting }]);
@@ -44,6 +50,10 @@ const element = () => document.body.appendChild(document.createElement("span"));
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"] });
   screen = true;
+  focused = true;
+  vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
+  const style = window.getComputedStyle.bind(window);
+  vi.stubGlobal("getComputedStyle", (target: Element) => counts.has(target) ? { animationIterationCount: counts.get(target) } : style(target));
   frames = new Map();
   asked = 0;
   observers = [];
@@ -63,6 +73,7 @@ beforeEach(() => {
 afterEach(() => {
   clearInterval(refresh);
   document.body.replaceChildren();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -95,8 +106,31 @@ describe("the ambient clock", () => {
     expect(tick.mock.calls.length).toBe(before);
     screen = true;
     vi.advanceTimersByTime(500);
-    expect(tick.mock.calls.length).toBeGreaterThan(before + 10);
+    expect(tick.mock.calls.length).toBeGreaterThan(before + AMBIENT_FPS / 4);
     stop();
+  });
+
+  it("rests while another window is in use, and goes on when Klein is", () => {
+    const tick = vi.fn();
+    const stop = onAmbientTick(tick);
+    vi.advanceTimersByTime(500);
+    focused = false;
+    vi.advanceTimersByTime(STEP * 2);
+    const before = [tick.mock.calls.length, asked];
+    expect(document.documentElement.hasAttribute("data-resting")).toBe(true);
+    const late = vi.fn();
+    const stopLate = onAmbientTick(late);
+    vi.advanceTimersByTime(60_000);
+    expect([tick.mock.calls.length, asked]).toEqual(before);
+    expect(late).not.toHaveBeenCalled();
+    focused = true;
+    window.dispatchEvent(new Event("focus"));
+    expect(document.documentElement.hasAttribute("data-resting")).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(tick.mock.calls.length).toBeGreaterThanOrEqual(before[0]! + AMBIENT_FPS - 2);
+    expect(late.mock.calls.length).toBeGreaterThanOrEqual(AMBIENT_FPS - 2);
+    stop();
+    stopLate();
   });
 
   it("wakes nothing once the last one leaves", () => {
@@ -123,6 +157,30 @@ describe("endless animations", () => {
     expect(spin.currentTime! - at).toBeGreaterThan(400);
     release();
     expect(spin.playState).toBe("running");
+  });
+
+  it("rest as they start, not halfway through a pulse", () => {
+    const release = adoptAmbientAnimations();
+    const dot = element();
+    const pulse = new FakeAnimation("pulse-dot", new FakeEffect(dot, Infinity));
+    start(dot, [pulse], "pulse-dot");
+    vi.advanceTimersByTime(500);
+    expect(pulse.currentTime).toBeGreaterThan(0);
+    focused = false;
+    vi.advanceTimersByTime(STEP * 2);
+    expect(pulse.currentTime).toBe(0);
+    focused = true;
+    window.dispatchEvent(new Event("focus"));
+    vi.advanceTimersByTime(500);
+    expect(pulse.currentTime).toBeGreaterThan(0);
+    release();
+  });
+
+  it("are not looked for when a finite one starts", () => {
+    const release = adoptAmbientAnimations();
+    const row = element();
+    expect(start(row, [new FakeAnimation("row-in", new FakeEffect(row, 1))], "row-in")).not.toHaveBeenCalled();
+    release();
   });
 
   it("leave finite and scroll-driven animations to the screen", () => {
@@ -195,7 +253,7 @@ describe("an orb", () => {
     const render = (active: boolean) => act(async () => root.render(<PaneActiveContext.Provider value={active}><OrbIcon state="working" /></PaneActiveContext.Provider>));
     await render(true);
     vi.advanceTimersByTime(1000);
-    expect(drawn()).toBeGreaterThan(20);
+    expect(drawn()).toBeGreaterThanOrEqual(AMBIENT_FPS - 2);
     expect(drawn()).toBeLessThanOrEqual(AMBIENT_FPS + 2);
     await render(false);
     const before = drawn();
