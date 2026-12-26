@@ -133,6 +133,23 @@ it("alerts on sustained overload and keeps work here unless another computer is 
   expect(fleet.reserved.size).toBe(0);
 }, 15000);
 
+it("checks machine availability without enumerating isolated workspaces for the agent", async () => {
+  const local = vi.spyOn(fleet.local.workspaces, "request");
+  const peer = vi.spyOn(remote, "request");
+  const limits = vi.spyOn(fleet.local.monitor, "limits").mockResolvedValue([]);
+  const result = await run("list_machines", { machine: "local", limits: true });
+  expect(result).toMatchObject({ projects: [{ path: source }], limits: [] });
+  expect(limits).toHaveBeenCalledOnce();
+  expect(local).toHaveBeenCalledWith("workspace.info", { cwd: source });
+  expect(local).not.toHaveBeenCalledWith("workspace.list", {});
+  await run("list_machines", { machine: "peer" });
+  expect(peer.mock.calls.some(([op]) => op === "workspace.list")).toBe(false);
+
+  // The desktop still needs those checkouts in the file browser.
+  await fleet.inspect({ connectionId: "peer" });
+  expect(peer.mock.calls.some(([op]) => op === "workspace.list")).toBe(true);
+}, 15000);
+
 it("reads settings saved with automatic placement as no pick", () => {
   const saved = { ...fleet.settings, target: "auto", preferRemoteOnBattery: 40, chats: { a: "prefer-remote", b: "peer" },
     projects: { p: { target: "auto", shareWith: ["peer"], extras: [] }, q: { target: "peer", shareWith: ["peer"], extras: [] } } };
