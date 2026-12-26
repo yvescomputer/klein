@@ -5457,8 +5457,7 @@ async function startUp(): Promise<void> {
   const userDataDir = profile;
   store = new WorkspaceStore(userDataDir, dataDir);
   analytics = new Analytics({
-    profile, version: app.getVersion(),
-    allowed: app.isPackaged && process.env["KLEIN_DISABLE_TELEMETRY"] !== "1" && process.env["DO_NOT_TRACK"] !== "1",
+    profile, version: app.getVersion(), packaged: app.isPackaged,
   });
   // The opt-out survives restoring an older workspace or a damaged settings file.
   const preferences = store.settings();

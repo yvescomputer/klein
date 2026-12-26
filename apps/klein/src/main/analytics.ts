@@ -22,13 +22,14 @@ type Metric = "app_opened" | "onboarding_completed" | "renderer_crashed" | "feat
 interface Options {
   profile: string;
   version: string;
-  allowed: boolean;
+  packaged: boolean;
   request?: typeof fetch;
 }
 
 export class Analytics {
   readonly #file: string;
   readonly #options: Options;
+  readonly #allowed: boolean;
   #id: string | undefined;
   #active: AbortController | undefined;
   #flags = new Map<Flag, boolean>();
@@ -38,6 +39,10 @@ export class Analytics {
 
   constructor(options: Options) {
     this.#options = options;
+    // pnpm app is a supported way to run Klein. Keep automated source runs out of usage data.
+    const env = process.env;
+    this.#allowed = env["KLEIN_DISABLE_TELEMETRY"] !== "1" && env["DO_NOT_TRACK"] !== "1"
+      && (options.packaged || (!env["CI"] && env["NODE_ENV"] !== "test"));
     this.#file = join(options.profile, "analytics-preference");
     try {
       const value = readFileSync(this.#file, "utf8");
@@ -73,7 +78,7 @@ export class Analytics {
   }
 
   start(onboarding = false): void {
-    if (this.#active || this.#optedOut || !this.#options.allowed) return;
+    if (this.#active || this.#optedOut || !this.#allowed) return;
     if (!this.#id) {
       const id = randomUUID();
       try { this.#persist(id); } catch { return; }
@@ -120,7 +125,7 @@ export class Analytics {
     void this.#post("/i/v0/e/", { event, properties: {
       $process_person_profile: false, $geoip_disable: true, $ip: null,
       platform: process.platform, app_version: channel ? version : "development",
-      channel: channel === "latest" ? "stable" : channel ?? "development", ...fields,
+      channel: !this.#options.packaged ? "source" : channel === "latest" ? "stable" : channel ?? "development", ...fields,
     } }).then((response) => response?.body?.cancel()).catch(() => undefined);
   }
 
