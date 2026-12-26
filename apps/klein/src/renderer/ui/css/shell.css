@@ -23,11 +23,25 @@
   min-height: 0;
 }
 
-/* The bar */
+/* The toolbar and the panel can each reach the window controls. */
+.app {
+  --after-toggle: calc(env(titlebar-area-x, 0px) + 48px);
+  --window-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+}
+
+body[data-platform="darwin"] .app {
+  --window-left: calc(84px / var(--window-zoom, 1));
+  /* The native inset stays fixed in points. The button grows with the UI
+     and keeps a 32pt minimum hit target when zooming out. */
+  --toggle-size: max(32px, 32px / var(--window-zoom, 1));
+  --after-toggle: calc(var(--window-left) + var(--toggle-size) + 4px);
+}
 
 .app .toolbar,
 body:not([data-platform="darwin"]) .app[data-chats="hidden"] .toolbar {
   background: none;
+  container: toolbar / inline-size;
+  min-width: 0;
   gap: 0;
   height: var(--bar);
   padding-left: 0;
@@ -37,7 +51,7 @@ body:not([data-platform="darwin"]) .app[data-chats="hidden"] .toolbar {
 /* Window controls, where the system draws them on the right. */
 .app:not([data-panel]) .toolbar,
 body:not([data-platform="darwin"]) .app:not([data-panel]) .toolbar {
-  padding-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+  padding-right: var(--window-right);
 }
 
 .app .toolbar {
@@ -54,11 +68,7 @@ body:not([data-platform="darwin"]) .app:not([data-panel]) .toolbar {
 
 .app[data-chats="hidden"] .bar-lead {
   padding-right: 8px;
-  padding-left: calc(env(titlebar-area-x, 0px) + 48px);
-}
-
-body[data-platform="darwin"] .app[data-chats="hidden"] .bar-lead {
-  padding-left: calc(116px / var(--window-zoom, 1));
+  padding-left: var(--after-toggle);
 }
 
 .bar-lead button {
@@ -72,7 +82,7 @@ body[data-platform="darwin"] .app[data-chats="hidden"] .bar-lead {
   font-size: var(--text-ui);
   gap: 10px;
   line-height: 20px;
-  min-width: 48px;
+  min-width: 0;
   overflow: hidden;
 }
 
@@ -195,7 +205,7 @@ body[data-platform="darwin"] .app[data-chats="hidden"] .bar-lead {
   left: calc(env(titlebar-area-x, 0px) + 14px);
   top: calc((var(--bar) - 28px) / 2);
   /* Above the toolbar's drag region when the list is hidden. */
-  z-index: calc(var(--z-sheet) - 1);
+  z-index: calc(var(--z-sheet) - 2);
 }
 
 /* Match the native traffic lights in createWindow, centred 20pt from the top. */
@@ -204,9 +214,14 @@ body[data-platform="darwin"] .list-drag {
 }
 
 body[data-platform="darwin"] .sidebar-toggle {
-  left: 84px;
-  top: 6px;
-  zoom: calc(1 / var(--window-zoom, 1));
+  --icon-hit: var(--toggle-size);
+  left: var(--window-left);
+  top: max(2px, 20px / var(--window-zoom, 1) - var(--icon-hit) / 2);
+}
+
+body[data-platform="darwin"] .sidebar-toggle > svg {
+  height: max(18px, 18px / var(--window-zoom, 1));
+  width: max(18px, 18px / var(--window-zoom, 1));
 }
 
 .panel-toggle[data-running="true"]::after {
@@ -226,6 +241,60 @@ body[data-platform="darwin"] .sidebar-toggle {
 
 .toolbar-switcher:is(:hover, [aria-expanded="true"]) {
   background: var(--hover);
+}
+
+.bar-update > svg,
+.bar-news > .bar-note > svg {
+  display: none;
+}
+
+/* Measure just the chat column. A wide window with both panes open
+   can leave as little space here as a zoomed-in laptop window. */
+@container toolbar (max-width: 500px) {
+  .bar-tools {
+    gap: 2px;
+    margin-inline: 4px 8px;
+  }
+
+  .bar-news {
+    flex: 0 0 auto;
+    max-width: 32%;
+    margin-left: 4px;
+  }
+
+  .bar-update > svg,
+  .bar-news > .bar-note > svg {
+    color: inherit;
+    display: block;
+  }
+
+  .bar-update > span,
+  .bar-news > .bar-note > span {
+    display: none;
+  }
+
+  .bar-update,
+  .bar-news > .bar-note {
+    justify-content: center;
+    padding-inline: 0;
+    width: 28px;
+  }
+
+  .toolbar-switcher {
+    max-width: 100px;
+  }
+
+  .bar-project:has(+ .bar-chat) {
+    display: none;
+  }
+}
+
+@container toolbar (max-width: 400px) {
+  .toolbar-switcher {
+    max-width: 72px;
+    gap: 4px;
+    padding-inline: 4px;
+  }
 }
 
 /* Who else is using this computer, above every chat. */
