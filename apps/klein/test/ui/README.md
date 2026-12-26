@@ -7,12 +7,18 @@ It also looks for extracted Xvfb binaries in
 `$XDG_CACHE_HOME/klein-ui/usr/bin` (default `~/.cache/klein-ui/usr/bin`).
 
 ```sh
+pnpm test:ui --suite
 pnpm test:ui
 UI_GALLERY=1 pnpm test:ui
 UI_ONBOARDING=1 pnpm test:ui
 UI_THEME=light pnpm test:ui
 UI_THEME=dark UI_CAPTURE=1 pnpm test:ui /path/to/workspace.json
 ```
+
+Use `--suite` for the CI sequence. Onboarding, light and dark run one at a
+time with independent profiles, displays and network namespaces. They share
+one read-only build for the duration of the command. A snapshot path after
+`--suite` applies to the two theme checks.
 
 The default input is `test/ui/workspace.json`. To supply another
 workspace, pass a path to a snapshot with an open local chat.
