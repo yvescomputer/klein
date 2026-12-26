@@ -15,6 +15,12 @@ pnpm typecheck
 (`~/.config/Klein-dev` on Linux), so it runs alongside an installed Klein
 without touching its chats. Pass `--user-data-dir=<dir>` to use another one.
 
+Like the packaged app, `pnpm app` shares [usage data](1.0/analytics-plan.md)
+and checks feature flags by default. Each profile has its own setting.
+Turn sharing off in setup or under **Settings → General → Privacy and data**.
+Set `KLEIN_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` before launch to disable
+both for that process.
+
 ## Packaging
 
 Installers are built with electron-builder (config in `apps/klein/package.json` under `build`):
