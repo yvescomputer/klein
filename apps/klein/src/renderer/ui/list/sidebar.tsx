@@ -8,7 +8,7 @@ import { ChevronRight, FolderPlus, ListFilter, Pin, Plus, Search, Server, Square
 import { ATTENTION_LABELS, attentionOf, attentionQueue, isWaiting, lastTurnEnd } from "../../attention.js";
 import { arrangeTabs, filtering, holdGroups, listedOrder, moveProject, openProviders, type ListedOrder } from "../../chat-sort.js";
 import { Button, IconButton, ItemButton } from "../../controls.js";
-import { useMinuteClock } from "../../hooks.js";
+import { modalOpen, useMinuteClock } from "../../hooks.js";
 import { ContextMenu, MENU_SEPARATOR, type MenuEntry } from "../../menu.js";
 import { usePets } from "../../pets.js";
 import { groupOf, projectGroups } from "../../project-groups.js";
@@ -74,6 +74,7 @@ export interface SidebarProps {
   openThreads: ReadonlySet<string>;
   /** Slid away (⌘B, or a side panel on a narrow window); kept mounted so it can slide back. */
   hidden: boolean;
+  onDismissOverlay?: (() => void) | undefined;
   /** The chat or project whose context menu is open, so it stays marked while the pointer is in the menu. */
   menuTabId: string | undefined;
   menuProjectId: string | undefined;
@@ -106,7 +107,7 @@ export interface SidebarProps {
 }
 
 export const Sidebar = memo(function Sidebar({
-  tabs, computerChats, projects, connections, chats, runningProjects, activeTabId, collapsed, openThreads, hidden,
+  tabs, computerChats, projects, connections, chats, runningProjects, activeTabId, collapsed, openThreads, hidden, onDismissOverlay,
   menuTabId, menuProjectId, filter, hold, projectOrder, onFilterChange, onReorderProjects, onActivate, onResume, onClose,
   onNewTab, onMoveToProject, onToggleCollapse, onToggleSubthreads, onTabMenu, onMarkUnread, onProjectMenu, onTogglePin,
   onPinSaved, onSearch, onAddProject, remoteWorkspace = false, liveUi,
@@ -180,6 +181,19 @@ export const Sidebar = memo(function Sidebar({
     const active = tabs.find((tab) => tab.id === activeTabId);
     if (active) setScope((id) => (id === groupOf(active.projectId) ? id : undefined));
   }, [activeTabId, remoteWorkspace]);
+
+  useLayoutEffect(() => {
+    if (!onDismissOverlay) return;
+    nav.current?.querySelector<HTMLElement>(".list-nav button")?.focus({ preventScroll: true });
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || modalOpen()) return;
+      event.preventDefault();
+      onDismissOverlay();
+      document.querySelector<HTMLElement>(".sidebar-toggle")?.focus();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [onDismissOverlay]);
 
   // Hiding makes the list inert, which would drop a focused row's focus on the page.
   useLayoutEffect(() => {

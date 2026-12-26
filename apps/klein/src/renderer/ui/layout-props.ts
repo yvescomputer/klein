@@ -41,6 +41,7 @@ export interface ShellProps {
   /** `--sidebar-width` and `--side-panel-width`, once dragged. */
   paneWidths: Record<string, string>;
   chatsShown: boolean;
+  sidebarOverlay: boolean;
   onToggleSidebar: () => void;
   /** The list: chats, projects, and everything navigation can do. */
   sidebar: SidebarProps;

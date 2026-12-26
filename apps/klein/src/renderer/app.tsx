@@ -455,7 +455,9 @@ export function App() {
   /** Too narrow for the panel beside the chat: it lies over it as a sheet. */
   const sheetPanel = useMediaQuery("(max-width: 900px)");
   const windowWidth = useWindowWidth();
-  const crowdedRef = useRef(false);
+  // A temporary list over the chat must never overwrite the saved desktop layout.
+  const compact = windowWidth < SIDEBAR_MIN + CHAT_MIN;
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [tabMenu, setTabMenu] = useState<TabMenuTarget | null>(null);
   const [projectMenu, setProjectMenu] = useState<{ projectId: string; x: number; y: number } | null>(
     null,
@@ -511,6 +513,11 @@ export function App() {
   const updatePanel = panels.update;
   const activePanel = panels.get(activeTabId);
   const sidePanel: SidePanelTab | null = frontKind(activePanel);
+  const panelInline = sidePanel !== null && !sheetPanel && !activePanel.maximized;
+  const crowded = narrow && panelInline;
+  const chatsShown = compact ? sidebarOpen : !chatsHidden && !crowded;
+  useEffect(() => setSidebarOpen(false), [compact, activeTabId, sidePanel]);
+
   /** A change to the panel of the chat in front (or of `tabId`). */
   const panelAction = useCallback(
     (action: PanelAction, tabId?: string) => updatePanel(tabId ?? activeRef.current, (state) => reducePanel(state, action)),
@@ -4277,6 +4284,7 @@ export function App() {
 
   const handleScopedActivate = useCallback(
     (tabId: string) => {
+      setSidebarOpen(false);
       const remoteSessionId = remoteView?.sessionByTabId.get(tabId);
       if (remoteSessionId !== undefined && isRemoteWorkspace) {
         void openRemoteSession(workspaceScope, remoteSessionId);
@@ -4297,6 +4305,7 @@ export function App() {
 
   const handleScopedNewTab = useCallback(
     (projectId?: string) => {
+      setSidebarOpen(false);
       if (!isRemoteWorkspace) {
         newTab(projectId);
         return;
@@ -4312,6 +4321,7 @@ export function App() {
 
   const handleScopedResume = useCallback(
     (chat: ChatSummary) => {
+      setSidebarOpen(false);
       const remoteSessionId = remoteView?.sessionByChatId.get(chat.id);
       if (remoteSessionId !== undefined && isRemoteWorkspace) {
         void openRemoteSession(workspaceScope, remoteSessionId);
@@ -5367,6 +5377,7 @@ export function App() {
   }, []);
 
   const openPalette = useCallback(() => {
+    setSidebarOpen(false);
     refreshChats();
     refreshRuns();
     setPaletteOpen(true);
@@ -5374,14 +5385,18 @@ export function App() {
 
   // ⌘B shows and hides the chats list.
   const toggleSidebar = useCallback(() => {
+    if (compact) {
+      setSidebarOpen((open) => !open);
+      return;
+    }
     // Stepped aside for the side panel: bringing it back closes the panel.
-    if (crowdedRef.current) {
+    if (crowded) {
       setSidePanel(null);
       setChatsHidden(false);
       return;
     }
     setChatsHidden((hidden) => !hidden);
-  }, []);
+  }, [compact, crowded, setSidePanel]);
 
   // ⌘T / ⌘W / ⇧⌘T / ⌘K / ⌘O arrive as menu commands (see buildMenu in the main process);
   // only the shortcuts with no menu item are handled here.
@@ -5774,7 +5789,7 @@ export function App() {
       {
         id: "cmd-sidebar",
         group: "Commands",
-        label: chatsHidden ? "Show sidebar" : "Hide sidebar",
+        label: chatsShown ? "Hide sidebar" : "Show sidebar",
         hint: keysFor("toggle-history"),
         run: toggleSidebar,
       },
@@ -6202,7 +6217,7 @@ export function App() {
     chats,
     closed,
     fork,
-    chatsHidden,
+    chatsShown,
     liveUi,
     liveUiShielded,
     manageLiveUi,
@@ -6386,12 +6401,7 @@ export function App() {
   // ---- render -------------------------------------------------------------------------
 
   const activeDraft = activeTab !== undefined && onStartPage(activeTab);
-  // Beside the chat (not a sheet over it, nor filling the window).
-  const panelInline = sidePanel !== null && !sheetPanel && !activePanel.maximized;
-  const crowded = narrow && panelInline;
-  crowdedRef.current = crowded;
   const showBackdrop = backdropActive(settings.backdrop);
-  const chatsShown = !chatsHidden && !crowded;
   // Files, not status lines: an untracked file over a staged deletion is listed twice.
 
   const savedChat = tabMenu?.savedChatId ? chats.find((chat) => chat.id === tabMenu.savedChatId) : undefined;
@@ -6486,7 +6496,7 @@ export function App() {
     windowWidth,
     sidebarWidth,
     sidePanelWidth: panelWidth,
-    sidebarShown: chatsShown,
+    sidebarShown: chatsShown && !compact,
     panelOpen: panelInline,
   });
   const petEnvironment = usePetEnvironment({
@@ -6993,6 +7003,7 @@ export function App() {
       settled={settled}
       paneWidths={paneWidths}
       chatsShown={chatsShown}
+      sidebarOverlay={compact && chatsShown}
       onToggleSidebar={toggleSidebar}
       sidebar={{
         onTogglePin: togglePinTab,
@@ -7029,7 +7040,7 @@ export function App() {
         onToggleSubthreads: toggleSubthreads,
         liveUi: sidebarLiveUi,
       }}
-      sidebarResizer={chatsShown && (
+      sidebarResizer={!compact && chatsShown && (
         <PaneResizer
           className="sidebar-resizer"
           controls="chats-sidebar"
