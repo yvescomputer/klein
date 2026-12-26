@@ -1459,6 +1459,8 @@ export interface Bootstrap {
   liveChats?: string[];
   homeDir: string;
   platform: NodeJS.Platform;
+  /** The local desktop build, even when a background process owns the workspace. */
+  nightly?: boolean;
   projects: Project[];
   chats: ChatSummary[];
   connections: ConnectionInfo[];

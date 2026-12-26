@@ -7,7 +7,22 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { stringify } from "yaml";
 import { skipReason, stableVersion } from "./daily-release.mjs";
+import nightlyBuild from "../apps/klein/build/nightly.cjs";
 import { nightlyVersion, release, stage } from "./release.mjs";
+
+test("nightly packages keep the stable app ID and use their own name and icon", async () => {
+  const app = join(import.meta.dirname, "../apps/klein");
+  const { build } = JSON.parse(await readFile(join(app, "package.json"), "utf8"));
+  assert.equal(build.productName, "Klein");
+  assert.equal(nightlyBuild.appId, build.appId);
+  assert.equal(nightlyBuild.productName, process.platform === "linux" ? "Klein" : "Klein (Nightly)");
+  assert.equal(nightlyBuild.linux.desktop.entry.Name, "Klein (Nightly)");
+  assert.equal(nightlyBuild.linux.icon, nightlyBuild.icon);
+  assert.equal(nightlyBuild.linux.extraResources.find(({ to }) => to === "icon.png").from, nightlyBuild.icon);
+  assert.ok(!nightlyBuild.mac.extraResources.some(({ to }) => to === "Assets.car"));
+  assert.ok(!nightlyBuild.mac.extendInfo.CFBundleIconName);
+  assert.ok((await readFile(join(app, nightlyBuild.icon))).length > 0);
+});
 
 test("nightly versions use the desktop base and a numeric run number", () => {
   assert.equal(nightlyVersion("0.1.0", "123"), "0.1.0-next.123");

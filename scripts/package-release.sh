@@ -35,6 +35,12 @@ case "$(uname -s)" in
   *) echo "Unsupported platform" >&2; exit 1 ;;
 esac
 
+product=Klein
+if [[ "$channel" == next ]]; then
+  args+=(-c.extends=./build/nightly.cjs)
+  product='Klein (Nightly)'
+fi
+
 pnpm --filter klein build
 if [[ "$platform" == mac ]]; then
   archs=$(lipo -archs "apps/klein/dist/native/Klein Computer.app/Contents/MacOS/klein-computer-mac")
@@ -63,14 +69,14 @@ case "$platform" in
     ;;
   win)
     # shellcheck disable=SC2016 # PowerShell program
-    pwsh -NoProfile -Command '
-      $files = Get-Item apps/klein/release/*.exe, apps/klein/release/win-unpacked/Klein.exe -ErrorAction Stop
+    KLEIN_PRODUCT="$product" pwsh -NoProfile -Command '
+      $files = Get-Item apps/klein/release/*.exe, "apps/klein/release/win-unpacked/$env:KLEIN_PRODUCT.exe" -ErrorAction Stop
       foreach ($file in $files) {
         if ((Get-AuthenticodeSignature $file.FullName).Status -ne "Valid") { throw "Invalid signature on $file" }
       }'
     ;;
   mac)
-    for app in apps/klein/release/{mac,mac-arm64}/Klein.app; do
+    for app in apps/klein/release/{mac,mac-arm64}/"$product.app"; do
       grep -Fx "channel: $channel" "$app/Contents/Resources/app-update.yml"
       codesign --verify --deep --strict "$app"
       xcrun stapler validate "$app"
