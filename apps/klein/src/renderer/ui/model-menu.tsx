@@ -88,7 +88,7 @@ export function ModelMenu(p: Props) {
     if (!choosing) return [];
     const hidden = threadSource()?.hiddenModels?.() ?? {};
     const ready = (agents?.providers ?? []).filter(agentReady).map((status) => status.provider);
-    // Only agents that can start: installing one or signing in is for Settings. The chat's own always stays.
+    // Include the current agent even when it cannot start another chat.
     // Always in one order, so an agent is where it was in the last chat.
     return AGENT_ORDER.flatMap((agent) => (agent === provider ? (own !== undefined ? [own] : [])
       : ready.includes(agent) ? [catalog(agent, known.agents[agent] ?? [], hidden[agent])] : []));
@@ -100,7 +100,7 @@ export function ModelMenu(p: Props) {
 
   const offered = own?.offered ?? { primary: [], more: [], fallback: undefined };
   const shown = findModel(offered, model) ?? (model === null ? offered.fallback : undefined);
-  // The running model stays in sight when it's hidden, retired or typed as an id.
+  // Keep the trigger accurate even if the running model was hidden or retired.
   const selected: ModelInfo | undefined = shown ?? (model !== null ? { id: model, displayName: formatModelName(model) } : undefined);
   const levels = effortLevels(offered, shown);
   const level = effort !== null && levels.includes(effort) ? effort : null;
@@ -187,12 +187,12 @@ export function ModelMenu(p: Props) {
     return items;
   };
 
-  /** An agent's models, the older ones apart. The one in use is always among them. */
+  /** Keep custom IDs selectable, but never add a hidden model back to the menu. */
   const offers = (entry: AgentCatalog): Choice[] => {
     const mine = entry.agent === provider;
     const older = itemsOf(entry, entry.list.more);
     if (older[0] !== undefined && entry.list.primary.length > 0) older[0].apart = true;
-    const unlisted = mine && selected !== undefined && !modelsOf(entry).some((option) => option.id === shownId) ? [selected] : [];
+    const unlisted = mine && selected !== undefined && shown === undefined && !p.hiddenIds?.includes(selected.id) ? [selected] : [];
     const items = [...itemsOf(entry, [...unlisted, ...entry.list.primary]), ...older];
     if (mine && modelsOf(entry).length === 0 && models !== null && p.discoveryError !== undefined && p.onRetryModels !== undefined) {
       items.push({ key: "retry", text: "Load models again", name: "Load models again", title: p.discoveryError, stay: true, run: p.onRetryModels });
@@ -210,7 +210,9 @@ export function ModelMenu(p: Props) {
     const apart = (group: Choice[]) => {
       if (group[0] !== undefined) items.push({ ...group[0], apart: items.length > 0 }, ...group.slice(1));
     };
-    const rows = catalogs.map((entry): Choice => {
+    const rows = catalogs.filter(({ list, offered }) =>
+      list.primary.length || list.more.length || (!offered.primary.length && !offered.more.length)
+    ).map((entry): Choice => {
       const { agent } = entry;
       const list = offers(entry);
       const hint = runningOut(agentLimit(plans[agent]));

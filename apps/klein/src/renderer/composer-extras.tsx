@@ -63,7 +63,7 @@ export function useMenuPlacement(
       const menu = menuRef.current;
       if (!wrap || !menu) return;
       const box = wrap.getBoundingClientRect();
-      const pane = wrap.closest(".panes")?.getBoundingClientRect();
+      const pane = wrap.closest(".panes, .workspace-scroll")?.getBoundingClientRect();
       const above = box.top - (pane?.top ?? 0) - MENU_MARGIN;
       const below = (pane?.bottom ?? window.innerHeight) - box.bottom - MENU_MARGIN;
       const required = menu.scrollHeight + 6;

@@ -162,18 +162,50 @@ describe("WorkspaceStore appearance presets", () => {
 });
 
 describe("WorkspaceStore chat models", () => {
-  it("persists a default per agent and ignores invalid preferences", () => {
+  it("persists one default and rejects invalid providers and model IDs", () => {
     const store = new WorkspaceStore(dir);
-    expect(store.settings().defaultModels).toEqual({});
-    const defaultModels = { claude: "sonnet", codex: "gpt-6" };
-    store.saveSettings({ ...store.settings(), defaultModels });
+    expect(store.settings().defaultModel).toBeNull();
+    const defaultModel = { provider: "claude", model: "sonnet" } as const;
+    store.saveSettings({ ...store.settings(), defaultModel, defaultEffort: "high" });
     store.flush();
-    expect(new WorkspaceStore(dir).settings().defaultModels).toEqual(defaultModels);
-
+    expect(new WorkspaceStore(dir).settings()).toMatchObject({ defaultModel, defaultEffort: "high" });
+    expect(readJson(join(dir, "cli-defaults.json"))).toMatchObject({ ...defaultModel, effort: "high" });
     const saved = readJson(file());
-    saved.settings.defaultModels = { claude: " sonnet ", codex: 4, pi: " ", cursor: "x".repeat(301), other: "bad" };
+    for (const choice of [{ provider: "bad", model: "test" }, { provider: "pi", model: " " }, { provider: "cursor", model: "x".repeat(301) }]) {
+      saved.settings.defaultModel = choice;
+      writeFileSync(file(), JSON.stringify(saved));
+      expect(new WorkspaceStore(dir).settings().defaultModel).toBeNull();
+    }
+  });
+
+  it("migrates legacy defaults using the most recent local agent and respects a later reset", () => {
+    const store = new WorkspaceStore(dir);
+    const project = store.ensureProject("/work/alpha");
+    store.createChat({ projectId: project.id, connectionId: "local", provider: "claude" });
+    store.flush();
+    const saved = readJson(file());
+    saved.settings = { defaultModels: { codex: "gpt-6", claude: " sonnet ", other: "bad" } };
     writeFileSync(file(), JSON.stringify(saved));
-    expect(new WorkspaceStore(dir).settings().defaultModels).toEqual({ claude: "sonnet" });
+    const loaded = new WorkspaceStore(dir);
+    expect(loaded.settings().defaultModel).toEqual({ provider: "claude", model: "sonnet" });
+    loaded.flush();
+    expect(readJson(file()).settings).toEqual({ defaultModel: { provider: "claude", model: "sonnet" } });
+    loaded.saveSettings({ ...loaded.settings(), defaultModel: null });
+    loaded.flush();
+    expect(readJson(file()).settings).not.toHaveProperty("defaultModels");
+    expect(new WorkspaceStore(dir).settings().defaultModel).toBeNull();
+  });
+
+  it("does not bring a hidden legacy default back into the picker", () => {
+    const store = new WorkspaceStore(dir);
+    store.ensureProject("/work/alpha");
+    store.flush();
+    const saved = readJson(file());
+    saved.settings = { defaultModels: { codex: "gpt-6" }, hiddenModels: { codex: ["gpt-6"] } };
+    writeFileSync(file(), JSON.stringify(saved));
+    const loaded = new WorkspaceStore(dir);
+    expect(loaded.settings().defaultModel).toBeNull();
+    loaded.flush();
   });
 
   it("shows every model until some are hidden, and drops a list that isn't ids", () => {

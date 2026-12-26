@@ -8882,48 +8882,6 @@ body[data-easing] .side-panel {
   margin: 16px 0 2px;
 }
 
-/* Only installed agents or ones with a saved model need controls. */
-.model-provider {
-  border: 1px solid var(--page-line);
-  border-radius: 14px;
-  corner-shape: round;
-  margin-bottom: 8px;
-  padding: 0 16px;
-}
-
-.model-default, .model-picks-actions, .model-default h4 {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.model-default {
-  justify-content: space-between;
-  padding: 14px 0;
-}
-
-.model-default h4 {
-  color: var(--foreground);
-  font-size: var(--text-ui);
-  font-weight: 580;
-  margin: 0;
-}
-
-.model-default .select { flex: 0 1 240px; }
-.model-provider > .disclosure > summary { min-height: 40px; }
-.model-provider .disclosure-title { color: var(--muted); font-weight: 450; }
-.model-picks-actions { justify-content: flex-end; }
-.workspace .model-picks > .settings-row { padding-block: 8px; min-height: 40px; }
-.model-picks-more {
-  color: var(--muted);
-  font-size: var(--text-meta);
-  font-weight: 450;
-  margin: 0;
-  padding: 12px 0 4px;
-}
-
-
 .settings-note {
   color: var(--muted);
   font-size: var(--text-meta);
@@ -9486,23 +9444,6 @@ body[data-easing] .side-panel {
   padding-left: 16px;
 }
 
-.agent-setup-name {
-  align-items: center;
-  display: inline-flex;
-  gap: 8px;
-}
-
-/* A command needs the room its row has, more than a control does. */
-.workspace .agent-setup .settings-control {
-  justify-content: flex-end;
-  max-width: min(400px, 100%);
-}
-
-.agent-setup .computer-command {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .computer-command {
   background: var(--faint);

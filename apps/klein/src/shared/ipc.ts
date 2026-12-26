@@ -313,8 +313,8 @@ export interface Settings {
   generatedTitles: boolean;
   /** Offer a Tab completion from the text model after a reply. */
   composerSuggestions: boolean;
-  /** New chats use the selected agent's own default when it has no entry. */
-  defaultModels: Partial<Record<ProviderId, string>>;
+  /** A single provider and model for new chats. Null follows the last usable provider. */
+  defaultModel: ModelSelection | null;
   /**
    * Model ids left out of that agent's menu. A missing provider shows every
    * model it lists. A chat already using a hidden model keeps it.
@@ -397,7 +397,7 @@ export const DEFAULT_SETTINGS: Settings = {
   textModel: DEFAULT_TEXT_MODEL,
   generatedTitles: true,
   composerSuggestions: false,
-  defaultModels: {},
+  defaultModel: null,
   hiddenModels: {},
   pinnedModels: [],
   telemetryEnabled: true,
@@ -410,9 +410,19 @@ const MODEL_ID_MAX = 300;
 const HIDDEN_MODELS_MAX = 500;
 const PINNED_MODELS_MAX = 100;
 
-export interface PinnedModel {
+export interface ModelSelection {
   provider: ProviderId;
   model: string;
+}
+
+export type PinnedModel = ModelSelection;
+
+export function normalizeModelSelection(value: unknown): ModelSelection | null {
+  if (value === null || typeof value !== "object") return null;
+  const { provider, model } = value as Record<string, unknown>;
+  if (typeof provider !== "string" || !Object.hasOwn(PROVIDER_LABELS, provider) || typeof model !== "string") return null;
+  const id = model.trim();
+  return id && id.length <= MODEL_ID_MAX ? { provider: provider as ProviderId, model: id } : null;
 }
 
 /** Drops anything that isn't an agent and one of its ids, and repeats. */
@@ -421,26 +431,10 @@ export function normalizePinnedModels(value: unknown): PinnedModel[] {
   const pinned: PinnedModel[] = [];
   for (const entry of value as unknown[]) {
     if (pinned.length >= PINNED_MODELS_MAX) break;
-    if (entry === null || typeof entry !== "object") continue;
-    const { provider, model } = entry as Record<string, unknown>;
-    if (typeof provider !== "string" || !Object.hasOwn(PROVIDER_LABELS, provider) || typeof model !== "string") continue;
-    const id = model.trim();
-    if (id === "" || id.length > MODEL_ID_MAX || pinned.some((other) => other.provider === provider && other.model === id)) continue;
-    pinned.push({ provider: provider as ProviderId, model: id });
+    const choice = normalizeModelSelection(entry);
+    if (choice && !pinned.some((other) => other.provider === choice.provider && other.model === choice.model)) pinned.push(choice);
   }
   return pinned;
-}
-
-export function normalizeDefaultModels(value: unknown): Settings["defaultModels"] {
-  if (value === null || typeof value !== "object") return {};
-  const defaults: Settings["defaultModels"] = {};
-  for (const provider of Object.keys(PROVIDER_LABELS) as ProviderId[]) {
-    const id = (value as Record<string, unknown>)[provider];
-    if (typeof id !== "string") continue;
-    const trimmed = id.trim();
-    if (trimmed && trimmed.length <= MODEL_ID_MAX) defaults[provider] = trimmed;
-  }
-  return defaults;
 }
 
 /**

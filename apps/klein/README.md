@@ -110,7 +110,7 @@ Usage shows each account's plan windows where available. Claude and Codex subscr
 
 Streams the normalized klein-kit event feed: markdown assistant messages, collapsed reasoning, one-line tool calls (expandable), subagent cards, live checklists, and inline permission prompts. Permission mode and model live in the composer; permission requests are answered with `session.respond()`, which behaves identically for local and remote sessions.
 
-Under **Settings → Models**, choose a **Default chat model** for each agent. New chats use that model unless you pick another in the composer. Choose **Agent default** to let the agent decide again. The visibility switches only affect the menu.
+In **Settings → Models**, choose one default model and reasoning effort for new chats. **Automatic** follows the last available provider you used. Expand a provider to show or hide models in the picker. Hiding your default switches it to **Automatic**. Existing chats keep their model.
 
 ### HTML reports
 

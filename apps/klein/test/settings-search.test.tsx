@@ -33,7 +33,7 @@ const BASE_SETTINGS: Settings = {
   textModel: "gpt-5.1-codex-mini",
   generatedTitles: true,
   composerSuggestions: false,
-  defaultModels: {},
+  defaultModel: null,
   hiddenModels: {},
   pinnedModels: [],
   telemetryEnabled: true,
@@ -189,6 +189,7 @@ describe("SettingsPage search UI", () => {
     Range.prototype.getBoundingClientRect = () => new DOMRect();
     HTMLElement.prototype.getClientRects = () => [new DOMRect(0, 0, 100, 20)] as unknown as DOMRectList;
     HTMLElement.prototype.scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollTo = vi.fn();
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -343,63 +344,84 @@ describe("SettingsPage search UI", () => {
     expect(restoreChatHistory.mock.calls).toEqual([[], [], []]);
   });
 
-  it("sets and resets one agent’s default chat model independently of menu visibility", async () => {
-    vi.mocked(window.klein.detectProviders).mockResolvedValue([{ provider: "claude", installed: true }]);
-    vi.mocked(window.klein.probeModels).mockResolvedValue({
-      models: [
-        { id: "opus", displayName: "Opus", isDefault: true },
-        { id: "sonnet", displayName: "Sonnet" },
-      ],
-      modelChangeSupported: true,
-      effortSupported: true,
-    });
+  it("chooses one default across providers and offers only its reasoning levels", async () => {
+    vi.mocked(window.klein.detectProviders).mockResolvedValue([
+      { provider: "claude", installed: true }, { provider: "codex", installed: true },
+    ]);
+    vi.mocked(window.klein.probeModels).mockImplementation(async (_connection, provider) => ({
+      models: provider === "codex"
+        ? [{ id: "gpt-6", displayName: "GPT-6", reasoningEfforts: ["high", "xhigh"] }]
+        : [{ id: "sonnet", displayName: "Sonnet", reasoningEfforts: ["low", "high"] }],
+      modelChangeSupported: true, effortSupported: true,
+    }));
     const { render } = setup("models");
-    const settings = { ...BASE_SETTINGS, defaultModels: { codex: "gpt-6" }, hiddenModels: { claude: ["sonnet"] } };
+    const settings: Settings = { ...BASE_SETTINGS, defaultModel: { provider: "codex", model: "gpt-6" }, defaultEffort: "xhigh" };
     const onChange = vi.fn();
     await act(async () => render({ settings, onChange }));
-    const agent = [...container.querySelectorAll(".model-provider")].find((group) => group.querySelector("h4")?.textContent === "Claude Code");
-    const select = agent!.querySelector<HTMLButtonElement>(".model-default button")!;
-    const choose = (label: string) => {
-      act(() => select.click());
-      const option = [...document.querySelectorAll<HTMLButtonElement>('.select-menu [role="option"]')]
-        .find((button) => button.textContent === label);
-      act(() => option!.click());
-    };
-    expect(select.textContent).toBe("Agent default");
-    choose("Sonnet");
-    const defaultModels = { codex: "gpt-6", claude: "sonnet" };
-    expect(onChange).toHaveBeenLastCalledWith({ defaultModels });
-    render({ settings: { ...settings, defaultModels } });
-    expect(select.textContent).toBe("Sonnet");
-    choose("Agent default");
-    expect(onChange).toHaveBeenLastCalledWith({ defaultModels: { codex: "gpt-6" } });
+    const trigger = container.querySelector<HTMLButtonElement>(".default-model-picker button")!;
+    expect(trigger.textContent).toBe("GPT-6");
+    act(() => trigger.click());
+    await typeInSearch(container.querySelector<HTMLInputElement>(".choice-search")!, "claude");
+    const results = container.querySelectorAll<HTMLButtonElement>('.choices [role="option"]');
+    expect(results).toHaveLength(1);
+    expect(results[0]!.textContent).toContain("Sonnet");
+    const search = container.querySelector<HTMLInputElement>(".choice-search")!;
+    expect(document.activeElement).toBe(search);
+    act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    const defaultModel = { provider: "claude", model: "sonnet" } as const;
+    expect(onChange).toHaveBeenLastCalledWith({ defaultModel, defaultEffort: null });
+    render({ settings: { ...BASE_SETTINGS, defaultModel } });
+    expect(trigger.textContent).toBe("Sonnet");
+    act(() => container.querySelector<HTMLButtonElement>('.model-settings button[role="combobox"]')!.click());
+    const levels = [...document.querySelectorAll<HTMLButtonElement>('.select-menu [role="option"]')];
+    expect(levels.map((option) => option.textContent)).toEqual(["Auto", "Low", "High"]);
+    act(() => levels[2]!.click());
+    expect(onChange).toHaveBeenLastCalledWith({ defaultEffort: "high" });
+    act(() => trigger.click());
+    act(() => container.querySelector<HTMLButtonElement>('.choices [role="option"]')!.click());
+    expect(onChange).toHaveBeenLastCalledWith({ defaultModel: null, defaultEffort: null });
   });
 
-  it("shows setup commands by default when no agent is ready", async () => {
+  it("shows only model toggles under a provider and removes hidden models from the picker", async () => {
+    vi.mocked(window.klein.detectProviders).mockResolvedValue([{ provider: "claude", installed: true }]);
+    vi.mocked(window.klein.probeModels).mockResolvedValue({
+      models: [{ id: "opus", displayName: "Opus" }, { id: "sonnet", displayName: "Sonnet" }],
+      modelChangeSupported: true, effortSupported: false,
+    });
     const { render } = setup("models");
-    await act(async () => render({}));
-    expect(container.querySelector<HTMLDetailsElement>(".agent-setup")?.open).toBe(true);
-  });
-
-  it("reveals setup commands on search and checks again on request", async () => {
-    vi.mocked(window.klein.detectProviders).mockResolvedValue([
-      { provider: "claude", installed: true, authenticated: true },
-      { provider: "codex", installed: true, authenticated: false },
-    ]);
-    const { render } = setup("models");
-    await act(async () => render({}));
-    const group = container.querySelector<HTMLDetailsElement>(".agent-setup")!;
+    const settings: Settings = { ...BASE_SETTINGS, defaultModel: { provider: "claude", model: "opus" }, hiddenModels: { claude: ["sonnet"] } };
+    const onChange = vi.fn();
+    await act(async () => render({ settings, onChange }));
+    const group = container.querySelector<HTMLDetailsElement>(".model-provider")!;
     expect(group.open).toBe(false);
-    await typeInSearch(container.querySelector<HTMLInputElement>(".settings-search-input")!, "codex");
-    expect(group.open).toBe(true);
-    const steps = [...group.querySelectorAll("code")].map((code) => code.textContent);
-    expect(steps).toContain("codex login");
-    expect(steps).toContain("npm i -g opencode-ai");
-    expect(group.textContent).not.toContain("Claude Code");
-    expect([...container.querySelectorAll(".model-provider h4")].map((title) => title.textContent)).toEqual(["Claude Code"]);
-    vi.mocked(window.klein.detectProviders).mockResolvedValue([{ provider: "codex", installed: true, authenticated: true }]);
-    await act(async () => [...group.querySelectorAll("button")].find((button) => button.textContent === "Check again")!.click());
-    expect(container.querySelector(".agent-setup")!.textContent).not.toContain("codex login");
+    act(() => group.querySelector("summary")!.click());
+    const switches = [...group.querySelectorAll<HTMLButtonElement>("button")];
+    expect(switches.map((button) => button.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+    act(() => switches[1]!.click());
+    expect(onChange).toHaveBeenLastCalledWith({ hiddenModels: {} });
+    act(() => switches[0]!.click());
+    expect(onChange).toHaveBeenLastCalledWith({ hiddenModels: { claude: ["sonnet", "opus"] }, defaultModel: null });
+    act(() => container.querySelector<HTMLButtonElement>(".default-model-picker button")!.click());
+    const menu = container.querySelector(".choices")!;
+    expect(menu.textContent).toContain("Opus");
+    expect(menu.textContent).not.toContain("Sonnet");
+  });
+
+  it("lists unavailable providers without setup steps and retries failed model discovery", async () => {
+    vi.mocked(window.klein.detectProviders).mockResolvedValue([
+      { provider: "claude", installed: true }, { provider: "codex", installed: true, authenticated: false },
+    ]);
+    vi.mocked(window.klein.probeModels).mockRejectedValueOnce(new Error("offline"));
+    const { render } = setup("models");
+    await act(async () => render({}));
+    const panel = container.querySelector(".model-settings")!;
+    expect(panel.textContent).toContain("Signed out");
+    expect(panel.textContent).toContain("Not installed");
+    expect(panel.querySelector("code")).toBeNull();
+    expect(window.klein.probeModels).toHaveBeenCalledTimes(1);
+    await act(async () => panel.querySelector<HTMLButtonElement>('[aria-label="Retry Claude Code"]')!.click());
+    expect(window.klein.probeModels).toHaveBeenCalledTimes(2);
+    expect(panel.textContent).toContain("No models");
   });
 
   it("shows only what there is to do for computer use, and nothing about how desktops run", async () => {

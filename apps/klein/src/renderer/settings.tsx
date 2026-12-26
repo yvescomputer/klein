@@ -26,7 +26,7 @@ import {
   Wrench,
   X,
 } from "./icons/index.js";
-import type { ModelInfo, PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
+import type { PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { TEXT_MODEL_DEFAULTS } from "../shared/text-model.js";
 import { releaseChannel, RELEASES_URL } from "../shared/releases.js";
 import { CLASS_SETTING, normalizeSite, withAppAccess, withSiteAccess } from "@klein-kit/computer/settings";
@@ -54,11 +54,11 @@ import {
   type UpdateStatus,
 } from "../shared/ipc.js";
 import { joinCommandLine, mcpProblems, splitCommandLine, type McpProblem } from "../shared/mcp.js";
-import { agentReady, agentSteps } from "./agent-setup.js";
-import { BrandIcon, PROVIDER_BRANDS } from "./brand-icons.js";
+import { agentReady } from "./agent-setup.js";
+import { ModelsSection, PROVIDER_ORDER, useModelCatalog, type CatalogModels } from "./model-settings.js";
 import { EFFORT_LEVELS, effortLabel } from "./composer-extras.js";
 import { locateInChunks, matchLabel, type ChunkMatch, type TextChunk } from "./find.js";
-import { mixesProviders, modelName, organizeModels } from "./model-list.js";
+import { modelName } from "./model-list.js";
 import { useMediaQuery } from "./hooks.js";
 import { ConfirmDialog } from "./menu.js";
 import { KleinMcpSection } from "./mcp-host.js";
@@ -79,9 +79,6 @@ import { findTheme, forcedMode, type ThemeInfo } from "../shared/themes.js";
 import { LIVE_UI_STARTERS, type LiveUiState } from "../shared/live-ui.js";
 import { LiveUiSection } from "./live-ui-settings.js";
 import type { UiActionRunner } from "./live-ui-frame.js";
-
-/** Every agent, in the labels' order: the core package's index is Node-only. */
-const PROVIDER_ORDER = Object.keys(PROVIDER_LABELS) as ProviderId[];
 
 const NOTIFICATIONS_HINT = "Alerts for background chat requests, errors and limits.";
 const AUTO_SUMMARY_HINT = "Sends long replies to the selected agent.";
@@ -945,349 +942,6 @@ function BrowserRows({
   );
 }
 
-type CatalogEntry = "loading" | { error: string } | ModelInfo[];
-
-function catalogError(error: unknown): string {
-  return error instanceof Error && error.message !== "" ? error.message : "Couldn't load models.";
-}
-
-/**
- * Agents on this computer, and the models each one lists. Asked the first
- * time Models is opened; a later visit reuses it. Probing starts an agent,
- * so it waits until the section is actually shown.
- */
-function useModelCatalog(active: boolean, projectId: string): {
-  agents: ProviderStatus[] | "failed" | null;
-  models: Partial<Record<ProviderId, CatalogEntry>>;
-  reloadAgents: () => void;
-  reloadModels: (provider: ProviderId) => void;
-} {
-  const [agents, setAgents] = useState<ProviderStatus[] | "failed" | null>(null);
-  const [models, setModels] = useState<Partial<Record<ProviderId, CatalogEntry>>>({});
-  // Bumped when a reload should drop an answer that was already in flight.
-  const epoch = useRef(0);
-  const nonce = useRef<Partial<Record<ProviderId, number>>>({});
-
-  useEffect(() => {
-    if (!active || agents !== null) return undefined;
-    const started = epoch.current;
-    let live = true;
-    window.klein.detectProviders(LOCAL_CONNECTION_ID).then(
-      (found) => {
-        if (live && epoch.current === started) setAgents(found);
-      },
-      () => {
-        if (live && epoch.current === started) setAgents("failed");
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [active, agents]);
-
-  useEffect(() => {
-    if (!Array.isArray(agents)) return;
-    setModels((current) => {
-      let changed = false;
-      const next = { ...current };
-      for (const status of agents) {
-        if (status.installed && next[status.provider] === undefined) {
-          next[status.provider] = "loading";
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
-  }, [agents]);
-
-  useEffect(() => {
-    if (!Array.isArray(agents)) return undefined;
-    const pending = agents.filter((status) => status.installed && models[status.provider] === "loading");
-    if (pending.length === 0) return undefined;
-    let live = true;
-    for (const status of pending) {
-      const provider = status.provider;
-      const startedEpoch = epoch.current;
-      const startedNonce = nonce.current[provider] ?? 0;
-      void window.klein.probeModels(LOCAL_CONNECTION_ID, provider, projectId).then(
-        (found) => {
-          if (!live || epoch.current !== startedEpoch || (nonce.current[provider] ?? 0) !== startedNonce) return;
-          setModels((current) => ({ ...current, [provider]: found.models }));
-        },
-        (error: unknown) => {
-          if (!live || epoch.current !== startedEpoch || (nonce.current[provider] ?? 0) !== startedNonce) return;
-          setModels((current) => ({ ...current, [provider]: { error: catalogError(error) } }));
-        },
-      );
-    }
-    return () => {
-      live = false;
-    };
-  }, [agents, models, projectId]);
-
-  return {
-    agents,
-    models,
-    reloadAgents: () => {
-      epoch.current += 1;
-      nonce.current = {};
-      setAgents(null);
-      setModels({});
-    },
-    reloadModels: (provider) => {
-      nonce.current[provider] = (nonce.current[provider] ?? 0) + 1;
-      setModels((current) => ({ ...current, [provider]: "loading" }));
-    },
-  };
-}
-
-function ProviderModels({
-  provider,
-  status,
-  entry,
-  defaultModel,
-  onDefaultModel,
-  hiddenIds,
-  onToggle,
-  onShowAll,
-  onHideAll,
-  onRetry,
-}: {
-  provider: ProviderId;
-  status: ProviderStatus | undefined;
-  entry: CatalogEntry | undefined;
-  defaultModel: string;
-  onDefaultModel: (model: string) => void;
-  hiddenIds: readonly string[];
-  onToggle: (id: string, shown: boolean) => void;
-  onShowAll: () => void;
-  onHideAll: (ids: readonly string[]) => void;
-  onRetry: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const label = PROVIDER_LABELS[provider];
-  const installed = status?.installed === true;
-  const list = Array.isArray(entry) ? organizeModels(entry) : undefined;
-  const listed = list !== undefined ? [...list.primary, ...list.more] : [];
-  const hidden = new Set(hiddenIds);
-  const hiddenCount = listed.filter((model) => hidden.has(model.id)).length;
-  const needle = query.trim().toLowerCase();
-  const matches = (model: ModelInfo) =>
-    needle === ""
-    || modelName(model).toLowerCase().includes(needle)
-    || model.id.toLowerCase().includes(needle)
-    || (model.provider ?? "").toLowerCase().includes(needle);
-  const primary = list?.primary.filter(matches) ?? [];
-  const more = list?.more.filter(matches) ?? [];
-  const tagged = list !== undefined && mixesProviders(list);
-  const options = listed.map((model) => ({
-    value: model.id,
-    label: tagged && model.provider ? `${modelName(model)} · ${model.provider}` : modelName(model),
-  }));
-  const missing = defaultModel !== "" && !listed.some((model) => model.id === defaultModel);
-  if (missing) options.unshift({ value: defaultModel, label: defaultModel });
-  options.unshift({ value: "", label: "Agent default" });
-  const hintFor = (model: ModelInfo) => {
-    const parts = [
-      tagged && model.provider !== undefined ? model.provider : undefined,
-      model === list?.fallback ? "Agent default" : undefined,
-    ].filter((part) => part !== undefined);
-    return parts.length > 0 ? parts.join(" · ") : undefined;
-  };
-
-  const pick = (model: ModelInfo) => (
-    <Row key={model.id} title={modelName(model)} hint={hintFor(model)}>
-      {(field) => (
-        <Toggle {...field} title={model.id} checked={!hidden.has(model.id)} onChange={(shown) => onToggle(model.id, shown)} />
-      )}
-    </Row>
-  );
-
-  return (
-    <div className="model-provider">
-      <div className="model-default">
-        <h4 className="settings-subhead">
-          <BrandIcon brand={PROVIDER_BRANDS[provider]} size={16} />
-          {label}
-        </h4>
-        {(listed.length > 0 || defaultModel !== "") && (
-          <Select aria-label={`Default chat model for ${label}`} value={defaultModel} options={options} onChange={onDefaultModel} />
-        )}
-      </div>
-      {missing && Array.isArray(entry) && <p className="settings-note">Model unavailable. New chats use the agent default.</p>}
-      {!installed && <p className="settings-note">Not installed on this computer.</p>}
-      {installed && (entry === undefined || entry === "loading") && (
-        <div className="settings-row settings-loading">
-          <Loader2 className="spin" size={14} />
-          Loading models…
-        </div>
-      )}
-      {installed && entry !== undefined && !Array.isArray(entry) && entry !== "loading" && (
-        <Row title="Couldn't load models" hint={entry.error}>
-          {() => <Button onClick={onRetry}>Try again</Button>}
-        </Row>
-      )}
-      {installed && Array.isArray(entry) && listed.length === 0 && (
-        <p className="settings-note">{label} doesn't list its models.</p>
-      )}
-      {listed.length > 0 && (
-        <Disclosure title="Models in menu" hint={`${listed.length - hiddenCount} of ${listed.length} shown`}>
-          <div className="model-picks-actions">
-            {listed.length > 8 && (
-              <TextField
-                aria-label={`Filter ${label} models`}
-                placeholder="Filter models"
-                spellCheck={false}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            )}
-            {hiddenIds.length > 0 && <Button size="sm" variant="link" onClick={onShowAll}>Show all</Button>}
-            {hiddenCount < listed.length && (
-              <Button size="sm" variant="link" onClick={() => onHideAll(listed.map((model) => model.id))}>
-                Hide all
-              </Button>
-            )}
-          </div>
-          {primary.length === 0 && more.length === 0 ? (
-            <p className="settings-note">No models match.</p>
-          ) : (
-            <div className="settings-group model-picks">
-              {primary.map(pick)}
-              {more.length > 0 && primary.length > 0 && <h5 className="model-picks-more">More models</h5>}
-              {more.map(pick)}
-            </div>
-          )}
-        </Disclosure>
-      )}
-    </div>
-  );
-}
-
-/** What to run to get an agent going: its install command, or once it's there, how to sign in. */
-function AgentSetupRow({ status }: { status: ProviderStatus }) {
-  const label = PROVIDER_LABELS[status.provider];
-  const steps = agentSteps(status);
-  return (
-    <Row
-      title={<span className="agent-setup-name"><BrandIcon brand={PROVIDER_BRANDS[status.provider]} size={14} />{label}</span>}
-      hint={status.installed ? "Sign in" : "Install, then sign in"}
-    >
-      {() => steps.map((step) => (
-        <span className="computer-buttons" key={step}>
-          <code className="computer-command">{step}</code>
-          <CopyButton label={status.installed ? `Copy the sign-in step for ${label}` : `Copy the install command for ${label}`} text={step} />
-        </span>
-      ))}
-    </Row>
-  );
-}
-
-function ModelsSection({
-  hidden,
-  defaults,
-  onDefaultsChange,
-  agents,
-  models,
-  onChange,
-  onRetryAgents,
-  onRetryModels,
-}: {
-  hidden: Settings["hiddenModels"];
-  defaults: Settings["defaultModels"];
-  onDefaultsChange: (defaults: Settings["defaultModels"]) => void;
-  agents: ProviderStatus[] | "failed" | null;
-  models: Partial<Record<ProviderId, CatalogEntry>>;
-  onChange: (hidden: Settings["hiddenModels"]) => void;
-  onRetryAgents: () => void;
-  onRetryModels: (provider: ProviderId) => void;
-}) {
-  const setHidden = (provider: ProviderId, ids: readonly string[]) => {
-    const next = { ...hidden };
-    if (ids.length === 0) delete next[provider];
-    else next[provider] = [...ids];
-    onChange(next);
-  };
-  if (agents === null) {
-    return (
-      <section className="settings-section">
-        <div className="settings-group">
-          <div className="settings-row settings-loading">
-            <Loader2 className="spin" size={14} />
-            Looking for agents…
-          </div>
-        </div>
-      </section>
-    );
-  }
-  if (agents === "failed") {
-    return (
-      <section className="settings-section">
-        <div className="settings-group">
-          <div className="settings-row">
-            <div className="settings-label">
-              <span>Couldn't look for agents on this computer.</span>
-            </div>
-            <div className="settings-control">
-              <Button onClick={onRetryAgents}>
-                Try again
-              </Button>
-            </div>
-          </div>
-        </div>
-      </section>
-    );
-  }
-  // One that isn't signed in has only its setup row, unless there are models to choose from all the same.
-  const available = PROVIDER_ORDER.filter((provider) => {
-    const entry = models[provider];
-    return defaults[provider] || agents.some((status) => status.provider === provider
-      && (agentReady(status) || (status.installed && Array.isArray(entry) && entry.length > 0)));
-  });
-  const waiting = PROVIDER_ORDER
-    .map((provider): ProviderStatus => agents.find((status) => status.provider === provider) ?? { provider, installed: false })
-    .filter((status) => !agentReady(status));
-  return (
-    <section className="settings-section">
-      {available.map((provider) => (
-        <ProviderModels
-          entry={models[provider]}
-          defaultModel={defaults[provider] ?? ""}
-          onDefaultModel={(model) => {
-            const next = { ...defaults };
-            if (model === "") delete next[provider];
-            else next[provider] = model;
-            onDefaultsChange(next);
-          }}
-          hiddenIds={hidden[provider] ?? []}
-          key={provider}
-          provider={provider}
-          status={agents.find((status) => status.provider === provider)}
-          onHideAll={(ids) => setHidden(provider, [...new Set([...(hidden[provider] ?? []), ...ids])])}
-          onRetry={() => onRetryModels(provider)}
-          onShowAll={() => setHidden(provider, [])}
-          onToggle={(id, shown) => {
-            const current = hidden[provider] ?? [];
-            const next = shown ? current.filter((entry) => entry !== id) : current.includes(id) ? current : [...current, id];
-            setHidden(provider, next);
-          }}
-        />
-      ))}
-      {waiting.length > 0 && (
-        <Disclosure className="agent-setup" title="Set up agents" open={!agents.some(agentReady)}>
-          <div className="settings-group">
-            <div className="model-default">
-              <span className="settings-note">Run in a terminal</span>
-              <Button onClick={onRetryAgents}>Check again</Button>
-            </div>
-            {waiting.map((status) => <AgentSetupRow key={status.provider} status={status} />)}
-          </div>
-        </Disclosure>
-      )}
-    </section>
-  );
-}
-
 export type SettingsSection =
   | "general"
   | "appearance"
@@ -1409,7 +1063,7 @@ function McpServersSection({
 const SETTINGS_FIND_ALL = "klein-settings-find";
 const SETTINGS_FIND_CURRENT = "klein-settings-find-current";
 
-const SETTINGS_SKIP = "svg, script, style, .visually-hidden, .mc-log, .mc-terminal";
+const SETTINGS_SKIP = "svg, script, style, .visually-hidden, .mc-log, .mc-terminal, .choices";
 const SETTINGS_BLOCK =
   "summary, .disclosure-title, div, p, li, pre, tr, td, th, h1, h2, h3, h4, h5, h6, blockquote, br, hr, section, header, label, button, small, dt, dd, .settings-label > span, .theme-card-name, .theme-card-meta, .server-label, .server-meta, .computer-app-name, .computer-dep-name, .computer-dep-need";
 const SETTINGS_TITLE_SELECTOR =
@@ -1433,7 +1087,7 @@ export interface SettingsSearchInput {
   defaultEditor?: string | undefined;
   mobile?: MobileStatus | undefined;
   connections?: readonly ConnectionInfo[] | undefined;
-  catalogModels?: Partial<Record<ProviderId, CatalogEntry>> | undefined;
+  catalogModels?: CatalogModels | undefined;
 }
 
 const isWordStart = (text: string, at: number): boolean => at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1] ?? "");
@@ -1459,11 +1113,6 @@ export function entryMatchTier(entry: SettingsSearchEntry, query: string): numbe
   const needle = query.trim().toLowerCase();
   if (needle === "") return 0;
   return Math.max(textMatchTier(entry.title, needle, true), textMatchTier(entry.text, needle, false));
-}
-
-/** Keep the saved level visible even if no connected agent reports it. */
-function defaultEffortChoices(efforts: readonly ReasoningEffort[], saved: ReasoningEffort | null) {
-  return EFFORT_LEVELS.filter((effort) => efforts.includes(effort) || effort === saved);
 }
 
 /**
@@ -1569,11 +1218,6 @@ export function settingsSearchEntries({
     { section: "chats", title: "Permission mode", text: Object.values(MODE_LABELS).join(" ") },
     {
       section: "chats",
-      title: "Reasoning effort",
-      text: `Default leaves it to each model. ${defaultEffortChoices(efforts, settings.defaultEffort).map(effortLabel).join(" ")}`,
-    },
-    {
-      section: "chats",
       title: "Work in a git worktree",
       text: "Each chat gets its own branch, so parallel chats never collide. Right-click a project for files to copy and a setup command.",
     },
@@ -1586,21 +1230,13 @@ export function settingsSearchEntries({
     { section: "chats", title: "Composer suggestions", text: SUGGESTIONS_HINT },
 
     // Models
-    { section: "models", title: "Default chat model", text: `Default model for new chats. Agent default. ${Object.values(settings.defaultModels ?? {}).join(" ")}` },
-    {
-      section: "models",
-      title: "Models",
-      text: "Which models each agent offers in the menu. A chat already using one you hide keeps it, and you can still type its id. Show all Hide all Filter models",
-    },
-    {
-      section: "models",
-      title: "Set up agents",
-      text: "Set up an agent. Not set up yet. Install or sign in. Run in a terminal. Check again",
-    },
+    { section: "models", title: "Default model", text: `Default chat model for new chats. Automatic. ${settings.defaultModel?.model ?? ""}` },
+    { section: "models", title: "Reasoning effort", text: `Auto ${efforts.map(effortLabel).join(" ")}` },
+    { section: "models", title: "Models", text: "Providers show hide toggle enabled visibility menu" },
     ...PROVIDER_ORDER.map((provider) => ({ section: "models" as const, title: PROVIDER_LABELS[provider], text: "" })),
     ...PROVIDER_ORDER.flatMap((provider) => {
       const catalogEntry = catalogModels?.[provider];
-      const list = Array.isArray(catalogEntry) ? catalogEntry : [];
+      const list = catalogEntry && catalogEntry !== "loading" && "models" in catalogEntry ? catalogEntry.models : [];
       return list.map((model) => ({
         section: "models" as const,
         title: modelName(model),
@@ -1990,7 +1626,6 @@ export function SettingsPage({
   const theme = findTheme(themes, settings.colorTheme);
   const themeForces = forcedMode(theme);
   const current = SECTIONS.find((entry) => entry.id === section) ?? SECTIONS[0]!;
-  const effortChoices = defaultEffortChoices(efforts, settings.defaultEffort);
   // The agents that can write titles: asked when New chats is first opened.
   const [textAgents, setTextAgents] = useState<ProviderStatus[] | "failed" | null>(null);
   useEffect(() => {
@@ -2412,19 +2047,6 @@ export function SettingsPage({
                     />
                   )}
                 </Row>
-                <Row title="Reasoning effort">
-                  {(label) => (
-                    <Select<ReasoningEffort | "">
-                      {...label}
-                      options={[null, ...effortChoices].map((effort) => ({
-                        value: effort ?? "",
-                        label: effort === null ? "Default" : effortLabel(effort),
-                      }))}
-                      value={settings.defaultEffort ?? ""}
-                      onChange={(effort) => update("defaultEffort", effort === "" ? null : effort)}
-                    />
-                  )}
-                </Row>
                 <Row
                   hint="Each chat gets its own branch."
                   title="Work in a git worktree"
@@ -2479,16 +2101,7 @@ export function SettingsPage({
           )}
 
           {current.id === "models" && (
-            <ModelsSection
-              defaults={settings.defaultModels ?? {}}
-              onDefaultsChange={(defaultModels) => update("defaultModels", defaultModels)}
-              agents={catalog.agents}
-              hidden={settings.hiddenModels}
-              models={catalog.models}
-              onChange={(hiddenModels) => update("hiddenModels", hiddenModels)}
-              onRetryAgents={catalog.reloadAgents}
-              onRetryModels={catalog.reloadModels}
-            />
+            <ModelsSection discovery={catalog} settings={settings} efforts={efforts} onChange={onChange} />
           )}
 
           {current.id === "tools" && (

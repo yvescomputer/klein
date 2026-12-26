@@ -106,6 +106,19 @@ describe("Model menu", () => {
     expect(isOpen()).toBe(false);
   });
 
+  it("keeps a hidden model on the chat without offering it again, even when pinned", async () => {
+    await open({ hiddenIds: [claude[0]!.id] }, {}, [{ provider: "claude", model: claude[0]!.id }]);
+    expect(container.querySelector(".model-trigger")!.textContent).toContain("Opus");
+    expect(words()).not.toContain("Opus 5.6");
+    press("Enter");
+    expect(words(1)).toEqual(["Haiku 5.5", "Opus 5.5"]);
+  });
+
+  it("omits a provider when every one of its models is hidden", async () => {
+    await open({ hiddenIds: claude.map((model) => model.id) });
+    expect(words()).toEqual(["Astra 6.3"]);
+  });
+
   it("starts at the chat's agent when its model isn't pinned, with its models beside", async () => {
     const { onModelChange } = await open();
     expect(words()).toEqual(["Claude Code", "Codex93% used"]);
