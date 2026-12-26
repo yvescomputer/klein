@@ -293,13 +293,31 @@ async function run(win) {
   await wait(100);
   // Exercise the computer menu without starting a server or pairing a device.
   web.send("klein:mobile", { running: true, phones: 1 });
-  await ready(".toolbar-switcher .workspace-mobile");
+  await ready(".toolbar-switcher");
   assert.equal(await js('document.querySelectorAll(".toolbar-switcher").length'), 1);
   assert.equal(await js('document.querySelector(".toolbar").innerText.includes("Mobile on")'), false);
   await js('document.querySelector(".toolbar-switcher").click()');
   await capture("computers", ".toolbar .menu");
   assert.ok(await js('document.querySelector(".toolbar .menu").innerText.includes("Stop mobile server")'));
   await key("Escape");
+  // At 200% zoom a long computer name gives way before anything leaves the toolbar.
+  web.setZoomFactor(2);
+  await wait(250);
+  assert.ok(await js(`(() => {
+    const label = document.querySelector(".workspace-switcher-label");
+    const name = label.textContent;
+    try {
+      label.textContent = "Upstairs Studio Workstation";
+      const button = label.parentElement.getBoundingClientRect();
+      return document.querySelector(".bar-tools").getBoundingClientRect().right <= innerWidth
+        && button.height === 28
+        && [...label.parentElement.children].every(e => e.getBoundingClientRect().right <= button.right);
+    } finally {
+      label.textContent = name;
+    }
+  })()`), "The computer switcher fits a narrow toolbar at 200% zoom");
+  web.setZoomFactor(1);
+  await wait(250);
   await js('document.querySelector(".context-pin").click()');
   await capture("chat-actions", card);
   const actions = await js(`document.querySelector('${card}').innerText`);
