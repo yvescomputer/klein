@@ -4,12 +4,12 @@ The [desktop release workflow](../../.github/workflows/release.yml) builds Linux
 
 | Source | Trigger | Example tag | Update feeds | GitHub release |
 | --- | --- | --- | --- | --- |
-| `next` | Daily at 02:17 UTC or manual run from `main` | `v0.1.1-next.123` | `next-linux.yml`, `next-mac.yml` | Published prerelease |
-| `main` | Push a stable version tag | `v0.1.1` | `latest-linux.yml`, `latest-mac.yml` | Draft for review |
+| `nightly` | Daily at 02:17 UTC | `v0.1.1-next.123` | `next-linux.yml`, `next-mac.yml` | Published prerelease |
+| `main` | Daily at 03:17 UTC | `v0.1.1` | `latest-linux.yml`, `latest-mac.yml` | Draft for review |
 
 ## Configure once
 
-1. Put the workflow and scripts on both branches. GitHub schedules the workflow from `main`. It runs the checked-out source and build scripts from `next` for nightlies. Protect both branches against unreviewed changes and force pushes, especially changes to workflows, dependencies and build scripts. Restrict stable tag creation to maintainers and allow the workflow to create nightly tags.
+1. Put the workflow and scripts on both branches. GitHub schedules the workflow from `main`. It runs the checked-out source and build scripts from `nightly` for nightlies. Protect both branches against unreviewed changes and force pushes, especially changes to workflows, dependencies and build scripts. Restrict stable tag creation to maintainers and allow the workflow to create releases for the pinned commits.
 2. In [repository environments](https://github.com/yvescomputer/klein/settings/environments), create `release-signing`. Allow deployments from the **branch** `main` (including scheduled runs) and **tags** `v*`. A required reviewer here pauses every nightly. Stable publication has a separate manual draft review.
 3. Store the following secrets in that environment. Keep credentials out of the repository, build artifacts and command history.
 
@@ -23,16 +23,22 @@ The [desktop release workflow](../../.github/workflows/release.yml) builds Linux
 
 The [checksum verification key](Klein-Releases.asc) has fingerprint `DA99 8249 246D F869 8530 E651 360E A5C3 E336 581F`. Verify it through an independently trusted channel before importing it. Keep recovery material offline. Confirm the app's `build.publish` repository serves the feeds and assets to signed-out users.
 
-## Run a nightly
+## Daily release checks
 
-Use **Actions → Desktop release → Run workflow** on `main` for an extra run. Manual runs default to verification only. Clear that option to publish a nightly. The workflow resolves `next` once and uses that commit for CI, both builds and the new tag. A commit with a nightly tag is skipped. The version combines the desktop base in `apps/klein/package.json` with `-next.` and the workflow run number. The source manifest and SDK versions stay unchanged. Keep the base version moving forward and never reuse tags.
+The two branches have independent limits of one release build attempt per UTC calendar day. Each check compares the branch's Git tree with its last attempt. An empty commit or changes reverted before the next check do not trigger a build. Changes after a build wait for the next day. The first check of each branch has no previous attempt and is eligible.
+
+The workflow serializes each branch and records its pinned commit and version in GitHub Deployments (`desktop-nightly` or `desktop-main`, task `desktop-build`) before starting CI. A failed or cancelled attempt consumes the slot. Fix the source before the next daily check. Keep these records so the workflow can identify unchanged source and reserved versions. Reruns and tag pushes cannot trigger a second package build. Ordinary PR and push CI continues independently.
+
+Use **Actions → Desktop release → Run workflow** on `main` and select a source branch. The default preview shows the decision without consuming a slot, packaging or publishing. Clear preview to use today's slot early under the same checks.
+
+Nightly builds keep the `-next.N` version suffix and `next` updater feeds for compatibility. The number comes from the workflow run. Stable builds take the next patch above the last reserved or tagged stable version, or use a higher version from `apps/klein/package.json`. With no prior version, the first build increments the manifest patch. The workflow applies versions during packaging and leaves the source and SDK manifests unchanged.
 
 Both channels rerun CI on Ubuntu and macOS, verify the packaged Linux helpers, verify Mac signatures and notarization, compare installers against the SHA-512 update feeds and sign both SHA-256 manifests. Missing signing credentials or a failed build blocks publication. Once all assets are ready, a nightly is published as a prerelease and never marked latest.
 
-## Prepare a stable release
+## Review a stable release
 
-1. Merge the tested candidate into `main` with a new stable desktop version. Use descriptive PR titles and [changelog labels](../../.github/release.yml). Forward-port any stable fixes to `next`.
-2. Review the [launch checklist](launch-checklist.md). In a clean checkout of `main`, run `git pull --ff-only` and tag the exact reviewed commit. For example, for version `0.1.1`, run `git tag -s v0.1.1 -m "Klein 0.1.1"` and `git push origin refs/tags/v0.1.1`. The workflow checks the tag against the manifest and the history of `main`.
+1. Merge the tested candidate into `main`. Set a higher desktop version in the manifest for a planned minor or major release. Use descriptive PR titles and [changelog labels](../../.github/release.yml). Forward-port stable fixes to `nightly`.
+2. Check the stable draft against the pinned commit, generated version and [launch checklist](launch-checklist.md). Publish only the reviewed candidate. An older draft can be superseded by a later daily build.
 3. Review the generated draft in [Releases](https://github.com/yvescomputer/klein/releases). Verify both platforms, test installation and updates, and add known issues, platform requirements, privacy changes, upgrade and rollback steps. Publish the draft as the latest stable release after approval.
 
 ## Verify and recover
