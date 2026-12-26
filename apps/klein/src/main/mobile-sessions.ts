@@ -115,6 +115,8 @@ export interface DesktopSessionsOptions {
   /** Looks for media of replies saved before they kept it, and adds it to the transcript. */
   restoreMedia?(chat: ChatRecord): Promise<void>;
   start(chat: ChatRecord): Promise<AgentSession>;
+  /** A phone is about to use a running chat: its agent isn't idle from here on. */
+  used?(chatId: string): void;
   create: SessionSource["create"];
   warmSession?: NonNullable<SessionSource["warmSession"]>;
   prompt: NonNullable<SessionSource["prompt"]>;
@@ -263,7 +265,10 @@ export class DesktopSessions implements SessionSource {
 
   open(id: string): Promise<SessionHost> {
     const host = this.get(id);
-    if (host?.live) return Promise.resolve(host);
+    if (host?.live) {
+      this.#options.used?.(id);
+      return Promise.resolve(host);
+    }
     const pending = this.#opening.get(id);
     if (pending !== undefined) return pending;
     const chat = this.#findChat(id);
@@ -285,6 +290,7 @@ export class DesktopSessions implements SessionSource {
     this.#options.warmSession ? this.#options.warmSession(params) : false;
   prompt: NonNullable<SessionSource["prompt"]> = (host, params) => {
     if (host.hasAcceptedTurn(params.turnId)) return Promise.resolve({ turnId: params.turnId, deduped: true });
+    this.#options.used?.(host.id);
     return this.#options.prompt(host, params);
   };
 

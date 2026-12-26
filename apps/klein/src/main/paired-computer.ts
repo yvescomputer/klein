@@ -280,6 +280,12 @@ export class PairedComputers {
     for (const entry of this.#incoming.values()) if (chatId === undefined || chatId === entry.id) entry.end();
   }
 
+  /** The chat has a paired computer's desktop. */
+  holds(chatId: string): boolean {
+    for (const entry of this.#outgoing) if (entry.binding.chatId === chatId) return true;
+    return false;
+  }
+
   endOutgoing(chatId?: string, machineId?: string): void {
     for (const entry of this.#outgoing) {
       if ((chatId === undefined || chatId === entry.binding.chatId) && (machineId === undefined || machineId === entry.machine)) this.#end(entry);

@@ -84,6 +84,7 @@ import { mentionContext, threadContext } from "./thread-context.js";
 import { THREADS_SERVER_NAME } from "../threads-mcp/tools.js";
 import { CODEX_VISUALIZE_PLUGIN, VIZ_SERVER_NAME } from "../shared/visualizations.js";
 import { Omarchy, omarchyEnabled, PLUGIN_ID } from "./omarchy.js";
+import { countsAsUse, holdsSomething, IDLE_AGENT_MS, IdleAgents, nothingToLose, releasable } from "./idle-agents.js";
 import { Island, islandSupported } from "./island.js";
 import { rememberableCheck } from "../shared/checks.js";
 import { DraftStore } from "./drafts.js";
@@ -376,9 +377,18 @@ interface Live {
   checklistMcp: boolean;
   /** The agent has the klein-threads tools. */
   threadMcp: boolean;
+  /** When the agent last did, or was asked, anything (see idle-agents.ts). */
+  usedAt: number;
+  /** It holds something that ends with its process, so it isn't ended for being idle. */
+  holds?: boolean;
+  /** Its mode and model where it changed them itself, which the chat doesn't keep. */
+  reportedMode?: PermissionMode;
+  reportedModel?: string;
 }
 
 const live = new Map<string, Live>();
+/** Idle agents still on their way out, by chat: the next start of the chat waits for them. */
+const ending = new Map<string, Promise<void>>();
 /** Remote sessions whose mirror dropped with the connection; reattached when it returns. */
 const detached = new Map<string, { chatId: string; connectionId: string }>();
 /** Once quitting, sessions ending is expected and nothing is reported or reattached. */
@@ -589,9 +599,12 @@ function startSession(
   const existingChat = store.chat(chatId);
   const existingProject = existingChat !== undefined ? store.chatProject(existingChat) : undefined;
   if (request.handoff === undefined && existingLive !== undefined && existingChat !== undefined && existingProject !== undefined) {
+    existingLive.usedAt = Date.now();
     return startedSessionResult(existingLive, existingChat, existingProject);
   }
-  const opening = openSession(request, initialPrompt).finally(() => starting.delete(chatId));
+  const before = ending.get(chatId);
+  const opening = (before ? before.then(() => openSession(request, initialPrompt)) : openSession(request, initialPrompt))
+    .finally(() => starting.delete(chatId));
   starting.set(chatId, opening);
   return opening;
 }
@@ -1211,6 +1224,7 @@ async function startIn(
     chain: Promise.resolve(),
     checklistMcp: checklistServer !== undefined,
     threadMcp: threadServer !== undefined,
+    usedAt: Date.now(),
   };
   live.set(session.id, entry);
   if (local) mobileSessions.bind(chat, session);
@@ -1442,6 +1456,10 @@ function pump(owner: Live, resumed = true): void {
         }
         if (event.type === "subagent.started" && event.subagent.background) owner.background.add(event.subagent.id);
         if (event.type === "subagent.completed") owner.background.delete(event.subagent.id);
+        if (countsAsUse(event)) owner.usedAt = Date.now();
+        if (holdsSomething(event)) owner.holds = true;
+        if ((event.type === "session.started" || event.type === "mode.changed") && event.mode !== undefined) owner.reportedMode = event.mode;
+        if (event.type === "model.changed") owner.reportedModel = event.model;
         if (event.type === "session.ended") {
           ended = true;
           store.clearHostedSession(chatId);
@@ -1872,6 +1890,7 @@ async function reattach(connectionId: string): Promise<void> {
           chain: Promise.resolve(),
           checklistMcp: false,
           threadMcp: false,
+          usedAt: Date.now(),
         };
         live.set(session.id, attached);
         await followHostedSwitch(attached);
@@ -2116,7 +2135,13 @@ async function closeSession(sessionId: string): Promise<void> {
   if (connection.info.kind === "remote" && connection.info.status !== "connected") {
     void connection.closeHosted(sessionId).catch(() => undefined);
   }
-  await found.session.close().catch(() => undefined);
+  await endSession(found);
+}
+
+/** End a session's agent and what it held. */
+async function endSession({ session }: Live): Promise<void> {
+  const sessionId = session.id;
+  await session.close().catch(() => undefined);
   await computer.detach(sessionId).catch(() => undefined);
   threads.detach(sessionId);
   visualizations.detach(sessionId);
@@ -2132,6 +2157,7 @@ async function closeSession(sessionId: string): Promise<void> {
  */
 async function closeChatSessions(chatId: string): Promise<Promise<unknown>[]> {
   const settling: Promise<unknown>[] = [];
+  await ending.get(chatId);
   for (const [sessionId, entry] of live) {
     if (entry.chatId !== chatId) continue;
     live.delete(sessionId);
@@ -2415,6 +2441,7 @@ function askWindow(
 function requireLive(sessionId: string): Live {
   const found = live.get(sessionId);
   if (!found) throw new Error("This chat is no longer running. Start it again.");
+  found.usedAt = Date.now();
   return found;
 }
 
@@ -3269,6 +3296,59 @@ async function promptFromPhone(host: SessionHost, params: MobilePrompt) {
   }
 }
 
+/** Whether something needs an agent that has had nothing to do for a while. */
+function agentNeeded(entry: Live): boolean {
+  const { session, chatId } = entry;
+  const chat = store.chat(chatId);
+  const connection = connections.get(entry.connectionId).info;
+  return quitPhase !== "running" || transitioning || !rendererBootstrapped || handoff.paused
+    || live.get(session.id) !== entry || entry.holds === true
+    || connection.kind !== "local" || !releasable(session.provider)
+    || !movable(chatId) || entry.before.size > 0
+    || movingMachines.has(chatId) || machines.state.data.pending.some((move) => move.chatId === chatId)
+    || (mobileSessions.get(chatId)?.subscriberCount ?? 0) > 0
+    || threads.expects(chatId) || computer.holds(chatId)
+    // Nothing to resume, or not yet; or a conversation its next prompt still has to carry.
+    || chat === undefined || chat.nativeSessionId === undefined
+    // Claude Code only says which session it resumed with its first turn.
+    || (session.nativeSessionId ?? chat.nativeSessionId) !== chat.nativeSessionId
+    || chat.transcript.length === 0 || chat.forkContext !== undefined || chat.sharedSession === true || chat.petStudio !== undefined
+    // It would come back in another mode, or on another model.
+    || (entry.reportedMode !== undefined && entry.reportedMode !== chat.mode)
+    || (entry.reportedModel !== undefined && entry.reportedModel !== chat.pickedModel);
+}
+
+/** Tests of the whole app can't wait half an hour. */
+const idleAgentMs = (!app.isPackaged && Number(process.env["KLEIN_TEST_IDLE_AGENT_MS"])) || IDLE_AGENT_MS;
+
+/** Ends agents nobody has used for a while; their chats start them again when they are opened or sent to. */
+const idleAgents = new IdleAgents<Live>({
+  agents: () => live.values(),
+  needed: agentNeeded,
+  spare: (entry) => nothingToLose(entry.session, store.chat(entry.chatId)!.nativeSessionId!),
+  ask: ({ session, chatId }) => {
+    sessionEvents.flush();
+    send("klein:agent-idle", {
+      sessionId: session.id, messages: store.chat(chatId)!.transcript.length, unseenSince: Date.now() - idleAgentMs,
+    });
+  },
+  end: (entry) => {
+    const { session, chatId } = entry;
+    entry.replaced = true;
+    live.delete(session.id);
+    // A phone's next prompt starts the agent again, rather than reach this one.
+    mobileSessions.receive(chatId, session, {
+      type: "session.ended", provider: session.provider, sessionId: session.id,
+      timestamp: Date.now(), reason: "closed", raw: undefined,
+    });
+    const gone = endSession(entry).finally(() => {
+      if (ending.get(chatId) === gone) ending.delete(chatId);
+    });
+    ending.set(chatId, gone);
+  },
+  idleMs: idleAgentMs,
+});
+
 async function promptSession(sessionId: string, input: unknown, host?: SessionHost) {
   const entry = requireLive(sessionId);
   const { session, chatId } = entry;
@@ -3464,6 +3544,7 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
     return { chatId };
   }
   if (!["move", "fork", "after", "recover"].includes(action)) throw new Error("Unknown transfer action.");
+  await ending.get(chatId);
   const recover = action === "recover";
   const current = store.chat(chatId);
   if (!current || current.archived || current.projectId === NO_PROJECT || current.petStudio) throw new Error("Choose a project chat to move.");
@@ -4772,6 +4853,11 @@ function registerIpc(): void {
     return entry.session.interrupt();
   });
 
+  ipcMain.handle("session:release", (_event, { sessionId, agreed }: { sessionId: string; agreed: boolean }) => {
+    const entry = live.get(sessionId);
+    return entry !== undefined && idleAgents.release(entry, agreed === true);
+  });
+
   ipcMain.handle("session:close", (_event, { sessionId }: { sessionId: string }) => closeSession(sessionId));
 
   ipcMain.handle(
@@ -5468,6 +5554,7 @@ async function startUp(): Promise<void> {
   app.once("before-quit", () => analytics.stop());
   // klein:// links open here. Packaged only: a development build would take them from the installed Klein.
   if (!hosting && app.isPackaged && !app.isDefaultProtocolClient(DEEP_LINK_SCHEME)) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+  idleAgents.start(idleAgentMs < IDLE_AGENT_MS ? 500 : undefined);
   mobileSessions = new DesktopSessions({
     readTimeline,
     restoreMedia: async (chat) => {
@@ -5504,6 +5591,9 @@ async function startUp(): Promise<void> {
     start: async (chat) => {
       const result = await startSession({ projectId: chat.projectId, chatId: chat.id, connectionId: chat.connectionId, provider: chat.provider });
       return requireLive(result.sessionId).session;
+    },
+    used: (chatId) => {
+      for (const entry of live.values()) if (entry.chatId === chatId) entry.usedAt = Date.now();
     },
     create: async (provider, options, nativeSessionId) => {
       if (nativeSessionId !== undefined) {
@@ -6366,6 +6456,7 @@ async function releaseRenderer(): Promise<void> {
       const remote = session as AgentSession & { detach?: () => Promise<void> };
       return typeof remote.detach === "function" ? remote.detach() : session.close();
     }),
+    ...ending.values(),
     runsStopped,
     workflowsStopped,
     sidesClosed,

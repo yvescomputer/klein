@@ -403,6 +403,16 @@ export class ThreadHost {
     return [...this.#reports.values()].filter((report) => report.info.parentChatId === chatId).map((report) => report.info);
   }
 
+  /** A thread has yet to report to this chat, or this chat to the one that started it. */
+  expects(chatId: string): boolean {
+    if (this.#pendingStarts.has(chatId) || this.#due.has(chatId)) return true;
+    for (const { info, reportBack, delivered } of this.#reports.values()) {
+      if (info.chatId === chatId && info.status === "running") return true;
+      if (info.parentChatId === chatId && (info.status === "running" || (reportBack && !delivered))) return true;
+    }
+    return false;
+  }
+
   async close(): Promise<void> {
     const bridge = this.#bridge;
     const http = this.#http;

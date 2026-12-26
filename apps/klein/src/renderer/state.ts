@@ -202,6 +202,12 @@ export interface Tab {
   lost?: { reason: string; reattaching: boolean; removed?: boolean };
   /** The agent no longer has this chat's session; starting it again goes on in a new one. */
   expired?: boolean;
+  /**
+   * Cold because its agent was ended for being idle, not because Klein
+   * restarted: everything shown is still right, unless the chat no longer
+   * has this many messages.
+   */
+  asleep?: { messages: number };
   /** Reopened after a close: what its pane held then, put back when the pane mounts. */
   reopened?: ReopenedView;
   /** Kept at the start of its project group and protected from bulk close. */
@@ -580,6 +586,24 @@ export function isBusy(tab: Tab): boolean {
   );
 }
 
+/** Whether an agent with nothing to do can end without anything in its tab changing. The active tab never asks. */
+export function canSleep(tab: Tab, unseenSince: number): boolean {
+  return tab.status === "live" && !tab.ended && !isBusy(tab) && tab.chatId !== undefined && tab.workflow === undefined
+    && tab.handoff === undefined && tab.restoring === undefined && tab.prefill === undefined && tab.lost === undefined
+    && (tab.openedAt ?? 0) <= unseenSince;
+}
+
+/** Its agent ended for being idle: the tab stays as it is, and wakes like any cold one. */
+export function sleepTab(tab: Tab, messages: number): Tab {
+  const { sessionId: _ended, ...rest } = tab;
+  return { ...rest, status: "cold", asleep: { messages } };
+}
+
+/** A chat to keep from starting by accident. One asleep was running until Klein ended it, so it counts as running. */
+export function isCold(tab: Tab): boolean {
+  return tab.status === "cold" && tab.asleep === undefined;
+}
+
 export function handoffBlocker(tab: Tab): string | undefined {
   if (tab.status === "starting" && tab.handoff) return "Switching agents…";
   if (tab.status !== "live" || tab.ended || !tab.chatId || !tab.sessionId || !tab.provider) {
@@ -656,9 +680,9 @@ export function afterClose(
   const closed = tabs[at];
   const group = closed !== undefined ? groupOf(closed.projectId) : undefined;
   const select =
-    nearest.find((tab) => groupOf(tab.projectId) === group && tab.status !== "cold")
+    nearest.find((tab) => groupOf(tab.projectId) === group && !isCold(tab))
     ?? nearest.find((tab) => groupOf(tab.projectId) === group)
-    ?? nearest.find((tab) => !collapsed.has(groupOf(tab.projectId)) && tab.status !== "cold")
+    ?? nearest.find((tab) => !collapsed.has(groupOf(tab.projectId)) && !isCold(tab))
     ?? nearest.find((tab) => !collapsed.has(groupOf(tab.projectId)))
     ?? nearest[0];
   return select !== undefined ? { survivors, select } : { survivors };
@@ -687,7 +711,7 @@ export function selectionOutside(
   const nearest = [...tabs.slice(last + 1), ...tabs.slice(0, Math.max(first, 0)).reverse()].filter(
     (tab) => groupOf(tab.projectId) !== group && !collapsed.has(groupOf(tab.projectId)),
   );
-  return nearest.find((tab) => tab.status !== "cold") ?? nearest[0];
+  return nearest.find((tab) => !isCold(tab)) ?? nearest[0];
 }
 
 /**

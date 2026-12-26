@@ -4,6 +4,7 @@ import {
   afterClose,
   applyToTab,
   blankDraft,
+  canSleep,
   draftTab,
   dropDuplicateDrafts,
   freshDraft,
@@ -16,6 +17,7 @@ import {
   restoreTab,
   selectionOutside,
   shortenPath,
+  sleepTab,
   visibleTabs,
   worktreeBlocker,
   type Tab,
@@ -42,6 +44,19 @@ function project(id: string, connectionId?: string): Project {
 
 const ids = (tabs: Tab[]) => tabs.map((entry) => entry.id);
 
+describe("letting go of an idle agent", () => {
+  it("is for chats at rest that have been off screen long enough", () => {
+    const rest = tab("a", "p", { sessionId: "s", openedAt: 100 });
+    expect(canSleep(rest, 100)).toBe(true);
+    expect(canSleep(rest, 99)).toBe(false);
+    for (const busy of [
+      { running: true }, { ended: true }, { status: "starting" }, { status: "cold" }, { restoring: "t" },
+      { queue: [{ turnId: "t", text: "", attachments: [] }] }, { prefill: { text: "x", nonce: 1 } },
+      { lost: { reason: "", reattaching: true } }, { handoff: { provider: "codex" } },
+    ] as Partial<Tab>[]) expect(canSleep({ ...rest, ...busy }, 100)).toBe(false);
+  });
+});
+
 describe("closing tabs", () => {
   const tabs = [tab("a1", "a"), tab("a2", "a"), tab("b1", "b"), tab("b2", "b"), tab("c1", "c")];
 
@@ -63,6 +78,14 @@ describe("closing tabs", () => {
     const cold = [tab("a1", "a"), tab("b1", "b", { status: "cold" }), tab("b2", "b")];
     expect(afterClose(cold, new Set(["a1"]), "a1").select?.id).toBe("b2");
     expect(afterClose(cold, new Set(["a1"]), "a1", new Set(["b"])).select?.id).toBe("b1");
+  });
+
+  it("treats a chat whose idle agent ended like the running one it was", () => {
+    const asleep = [tab("a1", "a"), sleepTab(tab("b1", "b", { sessionId: "s" }), 2), tab("b2", "b")];
+    expect(asleep[1]).toMatchObject({ status: "cold", asleep: { messages: 2 } });
+    expect(asleep[1]).not.toHaveProperty("sessionId");
+    expect(afterClose(asleep, new Set(["a1"]), "a1").select?.id).toBe("b1");
+    expect(selectionOutside(asleep, "a", new Set(["a"]))?.id).toBe("b1");
   });
 
   it("stays in the closed tab's group while it has tabs left", () => {
