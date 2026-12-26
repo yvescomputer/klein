@@ -16,6 +16,7 @@ if [[ ${UI_CAPTURE:-0} == 1 ]]; then
   echo "Screenshots in $captures"
 fi
 mkdir "$scratch/profile"
+idle=()
 cp -r dist test/ui/restart.cjs "$scratch/"
 case ${1:-restart} in
   restart) ;;
@@ -28,11 +29,18 @@ case ${1:-restart} in
   attention)
     cp test/ui/attention.cjs "$scratch/"
     ;;
+  idle)
+    cp test/ui/idle.cjs test/ui/idle-claude.mjs "$scratch/"
+    mkdir "$scratch/bin"
+    printf '#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "%s" /work/idle-claude.mjs "$@"\n' "$(realpath node_modules/electron)/dist/electron" > "$scratch/bin/claude"
+    chmod +x "$scratch/bin/claude"
+    idle=(--setenv PATH /work/bin:/tools:/usr/bin --setenv KLEIN_TEST_IDLE_AGENT_MS 2000)
+    ;;
   handoff|retry)
     cp "test/ui/$1.cjs" test/ui/saved.cjs "$scratch/"
     node_modules/.bin/esbuild src/main/workspace-journal.ts --format=cjs --platform=node --log-level=warning --outfile="$scratch/journal.cjs"
     ;;
-  *) echo "Usage: bash test/ui/restart.sh [restart|attention|handoff|projectless|retry]" >&2; exit 1 ;;
+  *) echo "Usage: bash test/ui/restart.sh [restart|attention|handoff|idle|projectless|retry]" >&2; exit 1 ;;
 esac
 ln -s "$PWD/node_modules" "$scratch/"
 echo '{"name":"klein-test","type":"module","main":"restart.cjs"}' > "$scratch/package.json"
@@ -45,6 +53,17 @@ cat > "$scratch/profile/workspace.json" <<'JSON'
 JSON
 if [[ ${1:-} == projectless ]]; then
   echo '{"version":2,"projects":[],"chats":[],"layout":{"tabs":[]},"settings":{"onboarded":true,"telemetryEnabled":false,"worktreeByDefault":true,"generatedTitles":false,"notifications":false}}' > "$scratch/profile/workspace.json"
+fi
+if [[ ${1:-} == idle ]]; then
+  node --input-type=module - "$scratch/profile/workspace.json" <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+const data = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const [chat] = data.chats;
+const [tab] = data.layout.tabs;
+data.chats = ["tab", "two", "three", "four"].map((_, i) => ({ ...chat, id: chat.id.slice(0, -1) + (i + 1), provider: "claude", title: `Example ${i + 1}`, updatedAt: Date.now() }));
+data.layout.tabs = ["tab", "two", "three", "four"].map((id, i) => ({ ...tab, id, chatId: data.chats[i].id }));
+writeFileSync(process.argv[2], JSON.stringify(data));
+JS
 fi
 if [[ ${1:-} == attention ]]; then
   UI_THEME=${UI_THEME:-dark} node --input-type=module - "$scratch/profile" <<'JS'
@@ -74,7 +93,7 @@ timeout 55 bwrap --unshare-all --die-with-parent --clearenv \
   --dev /dev --proc /proc --tmpfs /tmp --dir /tmp/.X11-unix --tmpfs /run --dir /var/lib/xkb --dir /home/test \
   --ro-bind "$repo" "$repo" --bind "$scratch" /work --chdir /work \
   --ro-bind "$(command -v Xvfb)" /tools/Xvfb --ro-bind "$(command -v xvfb-run)" /tools/xvfb-run \
-  --setenv PATH /tools:/usr/bin --setenv HOME /home/test --setenv LANG C.UTF-8 \
+  --setenv PATH /tools:/usr/bin --setenv HOME /home/test --setenv LANG C.UTF-8 "${idle[@]}" \
   xvfb-run -a -s '-extension GLX -screen 0 1920x1200x24' bash -c '
     node_modules/electron/dist/electron --no-sandbox --disable-gpu --log-level=3 --user-data-dir=/work/profile . &
     until test -f result; do sleep 0.2; done

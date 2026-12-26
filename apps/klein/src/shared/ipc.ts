@@ -1897,6 +1897,15 @@ export interface SessionLost {
   removed?: boolean;
 }
 
+/** An agent that has had nothing to do for a while, which Klein would end to free its memory. */
+export interface AgentIdle {
+  sessionId: string;
+  /** Messages in the chat, to tell on waking whether anything was added meanwhile. */
+  messages: number;
+  /** The chat has to have been off screen since then. */
+  unseenSince: number;
+}
+
 /** A lost remote session main picked back up. `running` — its agent is mid-turn. */
 /** A lost remote session picked back up, with where its turns stand on the server. */
 export interface SessionRestored {
@@ -2154,6 +2163,8 @@ export interface KleinApi {
   steerQueued(sessionId: string, turnId: string): Promise<boolean>;
   interrupt(sessionId: string): Promise<void>;
   closeSession(sessionId: string): Promise<void>;
+  /** Answers onAgentIdle. True once an idle agent whose chat the window let go of has ended; false while it still runs. */
+  releaseSession(sessionId: string, agreed: boolean): Promise<boolean>;
   setPermissionMode(sessionId: string, mode: PermissionMode): Promise<void>;
   setModel(sessionId: string, model: string): Promise<void>;
   listModels(sessionId: string): Promise<ModelInfo[]>;
@@ -2372,6 +2383,8 @@ export interface KleinApi {
   onRemoteWorkspace(listener: (update: RemoteWorkspaceUpdate) => void): () => void;
   onMobileStatus(listener: (status: MobileStatus) => void): () => void;
   onSessionLost(listener: (lost: SessionLost) => void): () => void;
+  /** An agent could end (see AgentIdle): let go of its chat and say so with `releaseSession`, or refuse. */
+  onAgentIdle(listener: (idle: AgentIdle) => void): () => void;
   /** A lost remote session was reattached under the same id; it is live again. */
   onSessionRestored(listener: (restored: SessionRestored) => void): () => void;
   /** Menu commands: tab shortcuts live in the app menu so macOS doesn't eat ⌘W. */

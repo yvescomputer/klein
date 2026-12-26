@@ -120,3 +120,4 @@ export type {
 
 export { listProviderAccounts, addProviderAccount, updateProviderAccount, removeProviderAccount } from "./accounts.js";
 export type { ProviderAccount, AddProviderAccount } from "./accounts.js";
+export { WAKE_TOOLS, mayWakeLater } from "./wakes.js";

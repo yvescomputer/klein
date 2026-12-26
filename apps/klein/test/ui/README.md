@@ -85,6 +85,8 @@ Run `bash test/ui/restart.sh retry` to cancel a follow-up, deny an approval, ret
 
 Run `bash test/ui/restart.sh handoff` after the build to test switching from Pi to Codex and back. Both providers are simulated. The test covers a busy chat, cancellation, launch failure, and a permission change. It compares the inputs Codex received with the saved transcript and timeline to verify that the new agent gets the conversation once.
 
+Run `bash test/ui/restart.sh idle` after the build to check that Klein ends an agent that sits idle and off screen, and only that one: the chat on screen, one with a server its agent started and one with a wake-up set keep theirs. Nothing in the sidebar may change, a draft must stay, and the chat must go on when it is opened, when another chat's agent sends to it, and when prompts arrive just as the agent ends. Claude Code is simulated.
+
 Run `bash test/ui/restart.sh projectless` after the build to start from an empty workspace, send messages in two chats without a project, reload the window, restart the app, and check that each chat keeps its own folder.
 
 To exercise a rolling upgrade, set `KLEIN_TEST_OLD_HOST` to a previous build's `dist/main.js` when running the projectless scenario. The first service uses that bundle through the reload. The full restart switches to the current build and checks the same folders and conversations.

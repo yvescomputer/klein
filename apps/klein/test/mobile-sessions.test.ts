@@ -392,6 +392,33 @@ describe("desktop/mobile shared sessions", () => {
     expect(snapshot.settledTurns.map((turn) => turn.input)).toEqual(["Before restart", "From desktop", "From phone"]);
   });
 
+  it("says when a phone uses a chat, and starts one whose agent ended meanwhile", async () => {
+    const state = workspace();
+    const used = vi.fn();
+    const source = new DesktopSessions({
+      chats: () => state.chats, projects: () => state.projects, start: state.start, used,
+      create: async () => { throw new Error("unused"); },
+      prompt: async (host, params) => host.prompt(params.turnId, params.input, params.options),
+      setModel: async () => undefined, setPermissionMode: async () => undefined,
+    });
+    const first = await source.open("saved-chat");
+    expect(used).not.toHaveBeenCalled();
+    expect(await source.open("saved-chat")).toBe(first);
+    expect(used).toHaveBeenCalledTimes(1);
+    await source.prompt(first, { sessionId: "saved-chat", turnId: "t-1", input: "hi" });
+    expect(used).toHaveBeenCalledTimes(2);
+    // The desktop ends it for being idle: from that moment the next open starts another.
+    const { session } = first;
+    source.receive("saved-chat", session, {
+      type: "session.ended", provider: "pi", sessionId: session.id, timestamp: 0, reason: "closed", raw: undefined,
+    });
+    expect(source.list()[0]).toMatchObject({ status: "ended", resumable: true, updatedAt: 20 });
+    const second = await source.open("saved-chat");
+    expect(second).not.toBe(first);
+    expect(second.live).toBe(true);
+    expect(state.start).toHaveBeenCalledTimes(2);
+  });
+
   it("lets the desktop validate projects on remote computers without checking the gateway's disk", async () => {
     const state = workspace();
     const create = vi.spyOn(state.source, "create");

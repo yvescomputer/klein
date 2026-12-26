@@ -532,6 +532,13 @@ export class KleinComputer {
     return this.#prompts.has(promptId);
   }
 
+  /** The chat has a card open, or something of this or a paired computer that ends with its session. */
+  holds(chatId: string): boolean {
+    return this.service.holds(chatId)
+      || this.paired?.holds(chatId) === true
+      || [...this.#prompts.values()].some(({ prompt }) => prompt.chatId === chatId);
+  }
+
   /** Cards still waiting for an answer, for a renderer that (re)loads. */
   pendingPrompts(): ComputerPrompt[] {
     return [...this.#prompts.values()].map((pending) => pending.prompt);

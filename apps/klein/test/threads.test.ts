@@ -535,6 +535,19 @@ describe("threads that report back", () => {
     expect(sends()).toHaveLength(0);
   });
 
+  it("expects word between two chats until the report is with the one that asked", async () => {
+    const { host, call, finish, sends } = await reporting();
+    expect(host.expects("main")).toBe(false);
+    json(await call("start_thread", { prompt: "a" }));
+    expect([host.expects("main"), host.expects("new-1"), host.expects("other")]).toEqual([true, true, false]);
+    finish("new-1", "Done.");
+    // It has said its part; the chat that asked has yet to hear it.
+    expect([host.expects("main"), host.expects("new-1")]).toEqual([true, false]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sends()).toHaveLength(1);
+    expect(host.expects("main")).toBe(false);
+  });
+
   it("stops quietly when its chat closes", async () => {
     const { host, call, sends, reports } = await reporting();
     json(await call("start_thread", { prompt: "a" }));

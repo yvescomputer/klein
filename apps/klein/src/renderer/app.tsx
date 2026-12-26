@@ -178,6 +178,7 @@ import {
   applyWorkflowBatch,
   awaitingApproval,
   blankDraft,
+  canSleep,
   coldTab,
   draftAttachmentsId,
   draftTab,
@@ -212,6 +213,7 @@ import {
   restoredWorkflowTab,
   selectionOutside,
   shortenPath,
+  sleepTab,
   sortChats,
   sortProjects,
   toPersisted,
@@ -1601,7 +1603,13 @@ export function App() {
         const waiting = [...computerPrompts.current.values()].filter((prompt) => prompt.chatId === result.chatId);
         const dividerId = request.handoff ? nextId() : undefined;
         const rebind = (tab: Tab): Tab => {
-          let fresh = bind(tab, result, request.handoff || (result.local && tab.items === history) ? tab.items : undefined);
+          // Nothing was said while it slept, so what the tab shows and has set still holds.
+          const rested = tab.asleep !== undefined && tab.asleep.messages === result.transcript.length;
+          let fresh = bind(tab, result, request.handoff || rested || (result.local && tab.items === history) ? tab.items : undefined);
+          if (rested) {
+            const { usage, limits, models, effort, fastMode } = tab;
+            fresh = { ...fresh, models, effort, fastMode, ...(usage && { usage }), ...(limits && { limits }) };
+          }
           if (dividerId && tab.provider && tab.handoff) {
             const from = tab.provider;
             const to = result.provider;
@@ -1718,6 +1726,35 @@ export function App() {
       expandThread(tab?.startedBy);
     },
     [expandGroup, expandThread],
+  );
+
+  // An agent that has been idle, with its chat off screen, ends to free its
+  // memory. The tab lets go first and main checks once more, so a prompt from
+  // either side finds the old agent or a new one, never one on its way out.
+  useEffect(
+    () =>
+      window.klein.onAgentIdle(({ sessionId, messages, unseenSince }) => {
+        flushSession.current(sessionId);
+        const tab = tabsRef.current.find((entry) => entry.sessionId === sessionId);
+        if (tab === undefined || tab.id === activeRef.current || !canSleep(tab, unseenSince)) {
+          void window.klein.releaseSession(sessionId, false).catch(() => undefined);
+          return;
+        }
+        void saveTimeline(tab);
+        const letGo = (entry: Tab): Tab => (entry.sessionId === sessionId ? sleepTab(entry, messages) : entry);
+        tabsRef.current = tabsRef.current.map(letGo);
+        setTabs((current) => current.map(letGo));
+        void window.klein.releaseSession(sessionId, true).catch(() => false).then((ended) => {
+          if (ended) return;
+          // It was needed after all, and still runs: take it back up.
+          const kept = tabsRef.current.find((entry) => entry.id === tab.id);
+          if (kept === undefined) void window.klein.closeSession(sessionId);
+          else if (kept.status === "cold" && kept.chatId !== undefined && kept.provider !== undefined) {
+            void start(kept.id, { provider: kept.provider, projectId: kept.projectId, connectionId: kept.connectionId, chatId: kept.chatId });
+          }
+        });
+      }),
+    [saveTimeline, start],
   );
 
   /**
@@ -3960,6 +3997,7 @@ export function App() {
               expired: _expired,
               error: _error,
               handoff: _handoff,
+              asleep: _asleep,
               worktree: _worktree,
               usage: _usage,
               limits: _limits,
@@ -7601,6 +7639,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     error: _dropped,
     lost: _recovered,
     expired: _renewed,
+    asleep: _woken,
     usage: _usage,
     limits: _limits,
     handoff: _handoff,

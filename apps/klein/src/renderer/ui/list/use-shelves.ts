@@ -10,7 +10,7 @@ import { focusAfterTriage, SETTLE_CHAT_EVENT } from "../../sidebar-navigation.js
 import { groupOf } from "../../project-groups.js";
 import { REMOTE_TAB_PREFIX } from "../../remote-workspace.js";
 import { deferChat, familyShelf, loadDeferred, PUT_AWAY_SHELVES, SHELF_KEY, shelfOf, type DeferredChat, type Shelf } from "../../sidebar-shelves.js";
-import { awaitingApproval, subthreadGroups, withSubthreads, type Tab } from "../../state.js";
+import { awaitingApproval, isCold, subthreadGroups, withSubthreads, type Tab } from "../../state.js";
 import type { ChatFilter, ChatSummary } from "../../../shared/ipc.js";
 
 export type Destination = "Pinned" | "Active" | "Snoozed" | "Settled";
@@ -153,7 +153,7 @@ export function useShelves({
       const group = agents(parent);
       if (parent.chatId && group.some((tab) => tab.completedTurnId || tab.ended) && group.every((tab) =>
         tab.id !== activeTabId && !tab.running && !tab.unread && tab.status !== "error" && !tab.lost
-        && (tab.completedTurnId || tab.ended || tab.status === "cold") && lastTurnEnd(tab) === "done",
+        && (tab.completedTurnId || tab.ended || isCold(tab)) && lastTurnEnd(tab) === "done",
       )) read.add(parent.chatId);
     }
     if (PUT_AWAY_SHELVES.includes(shelf) && members.some((tab) => tab.id === activeTabId)) visiting = parent;

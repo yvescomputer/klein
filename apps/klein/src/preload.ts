@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer, webFrame } from "electron";
 import type { PermissionMode, PermissionResponse, ProviderId, ProviderUsageUpdate, ReasoningEffort } from "@klein-kit/core";
 import type {
   AddServerRequest,
+  AgentIdle,
   Attachment,
   AttachmentOwner,
   AttachmentUpload,
@@ -211,6 +212,7 @@ const api: KleinApi = {
   steerQueued: (sessionId, turnId) => invoke("session:steer-queued", { sessionId, turnId }),
   interrupt: (sessionId: string) => invoke("session:interrupt", { sessionId }),
   closeSession: (sessionId: string) => invoke("session:close", { sessionId }),
+  releaseSession: (sessionId: string, agreed: boolean) => invoke("session:release", { sessionId, agreed }),
   setPermissionMode: (sessionId: string, mode: PermissionMode) =>
     invoke("session:set-mode", { sessionId, mode }),
   setModel: (sessionId: string, model: string) =>
@@ -368,6 +370,7 @@ const api: KleinApi = {
     subscribe<RemoteWorkspaceUpdate>("klein:remote-workspace", listener),
   onMobileStatus: (listener: (status: MobileStatus) => void) =>
     subscribe<MobileStatus>("klein:mobile", listener),
+  onAgentIdle: (listener: (idle: AgentIdle) => void) => subscribe<AgentIdle>("klein:agent-idle", listener),
   onSessionLost: (listener: (lost: SessionLost) => void) =>
     subscribe<SessionLost>("klein:session-lost", listener),
   onSessionRestored: (listener: (restored: SessionRestored) => void) =>

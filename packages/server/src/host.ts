@@ -10,7 +10,7 @@ import type {
   TurnOptions,
   UserInput,
 } from "@klein-kit/core";
-import { resultOnly } from "@klein-kit/core";
+import { mayWakeLater, resultOnly } from "@klein-kit/core";
 import type { EventFrame, SettledTurn, SessionInfo, Snapshot, SteeredTurn } from "@klein-kit/protocol";
 import { stripResultData, stripWireRaw } from "./batcher.js";
 import { linksTo } from "./linked-files.js";
@@ -21,8 +21,8 @@ export interface HostLimits {
   maxSettledTurns: number;
   retainClosedMs: number;
   /**
-   * Close a live session once it has had no attached subscribers and no
-   * running or queued turn for this long, ms. 0 or undefined disables.
+   * Close a live session once it has had no attached subscribers and nothing
+   * to do for this long, ms. 0 or undefined disables.
    */
   idleSessionTimeoutMs?: number;
 }
@@ -136,6 +136,8 @@ export class SessionHost {
   #subscribers = new Set<EventSubscriber>();
   #pendingPermissions = new Map<string, PermissionRequest>();
   #background = new Set<string>();
+  /** The agent set itself something to wake up for, which closing it would lose. */
+  #wakes = false;
   #settledTurns: SettledTurn[] = [];
   /** Inputs of accepted turns, kept until the turn settles. */
   #turnInputs = new Map<string, UserInput>();
@@ -234,6 +236,7 @@ export class SessionHost {
       this.#accept(prompt.turnId, turn, prompt.displayInput);
     }
     this.#clearIdle();
+    this.#wakes = false;
     this.#session = session;
     this.model = options.model;
     this.permissionMode = options.permissionMode ?? this.permissionMode;
@@ -320,10 +323,15 @@ export class SessionHost {
     return this.#subscribers.size;
   }
 
+  /** Nobody watches it, and closing it would stop nothing: no turn, question, background work or wake-up to come. */
+  get #idle(): boolean {
+    return this.handoffReady && this.#subscribers.size === 0 && !this.#wakes;
+  }
+
   /** (Re)arm or cancel the idle reaper to match the current state. */
   #refreshIdle(): void {
     const timeout = this.#limits.idleSessionTimeoutMs ?? 0;
-    const idle = timeout > 0 && this.live && this.#subscribers.size === 0 && !this.busy;
+    const idle = timeout > 0 && this.#idle;
     if (!idle) {
       this.#clearIdle();
       return;
@@ -331,7 +339,7 @@ export class SessionHost {
     if (this.#idleTimer) return;
     this.#idleTimer = setTimeout(() => {
       this.#idleTimer = undefined;
-      if (!this.live || this.#subscribers.size > 0 || this.busy) return;
+      if (!this.#idle) return;
       this.#log(`session ${this.id} idle for ${timeout} ms; closing`);
       void this.session.close().catch(() => undefined);
     }, timeout);
@@ -408,13 +416,19 @@ export class SessionHost {
         break;
       case "permission.resolved":
         this.#pendingPermissions.delete(event.requestId);
+        this.#refreshIdle();
         listChanged = "urgent";
         break;
       case "subagent.started":
         if (event.subagentId === undefined && event.subagent.background) this.#background.add(event.subagent.id);
+        this.#refreshIdle();
         break;
       case "subagent.completed":
         if (event.subagentId === undefined) this.#background.delete(event.subagent.id);
+        this.#refreshIdle();
+        break;
+      case "tool.started":
+        if (mayWakeLater(event)) this.#wakes = true;
         break;
       case "turn.started":
         if (event.turnId !== undefined) {
@@ -468,6 +482,7 @@ export class SessionHost {
         this.live = false;
         this.#pendingPermissions.clear();
         this.#background.clear();
+        this.#wakes = false;
         this.#clearIdle();
         this.#scheduleRetire();
         listChanged = "urgent";
