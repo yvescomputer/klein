@@ -31,7 +31,10 @@
 
 body[data-platform="darwin"] .app {
   --window-left: calc(84px / var(--window-zoom, 1));
-  --after-toggle: calc(116px / var(--window-zoom, 1));
+  /* The native inset stays fixed in points. The button grows with the UI
+     and keeps a 32pt minimum hit target when zooming out. */
+  --toggle-size: max(32px, 32px / var(--window-zoom, 1));
+  --after-toggle: calc(var(--window-left) + var(--toggle-size) + 4px);
 }
 
 .app .toolbar,
@@ -211,9 +214,14 @@ body[data-platform="darwin"] .list-drag {
 }
 
 body[data-platform="darwin"] .sidebar-toggle {
-  left: 84px;
-  top: 6px;
-  zoom: calc(1 / var(--window-zoom, 1));
+  --icon-hit: var(--toggle-size);
+  left: var(--window-left);
+  top: max(2px, 20px / var(--window-zoom, 1) - var(--icon-hit) / 2);
+}
+
+body[data-platform="darwin"] .sidebar-toggle > svg {
+  height: max(18px, 18px / var(--window-zoom, 1));
+  width: max(18px, 18px / var(--window-zoom, 1));
 }
 
 .panel-toggle[data-running="true"]::after {

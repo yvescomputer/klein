@@ -563,6 +563,23 @@ async function run(win) {
     const r = button.getBoundingClientRect();
     return r.right <= innerWidth && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
   })`), "Workspace actions must still fit at 200% zoom");
+  // Exercise the Mac inset even on the Linux UI runner.
+  assert.ok(await js(`(() => {
+    const platform = document.body.dataset.platform;
+    const zoom = document.documentElement.style.getPropertyValue("--window-zoom");
+    try {
+      document.body.dataset.platform = "darwin";
+      document.documentElement.style.setProperty("--window-zoom", "2");
+      const toggle = document.querySelector(".sidebar-toggle");
+      const r = toggle.getBoundingClientRect();
+      const next = document.querySelector(".bar-lead button").getBoundingClientRect();
+      return r.left >= 42 && r.right <= next.left && r.width >= 32 && r.height >= 32
+        && toggle.querySelector("svg").getBoundingClientRect().width >= 18;
+    } finally {
+      document.body.dataset.platform = platform;
+      document.documentElement.style.setProperty("--window-zoom", zoom);
+    }
+  })()`), "Mac sidebar control scales with zoom and clears both the window buttons and New chat");
   web.setZoomFactor(1);
   await wait(250);
   await js('document.querySelector(".sidebar-toggle").click()');
