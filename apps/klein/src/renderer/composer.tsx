@@ -9,7 +9,6 @@ import {
   Laptop,
   Loader2,
   MessageSquare,
-  Microphone,
   Pin,
   Plus,
   Server,
@@ -75,6 +74,7 @@ import {
   type ComposerNotice,
 } from "./composer-attachments.js";
 import { ComposerInput, type ComposerInputHandle } from "./composer-input.js";
+import { DictationGlyph } from "./dictation-glyph.js";
 import { useDictation } from "./dictation.js";
 import { useDismiss, useMenuKeys } from "./hooks.js";
 import { findModel, modelName, organizeModels } from "./model-list.js";
@@ -733,7 +733,7 @@ export const Composer = memo(function Composer({
   // Only the last sent exchange crosses IPC. Matching a typed prefix is local.
   const [prediction, setPrediction] = useState<{ id: string; text: string } | null>(null);
   const requested = useRef<string | undefined>(undefined);
-  const canSuggest = stashIndex === null && focused && !disabled && !running && !submitting && queue.length === 0
+  const canSuggest = !dictation.active && stashIndex === null && focused && !disabled && !running && !submitting && queue.length === 0
     && contextItems.length === 0 && !prefill && !picking && !attachmentBusy;
   useEffect(() => {
     if (!followUp || !canSuggest || value !== "" || requested.current === followUp.id) return;
@@ -1479,13 +1479,9 @@ export const Composer = memo(function Composer({
             onRemove={removeContext}
           />}
       errors={<>
-          {(dictation.status || dictation.error) && (
-            <ComposerError
-              message={dictation.error || dictation.status}
-              role={dictation.error ? "alert" : "status"}
-              tone={dictation.error ? "error" : "note"}
-              onDismiss={dictation.cancel}
-            />
+          <span className="visually-hidden" role="status">{dictation.status}</span>
+          {dictation.error && (
+            <ComposerError message={dictation.error} role="alert" onDismiss={dictation.cancel} />
           )}
           {sendError !== undefined && (
             <ComposerError
@@ -1541,7 +1537,7 @@ export const Composer = memo(function Composer({
               disabled={disabled}
               // Read-only, not disabled, while it sends: a disabled field drops focus.
               readOnly={submitting}
-              placeholder={
+              placeholder={dictation.active ? "" :
                 setup !== undefined
                   ? provider === undefined && agents?.providers != null && !agents.providers.some((status) => status.installed)
                     ? "Install or sign in to an agent to start"
@@ -1794,12 +1790,11 @@ export const Composer = memo(function Composer({
               ) : !hasDraft && !submitting ? (
                 <SendButton
                   aria-label={dictation.label}
-                  title={dictation.status || 'Dictate in English with Whisper and "S1-mini" by "Superwhisper"'}
+                  title={dictation.active ? "" : 'Dictate in English with Whisper and "S1-mini" by "Superwhisper"'}
                   disabled={!canDictate}
                   onClick={dictation.click}
-                  stop={dictation.recording}
                 >
-                  {dictation.status ? <X size={16} /> : <Microphone size={16} />}
+                  <DictationGlyph phase={dictation.phase} stream={dictation.stream} />
                 </SendButton>
               ) : (
                 <SendButton

@@ -636,6 +636,85 @@ describe("Composer dictation", () => {
     expect(props.onSend).not.toHaveBeenCalled();
   });
 
+  it("keeps dictation feedback inside the button and announces progress to screen readers", async () => {
+    const { prepareDictation, transcribe } = microphone();
+    let prepared!: () => void;
+    prepareDictation.mockReturnValueOnce(new Promise<void>(resolve => { prepared = resolve; }));
+    transcribe.mockReturnValueOnce(new Promise(() => {}));
+    composer({ ...blank, initialDraft: "" });
+    const glyph = action().querySelector(".dictation-glyph")!;
+    const placeholder = field().placeholder;
+    expect(placeholder).not.toBe("");
+    function check(phase: string, status: string) {
+      expect(action().querySelector(".dictation-glyph")).toBe(glyph);
+      expect(glyph.getAttribute("data-phase")).toBe(phase);
+      expect(action().title).toBe("");
+      expect(field().placeholder).toBe("");
+      expect(field().value).toBe("");
+      expect(container.querySelector(".composer-attachment-error")).toBeNull();
+      expect(container.querySelector('.visually-hidden[role="status"]')?.textContent).toContain(status);
+    }
+    await click();
+    check("preparing", "Preparing");
+    await act(async () => prepared());
+    check("recording", "Listening");
+    await click();
+    check("transcribing", "Transcribing");
+    expect(action().ariaLabel).toBe("Cancel dictation");
+    await click();
+    expect(field().placeholder).toBe(placeholder);
+    expect(action().ariaLabel).toBe("Dictate message");
+  });
+
+  it("springs with input from the recording stream, settles in silence and releases the analyser", async () => {
+    const { stream, getUserMedia } = microphone();
+    let input = 0;
+    const close = vi.fn();
+    const source = vi.fn(() => ({ connect: vi.fn() }));
+    vi.stubGlobal("AudioContext", class {
+      createMediaStreamSource = source;
+      createAnalyser() { return { getFloatTimeDomainData: (data: Float32Array) => data.fill(input) }; }
+      close = close;
+    });
+    composer(blank);
+    let draw!: FrameRequestCallback;
+    const cancel = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { draw = callback; return 42; });
+    vi.stubGlobal("cancelAnimationFrame", cancel);
+    await click();
+    expect(source).toHaveBeenCalledWith(stream);
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    const path = action().querySelector(".dictation-wave path")!;
+    const flat = path.getAttribute("d");
+    let now = performance.now();
+    function advance(frames: number) {
+      for (let i = 0; i < frames; i++) draw(now += 16);
+      return path.getAttribute("d");
+    }
+    expect(advance(2)).toBe(flat);
+    input = 0.1;
+    const peak = advance(10);
+    expect(peak).not.toBe(flat);
+    input = 0;
+    expect(advance(1)).not.toBe(flat);
+    expect(advance(30)).toBe(flat);
+    await act(async () => { key("Escape"); });
+    expect(cancel).toHaveBeenCalledWith(42);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("records without animation when reduced motion is requested", async () => {
+    const { transcribe } = microphone();
+    const context = vi.fn();
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    vi.stubGlobal("AudioContext", context);
+    composer(blank);
+    await click();
+    expect(context).not.toHaveBeenCalled();
+    await click();
+    expect(transcribe).toHaveBeenCalledOnce();
+  });
+
   it("discards on Escape and releases a late microphone grant after switching tabs", async () => {
     const { getUserMedia, stream, transcribe, stop, setDictationRecording } = microphone();
     const props = composer(blank);

@@ -22,7 +22,7 @@ For a first edit, try **Ask me first** in a clean Git project. Ask for one small
 
 ## Dictate a message
 
-Click the microphone in an empty message box and allow microphone access. Speak in English, then click **Stop dictation** or wait for the 90-second limit. Press **Esc** to discard the recording. Typing, adding an attachment or switching chats also cancels dictation. Review the draft, especially names and commands, and press **Enter** to send it.
+Click the microphone in an empty message box and allow microphone access. The microphone turns into a line that moves with your voice. Speak in English, then click the waveform to stop or wait for the 90-second limit. The line shimmers while Klein transcribes. Press **Esc** to discard the recording. Typing, adding an attachment or switching chats also cancels dictation. Review the draft, especially names and commands, and press **Enter** to send it.
 
 On supported devices, Klein briefly lowers the default output volume while recording and fades it back up as soon as you stop. If you adjust the volume yourself, Klein keeps your setting. Microphone gain and mute stay unchanged.
 

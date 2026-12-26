@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { DICTATION_RATE, DICTATION_SECONDS } from "../shared/dictation.js";
 
-type Phase = "idle" | "preparing" | "permission" | "recording" | "transcribing";
+type State =
+  | { phase: "idle" | "preparing" | "permission" | "transcribing"; stream?: undefined }
+  | { phase: "recording"; stream: MediaStream };
 
 const status = {
   idle: "",
@@ -42,7 +44,7 @@ async function decodeRecording(blob: Blob): Promise<Float32Array> {
 }
 
 export function useDictation(enabled: boolean, chatId: string, sessionId: string, onText: (text: string) => void) {
-  const [phase, setPhase] = useState<Phase>("idle");
+  const [{ phase, stream }, setState] = useState<State>({ phase: "idle" });
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
   const finish = useRef<(() => void) | null>(null);
@@ -54,7 +56,7 @@ export function useDictation(enabled: boolean, chatId: string, sessionId: string
     }
     active.current = null;
     finish.current = null;
-    setPhase("idle");
+    setState({ phase: "idle" });
     setError("");
   }
 
@@ -87,10 +89,10 @@ export function useDictation(enabled: boolean, chatId: string, sessionId: string
     }, { capture: true, signal });
     let problem = "Couldn't prepare dictation. Check your connection and available disk space.";
     try {
-      setPhase("preparing");
+      setState({ phase: "preparing" });
       await window.klein.prepareDictation();
       if (signal.aborted) return;
-      setPhase("permission");
+      setState({ phase: "permission" });
       problem = "Couldn't access the microphone. Check your input device and microphone permissions.";
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
       let blob: Blob;
@@ -99,14 +101,14 @@ export function useDictation(enabled: boolean, chatId: string, sessionId: string
         problem = "Couldn't record audio. Check your microphone and try again.";
         blob = await record(stream, signal, stop => {
           finish.current = stop;
-          setPhase("recording");
+          setState({ phase: "recording", stream });
         });
       } finally {
         for (const track of stream.getTracks()) track.stop();
       }
       if (signal.aborted) return;
       finish.current = null;
-      setPhase("transcribing");
+      setState({ phase: "transcribing" });
       problem = "Couldn't transcribe the recording. Try again.";
       const samples = await decodeRecording(blob);
       if (signal.aborted) return;
@@ -121,15 +123,14 @@ export function useDictation(enabled: boolean, chatId: string, sessionId: string
         task.abort();
         active.current = null;
         finish.current = null;
-        setPhase("idle");
+        setState({ phase: "idle" });
       }
     }
   }
 
-  const recording = phase === "recording";
   return {
-    recording, error, cancel, status: status[phase],
-    label: recording ? "Stop dictation" : phase === "idle" ? "Dictate message" : "Cancel dictation",
+    phase, stream, active: phase !== "idle", error, cancel, status: status[phase],
+    label: phase === "recording" ? "Stop dictation" : phase === "idle" ? "Dictate message" : "Cancel dictation",
     click: phase === "idle" ? start : finish.current ?? cancel,
   };
 }
