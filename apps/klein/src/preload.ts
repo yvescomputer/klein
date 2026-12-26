@@ -1,5 +1,5 @@
 import { ipcValue } from "./shared/ipc-result.js";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webFrame } from "electron";
 import type { PermissionMode, PermissionResponse, ProviderId, ProviderUsageUpdate, ReasoningEffort } from "@klein-kit/core";
 import type {
   AddServerRequest,
@@ -65,6 +65,13 @@ import type {
   ChecklistStepInput,
   ChecklistStepPatch,
 } from "./shared/checklists.js";
+
+// The macOS traffic lights stay at native size when the page zooms.
+if (process.platform === "darwin") {
+  const syncZoom = () => document.documentElement.style.setProperty("--window-zoom", String(webFrame.getZoomFactor()));
+  window.addEventListener("DOMContentLoaded", syncZoom);
+  window.addEventListener("resize", syncZoom);
+}
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_: unknown, payload: T) => listener(payload);
