@@ -133,6 +133,7 @@ import { readToolImage } from "./tool-images.js";
 import { ReplyMediaStore } from "./reply-media.js";
 import * as tools from "./tools.js";
 import { Updates } from "./updates.js";
+import { macUpdateItem } from "./update-menu.js";
 import { SideQuestions, type SideSource } from "./side.js";
 import { restoreBounds } from "./window-bounds.js";
 import { Workflows } from "./workflows.js";
@@ -5065,6 +5066,11 @@ function buildMenu(): void {
     return;
   }
   const state = chromeState ?? windowState();
+  const update = process.platform === "darwin"
+    ? macUpdateItem(app.getVersion(), updates, restartToUpdate, (options) => {
+      void (window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+    })
+    : null;
   const tabItem = (label: string, command: MenuCommand) => ({
     label,
     accelerator: SHORTCUTS[command],
@@ -5179,7 +5185,14 @@ function buildMenu(): void {
     // Off macOS the stock Window menu carries its own "Close" on CmdOrCtrl+W,
     // which beats Close Tab to the shortcut and quits the whole window.
     ...(process.platform === "darwin" ? [{ role: "windowMenu" as const }] : []),
-    { role: "help", label: "Help", submenu: [tabItem("Help and Feedback", "help")] },
+    {
+      role: "help",
+      label: "Help",
+      submenu: [
+        tabItem("Help and Feedback", "help"),
+        ...(update ? [{ type: "separator" as const }, update] : []),
+      ],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -6549,11 +6562,11 @@ function collectRenderer(): Promise<void> {
 
 function startWindow(): void {
   updates = new Updates(
-    (update) => {
-      buildMenu();
-      send("klein:update", update);
+    (update) => send("klein:update", update),
+    (status) => {
+      if (process.platform === "darwin" || status.state === "ready" || status.state === "error") buildMenu();
+      send("klein:update-status", status);
     },
-    (status) => send("klein:update-status", status),
   );
   registerWindowIpc();
   buildMenu();

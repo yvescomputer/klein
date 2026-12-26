@@ -215,6 +215,27 @@
   padding: 6px 10px;
 }
 
+.palette-update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--hairline);
+  padding: 6px 12px 6px 20px;
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.palette-update > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-update > button {
+  flex: none;
+}
+
 .palette-empty {
   padding: 32px 24px;
 }

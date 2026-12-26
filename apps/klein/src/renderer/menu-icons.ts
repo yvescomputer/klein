@@ -53,7 +53,7 @@ const ACTIONS: readonly (readonly [RegExp, KleinIcon])[] = [
   [/^(copy|duplicate)/i, Copy],
   [/^find/i, Search],
   [/^(always allow|allow)/i, ShieldCheck],
-  [/^(update|reload|restart|reconnect)/i, RefreshCw],
+  [/^(check for updates|checking for updates|retry update|view update|downloading update|update|reload|restart|reconnect)/i, RefreshCw],
   [/^(manage connections|machine details)/i, Network],
   [/^(switch to|this computer|computer)/i, Monitor],
   [/^(connect mobile|mobile access)/i, Smartphone],

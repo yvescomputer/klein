@@ -183,6 +183,14 @@ describe("Updates", () => {
     expect(instance.autoInstallOnAppQuit).toBe(false);
   });
 
+  it("distinguishes a channel with no published releases from an offline check", async () => {
+    on("darwin");
+    instance.checkForUpdates.mockRejectedValueOnce(Object.assign(new Error(), { code: "ERR_UPDATER_NO_PUBLISHED_VERSIONS" }));
+    const updates = new Updates(vi.fn(), vi.fn());
+    expect(await updates.check()).toMatchObject({ state: "error", error: expect.stringContaining("No releases") });
+    expect(instance.downloadUpdate).not.toHaveBeenCalled();
+  });
+
   it("allows retry after failures, hides raw responses and never offers an unverified installer", async () => {
     on("win32");
     instance.checkForUpdates.mockRejectedValueOnce(new Error("private response"));
