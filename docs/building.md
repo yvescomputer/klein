@@ -11,6 +11,8 @@ pnpm build      # build all packages + app
 pnpm typecheck
 ```
 
+`pnpm typecheck` builds the SDK packages and checks the desktop and computer tests. TypeScript reuses unchanged projects across this command, `pnpm build:packages` and the desktop's `pnpm build:sdk`. When adding a workspace dependency, include it in the consuming project's `tsconfig.json` references. If you remove individual generated files, run `pnpm build:packages --force` to regenerate all outputs. Removing a package's entire `dist` directory also removes its build cache.
+
 `pnpm app` keeps its data in a `Klein-dev` profile next to the installed app's
 (`~/.config/Klein-dev` on Linux), so it runs alongside an installed Klein
 without touching its chats. Pass `--user-data-dir=<dir>` to use another one.

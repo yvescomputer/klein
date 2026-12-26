@@ -11,7 +11,7 @@
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
-    "build:sdk": "pnpm --filter \"@klein-kit/client...\" --filter \"@klein-kit/server...\" --filter \"@klein-kit/computer\" build",
+    "build:sdk": "pnpm -w run build:packages",
     "build:app": "node ../../scripts/licenses.mjs && node build.mjs",
     "build": "pnpm run build:sdk && pnpm run build:app",
     "start": "pnpm run build && electron .",

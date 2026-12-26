@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "incremental": true,
     "declaration": false,
     "declarationMap": false,
     "jsx": "react-jsx",
@@ -10,5 +11,12 @@
     "moduleResolution": "bundler",
     "types": ["node"]
   },
+  "references": [
+    { "path": "../../packages/client" },
+    { "path": "../../packages/computer" },
+    { "path": "../../packages/core" },
+    { "path": "../../packages/orchestrate" },
+    { "path": "../../packages/server" }
+  ],
   "include": ["src", "test"]
 }
