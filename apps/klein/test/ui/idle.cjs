@@ -93,8 +93,8 @@ exports.run = async ({ web, js, visible, pass }) => {
   assert.equal(await js(`${row("tab")}.dataset.active`), "true");
   await open("two");
   await composer();
-  // The end of a chat shows first, the rest right after.
-  await until(`(${shown}).includes("Welcome back")`, "the whole chat");
+  // The old chat can be visible while its newer history is loading.
+  await until(`(${shown}).includes("Welcome back") && (${shown}).includes("hello from the first")`, "the updated chat");
   const heard = await js(shown);
   for (const part of ["echo: second", "echo: Unsent draft again"]) assert.equal(times(heard, part), 1, part);
   assert.equal(times(heard, "hello from the first"), 2);
@@ -118,7 +118,7 @@ exports.run = async ({ web, js, visible, pass }) => {
   }
   await open("three");
   await composer();
-  await until(`(${shown}).includes("Welcome back")`, "the whole chat");
+  await until(`(${shown}).includes("Welcome back") && (${shown}).includes("echo: round 7")`, "the whole chat");
   const rounds = await js(shown);
   for (let round = 0; round < 8; round++) assert.equal(times(rounds, `echo: round ${round}`), 1, `round ${round}`);
   const { transcript } = await js(`klein.chatHistory("${chat(3)}")`);
