@@ -151,7 +151,7 @@ import { modalOpen, useMediaQuery, useWindowWidth } from "./hooks.js";
 import { PaneResizer } from "./pane-resizer.js";
 import { CHAT_MIN, documentPanelDefault, paneLayout, restoredWidth, SIDE_PANEL_MIN, SIDEBAR_MAX, SIDEBAR_MIN } from "./pane-widths.js";
 import { easePanes } from "./pane-drag.js";
-import { listedProjectIds, listedTabIds } from "./tab-sidebar.js";
+import { firstChatShown, listedProjectIds, listedTabIds } from "./tab-sidebar.js";
 import { moveProject, projectOrder as orderProjects, restoredFilter } from "./chat-sort.js";
 import { goToNextChat, settleActiveChat, type TabMenuTarget } from "./sidebar-navigation.js";
 import { keysFor, shortcutLabel, tabShortcut } from "./shortcuts.js";
@@ -4556,6 +4556,11 @@ export function App() {
     const frame = requestAnimationFrame(() => setSettled(true));
     return () => cancelAnimationFrame(frame);
   }, [settled, booted, tabs.length]);
+
+  const chatReading = activeTab !== undefined && activeTab.items.length === 0 && (activeTab.status === "cold" || activeTab.status === "starting");
+  useEffect(() => {
+    if (settled && !chatReading) firstChatShown();
+  }, [settled, chatReading]);
 
   const saveLayout = useCallback((): Promise<void> | undefined => {
     const current = layoutRef.current;
