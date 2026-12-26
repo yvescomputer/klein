@@ -320,6 +320,53 @@ function reconcileParagraphChildren(target: HTMLParagraphElement, next: HTMLPara
   }
 }
 
+/** Whether two elements are the same tag with the same attributes, whatever is in them. */
+function sameShell(a: Element, b: Element): boolean {
+  return a.cloneNode(false).isEqualNode(b.cloneNode(false));
+}
+
+/**
+ * Turn `target` into `next` by changing only what comes after their common start: a list or table
+ * that grows by a word keeps every row above it, so the browser doesn't lay all of them out again.
+ */
+function growInto(target: Element, next: Element): void {
+  let old = target.firstChild;
+  let fresh = next.firstChild;
+  while (old !== null && fresh !== null) {
+    if (!old.isEqualNode(fresh)) {
+      if (old instanceof Text && fresh instanceof Text) old.data = fresh.data;
+      else if (old instanceof Element && fresh instanceof Element && sameShell(old, fresh)) growInto(old, fresh);
+      else break;
+    }
+    old = old.nextSibling;
+    fresh = fresh.nextSibling;
+  }
+  while (old !== null) {
+    const gone: ChildNode = old;
+    old = old.nextSibling;
+    gone.remove();
+  }
+  while (fresh !== null) {
+    const added: ChildNode = fresh;
+    fresh = fresh.nextSibling;
+    target.append(added);
+  }
+}
+
+/** Grow the nodes of a block already on screen into `next`. False, with nothing changed, when they aren't alike. */
+function growBlock(shown: readonly ChildNode[], next: readonly ChildNode[]): boolean {
+  if (shown.length !== next.length) return false;
+  const alike = shown.every((node, i) => {
+    const other = next[i]!;
+    return node instanceof Element && other instanceof Element ? sameShell(node, other) : node.isEqualNode(other);
+  });
+  if (!alike) return false;
+  shown.forEach((node, i) => {
+    if (node instanceof Element) growInto(node, next[i] as Element);
+  });
+  return true;
+}
+
 /**
  * If `html` is a plain `<p>...</p>` with zero nested tags or HTML entities,
  * return its pure text content so we can create or mutate a single `Text` node
@@ -409,6 +456,32 @@ interface StreamingCodeDom {
   codeEl: HTMLElement;
   frozenHtml: string;
   tailNodes: ChildNode[];
+}
+
+/** How much finished code goes into one box, in characters of HTML: a dozen lines or two. */
+const CODE_BOX = 2_000;
+
+/**
+ * Add finished lines to a streaming code block, each run of them in a box of its own. Left as one long
+ * run of text, the browser goes through all of it again for every word that arrives at its end.
+ * The line breaks stay in the text, so what is read, found or copied from the block is the code itself.
+ */
+function appendCodeLines(codeEl: HTMLElement, html: string): void {
+  for (let rest = html; rest !== ""; ) {
+    const near = rest.length > CODE_BOX ? findBalancedNewlineSplit(rest.slice(0, CODE_BOX)) : 0;
+    const lines = near > 0 ? rest.slice(0, near) : rest;
+    rest = rest.slice(lines.length);
+    let box = codeEl.querySelector<HTMLElement>(":scope > .code-lines:last-child");
+    const held = Number(box?.dataset["size"] ?? 0);
+    const fits = box !== null && held + lines.length <= CODE_BOX;
+    if (box === null || !fits) {
+      box = document.createElement("span");
+      box.className = "code-lines";
+      codeEl.append(box);
+    }
+    box.dataset["size"] = String((fits ? held : 0) + lines.length);
+    box.append(...hljsToNodes(lines));
+  }
 }
 
 interface RenderedBlock {
@@ -562,8 +635,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
           const splitAt = findBalancedNewlineSplit(suffix);
           if (splitAt > 0) {
             const newlyFrozen = suffix.slice(0, splitAt);
-            const frozenNodes = hljsToNodes(newlyFrozen);
-            if (frozenNodes.length > 0) cs.codeEl.append(...frozenNodes);
+            appendCodeLines(cs.codeEl, newlyFrozen);
             cs.frozenHtml += newlyFrozen;
             const rem = suffix.slice(splitAt);
             const remNodes = hljsToNodes(rem);
@@ -588,10 +660,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
             const splitAt = findBalancedNewlineSplit(parts.body);
             const frozenHtml = splitAt > 0 ? parts.body.slice(0, splitAt) : "";
             const rem = splitAt > 0 ? parts.body.slice(splitAt) : parts.body;
-            if (frozenHtml !== "") {
-              const frozenNodes = hljsToNodes(frozenHtml);
-              if (frozenNodes.length > 0) codeEl.append(...frozenNodes);
-            }
+            appendCodeLines(codeEl, frozenHtml);
             const tailNodes = hljsToNodes(rem);
             if (tailNodes.length > 0) codeEl.append(...tailNodes);
             const anchor = old?.nodes[0];
@@ -632,16 +701,21 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
       if (hasViz) {
         for (const node of nodes) if (node instanceof Element) mountVizSlots(node, openFile !== undefined);
       }
-      const anchor = old?.nodes[0];
-      if (anchor) anchor.before(...nodes);
-      else root.append(...nodes);
-      for (const node of old?.nodes ?? []) node.remove();
-      const paragraphInner = !hasViz && singleParagraphNode(nodes) !== undefined
+      // The same block a few words on keeps what it already shows.
+      const grown = streaming && !hasViz && old !== undefined && !old.html.includes("viz-slot") && growBlock(old.nodes, nodes);
+      const shown = grown ? old.nodes : nodes;
+      if (!grown) {
+        const anchor = old?.nodes[0];
+        if (anchor) anchor.before(...nodes);
+        else root.append(...nodes);
+        for (const node of old?.nodes ?? []) node.remove();
+      }
+      const paragraphInner = !hasViz && singleParagraphNode(shown) !== undefined
         ? paragraphInnerHtml(html)
         : undefined;
       previous[index] = {
         html,
-        nodes,
+        nodes: shown,
         ...(paragraphInner !== undefined
           ? { paragraphInner, paragraphRootDepth: endsAtRootInlineDepth(paragraphInner) }
           : {}),
