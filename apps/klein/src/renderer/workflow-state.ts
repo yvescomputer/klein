@@ -424,10 +424,10 @@ export function applyWorkflowUpdate(state: WorkflowState, update: WorkflowUpdate
       if (readOnly && (event.event.type === "permission.requested" || event.event.type === "permission.resolved")) {
         return state;
       }
-      return {
-        ...state,
-        steps: updateStep(state, event.stepId, (step) => ({ ...step, items: applyEvent(step.items, event.event) })),
-      };
+      if (step === undefined) return state;
+      const items = applyEvent(step.items, event.event);
+      if (items === step.items) return state;
+      return { ...state, steps: updateStep(state, event.stepId, (step) => ({ ...step, items })) };
     }
     default:
       return state;

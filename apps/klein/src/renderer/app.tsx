@@ -124,7 +124,6 @@ import { DocumentPane, FIND_DOCUMENT_EVENT } from "./document-pane.js";
 import { requestSide } from "./side-chat.js";
 import { runOutcome, WorkflowView } from "./workflow.js";
 import {
-  applyWorkflowUpdate,
   fromEarlierGo,
   noteWorkflow,
   resumedAt,
@@ -175,6 +174,7 @@ import {
   applySessionEventBatch,
   bindFirstPrompt,
   applyToTab,
+  applyWorkflowBatch,
   awaitingApproval,
   blankDraft,
   coldTab,
@@ -224,6 +224,7 @@ import { familyMemberOn } from "../shared/project-families.js";
 import { setThreadSource } from "./thread-mentions.js";
 import { answerSiteQuestion, useSiteEvents } from "./sites.js";
 import { promptTitle } from "../shared/title.js";
+import { unseen } from "../shared/unseen-events.js";
 import { backdropActive, capturePreset, PRESET_LIMIT, presetLook, presetName, sameAppearance, suggestPresetName } from "../shared/presets.js";
 import { BUILTIN_THEMES, DEFAULT_THEME, findTheme, type ThemeInfo } from "../shared/themes.js";
 import type { PetInfo, PetState } from "../shared/pets.js";
@@ -285,25 +286,22 @@ const NO_FOLDERS: ServerFolder[] = [];
 const NO_CONTEXT_ITEMS: ComposerContextItem[] = [];
 const NO_HIDDEN_MODELS: readonly string[] = [];
 
-/** True when a workflow update only streams text/output deltas for a step's agent. */
-function isStreamedWorkflowUpdate(update: WorkflowUpdate): boolean {
+/** The event of a step's agent, when a workflow update says nothing else. */
+function workflowAgentEvent(update: WorkflowUpdate): AgentEvent | undefined {
   if (
     update.changes !== undefined ||
     update.finished !== undefined ||
     update.approval !== undefined ||
     update.note !== undefined
   ) {
-    return false;
+    return undefined;
   }
   const event = update.event;
-  if (event === null || typeof event !== "object" || (event as { type?: unknown }).type !== "agent") return false;
+  if (event === null || typeof event !== "object" || (event as { type?: unknown }).type !== "agent") return undefined;
   const inner = (event as { event?: unknown }).event;
-  return (
-    inner !== null &&
-    typeof inner === "object" &&
-    typeof (inner as { type?: unknown }).type === "string" &&
-    STREAMED.has((inner as AgentEvent).type)
-  );
+  return inner !== null && typeof inner === "object" && typeof (inner as { type?: unknown }).type === "string"
+    ? (inner as AgentEvent)
+    : undefined;
 }
 
 /** What the prompt says when closing tabs would stop work. */
@@ -1363,26 +1361,7 @@ export function App() {
         else byRun.set(update.runId, [update]);
       }
       const active = activeRef.current;
-      foldTabEvents((current) =>
-        current.map((entry) => {
-          const runId = entry.workflow?.runId;
-          const runUpdates = runId !== undefined ? byRun.get(runId) : undefined;
-          if (runUpdates === undefined || entry.workflow === undefined) return entry;
-          let workflow = entry.workflow;
-          let unread = entry.unread;
-          for (const update of runUpdates) {
-            workflow = applyWorkflowUpdate(workflow, update);
-            if (update.finished !== undefined && entry.id !== active) unread = true;
-          }
-          if (workflow === entry.workflow && unread === entry.unread) return entry;
-          return {
-            ...entry,
-            workflow,
-            running: workflow.phase === "running",
-            ...(unread ? { unread: true } : {}),
-          };
-        }),
-      );
+      foldTabEvents((current) => applyWorkflowBatch(current, byRun, active));
     }
     if (sideDirty) setSideRefresh((value) => value + 1);
     if (runsDirty) refreshRuns();
@@ -1431,8 +1410,10 @@ export function App() {
     const push = (batch: WorkflowUpdate[]) => {
       let immediate = false;
       for (const update of batch) {
+        const event = workflowAgentEvent(update);
+        if (event !== undefined && unseen(event)) continue;
         waiting.push(update);
-        if (!isStreamedWorkflowUpdate(update)) immediate = true;
+        if (event === undefined || !STREAMED.has(event.type)) immediate = true;
       }
       if (waiting.length === 0) return;
       if (!immediate && waiting.length < MAX_STREAMED) {
