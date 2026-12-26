@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { ChevronDown, Monitor } from "./icons/index.js";
+import { ChevronDown, CircleStop, Gauge, Monitor, MonitorSmartphone, Network, Smartphone, type KleinIcon } from "./icons/index.js";
 import { ItemButton } from "./controls.js";
 import {
   LOCAL_CONNECTION_ID,
@@ -12,9 +12,10 @@ import {
   type ProjectColor,
   type RemoteWorkspaceSnapshot,
 } from "../shared/ipc.js";
+import type { MachineView } from "../shared/machines.js";
 import { ContextMenu, MENU_SEPARATOR, type MenuEntry } from "./menu.js";
-import { machineBrief, machineLabel, machineState, showMachines, useMachines } from "./machine-status.js";
-import { mobileStatusText } from "./mobile.js";
+import { machineLabel, machineState, showMachines, useMachines } from "./machine-status.js";
+import { mobileAttention, mobileStatusText } from "./mobile.js";
 import { coldTab, connectionStatusText, sortProjects, type Tab } from "./state.js";
 
 export const REMOTE_PROJECT_PREFIX = "remote-proj:";
@@ -240,6 +241,61 @@ export function buildRemoteWorkspaceView({
   };
 }
 
+const TROUBLE = new Set(["Under load", "Paused", "Unavailable"]);
+
+/** A computer to choose: its name over its state, and its load in a column that lines up down the list. */
+function computerEntry(connection: ConnectionInfo, view: MachineView | undefined, checked: boolean, onSelect: () => void): MenuEntry {
+  const local = connection.kind === "local";
+  const online = local || connection.status === "connected";
+  const trouble = online && view && TROUBLE.has(machineState(view)) ? machineState(view) : undefined;
+  const label = local ? "This computer" : connection.label;
+  const state = trouble ?? (local ? connection.label : connectionStatusText(connection));
+  const health = online && view?.error === undefined ? view?.health : undefined;
+  const cpu = health?.cpuPercent !== undefined ? `${Math.round(health.cpuPercent)}% CPU` : "";
+  const free = (health?.memoryAvailable ?? 0) / 1024 ** 3;
+  const memory = health ? `${free < 10 ? Math.round(free * 10) / 10 : Math.round(free)} GB free` : "";
+  const latency = online && !local && view?.latencyMs !== undefined ? `${view.latencyMs} ms` : "";
+  return {
+    label,
+    name: [label, state, latency, cpu, memory].filter(Boolean).join(", "),
+    checked,
+    radio: true,
+    onSelect,
+    content: (
+      <>
+        <Monitor className="menu-item-icon" size={16} />
+        <span className="switcher-text">
+          <span className="switcher-name">{label}</span>
+          <span className="switcher-state" data-tone={trouble ? "warning" : connection.status === "blocked" ? "error" : online ? undefined : "warning"} title={online ? undefined : state}>
+            {trouble ? <span className="workspace-load" /> : !local && (
+              <span className="conn-dot" data-error={connection.error !== undefined ? "" : undefined} data-status={connection.status} />
+            )}
+            <span>{state}</span>
+            {latency && <span className="switcher-latency">{latency}</span>}
+          </span>
+        </span>
+        {health && <span className="switcher-load"><span>{cpu}</span><span>{memory}</span></span>}
+      </>
+    ),
+  };
+}
+
+/** What can be done about the computers: one quiet line, with a fact at its end. */
+function commandEntry(Icon: KleinIcon, label: string, onSelect: () => void, aside = ""): MenuEntry {
+  return {
+    label,
+    ...(aside && { name: `${label}, ${aside}` }),
+    onSelect,
+    content: (
+      <>
+        <Icon className="menu-item-icon" size={16} />
+        <span className="switcher-command">{label}</span>
+        {aside && <span className="switcher-aside">{aside}</span>}
+      </>
+    ),
+  };
+}
+
 /** Workspace scope and this machine's mobile access share the computer menu. */
 export const WorkspaceSwitcher = memo(function WorkspaceSwitcher({
   connections,
@@ -263,7 +319,7 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher({
   onManageMobile: () => void;
   onStopMobile: () => void;
 }) {
-  const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ anchor: HTMLButtonElement; keyboard: boolean } | null>(null);
   const local = connections.find((entry) => entry.id === LOCAL_CONNECTION_ID);
   const remotes = connections.filter((entry) => entry.kind === "remote");
   const current = connections.find((entry) => entry.id === scope) ?? local;
@@ -289,47 +345,51 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher({
       setMenu(null);
       return;
     }
-    const box = event.currentTarget.getBoundingClientRect();
-    setMenu({ x: box.left, y: box.bottom + 4, keyboard: event.detail === 0 });
+    setMenu({ anchor: event.currentTarget, keyboard: event.detail === 0 });
   };
 
+  const view = (id: string) => machines?.machines.find((entry) => entry.connection.id === id);
   const items: MenuEntry[] = [
-    { heading: "Computer" },
-    {
-      label: "This computer",
-      ...(local?.label ? { hint: local.label } : {}),
-      checked: scope === LOCAL_CONNECTION_ID,
-      radio: true,
-      onSelect: () => onSelect(LOCAL_CONNECTION_ID),
-    },
-    ...(remotes.length > 0
-      ? [
-          MENU_SEPARATOR,
-          ...remotes.map((remote) => ({
-            label: remote.label,
-            hint: connectionStatusText(remote),
-            checked: scope === remote.id,
-            radio: true,
-            onSelect: () => onSelect(remote.id),
-          })),
-        ]
-      : []),
+    { heading: "Computers" },
+    computerEntry(
+      local ?? { id: LOCAL_CONNECTION_ID, kind: "local", label: "", status: "connected" },
+      view(LOCAL_CONNECTION_ID), scope === LOCAL_CONNECTION_ID, () => onSelect(LOCAL_CONNECTION_ID),
+    ),
+    ...remotes.map((remote) => computerEntry(remote, view(remote.id), scope === remote.id, () => onSelect(remote.id))),
     MENU_SEPARATOR,
-    ...(machine ? [{
-      label: transfer ? "Show transfer…" : "Machine details…",
-      hint: [machineState(machine), machine.health ? machineBrief(machine) : "", jobs > 0 ? `${jobs} ${jobs === 1 ? "job" : "jobs"} running` : ""].filter(Boolean).join(" · "),
-      onSelect: () => showMachines({ ...(machineId !== undefined && { id: machineId }), ...(transfer && { section: "Transfer" as const }) }),
-    }] : []),
-    {
-      label: "Manage connections…",
-      onSelect: onManageConnections,
-    },
+    ...(machine ? [commandEntry(
+      transfer ? MonitorSmartphone : Gauge,
+      transfer ? "Show transfer…" : "Machine details…",
+      () => showMachines({ ...(machineId !== undefined && { id: machineId }), ...(transfer && { section: "Transfer" as const }) }),
+      transfer ? transfer.error ? "Paused" : "Queued" : jobs > 0 ? `${jobs} ${jobs === 1 ? "job" : "jobs"} running` : "",
+    )] : []),
+    commandEntry(Network, "Manage connections…", onManageConnections),
   ];
   if (mobileActive) {
+    const attention = mobileAttention(mobile);
+    const mobileLabel = isRemote ? "Mobile access on this computer…" : "Mobile access…";
+    // The address is in the dialog this opens, and in the row's tooltip.
+    const mobileState = attention ? mobileHint : mobile.phones ? `${mobile.phones} ${mobile.phones === 1 ? "device" : "devices"} connected` : "On, no device connected";
     items.push(
       MENU_SEPARATOR,
-      { label: isRemote ? "Mobile access on this computer…" : "Mobile access…", hint: mobileHint, onSelect: onManageMobile },
-      { label: "Stop mobile server", onSelect: onStopMobile },
+      {
+        label: mobileLabel,
+        name: `${mobileLabel}, ${mobileState}`,
+        onSelect: onManageMobile,
+        content: (
+          <>
+            <Smartphone className="menu-item-icon" size={16} />
+            <span className="switcher-text" title={mobileHint}>
+              <span className="switcher-command">{mobileLabel}</span>
+              <span className="switcher-state" data-tone={attention ? "warning" : undefined} data-wrap="">
+                <span className={attention ? "workspace-load" : "conn-dot"} data-status={mobile.phones ? "connected" : "closed"} />
+                <span>{mobileState}</span>
+              </span>
+            </span>
+          </>
+        ),
+      },
+      commandEntry(CircleStop, "Stop mobile server", onStopMobile),
     );
   }
 
@@ -359,10 +419,11 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher({
       </ItemButton>
       {menu !== null && (
         <ContextMenu
+          anchor={menu.anchor}
+          className="switcher-menu"
           items={items}
           keyboard={menu.keyboard}
-          x={menu.x}
-          y={menu.y}
+          name="Computers"
           onClose={() => setMenu(null)}
         />
       )}

@@ -95,3 +95,65 @@ it("says how the computer and mobile access are doing in its name, without a pho
     vi.unstubAllGlobals();
   }
 });
+
+it("lists every computer in one group, each with its icon, state and load", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const connections: ConnectionInfo[] = [
+    { id: "local", kind: "local", label: "Desktop", status: "connected" },
+    { id: "mac", kind: "remote", label: "Studio Mac", status: "connected" },
+    { id: "lab", kind: "remote", label: "Lab", status: "blocked", error: "Token rejected" },
+  ];
+  const health = { cpuPercent: 7.4, memoryAvailable: 41 * 1024 ** 3, pressure: "normal" };
+  const machines = {
+    machines: [
+      { connection: connections[0], health: { ...health, cpuPercent: 98, memoryAvailable: 2.5 * 1024 ** 3, pressure: "overloaded" } },
+      { connection: connections[1], health, latencyMs: 12 },
+      // Left over from before it dropped.
+      { connection: connections[2], health },
+    ],
+    jobs: [{ summary: { status: "running" } }], pending: [],
+  };
+  vi.stubGlobal("klein", { machines: { subscribe: (update: (data: unknown) => void) => { update(machines); return () => {}; }, call: async () => machines } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const open = (mobile: MobileStatus) => {
+    act(() => root.render(
+      <WorkspaceSwitcher
+        connections={connections} scope="mac" onSelect={vi.fn()} onManageConnections={vi.fn()}
+        mobile={mobile} onManageMobile={vi.fn()} onStopMobile={vi.fn()}
+      />,
+    ));
+    act(() => host.querySelector<HTMLButtonElement>(".toolbar-switcher")!.click());
+    const items = [...host.querySelectorAll<HTMLElement>(".menu > *")];
+    act(() => host.querySelector<HTMLButtonElement>(".toolbar-switcher")!.click());
+    return items;
+  };
+  try {
+    const items = open({ running: true, phones: 1, url: "wss://example.invalid" });
+    const names = items.map((item) => item.getAttribute("aria-label") ?? item.getAttribute("role"));
+    expect(names).toEqual([
+      "presentation",
+      "This computer, Under load, 98% CPU, 2.5 GB free",
+      "Studio Mac, Connected, 12 ms, 7% CPU, 41 GB free",
+      "Lab, Token rejected",
+      "separator",
+      "Machine details…, 1 job running",
+      "Manage connections…",
+      "separator",
+      "Mobile access on this computer…, 1 device connected",
+      "Stop mobile server",
+    ].map((name) => name === "Manage connections…" || name === "Stop mobile server" ? "menuitem" : name));
+    const computers = items.slice(1, 4);
+    expect(computers.map((item) => item.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    expect(computers.every((item) => item.querySelector(".ki-monitor"))).toBe(true);
+    const icons = items.slice(5).flatMap((item) => item.querySelector("svg")?.getAttribute("class") ?? []);
+    expect(new Set(icons).size).toBe(4);
+    expect(open({ running: false, waiting: "Tailscale is off" }).at(-2)?.getAttribute("aria-label"))
+      .toBe("Mobile access on this computer…, Waiting for Tailscale: Tailscale is off");
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
