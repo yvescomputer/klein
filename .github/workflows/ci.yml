@@ -45,8 +45,16 @@ jobs:
       - if: runner.os == 'macOS'
         run: |
           pnpm --filter klein test test/packaging.test.ts test/mac-build.test.ts test/browser-host-native.test.ts test/updates.test.ts test/update-provider.test.ts
-          # Run the VideoToolbox encoder benchmarks on a physical Mac at launch.
-          swift test --package-path apps/klein/native/klein-computer-mac --skip 'KleinRemoteScreenTests.EncoderTests'
+      - name: Test native Mac helpers
+        if: runner.os == 'macOS'
+        run: |
+          # The hosted VM has no reliable interactive desktop, hardware video
+          # encoder or latency guarantee. See the physical Mac launch checks.
+          swift test --package-path apps/klein/native/klein-computer-mac \
+            --skip 'KleinComputerMacTests.BackgroundTests' \
+            --skip 'KleinRemoteScreenTests.EncoderTests' \
+            --skip 'ProcessTests/testASessionFromStartToStop' \
+            --skip 'SessionTests/testTheEndLetsGoOfEverythingAndStopsLongTyping'
 
   desktop-ui:
     runs-on: ubuntu-latest
