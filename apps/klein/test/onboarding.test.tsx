@@ -61,8 +61,29 @@ describe("desktop onboarding", () => {
     vi.unstubAllGlobals();
   });
 
+  it("opens on a screen that asks for nothing and leads only to the privacy choice", () => {
+    render();
+    expect(modalOpen()).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Klein");
+    expect(container.querySelector(".onb-pigment")?.getAttribute("data-full")).toBe("true");
+    expect([...container.querySelectorAll("button")].map((element) => element.textContent)).toEqual(["Begin"]);
+    press("Escape");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(props.onFinish).not.toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Welcome, step 1 of 3");
+    expect(container.querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(container.querySelector(".onb-pigment")?.getAttribute("data-full")).toBe("false");
+  });
+
+  it("shows Klein’s mark where the pigment can’t be drawn", () => {
+    render();
+    expect(container.querySelector(".onb-pigment canvas")).toBeNull();
+    expect(container.querySelector(".onb-pigment .klein-mark")).not.toBeNull();
+  });
+
   it("offers opt-out before Skip and respects the stored value when reopened", () => {
     render();
+    act(() => button("Begin").click());
     const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(checkbox.checked).toBe(true);
     expect(container.textContent).toContain("token counts");
@@ -79,6 +100,7 @@ describe("desktop onboarding", () => {
 
   it("keeps focus in setup and leaves keys alone in controls and sibling dialogs", () => {
     render();
+    press("Enter");
     expect(modalOpen()).toBe(true);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Welcome, step 1 of 3");
     const radio = container.querySelector<HTMLInputElement>('[data-theme="dark"] + span input')!;
@@ -104,6 +126,7 @@ describe("desktop onboarding", () => {
       ],
     });
     press("Enter");
+    press("Enter");
     expect(container.querySelector(".onb-row-name")?.textContent).toBe("Codex");
     expect(container.textContent).toContain("codex login");
     act(() => button("Hide Codex setup").click());
@@ -127,6 +150,7 @@ describe("desktop onboarding", () => {
       onAddProject: vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValue("My folder"),
       onInstallCli: vi.fn().mockRejectedValueOnce(new Error("Access denied")).mockResolvedValue("Installed"),
     });
+    press("Enter");
     press("Enter");
     expect(container.textContent).toContain("Couldn’t check your agents");
     await act(async () => button("Check again").click());

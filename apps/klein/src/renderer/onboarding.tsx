@@ -26,6 +26,7 @@ import { agentReady, agentSteps } from "./agent-setup.js";
 import { editorIcon } from "./editor-icons.js";
 import { useModal } from "./hooks.js";
 import { KleinMark } from "./klein-mark.js";
+import { Pigment } from "./pigment.js";
 import { keysFor } from "./shortcuts.js";
 
 // Show the privacy choice before any path out, including Skip. Every step
@@ -57,11 +58,16 @@ export interface OnboardingProps {
 
 export function Onboarding(props: OnboardingProps) {
   const { providers, onFinish } = props;
+  // Before the steps: a moment that asks for nothing.
+  const [opening, setOpening] = useState(true);
+  // The first step waits for the pigment to get out of its way.
+  const [arriving, setArriving] = useState(true);
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState<"forward" | "back">("forward");
   const [leaving, setLeaving] = useState(false);
   const step = STEPS[index]!;
-  const readyCount = providers?.filter(agentReady).length ?? 0;
+  const ready = providers?.filter(agentReady).map((status) => status.provider) ?? [];
+  const readyCount = ready.length;
   const finishTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(finishTimer.current), []);
   const finish = () => {
@@ -70,21 +76,23 @@ export function Onboarding(props: OnboardingProps) {
     const quick = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     finishTimer.current = window.setTimeout(onFinish, quick ? 0 : 180);
   };
-  const rootRef = useModal(finish);
+  // Escape can't leave from the opening: the privacy choice comes after it.
+  const rootRef = useModal(() => opening ? setOpening(false) : finish());
   const stageRef = useRef<HTMLElement>(null);
   const go = (next: number) => {
     if (leaving || next < 0 || next >= STEPS.length || next === index) return;
+    setArriving(false);
     setDirection(next > index ? "forward" : "back");
     setIndex(next);
   };
   const last = index === STEPS.length - 1;
-  const next = () => last ? finish() : go(index + 1);
+  const next = () => opening ? setOpening(false) : last ? finish() : go(index + 1);
   const primary = last ? "Open Klein" : step === "Welcome" ? "Get started"
     : readyCount === 0 && providers !== null ? "Set up later" : "Continue";
 
   useEffect(() => {
     stageRef.current?.focus({ preventScroll: true });
-  }, [index]);
+  }, [index, opening]);
 
   return (
     <div
@@ -92,6 +100,7 @@ export function Onboarding(props: OnboardingProps) {
       aria-modal="true"
       className="onb"
       data-leaving={leaving ? "true" : "false"}
+      data-arriving={arriving ? "true" : "false"}
       ref={rootRef}
       onKeyDown={(event) => {
         // Keep Enter and arrows native on controls and in the import dialog.
@@ -105,9 +114,14 @@ export function Onboarding(props: OnboardingProps) {
       role="dialog"
       tabIndex={-1}
     >
+      <Pigment step={opening ? "Opening" : step} ready={ready} />
       <div className="onb-drag" />
-      <div className="onb-glow" aria-hidden="true" />
 
+      {opening ? (
+        <main aria-label="Klein" className="onb-opening" ref={stageRef} tabIndex={-1}>
+          <Button size="lg" className="onb-begin" onClick={next}>Begin</Button>
+        </main>
+      ) : <>
       <header className="onb-top">
         <nav className="onb-progress" aria-label="Setup steps">
           {STEPS.map((id, at) => (
@@ -161,6 +175,7 @@ export function Onboarding(props: OnboardingProps) {
           <kbd className="onb-kbd" aria-hidden="true">↵</kbd>
         </Button>
       </footer>
+      </>}
     </div>
   );
 }
