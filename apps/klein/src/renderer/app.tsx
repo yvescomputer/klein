@@ -431,6 +431,7 @@ export function App() {
   const [serverFolders, setServerFolders] = useState<Record<string, ServerFolder[]>>({});
   const [mobileOpen, setMobileOpen] = useState<null | "start" | "revoke">(null);
   const [mobileStatus, setMobileStatus] = useState<MobileStatus>({ running: false });
+  const [nightly, setNightly] = useState(false);
   const [update, setUpdate] = useState<UpdateReady | null>(null);
   /** Why the workspace isn't reaching the disk, while it isn't. */
   const [storeError, setStoreError] = useState<string | null>(null);
@@ -934,6 +935,7 @@ export function App() {
       refreshRuns();
       setConnections(info.connections);
       setMobileStatus(info.mobile);
+      setNightly(info.nightly === true);
       setUpdate(info.update);
       setStoreError(info.storeError ?? null);
       setDefaultTerminal(info.defaultTerminal);
@@ -5187,7 +5189,8 @@ export function App() {
   );
 
   // The window title is what Hyprland, switchers and bars show for Klein.
-  const baseTitle = activeTab !== undefined ? `${activeTab.title} — Klein` : "Klein";
+  const appName = nightly ? "Klein (Nightly)" : "Klein";
+  const baseTitle = activeTab !== undefined ? `${activeTab.title} — ${appName}` : appName;
   const title = derivedTabs.anyAwaiting ? `● ${baseTitle}` : baseTitle;
   useEffect(() => {
     document.title = title;
@@ -7012,6 +7015,7 @@ export function App() {
       chatsShown={chatsShown}
       onToggleSidebar={toggleSidebar}
       sidebar={{
+        nightly,
         onTogglePin: togglePinTab,
         onPinSaved: pinChat,
         onSearch: openPalette,

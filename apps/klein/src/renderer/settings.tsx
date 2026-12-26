@@ -173,7 +173,7 @@ function About() {
   if (about === null || status === null) return null;
   const busy = status.state === "checking" || status.state === "downloading";
   const channel = releaseChannel(about.version);
-  const track = channel === "next" ? "Next preview" : channel === "latest" ? "Stable" : "Custom build";
+  const track = channel === "next" ? "Nightly" : channel === "latest" ? "Stable" : "Custom build";
   return (
     <section className="settings-section">
       <Row hint={updateText(status)} title={<Facts text={`Klein ${about.version} · ${track}`} />}>
@@ -1743,7 +1743,7 @@ export function settingsSearchEntries({
     {
       section: "help",
       title: "About",
-      text: "Klein version updates Check now Release history Releases recovery rollback Stable Next preview channel Restart to update Up to date. Checks for updates in the background.",
+      text: "Klein version updates Check now Release history Releases recovery rollback Stable Nightly Next preview channel Restart to update Up to date. Checks for updates in the background.",
     },
   ];
   return entries;

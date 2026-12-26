@@ -57,7 +57,7 @@ Windows uses `CSC_LINK` / `CSC_KEY_PASSWORD` with an EV certificate. Without cre
 
 ## Updates
 
-**Settings → Help and about** shows the installed version, channel, update status and release history. Stable builds (`X.Y.Z`) follow the `latest` feed. Previews (`X.Y.Z-next.N`) follow the `next` feed. To switch channels, install the desired build from [Releases](https://github.com/yvescomputer/klein/releases). Klein never automatically downgrades or switches tracks.
+**Settings → Help and about** shows the installed version, channel, update status and release history. Stable builds (`X.Y.Z`) follow the `latest` feed. Nightly builds (`X.Y.Z-next.N`) follow the `next` feed. Look for **Klein (Nightly)**, a hammer on the app icon and a shooting star above **New chat** in the sidebar. To switch channels, install the desired build from [Releases](https://github.com/yvescomputer/klein/releases). Klein never automatically downgrades or switches tracks.
 
 Packaged builds check GitHub 15 seconds after launch and then every six hours. Klein checks the release tag, channel, installer type and presence of SHA-512 hashes before downloading. Electron-updater verifies the download against the release metadata. Once an update is ready, choose **Restart to update** in the toolbar or **File → Restart to Update**. Otherwise Klein installs it on the next normal quit. Development builds skip update checks.
 
