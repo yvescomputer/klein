@@ -551,6 +551,11 @@ async function run(win) {
   await capture("hidden-sidebar", ".toolbar .bar-lead button");
   assert.equal(await js('document.querySelectorAll(".toolbar .toolbar-switcher").length'), 1);
   assert.ok(await js('document.querySelector("#chats-sidebar").inert'));
+  assert.ok(await js(`(() => {
+    const toggle = document.querySelector(".sidebar-toggle");
+    const r = toggle.getBoundingClientRect();
+    return toggle.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  })()`), "The toolbar obscures the toggle when the sidebar is hidden");
   await js('document.querySelector(".sidebar-toggle").click()');
   await capture("sidebar", current);
   assert.ok(await js(`(() => {
