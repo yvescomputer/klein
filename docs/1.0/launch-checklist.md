@@ -5,7 +5,8 @@ Copy this checklist into the candidate review. Record the tag, commit, release o
 ## Before signing
 
 - [ ] The scope is frozen and all data-loss, permission, security, crash and installation blockers are closed. Every remaining issue has a documented disposition and owner.
-- [ ] Ubuntu and Windows checks, Swift tests and the Mac build pass at the tagged commit. Review dependency advisories and third-party license notices. Confirm the tag, branch and desktop version agree.
+- [ ] Ubuntu and macOS checks, Swift tests and both desktop builds pass at the tagged commit. Review dependency advisories and third-party license notices. Confirm the tag, branch and desktop version agree.
+- [ ] On a physical Mac, run `pnpm test` and `swift test --package-path apps/klein/native/klein-computer-mac`. Check remote screen quality at high and low bandwidth. The hosted Mac release job covers packaging and native integration and leaves the VideoToolbox encoder tests to this check.
 - [ ] Run the isolated desktop tests with synthetic data. Verify keyboard navigation, focus return, screen reader output, contrast, scaling and reduced motion in both themes.
 - [ ] Exercise onboarding from an empty profile, unavailable agents, sign-in, model selection, one successful task, denial of a sensitive action, cancellation, retry, offline recovery and restart.
 - [ ] Verify analytics opt-out before first use and after restart. Inspect test traffic for prompts, replies, paths, file contents and credentials. Confirm only approved metric fields arrive. Test fallback behavior with flags unreachable.
@@ -13,7 +14,7 @@ Copy this checklist into the candidate review. Record the tag, commit, release o
 
 ## Before publishing
 
-- [ ] Verify signatures and hashes using [the release process](release-process.md). Install the real artifacts on Windows x64, Linux x64 and both supported Mac architectures. Check the right updater feed on each channel and confirm pacman installs remain manual.
+- [ ] Verify signatures and hashes using [the release process](release-process.md). Install the real artifacts on Linux x64 and both supported Mac architectures. Check the right updater feed on each channel and confirm pacman installs remain manual.
 - [ ] Run a private preview and resolve reproducible blockers. Confirm that support, security reporting, privacy disclosures, terms, changelog, recovery and known issues are available.
 - [ ] Review download links and release copy. Ensure screenshots contain only synthetic or cleared content. Assign the person who will monitor rollout and the person who can issue a patch.
 - [ ] Verify the draft contains all platform assets, feed files and signatures, has the intended prerelease state and no secrets or debug output. Record the release owner's go/no-go decision.

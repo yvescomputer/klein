@@ -1,11 +1,56 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { stringify } from "yaml";
-import { release, stage } from "./release.mjs";
+import { nightlyVersion, release, stage } from "./release.mjs";
+
+test("nightly versions use the desktop base and a numeric run number", () => {
+  assert.equal(nightlyVersion("0.1.0", "123"), "0.1.0-next.123");
+  assert.equal(nightlyVersion("1.0.0-next.1", "4"), "1.0.0-next.4");
+  for (const number of ["", "0", "01", "-1", "1.2", "1\n"]) {
+    assert.throws(() => nightlyVersion("0.1.0", number));
+  }
+  assert.throws(() => nightlyVersion("1.0.0-beta.1", "1"));
+});
+
+test("release planning pins the source branch and rejects mismatched or reused tags", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "klein-source-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd });
+  const run = (number, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "release.mjs"), ...args], {
+    cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, KLEIN_NIGHTLY_NUMBER: number },
+  }).trim();
+  await mkdir(join(cwd, "apps/klein"), { recursive: true });
+  await writeFile(join(cwd, "apps/klein/package.json"), JSON.stringify({ version: "0.1.0" }));
+  git("init", "-q", "-b", "main");
+  git("add", ".");
+  const commit = () => git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "--allow-empty", "-qm", "test");
+  commit();
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("tag", "v0.1.0");
+  assert.equal(run("", "plan", "v0.1.0"), "v0.1.0");
+  assert.equal(run("", "check", "v0.1.0"), "latest");
+  assert.throws(() => run("", "plan", "v0.2.0"), /matching/);
+
+  commit();
+  git("update-ref", "refs/remotes/origin/next", "HEAD");
+  assert.throws(() => run("", "plan", "v0.1.0"), /Check out/);
+  const tag = run("123", "plan", "main");
+  assert.equal(tag, "v0.1.0-next.123");
+  assert.equal(run("123", "check", tag), "next");
+  assert.throws(() => run("124", "check", tag), /matching/);
+  git("tag", tag);
+  assert.throws(() => run("123", "check", tag), /new nightly/);
+  commit();
+  assert.throws(() => run("124", "plan", "main"), /merge-base/);
+  git("update-ref", "refs/remotes/origin/next", "HEAD");
+  await writeFile(join(cwd, "untracked"), "change");
+  assert.throws(() => run("124", "plan", "main"), /clean/);
+});
 
 test("stable and next tags select distinct branches and feeds", () => {
   assert.deepEqual(release("v1.2.3", "1.2.3"), { branch: "main", channel: "latest", version: "1.2.3" });
