@@ -43,6 +43,8 @@ pnpm --filter klein run build:app
 pnpm audit --audit-level high
 ```
 
+The desktop suite caps concurrent workers at six on hosts with more than 12 available CPUs. When several worktrees share a machine, run focused tests first and use `pnpm --filter klein exec vitest run --maxWorkers=2` for a smaller full run. Use `--maxWorkers` to override the cap on a dedicated runner.
+
 Run `pnpm --filter klein test:ui` on Linux for desktop changes. See [platform checks](docs/building.md#ci) for Swift, macOS and iOS.
 
 ## Open a pull request

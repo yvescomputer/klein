@@ -1,8 +1,13 @@
+import { availableParallelism } from "node:os";
 import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   // GUI tests run only through vitest.gui.config.ts (`pnpm test:gui`).
   test: {
+    // Each isolated desktop worker can load jsdom and the renderer. Leave room
+    // for other worktrees on large hosts, retaining Vitest's lower defaults
+    // on small machines and in watch mode.
+    ...(availableParallelism() > 12 && { maxWorkers: 6 }),
     exclude: [...configDefaults.exclude, "dist/**", "release/**", "test/gui/**"],
     // Real Git worktrees and child processes can outlive the default 5s on
     // Windows runners. Let them settle before teardown removes their cwd.
