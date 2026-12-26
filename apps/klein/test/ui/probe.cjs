@@ -276,6 +276,19 @@ async function run(win) {
   assert.ok(await js('document.activeElement.matches(".viz-expand")'));
   win.setSize(760, 650);
   await wait(100);
+  // A transient sidebar must leave the desktop layout intact.
+  win.setSize(720, 520);
+  web.setZoomFactor(2);
+  await ready('.app[data-chats="hidden"]');
+  await js('document.querySelector(".sidebar-toggle").click()');
+  await ready(".list-scrim");
+  assert.ok(await js('document.activeElement.closest("#chats-sidebar") !== null'));
+  await key("Escape");
+  await ready('.app[data-chats="hidden"]');
+  assert.ok(await js('document.activeElement.matches(".sidebar-toggle")'));
+  web.setZoomFactor(1);
+  win.setSize(760, 650);
+  await ready('.app[data-chats="shown"]');
   // Exercise the computer menu without starting a server or pairing a device.
   web.send("klein:mobile", { running: true, phones: 1 });
   await ready(".toolbar-switcher .workspace-mobile");

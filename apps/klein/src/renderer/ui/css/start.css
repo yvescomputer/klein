@@ -16,6 +16,18 @@
   text-wrap: balance;
 }
 
+@media (max-height: 460px) {
+  .start-inner {
+    padding-block: max(8px, 24vh - 64px) 16px;
+  }
+
+  .start-greeting {
+    font-size: var(--text-title);
+    line-height: 24px;
+    margin-bottom: 12px;
+  }
+}
+
 .start-after {
   display: flex;
   flex-direction: column;

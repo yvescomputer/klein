@@ -2,6 +2,8 @@
    everything else starts at the column's edge, and finished work is a line. */
 
 .thread-inner {
+  /* Leave the last line above the composer without pushing it under the title bar. */
+  --thread-gap: clamp(20px, 30vh - 60px, 60px);
   gap: 20px;
   padding-top: 20px;
 }
@@ -821,4 +823,10 @@ button.message-report:hover {
 .turn-block[data-settled="true"] {
   margin-inline: -10px;
   padding-inline: 10px;
+}
+
+@media (max-width: 720px) {
+  .app {
+    --column-gutter: 12px;
+  }
 }

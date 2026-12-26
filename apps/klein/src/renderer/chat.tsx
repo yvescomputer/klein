@@ -1142,7 +1142,7 @@ function ChatPane({
               <OpenFileContext.Provider value={tab.local ? openLink : undefined}>
                 <ToolImageContext.Provider value={readImage}>
                 <ProjectScopeContext.Provider value={tab.local && tab.projectId !== NO_PROJECT && tab.mode !== "read-only"}>
-                  <div className="thread-inner" ref={setInner} style={{ paddingBottom: composerMounted ? composerHeight + 60 : 32 }}>
+                  <div className="thread-inner" ref={setInner} style={{ paddingBottom: composerMounted ? "calc(var(--composer-height) + var(--thread-gap))" : 32 }}>
                     {settledTurns.length > 0 && (
                       <SettledTurnsList
                         boardImages={boardImages}

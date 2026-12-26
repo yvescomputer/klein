@@ -31,7 +31,7 @@ function listResizer(resizer: ShellProps["sidebarResizer"]) {
 }
 
 export function Shell({
-  settled, paneWidths, chatsShown, onToggleSidebar, sidebar, sidebarResizer, toolbar, activeTab, activeDraft, panes,
+  settled, paneWidths, chatsShown, sidebarOverlay, onToggleSidebar, sidebar, sidebarResizer, toolbar, activeTab, activeDraft, panes,
   backdrop, access, bannersTop, bannersBottom, floating, sidePanel, panelState, overlays,
 }: ShellProps) {
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -44,6 +44,7 @@ export function Shell({
         className="app"
         data-booted={settled ? "true" : undefined}
         data-chats={chatsShown ? "shown" : "hidden"}
+        data-sidebar-overlay={sidebarOverlay || undefined}
         data-panel={panelState}
         data-wallpaper={backdrop.shown ? "" : undefined}
         data-aside={context.docked ? "true" : undefined}
@@ -53,7 +54,8 @@ export function Shell({
         <Button variant="primary" className="skip-workspace" onClick={() => document.getElementById("workspace")?.focus()}>
           Skip to workspace
         </Button>
-        <Sidebar {...sidebar} />
+        {sidebarOverlay && <div aria-hidden className="list-scrim" onClick={onToggleSidebar} />}
+        <Sidebar {...sidebar} onDismissOverlay={sidebarOverlay ? onToggleSidebar : undefined} />
         {listResizer(sidebarResizer)}
         <Toolbar {...toolbar} />
         <div className="live-ui-stage">
