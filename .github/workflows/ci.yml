@@ -55,9 +55,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bubblewrap xvfb xauth
           pnpm --filter klein exec install-electron
-          UI_ONBOARDING=1 pnpm --filter klein test:ui
-          UI_THEME=light pnpm --filter klein test:ui
-          UI_THEME=dark pnpm --filter klein test:ui
+          pnpm --filter klein test:ui --suite
 
   swift-core-linux:
     runs-on: ubuntu-latest
