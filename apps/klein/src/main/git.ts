@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { copyFile, lstat, mkdir, readFile, rm, stat } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { FileChange } from "@klein-kit/core";
@@ -424,12 +424,25 @@ async function withTempIndex<T>(
   body: (env: Record<string, string>) => Promise<T>,
 ): Promise<T> {
   const file = join(tmpdir(), `klein-index-${randomBytes(6).toString("hex")}`);
-  if (seed === "real") {
-    // Starting from the real index keeps its stat cache, so `add -A` only
-    // re-hashes files that actually changed.
-    await copyFile(await gitPath(cwd, "index"), file).catch(() => undefined);
-  }
   try {
+    if (seed === "real") {
+      // Starting from the real index keeps its stat cache, so `add -A` only
+      // re-hashes files that actually changed. Its age has to come along: git
+      // compares the contents of files as new as their index, as an edit within
+      // the same second can leave a file's size and times as they were, and a
+      // copy that looked newer would hide that edit.
+      const index = await gitPath(cwd, "index");
+      // A new repository has none yet. Any other failure is one: from an empty
+      // index, tracked files that are also ignored would look deleted.
+      const info = await stat(index).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return undefined;
+      });
+      if (info !== undefined) {
+        await copyFile(index, file);
+        await utimes(file, info.atime, info.mtime);
+      }
+    }
     return await body({ GIT_INDEX_FILE: file });
   } finally {
     await rm(file, { force: true });
