@@ -53,7 +53,8 @@ Artifacts land in `apps/klein/release/`, next to the `latest*.yml` files the upd
 macOS builds are signed with the hardened runtime, using `build/entitlements.mac.plist` for the app and `build/entitlements.mac.inherit.plist` for Electron's helper processes. They grant only JIT for V8, plus network client/server (which only take effect under the App Sandbox). Signing and notarization use env vars picked up by electron-builder:
 
 - `CSC_LINK` / `CSC_KEY_PASSWORD` — signing certificate (.p12)
-- `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` — notarization (`mac.notarize`); the build is notarized and stapled when these are set, and skipped with a warning otherwise
+- `APPLE_API_KEY` (path to the .p8 file), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` — notarization and stapling in CI
+- Local builds can also use `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` for notarization.
 
 Windows uses `CSC_LINK` / `CSC_KEY_PASSWORD` with an EV certificate. Without credentials the builds stay unsigned.
 
@@ -81,4 +82,4 @@ See the [release process](1.0/release-process.md) for signed installer builds, u
 
 Pull requests and pushes to `next` and `main` run linting, release tests, type checks, unit tests, a production desktop build and a high-severity dependency audit on Ubuntu and Windows. Linux also tests the shared Swift helper logic and runs [isolated desktop checks](../apps/klein/test/ui/README.md) for keyboard navigation, accessibility and the onboarding opt-out. Use Node 24 and the pnpm version in the root manifest. Run `pnpm lint` for blocking checks or `pnpm exec oxlint packages apps/klein scripts` to include advisory warnings.
 
-There are no macOS jobs yet. Check macOS and iOS changes on a Mac instead: `pnpm typecheck && pnpm test` for the app, and for the iOS app `cd apps/klein-ios && xcodegen generate && xcodebuild -project Klein.xcodeproj -scheme Klein -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`.
+Desktop releases run CI on Ubuntu and macOS at the selected commit, including Swift tests on both platforms. Windows checks run separately on branch pushes and pull requests. To check the iOS app on a Mac, run `cd apps/klein-ios && xcodegen generate && xcodebuild -project Klein.xcodeproj -scheme Klein -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`.

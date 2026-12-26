@@ -1,23 +1,38 @@
-name: Draft desktop release
+name: Desktop release
 
 on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Build, notarize and verify without creating a tag or release
+        type: boolean
+        default: true
   push:
-    tags: ['v*']
+    tags: ['v*', '!v*-*']
 
 permissions:
   contents: read
 
-concurrency: release-${{ github.ref }}
+concurrency: desktop-${{ github.event_name == 'push' && github.ref || 'nightly' }}
+
+env:
+  KLEIN_NIGHTLY_NUMBER: ${{ github.event_name != 'push' && github.run_number || '' }}
 
 jobs:
   validate:
+    # Schedules and manual nightlies use the workflow on main and the source on next.
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      channel: ${{ steps.spec.outputs.channel }}
+      sha: ${{ steps.spec.outputs.sha }}
+      tag: ${{ steps.spec.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ github.event_name == 'push' && github.sha || 'refs/heads/next' }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@v5
@@ -28,25 +43,36 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - id: spec
         run: |
-          channel=$(node scripts/release.mjs check "$GITHUB_REF_NAME")
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          if [[ -n "$KLEIN_NIGHTLY_NUMBER" && -n "$(git tag --points-at HEAD --list 'v*-next.*')" ]]; then
+            echo "This commit already has a nightly." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          tag=$(node scripts/release.mjs plan "$GITHUB_REF_NAME")
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   ci:
     needs: validate
+    if: needs.validate.outputs.tag != ''
     uses: ./.github/workflows/ci.yml
+    with:
+      release_sha: ${{ needs.validate.outputs.sha }}
 
   package:
-    needs: ci
+    needs: [validate, ci]
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     environment: release-signing
-    timeout-minutes: 45
+    timeout-minutes: 90
+    env:
+      TAG: ${{ needs.validate.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@v5
@@ -54,30 +80,40 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - uses: pnpm/action-setup@v4
-      - run: pnpm install --frozen-lockfile
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libarchive-tools libwayland-dev libwayland-bin
-          bash scripts/package-release.sh "$GITHUB_REF_NAME"
-      - if: runner.os == 'Windows'
-        shell: bash
+          sudo apt-get install -y libarchive-tools libwayland-dev libwayland-bin zstd
+          pnpm install --frozen-lockfile
+          bash scripts/package-release.sh "$TAG"
+      - if: runner.os == 'macOS'
+        run: pnpm install --frozen-lockfile --cpu=arm64 --cpu=x64
+      - name: Sign and notarize both Mac architectures
+        if: runner.os == 'macOS'
         env:
-          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
-        run: bash scripts/package-release.sh "$GITHUB_REF_NAME"
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          export APPLE_API_KEY="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          (umask 077 && printf '%s\n' "${APPLE_API_KEY_P8:?Missing notary key}" > "$APPLE_API_KEY")
+          unset APPLE_API_KEY_P8
+          bash scripts/package-release.sh "$TAG"
       - uses: actions/upload-artifact@v4
         with:
           path: release/*
           name: desktop-${{ runner.os }}
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: 3
 
-  draft:
+  release:
     needs: [validate, package]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     environment: release-signing
     permissions:
       contents: write
@@ -96,17 +132,22 @@ jobs:
           export GNUPGHOME="$RUNNER_TEMP/gnupg"
           mkdir -m 700 "$GNUPGHOME"
           printf '%s' "$SIGNING_KEY" | gpg --batch --import
-          for manifest in SHA256SUMS-linux SHA256SUMS-win; do
+          for manifest in SHA256SUMS-linux SHA256SUMS-mac; do
             sha256sum --check "$manifest"
             printf '%s' "$PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign "$manifest"
             gpg --verify "$manifest.asc" "$manifest"
           done
-      - name: Create draft with generated changelog
+      - name: Publish nightly or draft stable release
+        if: github.event_name != 'workflow_dispatch' || !inputs.verify_only
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ needs.validate.outputs.channel }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          SHA: ${{ needs.validate.outputs.sha }}
         run: |
-          args=()
-          if [[ "$CHANNEL" == next ]]; then args+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" \
-            --draft --verify-tag --generate-notes "${args[@]}"
+          if [[ -n "$KLEIN_NIGHTLY_NUMBER" ]]; then
+            args=(--prerelease --latest=false --target "$SHA")
+          else
+            args=(--draft --verify-tag)
+          fi
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
+            --generate-notes "${args[@]}"
