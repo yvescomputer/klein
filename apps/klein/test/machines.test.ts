@@ -60,7 +60,8 @@ afterEach(async () => {
   store?.flush();
   await remote?.close();
   await server?.close();
-  await rm(base, { recursive: true, force: true });
+  // Windows keeps a closed shell's folder busy for a moment.
+  await rm(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 const share = () => fleet.configure({ projects: { [project.id]: { extras: [], shareWith: ["peer"] } } });
 const run = (tool: string, args: Record<string, unknown>, mode: "ask" | "read-only" | "full-auto" = "ask", chatId = chat.id) =>

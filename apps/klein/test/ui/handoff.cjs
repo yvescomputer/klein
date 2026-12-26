@@ -136,7 +136,7 @@ exports.run = async ({ web, js, visible, session, start }) => {
   assert.equal(second.sessionId, next.sessionId);
   assert.equal(second.input, "Next question");
 
-  const saved = () => JSON.parse(readFileSync("/work/profile/workspace.json", "utf8")).chats;
+  const saved = () => require("./saved.cjs")().chats;
   await until(() => saved()[0].transcript.at(-1)?.text === "Second response", "saved replies");
   const chats = saved();
   assert.equal(chats.length, 1);
