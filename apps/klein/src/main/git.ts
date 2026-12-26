@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, type BigIntStats } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -20,6 +20,7 @@ import type {
   PrCheck,
   PrState,
 } from "../shared/ipc.js";
+import { cannotPair, withStandIns } from "./untracked.js";
 
 /** Past this a single file's patch is cut, and past the total the rest are listed without one. */
 const MAX_PATCH_BYTES = 256 * 1024;
@@ -250,7 +251,8 @@ interface CachedRepoConfig {
 const REPO_META_TTL_MS = 30_000;
 const repoMetaCache = new Map<string, { at: number; meta: RepoMeta; rootIdentity: string | undefined }>();
 
-async function checkoutIdentity(cwd: string, meta: RepoMeta): Promise<string | undefined> {
+/** Set only for an ordinary checkout: `cwd` is its root and .git a folder of its own. */
+export async function checkoutIdentity(cwd: string, meta: RepoMeta): Promise<string | undefined> {
   if (resolve(meta.root) !== resolve(cwd) || resolve(meta.gitDir) !== join(resolve(cwd), ".git")
     || meta.commonDir !== meta.gitDir || process.env.GIT_DIR || process.env.GIT_WORK_TREE) return undefined;
   const info = await lstat(meta.gitDir, { bigint: true }).catch(() => undefined);
@@ -335,7 +337,7 @@ async function probeRepo(cwd: string): Promise<RepoProbe> {
   return probe;
 }
 
-async function repoMeta(cwd: string): Promise<RepoMeta | undefined> {
+export async function repoMeta(cwd: string): Promise<RepoMeta | undefined> {
   return (await probeRepo(cwd)) ?? undefined;
 }
 
@@ -451,6 +453,43 @@ async function withTempIndex<T>(
 
 /** Paths given to git exactly as written: no globs, no pathspec magic. */
 const LITERAL = { GIT_LITERAL_PATHSPECS: "1" };
+
+/**
+ * Run `body` with a scratch index that has `untracked` in it as
+ * intent-to-add, so that a diff lists them; git reads those files from disk,
+ * each from start to end. `spare` names the ones it needn't read, which get a
+ * stand-in instead. Should anything go wrong with those, git reads them all.
+ */
+async function withUntracked<T>(
+  cwd: string,
+  untracked: readonly string[],
+  spare: (cwd: string, paths: readonly string[]) => Promise<Map<string, BigIntStats>>,
+  body: (env: Record<string, string>) => Promise<T>,
+): Promise<T> {
+  const read = (paths: readonly string[], env: Record<string, string>) =>
+    paths.length === 0
+      ? Promise.resolve("")
+      : git(cwd, ["add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"], {
+          env: { ...env, ...LITERAL },
+          input: paths.map((path) => `${path}\0`).join(""),
+        });
+  const spared = await spare(cwd, untracked).catch(() => undefined);
+  if (spared !== undefined && spared.size > 0) {
+    try {
+      return await withTempIndex(cwd, "real", (index) =>
+        withStandIns(cwd, spared, index, async (env) => {
+          await read(untracked.filter((path) => !spared.has(path)), env);
+          return body(env);
+        }));
+    } catch {
+      // Below, as if nothing had been spared.
+    }
+  }
+  return withTempIndex(cwd, "real", async (env) => {
+    await read(untracked, env);
+    return body(env);
+  });
+}
 
 /** Snapshots a chat keeps pinned past its turn records: in-flight turns and recent restores. */
 const KEEP_RECENT_SNAPSHOTS = 8;
@@ -1154,16 +1193,10 @@ async function pairRenames(cwd: string, files: GitFile[]): Promise<GitFile[]> {
   const gone = files.filter((file) => file.code === " D" || file.code === "D ");
   const fresh = files.filter((file) => file.untracked || (file.code[0] === "A" && file.code[1] !== "D"));
   if (gone.length === 0 || fresh.length === 0) return files;
-  const listing = await withTempIndex(cwd, "real", async (env) => {
-    const untracked = fresh.filter((file) => file.untracked).map((file) => `${file.path}\0`).join("");
-    if (untracked !== "") {
-      await git(cwd, ["add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"], {
-        env: { ...env, ...LITERAL },
-        input: untracked,
-      });
-    }
-    return git(cwd, ["diff", "--no-ext-diff", "--raw", "-z", "-M", "--diff-filter=R", "--relative", "HEAD", "--", "."], { env });
-  }).catch(() => "");
+  const untracked = fresh.filter((file) => file.untracked).map((file) => file.path);
+  const listing = await withUntracked(cwd, untracked, cannotPair, (env) =>
+    git(cwd, ["diff", "--no-ext-diff", "--raw", "-z", "-M", "--diff-filter=R", "--relative", "HEAD", "--", "."], { env }),
+  ).catch(() => "");
   // One path can be listed twice (a staged deletion plus an untracked file
   // after `git rm --cached`), so look each half up in its own group and swap
   // entries by identity, not by path.
