@@ -1,10 +1,11 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { FileChange } from "@klein-kit/core";
+import { commands } from "@klein-kit/server";
 import type {
   BranchInfo,
   CreatedPr,
@@ -118,7 +119,8 @@ function run(command: string, cwd: string, args: string[], options: RunOptions):
     // can't reach a controlling terminal to ask about host keys or passphrases
     // (it fails, or uses SSH_ASKPASS), and the timeout can kill ssh with it.
     const detached = options.idleMs !== undefined && process.platform !== "win32";
-    const child = spawn(command, args, {
+    const limit = options.limit ?? MAX_OUTPUT_BYTES;
+    const child = commands.start(command, args, {
       cwd,
       env: {
         ...process.env,
@@ -132,30 +134,22 @@ function run(command: string, cwd: string, args: string[], options: RunOptions):
         LC_ALL: "C",
         ...options.env,
       },
-      windowsHide: true,
       detached,
+      input: options.input,
+      maxStdout: limit + 1,
     });
-    const limit = options.limit ?? MAX_OUTPUT_BYTES;
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let outBytes = 0;
     let errBytes = 0;
     let ended: "cut" | "overflow" | "idle" | "timeout" | undefined;
-    const kill = () => {
-      try {
-        if (detached && child.pid !== undefined) process.kill(-child.pid, "SIGTERM");
-        else child.kill("SIGTERM");
-      } catch {
-        // Already gone.
-      }
-    };
     let idle: ReturnType<typeof setTimeout> | undefined;
     const stall = () => {
       if (options.idleMs === undefined) return;
       clearTimeout(idle);
       idle = setTimeout(() => {
         ended ??= "idle";
-        kill();
+        child.kill();
       }, options.idleMs);
     };
     stall();
@@ -163,14 +157,14 @@ function run(command: string, cwd: string, args: string[], options: RunOptions):
       options.idleMs !== undefined
         ? setTimeout(() => {
             ended ??= "timeout";
-            kill();
+            child.kill();
           }, NETWORK_MAX_MS)
         : undefined;
     const stopTimers = () => {
       clearTimeout(idle);
       clearTimeout(timer);
     };
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.on("stdout", (chunk) => {
       stall();
       if (ended !== undefined) return;
       const room = limit - outBytes;
@@ -178,15 +172,15 @@ function run(command: string, cwd: string, args: string[], options: RunOptions):
       outBytes += Math.min(chunk.length, room);
       if (chunk.length >= room && (chunk.length > room || options.limit === undefined)) {
         ended = options.limit !== undefined ? "cut" : "overflow";
-        kill();
+        child.kill();
       }
     });
-    child.stderr.on("data", (chunk: Buffer) => {
+    child.on("stderr", (chunk) => {
       stall();
       if (errBytes < MAX_OUTPUT_BYTES) err.push(chunk);
       errBytes += chunk.length;
     });
-    child.on("error", (error: NodeJS.ErrnoException) => {
+    child.on("error", (error) => {
       stopTimers();
       // Node reports a missing cwd as ENOENT too, as if git itself were missing.
       if (error.code === "ENOENT" && !existsSync(cwd)) {
@@ -215,9 +209,6 @@ function run(command: string, cwd: string, args: string[], options: RunOptions):
       }
       resolvePromise(stdout);
     });
-    // A command that exits before reading its input must not crash the app.
-    child.stdin.on("error", () => undefined);
-    child.stdin.end(options.input ?? "");
   });
 }
 
@@ -1464,10 +1455,10 @@ export function prInfo(cwd: string): Promise<Omit<BranchInfo, "branch">> {
   if (pending !== undefined) return pending;
   const runPr = (async (): Promise<Omit<BranchInfo, "branch">> => {
     const pr = await new Promise<GhPr | undefined>((resolvePromise) => {
-      execFile(
+      commands.exec(
         "gh",
         ["pr", "view", "--json", "number,state,mergeable,statusCheckRollup"],
-        { cwd, timeout: 15_000, windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: "1" } },
+        { cwd, timeout: 15_000, env: { ...process.env, GH_PROMPT_DISABLED: "1" } },
         (error, stdout) => {
           // No PR for the branch, gh missing or signed out: all just "no PR" here.
           if (error) return resolvePromise(undefined);
