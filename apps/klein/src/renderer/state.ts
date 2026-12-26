@@ -22,13 +22,14 @@ import type {
   StartSessionResult,
   TranscriptMessage,
   WorktreeInfo,
+  WorkflowUpdate,
 } from "../shared/ipc.js";
 import { isPermissionMode, NO_PROJECT, PROVIDER_LABELS } from "../shared/ipc.js";
 import type { ComposerContextItem } from "./composer-context.js";
 import { groupOf } from "./project-groups.js";
 import { addComputerPrompt, applyEvent, DETACHED, getTimelineMeta, legacyOrigin, nextId, pendingPermission, reopenTurn, restoreTimeline, settleTurn, type TimelineItem } from "./timeline.js";
 import { lastTurnEnd } from "./attention.js";
-import { restoredWorkflow, workflowTitle, type WorkflowState } from "./workflow-state.js";
+import { applyWorkflowUpdate, restoredWorkflow, workflowTitle, type WorkflowState } from "./workflow-state.js";
 import { sessionGone } from "../shared/sessions.js";
 
 import type { Reference } from "../shared/references.js";
@@ -908,9 +909,13 @@ export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?:
       break;
     case "usage.updated":
       next.usage = { ...tab.usage, ...event.usage };
+      if (tab.usage !== undefined && sameFields(tab.usage, next.usage)) next.usage = tab.usage;
       break;
     case "limits.updated":
       next.limits = event.limits;
+      if (tab.limits?.length === event.limits.length && event.limits.every((limit, i) => sameFields(tab.limits![i]!, limit))) {
+        next.limits = tab.limits;
+      }
       break;
     case "session.error":
       next.running = false;
@@ -923,7 +928,14 @@ export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?:
     default:
       break;
   }
-  return next;
+  // The whole app renders for a new tab, so one that says nothing new stays the old one.
+  return sameFields(tab, next) ? tab : next;
+}
+
+/** Whether two records hold the same values, one level deep. */
+function sameFields<T extends object>(a: T, b: T): boolean {
+  const keys = Object.keys(b) as (keyof T)[];
+  return keys.length === Object.keys(a).length && keys.every((key) => Object.hasOwn(a, key) && Object.is(a[key], b[key]));
 }
 
 export interface SessionEventEnvelope {
@@ -1054,6 +1066,30 @@ export function applySessionEventBatch(
     const updated = applyEventsToTab(tab, list, tab.id === activeTabId);
     if (updated !== tab) changed = true;
     return updated;
+  });
+  return changed ? next : tabs;
+}
+
+/** Apply workflow updates to the tabs of their runs; `tabs` itself when they change nothing. */
+export function applyWorkflowBatch(
+  tabs: Tab[],
+  byRun: ReadonlyMap<string, readonly WorkflowUpdate[]>,
+  activeTabId: string | undefined,
+): Tab[] {
+  let changed = false;
+  const next = tabs.map((tab) => {
+    const runId = tab.workflow?.runId;
+    const updates = runId !== undefined ? byRun.get(runId) : undefined;
+    if (updates === undefined || tab.workflow === undefined) return tab;
+    let workflow = tab.workflow;
+    let unread = tab.unread;
+    for (const update of updates) {
+      workflow = applyWorkflowUpdate(workflow, update);
+      if (update.finished !== undefined && tab.id !== activeTabId) unread = true;
+    }
+    if (workflow === tab.workflow && unread === tab.unread) return tab;
+    changed = true;
+    return { ...tab, workflow, running: workflow.phase === "running", ...(unread ? { unread: true } : {}) };
   });
   return changed ? next : tabs;
 }

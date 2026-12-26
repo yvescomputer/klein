@@ -383,8 +383,10 @@ function updateLast<K extends TimelineItem["kind"]>(
     if (item !== undefined && item.kind === kind) {
       const narrowed = item as Extract<TimelineItem, { kind: K }>;
       if (matches(narrowed)) {
+        const updated = update(narrowed);
+        if (updated === narrowed) return items;
         const next = items.slice();
-        next[i] = update(narrowed);
+        next[i] = updated;
         return recordTransition(items, next, i, keepMeta);
       }
     }
@@ -407,8 +409,10 @@ function updateStreaming<K extends "assistant" | "reasoning">(
     if (item === undefined) continue;
     if (item.kind === "user") return undefined;
     if (item.kind === kind && item.streaming) {
+      const updated = update(item as Extract<TimelineItem, { kind: K }>);
+      if (updated === item) return items;
       const next = items.slice();
-      next[i] = update(item as Extract<TimelineItem, { kind: K }>);
+      next[i] = updated;
       return recordTransition(items, next, i, true);
     }
   }
@@ -429,12 +433,15 @@ function updateSubagentDeep(
     const item = items[i];
     if (item === undefined || item.kind !== "subagent") continue;
     if (item.subId === subId) {
+      const updated = update(item);
+      if (updated === item) return items;
       const next = items.slice();
-      next[i] = update(item);
+      next[i] = updated;
       return recordTransition(items, next, i, keepMeta ? "subagent" : false);
     }
     const nested = updateSubagentDeep(item.items, subId, update, keepMeta);
     if (nested !== undefined) {
+      if (nested === item.items) return items;
       const next = items.slice();
       next[i] = { ...item, items: nested };
       return recordTransition(items, next, i, keepMeta ? "subagent" : false);
@@ -918,20 +925,18 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
       updateSubagentDeep(
         items,
         subagentId,
-        (item) => ({
-          ...item,
-          items: applyEvent(item.items, scoped, true),
-        }),
+        (item) => {
+          const nestedItems = applyEvent(item.items, scoped, true);
+          return nestedItems === item.items ? item : { ...item, items: nestedItems };
+        },
         keepMeta,
       ) ?? applyEvent(items, scoped)
     );
   }
   switch (event.type) {
     case "message.delta": {
-      const appended = updateStreaming(items, "assistant", (item) => ({
-        ...item,
-        text: item.text + event.text,
-      }));
+      const appended = updateStreaming(items, "assistant", (item) =>
+        event.text === "" ? item : { ...item, text: item.text + event.text });
       return (
         appended ?? appendItem(items, { kind: "assistant", id: nextId(), text: event.text, streaming: true }, true)
       );
@@ -948,10 +953,8 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         : items;
     }
     case "reasoning.delta": {
-      const appended = updateStreaming(items, "reasoning", (item) => ({
-        ...item,
-        text: item.text + event.text,
-      }));
+      const appended = updateStreaming(items, "reasoning", (item) =>
+        event.text === "" ? item : { ...item, text: item.text + event.text });
       return (
         appended ?? appendItem(items, { kind: "reasoning", id: nextId(), text: event.text, streaming: true }, true)
       );
@@ -992,7 +995,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
           items,
           "tool",
           (item) => item.toolId === event.toolId,
-          (item) => ({ ...item, output: item.output + event.chunk }),
+          (item) => (event.chunk === "" ? item : { ...item, output: item.output + event.chunk }),
           true,
         ) ?? items
       );
