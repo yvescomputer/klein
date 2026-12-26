@@ -1,9 +1,10 @@
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { chmod, mkdir, mkdtemp, realpath, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { git, status } from "../src/main/git.js";
-import { cannotPair, sparing } from "../src/main/untracked.js";
+import { git, status, workingDiff } from "../src/main/git.js";
+import { cannotPair, onlyBinary, sparing } from "../src/main/untracked.js";
 import { RandomRepo } from "./git-walk.js";
 
 const usual = { ...sparing };
@@ -35,8 +36,9 @@ describe("sparing git untracked files", () => {
       try {
         for (let step = 0; step < steps; step += 1) {
           taken.push(await repo.step());
-          const expected = await readingAll(() => orError(status(repo.dir)));
-          const got = await orError(status(repo.dir));
+          const look = async () => ({ status: await orError(status(repo.dir)), diff: await orError(workingDiff(repo.dir)) });
+          const expected = await readingAll(look);
+          const got = await look();
           expect(got, `seed ${seed}: ${taken.slice(-12).join(", ")}`).toEqual(expected);
         }
       } finally {
@@ -45,6 +47,15 @@ describe("sparing git untracked files", () => {
     }
   }, 60_000 + seeds * steps * 1000);
 });
+
+/** A folder to put first on PATH, with a git that refuses `command` and notes that it did. */
+async function brokenGit(command: string): Promise<string> {
+  const bin = await mkdtemp(join(tmpdir(), "klein-broken-git-"));
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  await writeFile(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" ${command} "*) echo "$*" >> "${bin}/refused"; exit 1;; esac\nexec "${real}" "$@"\n`);
+  await chmod(join(bin, "git"), 0o755);
+  return bin;
+}
 
 describe("which untracked files a rename can't involve", () => {
   let dir: string;
@@ -139,6 +150,65 @@ describe("which untracked files a rename can't involve", () => {
     expect(await renames()).toEqual([]);
     await rm(join(dir, "film.mp4"));
     expect(await renames()).toEqual(["old.txt > new.txt"]);
+  });
+
+  /** The diff of the working tree, after checking that git gives the same when it reads every file. */
+  async function diff() {
+    const all = await readingAll(() => workingDiff(dir));
+    expect(await workingDiff(dir)).toEqual(all);
+    return all;
+  }
+  const film = "\0".repeat(50_000);
+
+  it("lists a new binary file without reading it, or writing anything into the repository", async () => {
+    await committed({ "a.txt": lines(0, 10) });
+    await files({ "film.mp4": film, "dir/b.mp4": `text first ${film}`, "note.txt": "hello\n", "a.txt": lines(0, 11) });
+    expect([...(await onlyBinary(dir, ["film.mp4", "dir/b.mp4", "note.txt"])).keys()]).toEqual(["film.mp4", "dir/b.mp4"]);
+    const state = async () => [await git(dir, ["count-objects", "-v"]), await readFile(join(dir, ".git/index")), (await readdir(tmpdir())).filter((name) => /^klein-(index|objects)-/.test(name) )];
+    const changes = await diff();
+    const before = await state();
+    await workingDiff(dir);
+    expect(await state()).toEqual(before);
+    expect(changes.map((file) => [file.path, file.status, file.additions, file.binary === true])).toEqual([
+      ["a.txt", "modified", 1, false], ["dir/b.mp4", "added", 0, true], ["film.mp4", "added", 0, true], ["note.txt", "added", 1, false],
+    ]);
+  });
+
+  it("lets git show what only it can judge", async () => {
+    await git(dir, ["config", "diff.words.textconv", "wc -c <"]);
+    await committed({ ".gitattributes": "*.pdf diff=words\n*.log diff\n", "old.mp4": film, "kept.mp4": film });
+    await rm(join(dir, "old.mp4"));
+    await git(dir, ["rm", "-q", "--cached", "kept.mp4"]);
+    const big = film.repeat(3);
+    const late = `${"text\n".repeat(1600)}${big}`;
+    await files({ "a.pdf": big, "b.log": big, "late.mp4": late, "moved.mp4": film, "kept.mp4": big });
+    expect([...(await onlyBinary(dir, ["a.pdf", "b.log", "late.mp4", "moved.mp4", "kept.mp4"])).keys()]).toEqual([]);
+    expect((await diff()).map((file) => file.oldPath ?? file.path)).toContain("old.mp4");
+  });
+
+  it("cuts long patches short at the same place", async () => {
+    await committed({ "a.txt": "a\n" });
+    const text = lines(0, 20_000);
+    await files(Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`${"deep/".repeat(20)}${i}${i % 2 ? ".mp4" : ".txt"}`, i % 2 ? film : text])));
+    const changes = await diff();
+    expect(changes.filter((file) => file.truncated).length).toBeGreaterThan(5);
+    expect(changes.filter((file) => file.binary).length).toBe(30);
+  }, 20_000);
+
+  it("reads everything when a stand-in can't be put in place", async () => {
+    if (process.platform === "win32") return;
+    await committed({ "a.txt": "a\n" });
+    await files({ "film.mp4": film });
+    const bin = await brokenGit("update-index");
+    const path = process.env["PATH"]!;
+    process.env["PATH"] = `${bin}:${path}`;
+    try {
+      expect(await workingDiff(dir)).toMatchObject([{ path: "film.mp4", status: "added", binary: true }]);
+      expect(await readFile(join(bin, "refused"), "utf8")).toContain("update-index");
+    } finally {
+      process.env["PATH"] = path;
+      await rm(bin, { recursive: true, force: true });
+    }
   });
 
   it("stands back from anything but an ordinary checkout", async () => {

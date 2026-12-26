@@ -20,7 +20,7 @@ import type {
   PrCheck,
   PrState,
 } from "../shared/ipc.js";
-import { cannotPair, withStandIns } from "./untracked.js";
+import { cannotPair, onlyBinary, withStandIns } from "./untracked.js";
 
 /** Past this a single file's patch is cut, and past the total the rest are listed without one. */
 const MAX_PATCH_BYTES = 256 * 1024;
@@ -1284,13 +1284,7 @@ async function workingDiffUncached(cwd: string): Promise<FileDiff[]> {
   const [files, stagedRaw] = await Promise.all([
     untracked === ""
       ? diffBetween(cwd, [base])
-      : withTempIndex(cwd, "real", async (env) => {
-          await git(cwd, ["add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"], {
-            env: { ...env, ...LITERAL },
-            input: untracked,
-          });
-          return diffBetween(cwd, [base], env);
-        }),
+      : withUntracked(cwd, untracked.split("\0").filter(Boolean), hasHead ? onlyBinary : () => Promise.resolve(new Map()), (env) => diffBetween(cwd, [base], env)),
     git(cwd, ["diff", "--cached", "--name-only", "-z", "--relative", base, "--", "."]),
   ]);
   const listed = new Set(files.flatMap((file) => (file.oldPath !== undefined ? [file.path, file.oldPath] : [file.path])));

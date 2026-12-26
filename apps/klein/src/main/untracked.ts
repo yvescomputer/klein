@@ -10,7 +10,7 @@
  */
 import { randomBytes } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
+import { lstat, mkdtemp, open, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { checkoutIdentity, git, repoMeta } from "./git.js";
@@ -155,16 +155,16 @@ export async function cannotPair(cwd: string, paths: readonly string[]): Promise
   };
 
   const me = process.getuid?.();
-  const open = paths.filter((path) => {
+  const readable = paths.filter((path) => {
     const info = stats.get(path);
     // Folders, links and whatever git might fail to open are left for it to judge.
     return info !== undefined && info.isFile() && (info.mode & 0o400n) !== 0n && (me === undefined || info.uid === BigInt(me)) && !gone.has(path);
   });
-  if (open.length === 0) return spared;
+  if (readable.length === 0) return spared;
   // Line endings may be converted on the way in, which at most halves a file.
   const endings = !isOff(config.get("core.autocrlf") ?? "false");
-  const attributes = await attributesOf(cwd, open);
-  for (const path of open) {
+  const attributes = await attributesOf(cwd, readable);
+  for (const path of readable) {
     const info = stats.get(path)!;
     const own = attributes.get(path) ?? "";
     if (isFiltered(own)) continue;
@@ -172,6 +172,36 @@ export async function cannotPair(cwd: string, paths: readonly string[]): Promise
     if (!fits(least, info.size)) spared.set(path, info);
   }
   return spared;
+}
+
+/** Git calls a file binary for a NUL byte this early in it. */
+const BINARY_WITHIN = 8000;
+
+async function startsBinary(path: string): Promise<boolean> {
+  const file = await open(path, "r").catch(() => undefined);
+  if (file === undefined) return false;
+  try {
+    const start = Buffer.alloc(BINARY_WITHIN);
+    const { bytesRead } = await file.read(start, 0, BINARY_WITHIN, 0);
+    return start.subarray(0, bytesRead).includes(0);
+  } catch {
+    return false;
+  } finally {
+    await file.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Of the untracked `paths`, those a diff would only say are new and binary:
+ * the ones above that also start like a binary file, and whose attributes
+ * don't ask for them to be shown any other way.
+ */
+export async function onlyBinary(cwd: string, paths: readonly string[]): Promise<Map<string, BigIntStats>> {
+  const alone = [...(await cannotPair(cwd, paths))];
+  if (alone.length === 0) return new Map();
+  const attributes = await attributesOf(cwd, alone.map(([path]) => path));
+  const binary = await pooled(alone, ([path]) => ((attributes.get(path) ?? "").split("\0").some((token, at) => at % 2 === 0 && token === "diff") ? Promise.resolve(false) : startsBinary(join(cwd, path))));
+  return new Map(alone.filter((_, at) => binary[at]));
 }
 
 /**
