@@ -11,7 +11,7 @@ import type {
   UserInput,
 } from "@klein-kit/core";
 import type { EventFrame, SettledTurn, SessionInfo, Snapshot, SteeredTurn } from "@klein-kit/protocol";
-import { stripWireRaw } from "./batcher.js";
+import { stripResultData, stripWireRaw } from "./batcher.js";
 import { linksTo } from "./linked-files.js";
 import { OpError } from "./op-error.js";
 
@@ -374,7 +374,7 @@ export class SessionHost {
   #onEvent(event: AgentEvent): void {
     const seq = ++this.#seq;
     this.#updatedAt = Date.now();
-    const stripped = stripWireRaw(event);
+    const stripped = stripResultData(stripWireRaw(event));
     // A resumed or replaced agent has its own local id. Every frame, including
     // its inner event, belongs to the original public thread.
     const wireEvent = stripped.sessionId === this.id ? stripped : { ...stripped, sessionId: this.id };

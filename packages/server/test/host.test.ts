@@ -6,6 +6,34 @@ import { FakeSession } from "./fake-provider.js";
 
 const limits = { maxBufferedEvents: 100, maxSettledTurns: 10, retainClosedMs: 60_000 };
 
+const picture = "iVBORw0KGgo+/8AA".repeat(500) + "==";
+/** What each agent's tool results look like with a picture in them, and what is left of them. */
+const pictureResults: Array<[string, unknown, unknown]> = [
+  ["Claude reading an image",
+    { type: "image", file: { base64: picture, type: "image/png", originalSize: 6000 } },
+    { type: "image", file: { base64: "", type: "image/png", originalSize: 6000 } }],
+  ["Claude calling an MCP tool",
+    [{ type: "text", text: "Clicked" }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: picture } }],
+    [{ type: "text", text: "Clicked" }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "" } }]],
+  ["Codex calling an MCP tool",
+    { type: "mcpToolCall", status: "completed", result: { content: [{ type: "image", data: picture, mimeType: "image/png" }] } },
+    { type: "mcpToolCall", status: "completed", result: { content: [{ type: "image", data: "", mimeType: "image/png" }] } }],
+  ["Codex calling a dynamic tool",
+    { type: "dynamicToolCall", contentItems: [{ type: "inputImage", imageUrl: `data:image/png;base64,${picture}` }] },
+    { type: "dynamicToolCall", contentItems: [{ type: "inputImage", imageUrl: "" }] }],
+  ["a bare string", picture, ""],
+];
+/** Results that must arrive as they are. */
+const wholeResults: Array<[string, unknown]> = [
+  ["long text", { stdout: "npm test\n".repeat(2000), stderr: "", exitCode: 1 }],
+  ["text around a picture", `see data:image/png;base64,${picture} here`],
+  ["an edit's changes, even all base64", { changes: [{ path: "a.txt", kind: "create", diff: picture }], output: "ok" }],
+  ["short tokens", { id: "a".repeat(4095), url: "data:,x" }],
+  ["odd values", { none: null, flag: false, n: 3, list: [undefined, [], {}] }],
+  ["null", null],
+  ["nothing", undefined],
+];
+
 /** A fake that reports modes the way providers do, as the given provider. */
 class ModeSession extends FakeSession {
   constructor(override readonly provider: ProviderId = "pi") {
@@ -33,6 +61,30 @@ async function until(check: () => boolean): Promise<void> {
 }
 
 describe("SessionHost", () => {
+  it.each(pictureResults)("leaves the picture out of a tool result, live and replayed: %s", (_name, result, left) => {
+    const { host, frames } = makeHost();
+    const before = structuredClone(result);
+    const cursor = host.lastSeq;
+    const event: AgentEvent = {
+      type: "tool.completed", toolId: "t", outcome: "success", result, provider: "pi", sessionId: host.id, timestamp: 1, raw: undefined,
+    };
+    host.receive(event);
+    expect(frames.at(-1)).toMatchObject({ seq: cursor + 1, event: { type: "tool.completed", toolId: "t", outcome: "success", timestamp: 1 } });
+    expect((frames.at(-1)!.event as { result: unknown }).result).toEqual(left);
+    expect(host.attach(() => undefined, cursor).frames).toEqual([frames.at(-1)]);
+    // The app that hosts the session goes on to use the event it passed in.
+    expect((event as { result: unknown }).result).toBe(result);
+    expect(result).toEqual(before);
+    host.dispose();
+  });
+
+  it.each(wholeResults)("sends the rest of a tool result as it is: %s", (_name, result) => {
+    const { host, frames } = makeHost();
+    host.receive({ type: "tool.completed", toolId: "t", outcome: "error", result, provider: "pi", sessionId: host.id, timestamp: 1, raw: undefined });
+    expect((frames.at(-1)!.event as { result: unknown }).result).toBe(result);
+    host.dispose();
+  });
+
   it("reports stream failures to the session without logging provider content", async () => {
     class BrokenStream extends ModeSession {
       override async *[Symbol.asyncIterator](): AsyncIterableIterator<AgentEvent> {
