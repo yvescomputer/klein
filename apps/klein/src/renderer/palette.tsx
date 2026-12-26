@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Pin, Search } from "./icons/index.js";
-import { ItemButton, TextField } from "./controls.js";
+import { Pin, RefreshCw, Search } from "./icons/index.js";
+import { Button, ItemButton, TextField } from "./controls.js";
 import { Dialog } from "./dialog.js";
 import type { Attention } from "./attention.js";
 import { AttentionBadge } from "./attention-badge.js";
+import { usePaletteUpdate } from "./palette-update.js";
 import { rankPalette } from "./palette-rank.js";
 import { Facts } from "./facts.js";
 import { searchIcon } from "./menu-icons.js";
@@ -81,13 +82,22 @@ export function CommandPalette({
 
   const needle = query.trim();
   const searching = searchContent !== undefined && needle.length >= 3 && found.query !== needle;
+  const update = usePaletteUpdate();
+  const updateCommand = useMemo<PaletteAction | undefined>(() => update ? {
+    id: "cmd-update",
+    group: "Commands",
+    label: update.label,
+    hint: update.hint,
+    keywords: "check for updates update Klein install release version " + update.installed,
+    run: update.run,
+  } : undefined, [update]);
   const sections = useMemo(() => {
     // "Search chats" opens on chats. Commands join as soon as something is typed.
     // With only a few chats there is room for both, chats still on top.
     const chats = needle === "" ? actions.filter((action) => START_GROUPS.has(action.group)) : [];
     const listed = needle !== "" ? actions
       : chats.length >= START_ROWS ? chats : [...chats, ...actions.filter((action) => !START_GROUPS.has(action.group))];
-    const titled = rankPalette(listed, query);
+    const titled = rankPalette(needle && updateCommand ? [updateCommand, ...listed] : listed, query);
     const shown = new Set(titled.flatMap((section) => section.items.map((action) => action.chatId)));
     // While the next answer is on its way, a query that only grew keeps the hits it had, so they don't flicker.
     const stale = searching && found.query !== "" && needle.startsWith(found.query);
@@ -95,7 +105,7 @@ export function CommandPalette({
     const extra = hits.filter((action) => !shown.has(action.chatId));
     // Content hits come ranked by recency and already matched, so they follow the titles as they are.
     return extra.length > 0 ? [...titled, ...rankPalette(extra, "")] : titled;
-  }, [actions, found, query, needle, searching]);
+  }, [actions, found, query, needle, searching, updateCommand]);
   const matches = useMemo(() => sections.flatMap((section) => section.items), [sections]);
 
   useEffect(() => {
@@ -122,7 +132,7 @@ export function CommandPalette({
 
   const run = (action: PaletteAction | undefined) => {
     if (!action) return;
-    onClose();
+    if (action !== updateCommand) onClose();
     action.run();
   };
 
@@ -192,6 +202,7 @@ export function CommandPalette({
                 <ItemButton
                   kind="row"
                   aria-selected={at === cursor}
+                  aria-disabled={action === updateCommand && update?.busy ? true : undefined}
                   className="palette-row"
                   data-cursor={at === cursor ? "true" : "false"}
                   data-index={at}
@@ -239,6 +250,22 @@ export function CommandPalette({
           <div className="palette-more">Type to find commands, settings and older chats</div>
         )}
       </div>
+      {update && (
+        <div className={needle ? "visually-hidden" : "palette-update"}>
+          <span role="status" title={update.hint}><Facts text={update.hint} /></span>
+          {!needle && (
+            <Button
+              size="sm"
+              variant={update.state === "ready" ? "primary" : "ghost"}
+              aria-disabled={update.busy}
+              onClick={update.run}
+            >
+              <RefreshCw className={update.busy ? "spin" : undefined} size={13} />
+              {update.label}
+            </Button>
+          )}
+        </div>
+      )}
     </Dialog>
   );
 }

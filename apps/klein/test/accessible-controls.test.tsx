@@ -2,6 +2,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { UpdateStatus } from "../src/shared/ipc.js";
 import { CommandPalette } from "../src/renderer/palette.js";
 import { ConfirmDialog, ContextMenu, InputDialog } from "../src/renderer/menu.js";
 import { Select } from "../src/renderer/select.js";
@@ -61,6 +62,79 @@ describe("desktop keyboard and assistive controls", () => {
     key("Enter");
     expect(run).toHaveBeenCalledWith("Second");
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks Nightly in place, follows the download and only restarts on request", async () => {
+    let push!: (status: UpdateStatus) => void;
+    const off = vi.fn();
+    const installUpdate = vi.fn().mockResolvedValue(undefined);
+    const checkForUpdates = vi.fn().mockResolvedValue({ state: "downloading", version: "1.2.0-next.8" });
+    vi.stubGlobal("klein", {
+      about: async () => ({ version: "1.2.0-next.7", update: { state: "idle" } }),
+      onUpdateStatus: (listen: typeof push) => { push = listen; return off; },
+      checkForUpdates, installUpdate,
+    });
+    const close = vi.fn();
+    const actions = Array.from({ length: 8 }, (_, i) => ({ id: String(i), label: "Chat " + i, group: "Recent chats", run: vi.fn() }));
+    await act(async () => root.render(<CommandPalette actions={actions} onClose={close} />));
+    const button = () => mount.querySelector<HTMLButtonElement>(".palette-update button")!;
+    expect(mount.textContent).toContain("Nightly 1.2.0-next.7");
+    expect(button().textContent).toContain("Check for updates");
+    expect(checkForUpdates).not.toHaveBeenCalled();
+    await act(async () => button().click());
+    expect(button().textContent).toContain("Downloading");
+    expect(button().getAttribute("aria-disabled")).toBe("true");
+    act(() => button().click());
+    expect(checkForUpdates).toHaveBeenCalledOnce();
+    act(() => push({ state: "ready", version: "1.2.0-next.8" }));
+    expect(button().textContent).toContain("Restart to update");
+    expect(mount.textContent).toContain("1.2.0-next.8");
+    expect(installUpdate).not.toHaveBeenCalled();
+    await act(async () => button().click());
+    expect(installUpdate).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    act(() => root.render(null));
+    expect(off).toHaveBeenCalledOnce();
+  });
+
+  it("finds the stable check by keyboard and keeps retry and current feedback in the palette", async () => {
+    const checkForUpdates = vi.fn().mockResolvedValueOnce({ state: "error", error: "Offline" }).mockResolvedValue({ state: "current" });
+    vi.stubGlobal("klein", {
+      about: async () => ({ version: "1.1.0", update: { state: "idle" } }),
+      onUpdateStatus: () => vi.fn(), checkForUpdates,
+    });
+    const close = vi.fn();
+    await act(async () => root.render(<CommandPalette actions={[]} onClose={close} />));
+    const input = mount.querySelector("input")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "update");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(activeOption().textContent).toContain("Check for updates");
+    expect(activeOption().textContent).toContain("Stable 1.1.0");
+    await act(async () => { key("Enter"); });
+    expect(activeOption().textContent).toContain("Retry update");
+    expect(activeOption().textContent).toContain("Offline");
+    await act(async () => { key("Enter"); });
+    expect(activeOption().textContent).toContain("Up to date");
+    expect(checkForUpdates).toHaveBeenCalledTimes(2);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("sends a package-managed Linux install to the exact release without starting an installer", async () => {
+    const url = "https://github.com/yvescomputer/klein/releases/tag/v1.2.1";
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const installUpdate = vi.fn();
+    vi.stubGlobal("klein", {
+      about: async () => ({ version: "1.2.0", update: { state: "available", version: "1.2.1", url } }),
+      onUpdateStatus: () => vi.fn(), installUpdate,
+    });
+    await act(async () => root.render(<CommandPalette actions={[]} onClose={vi.fn()} />));
+    const button = mount.querySelector<HTMLButtonElement>(".palette-update button")!;
+    expect(button.textContent).toContain("View update");
+    await act(async () => button.click());
+    expect(open).toHaveBeenCalledWith(url);
+    expect(installUpdate).not.toHaveBeenCalled();
   });
 
   it("clears the active descendant and announces an empty result", () => {

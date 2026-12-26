@@ -59,11 +59,13 @@ Windows uses `CSC_LINK` / `CSC_KEY_PASSWORD` with an EV certificate. Without cre
 
 **Settings → Help and about** shows the installed version, channel, update status and release history. Stable builds (`X.Y.Z`) follow the `latest` feed. Previews (`X.Y.Z-next.N`) follow the `next` feed. To switch channels, install the desired build from [Releases](https://github.com/yvescomputer/klein/releases). Klein never automatically downgrades or switches tracks.
 
+To check now, open **Cmd-K** (**Ctrl-K** on Linux) and choose **Check for updates**, or type `update` and press Enter. On macOS, **Help → Check for Updates…** does the same. The palette shows the installed version and channel. When the download is ready, choose **Restart to update** in the palette or the Mac Help menu.
+
 Packaged builds check GitHub 15 seconds after launch and then every six hours. Klein checks the release tag, channel, installer type and presence of SHA-512 hashes before downloading. Electron-updater verifies the download against the release metadata. Once an update is ready, choose **Restart to update** in the toolbar or **File → Restart to Update**. Otherwise Klein installs it on the next normal quit. Development builds skip update checks.
 
 - macOS uses the signed ZIP build.
 - Windows uses the full NSIS installer.
-- Linux AppImages save a recovery copy before updating. A pacman install only checks for updates and links to the exact release in Settings. Install its package with `pacman -U`. A package built without the release feed leaves updates to its package manager.
+- Linux AppImages save a recovery copy before updating. A pacman install only checks for updates and links to the exact release in the palette and Settings. Install its package with `pacman -U`. A package built without the release feed leaves updates to its package manager.
 
 On Linux, run `klein --restart` or press `Ctrl+Shift+R` after installing a package to load the new desktop while the background service keeps threads running. The service updates when idle. The [first upgrade](../apps/klein/README.md#reload-and-update-with-active-chats) from an older desktop needs a normal restart.
 

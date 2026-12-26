@@ -152,8 +152,11 @@ export class Updates {
           void this.#download(version);
         }
       }
-    } catch {
-      this.#fail("Couldn’t check for updates. Check your connection and try again.");
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+      this.#fail(code === "ERR_UPDATER_NO_PUBLISHED_VERSIONS"
+        ? "No releases have been published for this channel yet."
+        : "Couldn’t check for updates. Check your connection and try again.");
     }
     return this.#status;
   }
