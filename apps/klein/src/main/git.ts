@@ -20,7 +20,7 @@ import type {
   PrCheck,
   PrState,
 } from "../shared/ipc.js";
-import { cannotPair, onlyBinary, withStandIns } from "./untracked.js";
+import { cannotPair, onlyBinary, readTree, untrackedTree, withStandIns } from "./untracked.js";
 
 /** Past this a single file's patch is cut, and past the total the rest are listed without one. */
 const MAX_PATCH_BYTES = 256 * 1024;
@@ -563,20 +563,18 @@ export class Checkpoints {
     // Fast path for a clean working tree (e.g., fresh worktrees or clean checkouts):
     // one read-only `git status --porcelain=v2 --branch` avoids copying `.git/index`,
     // running `git add -A`, and running `git write-tree` (3x fewer spawns, zero temp-file writes).
-    const clean = await this.#cleanHeadTree();
+    const { clean, untracked } = await this.#cleanHeadTree();
     if (clean !== undefined) return clean;
-    return withTempIndex(this.cwd, "real", async (env) => {
-      await git(this.cwd, ["add", "-A", "--", "."], { env });
-      return (await git(this.cwd, ["write-tree"], { env })).trim();
-    });
+    const scratch = <T>(body: (env: Record<string, string>) => Promise<T>) => withTempIndex(this.cwd, "real", body);
+    return untracked ? untrackedTree(this.cwd, scratch) : scratch((env) => readTree(this.cwd, env));
   }
 
   /**
-   * Returns `HEAD^{tree}` when the entire working tree and index match `HEAD`
-   * with zero untracked files; otherwise returns `undefined` to fall back to
-   * scratch-index snapshotting.
+   * `clean` is `HEAD^{tree}` when the entire working tree and index match
+   * `HEAD` with zero untracked files, and otherwise unset, to fall back to
+   * scratch-index snapshotting; `untracked` says whether there are any.
    */
-  async #cleanHeadTree(): Promise<string | undefined> {
+  async #cleanHeadTree(): Promise<{ clean?: string; untracked: boolean }> {
     try {
       const out = await git(this.cwd, ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"]);
       let headOid: string | undefined;
@@ -588,21 +586,21 @@ export class Checkpoints {
         }
         if (line.startsWith("#")) continue;
         // Any non-header line means staged, unstaged, untracked, or submodule changes exist.
-        return undefined;
+        return { untracked: out.includes("\n? ") };
       }
-      if (headOid === undefined || !/^[0-9a-f]{40,64}$/i.test(headOid)) return undefined;
+      if (headOid === undefined || !/^[0-9a-f]{40,64}$/i.test(headOid)) return { untracked: false };
       const cached = commitTreeCache.get(headOid);
-      if (cached !== undefined) return cached;
+      if (cached !== undefined) return { clean: cached, untracked: false };
       const tree = (await git(this.cwd, ["rev-parse", `${headOid}^{tree}`])).trim();
-      if (!/^[0-9a-f]{40,64}$/i.test(tree)) return undefined;
+      if (!/^[0-9a-f]{40,64}$/i.test(tree)) return { untracked: false };
       if (commitTreeCache.size > 512) {
         const oldest = commitTreeCache.keys().next().value;
         if (oldest !== undefined) commitTreeCache.delete(oldest);
       }
       commitTreeCache.set(headOid, tree);
-      return tree;
+      return { clean: tree, untracked: false };
     } catch {
-      return undefined;
+      return { untracked: true };
     }
   }
 

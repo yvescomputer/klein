@@ -10,7 +10,7 @@
  */
 import { randomBytes } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { lstat, mkdtemp, open, readdir, rm } from "node:fs/promises";
+import { lstat, mkdtemp, open, readdir, rm, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { checkoutIdentity, git, repoMeta } from "./git.js";
@@ -19,6 +19,27 @@ import { checkoutIdentity, git, repoMeta } from "./git.js";
 export const sparing = {
   /** Less untracked content than this is read about as fast as it is reasoned about. */
   worthBytes: 16 * 1024 * 1024,
+  /** A snapshot that git takes within this time leaves nothing to gain. */
+  quickMs: 500,
+  /**
+   * A file changed more recently than this is read again. A program that has
+   * the file mapped into memory can go on writing to a page without the file's
+   * times moving, until the kernel has written that page out: 30 seconds or so.
+   */
+  settledMs: 2 * 60_000,
+  /**
+   * Local Linux file systems, which stamp every change to a file with a time
+   * no program can set. Not network and FUSE mounts, where another machine's
+   * change shows up late, nor tmpfs, which misses writes to mapped files.
+   */
+  fileSystems: new Set([
+    0xef53, // ext2, ext3, ext4
+    0x9123683e, // btrfs
+    0x58465342, // xfs
+    0xf2f52010, // f2fs
+    0xca451a4e, // bcachefs
+    0x2fc12fc1, // zfs
+  ]),
 };
 
 /** Config that changes how git walks, compares or stores a checkout in ways this file doesn't follow. A folder that ignores case is one (Windows, macOS): git may then add a file under another folder's spelling. */
@@ -231,4 +252,171 @@ async function enterUnchanged(cwd: string, env: Record<string, string>, entries:
   const update = ["-c", "core.hooksPath=/dev/null", "update-index", "-z"];
   await git(cwd, [...update, "--index-info"], { env, input: entries.map(({ path, id, mode }) => `${mode} ${id} 0\t${path}\0`).join("") });
   await git(cwd, [...update, "--assume-unchanged", "--stdin"], { env, input: entries.map(({ path }) => `${path}\0`).join("") });
+}
+
+// ---- snapshots ---------------------------------------------------------------
+
+/** What git made of an untracked file the last time it read it. */
+interface Known {
+  /** Everything about the file that changes when it does; see `signatureOf`. */
+  signature: string;
+  attributes: string;
+  id: string;
+  mode: string;
+  readAt: number;
+}
+
+interface Memory {
+  config: string;
+  files: Map<string, Known>;
+}
+
+/**
+ * Per folder, most recently used last. Only in memory: a restart costs one
+ * full read, where a file on disk could be read by another version, after a
+ * crash or on another day's mounts, and Undo would restore what it says.
+ */
+const memories = new Map<string, Memory>();
+const MAX_REMEMBERED = 200_000;
+
+/** Folders with nothing worth remembering, where git was quick the last time: it is left alone until it isn't. */
+const quick = new Set<string>();
+
+/**
+ * Git deletes an object nothing refers to once it is two weeks old, counting
+ * from the last time it was asked to store it. Reading a file again well
+ * before that keeps its object as safe as if it were read every time.
+ */
+const REREAD_AFTER_MS = 7 * 24 * 60 * 60_000;
+
+/** Config that has a say in what git stores for a file. */
+const STORING = /^(core|filter|extensions|index|add)\./;
+const storingConfig = (config: ReadonlyMap<string, string>) =>
+  [...config].filter(([key]) => STORING.test(key)).map(([key, value]) => `${key}\n${value}`).sort().join("\0");
+
+const signatureOf = (info: BigIntStats) =>
+  [info.dev, info.ino, info.mode, info.uid, info.gid, info.size, info.mtimeNs, info.ctimeNs].join(":");
+
+type Scratch = <T>(body: (env: Record<string, string>) => Promise<T>) => Promise<T>;
+
+/** `git add -A` and `git write-tree`: the folder as it is now, as a tree. */
+export async function readTree(cwd: string, env: Record<string, string>): Promise<string> {
+  await git(cwd, ["add", "-A", "--", "."], { env });
+  return (await git(cwd, ["write-tree"], { env })).trim();
+}
+
+/**
+ * The folder's files as a tree object, reading again only the untracked ones
+ * that changed since the last time. `scratch` runs its argument with a fresh
+ * copy of the real index.
+ *
+ * Git does all that it would without this. The unchanged files are only put
+ * in the scratch index beforehand, marked up to date, with the object git
+ * itself made of them last time, so it takes them for tracked files it needn't
+ * look at. What is untracked is asked anew each time, so nothing here follows
+ * ignore rules, staging or checkouts. `write-tree` refuses an object that has
+ * since been deleted, and then, as with any failure, git reads everything.
+ */
+export async function untrackedTree(cwd: string, scratch: Scratch): Promise<string> {
+  const timed = async (env: Record<string, string>) => {
+    const start = performance.now();
+    const tree = await readTree(cwd, env);
+    if (performance.now() - start < sparing.quickMs) quick.add(cwd);
+    else quick.delete(cwd);
+    return tree;
+  };
+  if (quick.has(cwd)) return scratch(timed);
+
+  let helped = false;
+  try {
+    return await scratch(async (env) => {
+      const plan = await recall(cwd, env).catch(() => undefined);
+      if (plan === undefined) {
+        memories.delete(cwd);
+        return timed(env);
+      }
+      if (plan.known.size > 0) {
+        helped = true;
+        await enterUnchanged(cwd, env, [...plan.known].map(([path, { id, mode }]) => ({ path, id, mode })));
+      }
+      const tree = await readTree(cwd, env);
+      await learn(cwd, env, plan).catch(() => memories.delete(cwd));
+      return tree;
+    });
+  } catch (error) {
+    memories.delete(cwd);
+    if (!helped) throw error;
+  }
+  return scratch((env) => readTree(cwd, env));
+}
+
+interface Plan {
+  config: string;
+  startedAt: number;
+  /** Files git needn't read again. */
+  known: Map<string, Known>;
+  /** Files it is about to read, whose objects are worth remembering. */
+  unknown: Map<string, { signature: string; attributes: string }>;
+}
+
+/** Sort the untracked files into those that are as they were and those to read; undefined to leave them all to git. */
+export async function recall(cwd: string, env: Record<string, string>): Promise<Plan | undefined> {
+  if (process.platform !== "linux") return undefined;
+  // Before any file is looked at: what changes later has a later time than this.
+  const startedAt = Date.now();
+  const paths = (await git(cwd, ["ls-files", "-z", "--others", "--exclude-standard", "--", "."], { env })).split("\0").filter(Boolean);
+  if (paths.length === 0 || paths.length > MAX_REMEMBERED) return undefined;
+  const stats = await statAll(cwd, paths);
+  if (!worthSparing(stats)) return undefined;
+  const [config, folder, system] = await Promise.all([ordinaryConfig(cwd), lstat(cwd, { bigint: true }), statfs(cwd)]);
+  if (config === undefined || !sparing.fileSystems.has(system.type)) return undefined;
+
+  const settled = [...stats].filter(([, info]) =>
+    info.isFile() && info.dev === folder.dev
+    // Times in steps this coarse could be the same before and after a change.
+    && info.ctimeNs % 10_000_000n !== 0n
+    && Number(info.ctimeNs / 1_000_000n) < startedAt - sparing.settledMs);
+  const attributes = await attributesOf(cwd, settled.map(([path]) => path), env);
+  const plan: Plan = { config: storingConfig(config), startedAt, known: new Map(), unknown: new Map() };
+  const memory = memories.get(cwd);
+  const files = memory?.config === plan.config ? memory.files : undefined;
+  for (const [path, info] of settled) {
+    const own = attributes.get(path) ?? "";
+    if (isFiltered(own)) continue;
+    const signature = signatureOf(info);
+    const last = files?.get(path);
+    const age = startedAt - (last?.readAt ?? 0);
+    if (last?.signature === signature && last.attributes === own && age >= 0 && age < REREAD_AFTER_MS) plan.known.set(path, last);
+    else plan.unknown.set(path, { signature, attributes: own });
+  }
+  return plan;
+}
+
+/** Remember what git made of the files it just read, and forget files that are no longer there. */
+async function learn(cwd: string, env: Record<string, string>, plan: Plan): Promise<void> {
+  const files = new Map(plan.known);
+  if (plan.unknown.size > 0) {
+    // The settings may have changed while git was reading.
+    const [config, attributes, listing] = await Promise.all([
+      ordinaryConfig(cwd),
+      attributesOf(cwd, [...plan.unknown.keys()], env),
+      git(cwd, ["ls-files", "-z", "--stage", "--", "."], { env }),
+    ]);
+    if (config === undefined || storingConfig(config) !== plan.config) throw new Error("The repository's config changed.");
+    for (const entry of listing.split("\0")) {
+      const tab = entry.indexOf("\t");
+      const path = entry.slice(tab + 1);
+      const read = plan.unknown.get(path);
+      const [mode, id, stage] = entry.slice(0, tab).split(" ");
+      if (read === undefined || stage !== "0" || !mode?.startsWith("100") || (attributes.get(path) ?? "") !== read.attributes) continue;
+      files.set(path, { ...read, id: id!, mode, readAt: plan.startedAt });
+    }
+  }
+  memories.delete(cwd);
+  memories.set(cwd, { config: plan.config, files });
+  let total = 0;
+  for (const [folder, memory] of [...memories].reverse()) {
+    total += memory.files.size;
+    if (total > MAX_REMEMBERED) memories.delete(folder);
+  }
 }
