@@ -40,6 +40,28 @@
   height: var(--bar);
 }
 
+/* Leave the traffic lights and sidebar toggle clear, even at high zoom. */
+.list-drag:has(.night-sky) {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.night-sky {
+  width: 164px;
+  max-width: max(0px, 100% - env(titlebar-area-x, 0px) - 48px);
+  height: 100%;
+  pointer-events: none;
+  color: color-mix(in oklab, var(--accent) 60%, var(--foreground));
+  background:
+    radial-gradient(25% 55% at 78% 36%, color-mix(in oklab, var(--p-violet) 17%, transparent), transparent),
+    radial-gradient(45% 45% at 54% 46%, color-mix(in oklab, var(--accent) 10%, transparent), transparent);
+}
+
+body[data-platform="darwin"] .night-sky {
+  max-width: max(0px, 100% - 116px / var(--window-zoom, 1));
+}
+
 .list-nav {
   display: flex;
   flex: none;

@@ -102,6 +102,7 @@ describe("Sidebar", () => {
   }
 
   function renderSidebar(props: {
+    nightly?: boolean;
     projects: Project[];
     tabs: Tab[];
     chats?: ChatSummary[];
@@ -125,6 +126,7 @@ describe("Sidebar", () => {
     act(() => {
       root.render(
         <Sidebar
+          nightly={props.nightly ?? false}
           onMarkUnread={props.onMarkUnread ?? (() => undefined)}
           onTogglePin={props.onTogglePin ?? (() => undefined)}
           onPinSaved={props.onPinSaved ?? (() => undefined)}
@@ -160,6 +162,16 @@ describe("Sidebar", () => {
       );
     });
   }
+
+  it("identifies a nightly in the existing drag area without adding a control", () => {
+    const empty = { projects: [], order: [], tabs: [] };
+    renderSidebar(empty);
+    expect(host.querySelector(".night-sky")).toBeNull();
+    const button = newChat();
+    renderSidebar({ ...empty, nightly: true });
+    expect(host.querySelector(".list-drag [role=img]")?.getAttribute("aria-label")).toBe("Klein Nightly");
+    expect(newChat()).toBe(button);
+  });
 
   it("offers keyboard entry to every list on screen", () => {
     const onActivate = vi.fn();

@@ -113,6 +113,7 @@ import { handoffText, providerHandoffText } from "./handoff.js";
 import * as gitOps from "./git.js";
 import { Checkpoints, outsideGaps, parseUnifiedDiff, reportedFiles } from "./git.js";
 import { cliArgs, folderArgs } from "./launch.js";
+import { releaseChannel } from "../shared/releases.js";
 import { promptTitle } from "../shared/title.js";
 import { DEEP_LINK_SCHEME, findLinkedChat, findLinkedServer, historyTranscript, inputText, linksInArgv, parseDeepLink } from "./deep-links.js";
 import type { HostedSessionInfo } from "./connections.js";
@@ -255,6 +256,9 @@ if (serving !== undefined) handOverToCli(serving);
 // the workspace owner ever opens workspace.json or runs chat sessions.
 declare const KLEIN_BUILD_ID: string;
 const profile = app.getPath("userData");
+// Keep the original profile and lock. Only the visible app name changes.
+const nightly = releaseChannel(app.getVersion()) === "next";
+if (nightly) app.setName("Klein (Nightly)");
 const split = process.platform === "linux";
 const hosting = split && app.commandLine.hasSwitch("klein-session-host");
 const desktop = split && !hosting;
@@ -2494,6 +2498,7 @@ function bootstrap(): Bootstrap {
   return {
     homeDir: app.getPath("home"),
     platform: process.platform,
+    nightly,
     projects: store.projects(),
     chats: store.chats(),
     connections: connections.list(),
@@ -5099,7 +5104,7 @@ function buildMenu(): void {
         // macOS has Quit in the app menu; elsewhere it ends the File menu.
         ...(process.platform === "darwin"
           ? []
-          : [{ type: "separator" as const }, { role: "quit" as const, label: "Quit Klein", accelerator: "Ctrl+Q" }]),
+          : [{ type: "separator" as const }, { role: "quit" as const, label: `Quit ${app.name}`, accelerator: "Ctrl+Q" }]),
       ],
     },
     {
@@ -5161,7 +5166,7 @@ function buildMenu(): void {
         tabItem("Next Chat That Needs You", "next-attention"),
         { type: "separator" },
         { label: "Reload Window", accelerator: "CmdOrCtrl+R", click: () => void refreshWindow("reload") },
-        ...(desktop ? [{ label: "Restart Klein and Keep Threads Running", accelerator: "CmdOrCtrl+Shift+R", click: () => void refreshWindow("restart") }] : []),
+        ...(desktop ? [{ label: `Restart ${app.name} and Keep Threads Running`, accelerator: "CmdOrCtrl+Shift+R", click: () => void refreshWindow("restart") }] : []),
         ...(!app.isPackaged ? [{ role: "toggleDevTools" as const }] : []),
         { type: "separator" },
         { role: "resetZoom" },
@@ -6740,7 +6745,7 @@ function forwardWorkspaceIpc(info: Welcome): void {
       if (channel === "app:bootstrap") {
         const bootstrap = result as Bootstrap;
         if (pending) bootstrap.settings = pending.settings(bootstrap.settings);
-        return { ...bootstrap, update: updates.ready };
+        return { ...bootstrap, nightly, update: updates.ready };
       }
       if (pending && (channel === "settings:patch" || channel === "settings:save")) {
         pending.save(args[0]?.composerSuggestions);

@@ -3,7 +3,7 @@
 // Snoozed, settled and projects wait at the foot as three rows of text that
 // open upward, one at a time, under the list.
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { ChevronRight, FolderPlus, ListFilter, Pin, Plus, Search, Server, SquarePen } from "../../icons/index.js";
 import { ATTENTION_LABELS, attentionOf, attentionQueue, isWaiting, lastTurnEnd } from "../../attention.js";
 import { arrangeTabs, filtering, holdGroups, listedOrder, moveProject, openProviders, type ListedOrder } from "../../chat-sort.js";
@@ -59,6 +59,7 @@ function below(event: { currentTarget: HTMLElement; detail: number }): At {
 }
 
 export interface SidebarProps {
+  nightly?: boolean;
   tabs: Tab[];
   /** Chats whose agent is using the computer: their rows show a small screen. */
   computerChats: ReadonlySet<string>;
@@ -105,8 +106,34 @@ export interface SidebarProps {
   liveUi?: { nav?: ReactNode; top?: ReactNode };
 }
 
+/** A little loop in the line of light from New chat. */
+function NightSky() {
+  const trail = useId();
+  return (
+    <svg className="night-sky" role="img" aria-label="Klein Nightly" viewBox="0 0 164 48" fill="currentColor">
+      <defs>
+        <linearGradient id={trail}>
+          <stop stopColor="var(--accent)" stopOpacity="0" />
+          <stop offset=".55" stopColor="var(--accent)" stopOpacity=".55" />
+          <stop offset="1" stopColor="currentColor" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M6 27C40 36 93 25 87 13C81 2 53 43 127 18"
+        stroke={`url(#${trail})`} strokeWidth="1.25" strokeLinecap="round" fill="none"
+      />
+      <path d="M128 9Q129 16 136 17Q129 18 128 26Q127 18 120 17Q127 16 128 9Z" />
+      <path opacity=".75" d="M51 12Q51.5 16 55 16.5Q51.5 17 51 21Q50.5 17 47 16.5Q50.5 16 51 12Z" />
+      <g stroke="currentColor" strokeLinecap="round">
+        <path opacity=".85" strokeWidth="2" d="M31 22h0 M68 34h0 M103 15h0 M140 29h0" />
+        <path opacity=".55" strokeWidth="1.5" d="M14 17h0 M42 35h0 M61 10h0 M94 33h0 M113 28h0 M143 12h0" />
+      </g>
+    </svg>
+  );
+}
+
 export const Sidebar = memo(function Sidebar({
-  tabs, computerChats, projects, connections, chats, runningProjects, activeTabId, collapsed, openThreads, hidden,
+  nightly, tabs, computerChats, projects, connections, chats, runningProjects, activeTabId, collapsed, openThreads, hidden,
   menuTabId, menuProjectId, filter, hold, projectOrder, onFilterChange, onReorderProjects, onActivate, onResume, onClose,
   onNewTab, onMoveToProject, onToggleCollapse, onToggleSubthreads, onTabMenu, onMarkUnread, onProjectMenu, onTogglePin,
   onPinSaved, onSearch, onAddProject, remoteWorkspace = false, liveUi,
@@ -613,7 +640,7 @@ export const Sidebar = memo(function Sidebar({
         if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(":hover")) setHeld(false);
       }}
     >
-      <div className="list-drag" />
+      <div className="list-drag">{nightly && <NightSky />}</div>
       <div className="list-nav">
         <ItemButton
           kind="row"

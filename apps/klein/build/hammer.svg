@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="grip">
+      <stop stop-color="#cb520b"/>
+      <stop offset=".12" stop-color="#ff9b10"/>
+      <stop offset=".31" stop-color="#ffd765"/>
+      <stop offset=".58" stop-color="#ffb526"/>
+      <stop offset=".86" stop-color="#ea7307"/>
+      <stop offset="1" stop-color="#b8440a"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#f8fbff"/>
+      <stop offset=".12" stop-color="#e3eaf5"/>
+      <stop offset=".47" stop-color="#afbdd3"/>
+      <stop offset=".51" stop-color="#95a5bd"/>
+      <stop offset="1" stop-color="#52647c"/>
+    </linearGradient>
+    <linearGradient id="collar">
+      <stop stop-color="#233354"/>
+      <stop offset=".3" stop-color="#526583"/>
+      <stop offset="1" stop-color="#131f39"/>
+    </linearGradient>
+    <filter id="lift" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="13"/>
+      <feOffset dx="4" dy="18"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".42"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#lift)">
+    <g transform="translate(828 566) rotate(42)">
+      <path fill="url(#grip)" d="M-46 35H46Q38 240 66 447Q69 488 21 491H-21Q-69 488-66 447Q-38 240-46 35Z"/>
+      <path fill="url(#collar)" d="M-52 40H52V124Q52 137 40 137H-40Q-52 137-52 124Z"/>
+      <path fill="url(#steel)" stroke="#344362" stroke-width="3" d="M-153-51Q-112-32-80-65Q-70-78-55-78H53Q178-78 234 66Q239 80 226 73Q127 1 82 51L61 77H-59L-81 55Q-109 31-153 51Z"/>
+      <rect x="-187" y="-78" width="54" height="156" rx="13" fill="url(#steel)" stroke="#344362" stroke-width="3"/>
+      <path fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="7" stroke-linecap="round" d="M-177-63H-145M-67-62Q-60-69-47-69H52Q148-69 204 23"/>
+    </g>
+  </g>
+</svg>
