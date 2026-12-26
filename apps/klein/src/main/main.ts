@@ -50,7 +50,7 @@ import type {
 } from "@klein-kit/core";
 import * as core from "@klein-kit/core";
 import { Analytics } from "./analytics.js";
-import { PROVIDER_IDS, addProviderAccount, listProviderAccounts, removeProviderAccount, updateProviderAccount, fetchUsage, onProcessGroup } from "@klein-kit/core";
+import { PROVIDER_IDS, addProviderAccount, listProviderAccounts, removeProviderAccount, updateProviderAccount, fetchUsage, onProcessGroup, resultOnly } from "@klein-kit/core";
 import type { ProviderUsage } from "@klein-kit/core";
 import { ATTACHMENT_SCHEME_PRIVILEGES, handleAttachmentProtocol } from "./attachment-protocol.js";
 import { AttachmentStore, clipboardFilePaths } from "./attachments.js";
@@ -3359,7 +3359,7 @@ async function promptSession(sessionId: string, input: unknown, host?: SessionHo
   };
   try {
     const accepted = host?.prompt(turnId, nativeInput, turnOptions, transcriptInput(pendingMessage));
-    if (!host) void Promise.resolve(session.prompt(nativeInput, turnOptions)).catch(() => undefined);
+    if (!host) void resultOnly(session.prompt(nativeInput, turnOptions)).catch(() => undefined);
     delete entry.handoffFrom;
     // Reopen the chat with the choices used for its last prompt.
     store.updateChat(chatId, { effort: effort ?? null, ...speed });

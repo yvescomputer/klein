@@ -12,6 +12,8 @@ export {
 } from "./create.js";
 export type { CreateAgentOptions, ResumeSessionOptions, WarmSessionOptions } from "./create.js";
 
+export { resultOnly } from "./result-only.js";
+
 export type { ProviderAdapter } from "./adapter.js";
 export { registerAdapter, getAdapter, registeredProviders } from "./adapter.js";
 

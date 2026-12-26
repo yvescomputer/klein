@@ -1,4 +1,5 @@
 import { BaseSession } from "./internal/base-session.js";
+import { resultOnly } from "./result-only.js";
 import type { UnstampedEvent } from "./internal/base-session.js";
 import type { ProviderAdapter } from "./adapter.js";
 import type { AgentSession, SessionOptions, TurnOptions, UserInput } from "./types/session.js";
@@ -129,7 +130,7 @@ export class AccountSession extends BaseSession {
       let failure: unknown;
       const drained = new Promise<void>((resolve) => { this.#drained = resolve; });
       let sent = false;
-      try { const turn = this.#child.prompt(nextInput, options); sent = true; result = await turn; } catch (error) { failure = error; }
+      try { const turn = this.#child.prompt(nextInput, options); sent = true; result = await resultOnly(turn); } catch (error) { failure = error; }
       if (sent) await drained;
       this.#drained = undefined;
       const terminalFailure = this.#failure as { code?: string; message: string } | undefined;

@@ -10,6 +10,7 @@ import type {
   TurnOptions,
   UserInput,
 } from "@klein-kit/core";
+import { resultOnly } from "@klein-kit/core";
 import type { EventFrame, SettledTurn, SessionInfo, Snapshot, SteeredTurn } from "@klein-kit/protocol";
 import { stripWireRaw } from "./batcher.js";
 import { linksTo } from "./linked-files.js";
@@ -750,10 +751,7 @@ export class SessionHost {
     this.#updatedAt = Date.now();
     // The outcome travels as turn.completed / turn.failed events; the local
     // promise must not surface as an unhandled rejection.
-    void Promise.resolve(turn).then(
-      () => undefined,
-      () => undefined,
-    );
+    void resultOnly(turn).catch(() => undefined);
   }
 
   async respond(requestId: string, response: PermissionResponse): Promise<void> {
