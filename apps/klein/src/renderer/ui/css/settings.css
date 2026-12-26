@@ -164,19 +164,6 @@
   max-width: min(280px, 100%);
 }
 
-.agent-setup {
-  margin-top: 28px;
-}
-
-.agent-setup:first-child {
-  margin-top: 0;
-}
-
-/* Commands need more room than a control. */
-.workspace .agent-setup .settings-control {
-  max-width: min(400px, 100%);
-}
-
 .row-more > summary {
   color: var(--secondary);
   line-height: 18px;
@@ -349,31 +336,62 @@
   font-weight: 400;
 }
 
-/* Models and tools: groups are set apart by a heading and a line, not a box. */
+/* The model picker uses the composer menu inside the settings scroll area. */
+.default-model-picker {
+  position: relative;
+  width: min(260px, 100%);
+}
 
-.model-provider,
+.model-settings > .settings-group > .settings-row > .settings-control {
+  width: min(260px, 100%);
+}
+
+.model-settings .settings-control .select {
+  width: 100%;
+}
+
+.default-model-picker .choices {
+  width: 344px;
+}
+
+.default-model-picker .choice-list {
+  max-height: min(320px, 40vh);
+}
+
+.model-provider-name {
+  align-items: center;
+  display: inline-flex;
+  gap: 10px;
+  vertical-align: middle;
+}
+
+.model-provider .disclosure-title {
+  font-weight: 400;
+}
+
+.model-provider .disclosure-body {
+  padding: 0 0 8px 26px;
+}
+
+.workspace .model-picks > .settings-row {
+  min-height: 40px;
+  padding: 6px 0;
+}
+
+.model-status {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.model-settings > .settings-row {
+  border-top: 1px solid var(--hairline);
+}
+
 .mcp-server {
   border: 0;
   border-radius: 0;
   border-top: 1px solid var(--hairline);
   margin: 0;
-  padding: 4px 0;
-}
-
-.model-default {
-  padding: 10px 0;
-}
-
-.model-default h4 {
-  font-weight: var(--medium);
-}
-
-.model-provider .disclosure-title,
-.model-picks-more {
-  font-weight: 400;
-}
-
-.mcp-server {
   gap: 8px;
   padding: 16px 0;
 }
@@ -813,11 +831,6 @@
   margin: 16px 0 -16px;
 }
 
-.model-default h4,
-.model-provider .disclosure-title {
-  color: var(--foreground);
-}
-
 /* Tabs start and end on the page's own edges. */
 .page-links {
   gap: 8px;
@@ -844,11 +857,6 @@
 
 .mc-toolbar > strong + .mc-filter-label {
   margin-left: 12px;
-}
-
-.model-picks-actions .btn.link {
-  min-height: 24px;
-  min-width: 24px;
 }
 
 /* Labels in one column, so the fields start on one line. */

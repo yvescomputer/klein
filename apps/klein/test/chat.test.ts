@@ -102,6 +102,17 @@ describe("desktop defaults", () => {
     }),
   );
 
+  it("prefers the configured model over project history even without a CLI sidecar", () => {
+    const dir = join(root, "configured");
+    mkdirSync(dir);
+    const defaultModel = { provider: "claude", model: "opus" };
+    writeFileSync(join(dir, "workspace.json"), JSON.stringify({
+      chats: [{ connectionId: "local", provider: "codex", updatedAt: 10 }],
+      settings: { defaultModel, defaultEffort: "high" },
+    }));
+    expect(readDesktopDefaults(repo, dir)).toEqual({ ...defaultModel, effort: "high" });
+  });
+
   it("starts with the agent and model of the latest local chat in the folder's project", () => {
     expect(readDesktopDefaults(repo, data)).toEqual({ provider: "codex", model: "gpt-6.1-sol", mode: "full-auto", effort: "high" });
     // The deepest project wins, and chats on servers don't count.

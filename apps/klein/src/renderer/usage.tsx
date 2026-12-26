@@ -457,7 +457,7 @@ export function UsageSection() {
     <section className="settings-section usage-section">
       <ProviderAccounts onChange={load} />
       <div className="usage-toolbar">
-        <p className="settings-blurb">Plan limits from each provider, and tokens from each agent's logs here.</p>
+        <p className="settings-blurb">Provider limits and local token counts.</p>
         <span aria-live="polite" className="usage-updated">
           {loading ? "Checking…" : fetchedAt !== undefined ? ago(fetchedAt, Math.max(now, fetchedAt)) : ""}
         </span>

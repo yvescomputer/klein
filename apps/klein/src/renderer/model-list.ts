@@ -1,4 +1,5 @@
-import type { ModelInfo, ReasoningEffort } from "@klein-kit/core";
+import type { ModelInfo, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
+import type { ChatSummary, Settings } from "../shared/ipc.js";
 import { formatModelName } from "./state.js";
 
 /** The model menu's shape: current models first, then older versions. */
@@ -96,6 +97,21 @@ export function findModel(list: ModelList, id: string | null): ModelInfo | undef
   if (id === null) return undefined;
   const all = [...list.primary, ...list.more];
   return all.find((model) => model.id === id) ?? all.find((model) => model.resolvedId === id);
+}
+
+/** An explicit choice belongs to the draft. Otherwise only use a default available on this connection. */
+export function draftAgent(
+  picked: ProviderId | undefined,
+  preferred: Settings["defaultModel"],
+  statuses: readonly ProviderStatus[] | null | undefined,
+  chats: readonly Pick<ChatSummary, "provider" | "connectionId">[],
+  connectionId: string,
+): ProviderId | undefined {
+  if (picked !== undefined || !statuses) return picked;
+  const ready = statuses.filter((status) => status.installed && status.authenticated !== false);
+  if (preferred && ready.some((status) => status.provider === preferred.provider)) return preferred.provider;
+  const last = chats.find((chat) => chat.connectionId === connectionId && ready.some((status) => status.provider === chat.provider));
+  return last?.provider ?? ready[0]?.provider ?? statuses.find((status) => status.installed)?.provider;
 }
 
 /**

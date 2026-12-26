@@ -187,7 +187,7 @@ function WelcomeStep({ settings, onTheme, onTelemetry }: OnboardingProps) {
         Welcome to Klein.
       </h1>
       <p className="onb-lede onb-rise" style={{ "--rise": 2 } as React.CSSProperties}>
-        Use your coding agents side by side, with chats and files grouped by project.
+        Work with coding agents side by side, organized by project.
       </p>
       <label className="onb-sharing onb-rise" aria-labelledby={title} style={{ "--rise": 3 } as React.CSSProperties}>
         <Checkbox
@@ -199,8 +199,8 @@ function WelcomeStep({ settings, onTheme, onTelemetry }: OnboardingProps) {
         <span>
           <span className="onb-sharing-title" id={title}>Share usage data and check feature flags</span>
           <span className="onb-sharing-detail" id={description}>
-            Klein sends a random installation ID, usage events, token counts and reported costs to our PostHog server.
-            Prompts and replies stay out of analytics. You can change this in Settings.
+            PostHog receives a random installation ID, usage events, token counts and reported costs.
+            Prompts and replies stay out of analytics.
           </span>
         </span>
       </label>
@@ -251,8 +251,8 @@ function AgentsStep({
       <StepHead
         eyebrow="Step 2 · Agents"
         title={readyCount > 0 ? "Your agents." : "Connect an agent."}
-        muted={readyCount > 0 ? "You can switch agents when you start a chat."
-          : "Use your own account. Run the commands in a terminal, then check again."}
+        muted={readyCount > 0 ? "Choose an agent for each chat."
+          : "Run the commands in a terminal, then select Check again."}
       />
       <div className="onb-list onb-rise" style={{ "--rise": 1 } as React.CSSProperties}>
         <div className="onb-row onb-row-muted">
@@ -348,7 +348,7 @@ function AgentRow({
                 n={status.installed ? 1 : 2}
                 state={status.installed ? "current" : "todo"}
                 title={`Sign in to ${label}`}
-                text={signIn.length > 1 ? "Start the agent, then enter the second command inside it." : "Run this command and follow the sign-in instructions."}
+                text={signIn.length > 1 ? "Enter the second command inside the agent." : "Run in your terminal."}
               >
                 <div className="onb-commands">
                   {signIn.map((command) => <CommandBlock command={command} key={command} />)}
@@ -487,7 +487,7 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
   const latest = selected ?? projectNames[0];
   return (
     <div className="onb-body">
-      <StepHead eyebrow="Step 3 · Workspace" title="Bring in your work." muted="Choose a folder for your first chat or open Klein and pick one later." />
+      <StepHead eyebrow="Step 3 · Workspace" title="Bring in your work." muted="Set up now or later." />
       <div className="onb-list onb-rise" style={{ "--rise": 1 } as React.CSSProperties}>
         <div className="onb-row">
           <span className="onb-row-icon"><FolderPlus size={20} /></span>
@@ -497,7 +497,7 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
               {failed ? "Couldn’t open that folder. Try again." : latest !== undefined ? (
                 <><span className="onb-ready"><Check size={14} /> {selected ? "Added" : "Available"}</span><span><Facts text={` · ${projectNames.length > 1 ? `${latest} and ${projectNames.length - 1} more` : latest}`} /></span></>
               ) : (
-                "Your agent can work with files in the folder you choose."
+                "Agents can read and edit files here."
               )}
             </output>
           </span>
@@ -509,7 +509,7 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
           <span className="onb-row-icon"><Download size={20} /></span>
           <span className="onb-row-text">
             <span className="onb-row-name">Import past chats</span>
-            <span className="onb-row-detail">Choose chats to bring in from Claude Code or Codex.</span>
+            <span className="onb-row-detail">From Claude Code or Codex.</span>
           </span>
           <Button size="sm" onClick={onImport}>
             Import…
@@ -520,7 +520,6 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
             <span className="onb-row-icon"><EditorIcon size={20} /></span>
             <span className="onb-row-text">
               <span className="onb-row-name" id={editorLabel}>Code editor</span>
-              <span className="onb-row-detail">Where Klein opens your folders and files.</span>
             </span>
             <Select className="onb-select" aria-labelledby={editorLabel} options={choices} value={settings.editorCommand} onChange={onEditor} />
           </div>
@@ -528,9 +527,9 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
         <div className="onb-row">
           <span className="onb-row-icon"><Terminal size={20} /></span>
           <span className="onb-row-text">
-            <span className="onb-row-name">Use <code className="onb-code">klein</code> from any terminal</span>
+            <span className="onb-row-name">Open folders with <code className="onb-code">klein .</code></span>
             <span className="onb-row-detail" data-tone={cli.failed ? "error" : undefined} role={cli.failed ? "alert" : "status"}>
-              {cli.message ?? "Run klein . to open a folder. This may update your shell profile or PATH."}
+              {cli.message ?? "Setup may change your shell profile or PATH."}
             </span>
           </span>
           {cli.message === undefined || cli.failed ? (
@@ -545,9 +544,9 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
       </div>
       <div className="onb-hints onb-rise" style={{ "--rise": 2 } as React.CSSProperties}>
         <p>{providers?.some(agentReady)
-          ? "Try asking your agent “What does this project do?”"
-          : "You can set up an agent from the model menu when you’re ready."}</p>
-        <p>To revisit setup, press <kbd className="onb-kbd">{keysFor("search")}</kbd> and choose “Show welcome”.</p>
+          ? "Try “What does this project do?”"
+          : "Set up an agent in the model menu."}</p>
+        <p>Revisit setup with <kbd className="onb-kbd">{keysFor("search")}</kbd> → Show welcome.</p>
       </div>
     </div>
   );

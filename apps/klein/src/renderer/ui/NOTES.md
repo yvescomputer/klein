@@ -223,7 +223,7 @@ Model, reasoning and permission sit on the composer's line, each with one small 
 plain words, a tick on the one in use, at most a word or two at a row's end. The model has its agent's
 logo in the brand's own colours; permission is only an icon (a shield, ticked for Auto, struck out and
 orange for Full Access) at the right, beside Send. "Auto" always means the permission: reasoning left to the model shows the
-level it gives, or "Default". Setting an agent up is in Settings, under Models. No descriptions,
+level it gives, or "Default". Settings → Models controls the default model, reasoning effort and visible models. No descriptions,
 headings, pills or meters; what a model is good for is in its tooltip. (Tried and
 turned down: a wide panel of all agents, a scale for reasoning, options unfolding on the line itself.)
 

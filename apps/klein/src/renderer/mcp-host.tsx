@@ -203,7 +203,7 @@ export function KleinMcpSection({
     return (
       <div className="settings-empty">
         <Server size={20} />
-        <p>Klein MCP runs inside <code>klein serve</code> on one of your servers. Add a server first.</p>
+        <p>Klein MCP requires a server running <code>klein serve</code>.</p>
         <Button variant="primary" onClick={onAddServer}>
           <Plus size={14} /> Add a server
         </Button>
@@ -228,7 +228,7 @@ export function KleinMcpSection({
     <>
       <section className="settings-section">
         <div className="settings-group">
-          <Row hint="Each server has its own endpoint and keys." title="Server">
+          <Row title="Server">
             {(label) => (
               <Select
                 {...label}
@@ -247,7 +247,7 @@ export function KleinMcpSection({
             </div>
           ) : status === null ? null : (
             <>
-              <Row hint="Answer MCP clients that present one of the keys below." title="Serve MCP clients">
+              <Row hint="Clients need an API key." title="Serve MCP clients">
                 {(label) => (
                   <Toggle
                     {...label}
@@ -256,7 +256,7 @@ export function KleinMcpSection({
                   />
                 )}
               </Row>
-              <Row hint={status.publicUrl !== undefined ? "Through the public URL." : "As the server binds it."} title="Address">
+              <Row title="Address">
                 {() => (
                   <span className="mcp-address">
                     <code title={address}>{address}</code>
@@ -264,7 +264,7 @@ export function KleinMcpSection({
                   </span>
                 )}
               </Row>
-              <Row hint="Where clients reach it instead, e.g. through a reverse proxy." title="Public URL">
+              <Row hint="Use the proxy address if the server is behind one." title="Public URL">
                 {(label) => (
                 <TextField
                   mono
@@ -296,13 +296,12 @@ export function KleinMcpSection({
         <section className="settings-section">
           <h3>API keys</h3>
           <p className="settings-note">
-            Every key can read the sessions on {host.label}. What it can run is capped by its mode; sessions started from
-            the Klein app in a wider mode can be watched, not driven.
+            Every key can read all sessions on {host.label}. Sessions with broader permissions are read-only.
           </p>
           {created !== null && <NewKey secret={created.secret} url={address} onDone={() => setCreated(null)} />}
           <div className="settings-group">
             {status.keys.length === 0 && (
-              <div className="settings-row settings-loading">No keys yet. Clients need one to connect.</div>
+              <div className="settings-row settings-loading">No keys yet.</div>
             )}
             {status.keys.map((entry) => (
               <KeyRow

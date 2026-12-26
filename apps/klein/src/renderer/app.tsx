@@ -141,7 +141,7 @@ import { ConfirmDialog, ContextMenu, InputDialog, MENU_SEPARATOR } from "./menu.
 import { actionIcon } from "./menu-icons.js";
 import { CommandPalette, type PaletteAction } from "./palette.js";
 import { MobileDialog } from "./mobile.js";
-import { effortLevels, fastModeEnabled, findModel, fitModelSettings, organizeModels, reportedEfforts, resolveDraftModel } from "./model-list.js";
+import { draftAgent, effortLevels, fastModeEnabled, findModel, fitModelSettings, organizeModels, reportedEfforts, resolveDraftModel } from "./model-list.js";
 import { hitHint } from "./palette-rank.js";
 import { focusMachines, showMachines, type MachineLocation } from "./machine-status.js";
 import { RemoteAccess } from "./remote-settings.js";
@@ -2609,31 +2609,17 @@ export function App() {
     [saveTimeline, sendPrompt, start],
   );
 
-  /**
-   * The agent a draft will start: the one picked, else the one this connection
-   * used last, else the first that is installed and signed in.
-   */
   const draftProvider = useCallback(
-    (tab: Tab): ProviderId | undefined => {
-      if (tab.provider !== undefined) return tab.provider;
-      const statuses = providers[tab.connectionId];
-      if (!statuses) return undefined;
-      const usable = statuses.filter((status) => status.installed && status.authenticated !== false);
-      const last = chats.find(
-        (chat) =>
-          chat.connectionId === tab.connectionId
-          && usable.some((status) => status.provider === chat.provider),
-      );
-      return last?.provider ?? usable[0]?.provider ?? statuses.find((status) => status.installed)?.provider;
-    },
-    [chats, providers],
+    (tab: Tab) => draftAgent(tab.provider, settings.defaultModel, providers[tab.connectionId], chats, tab.connectionId),
+    [chats, providers, settings.defaultModel],
   );
 
   const draftModel = useCallback(
     (tab: Tab, provider = draftProvider(tab)) => provider === undefined
       ? tab.model
-      : resolveDraftModel(tab.model, settings.defaultModels?.[provider], draftModels[`${tab.connectionId}:${provider}`]?.models),
-    [draftModels, draftProvider, settings.defaultModels],
+      : resolveDraftModel(tab.model, settings.defaultModel?.provider === provider ? settings.defaultModel.model : undefined,
+          draftModels[`${tab.connectionId}:${provider}`]?.models),
+    [draftModels, draftProvider, settings.defaultModel],
   );
 
   // Drafts and pending handoffs list models live: a probe session asks the agent
@@ -2658,8 +2644,11 @@ export function App() {
             ...fitModelSettings(selection, found.models, selection.model),
           } };
         }
-        if (tab.status !== "draft" || (tab.provider ?? provider) !== provider) return tab;
-        const model = resolveDraftModel(tab.model, settingsRef.current.defaultModels?.[provider], found.models);
+        const preferred = settingsRef.current.defaultModel;
+        // The default can change while another provider's probe is in flight.
+        if (tab.status !== "draft" || tab.connectionId !== activeTab.connectionId
+          || draftAgent(tab.provider, preferred, providersRef.current[tab.connectionId], chatsRef.current, tab.connectionId) !== provider) return tab;
+        const model = resolveDraftModel(tab.model, preferred?.provider === provider ? preferred.model : undefined, found.models);
         return { ...tab, ...fitModelSettings(tab, found.models, model) };
       });
     const known = draftModels[key];
@@ -5250,6 +5239,13 @@ export function App() {
     const next = mergeSettingsPatch(before, patch);
     settingsRef.current = next;
     setSettings(next);
+    // The open blank composer follows Settings until the user makes a chat-specific choice.
+    if (patch.defaultModel !== undefined || patch.defaultEffort !== undefined) {
+      setTabs((current) => current.map((tab) =>
+        tab.status === "draft" && tab.provider === undefined && tab.model === null
+          ? { ...tab, effort: next.defaultEffort }
+          : tab));
+    }
     // A fixture runs on default settings; saving them would write over the real ones.
     if (fixture.current) return;
     // Only what actually changed is queued for main: a whole pet or computer object shrinks to its moved fields.
@@ -6892,7 +6888,7 @@ export function App() {
             }));
           }}
           onPickProvider={(provider, choice) =>
-            // Clear the previous agent's pick so the new agent's preference applies.
+            // An explicit switch replaces the default provider.
             updateTab(tab.id, (current) => ({
               ...withoutError(current),
               provider,

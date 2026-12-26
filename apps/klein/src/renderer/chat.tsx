@@ -1334,12 +1334,12 @@ function ChatPane({
         </div>
       ) : !composerMounted && serverRemoved ? (
         <div className="ended-bar" role="status">
-          <span>This chat's server was removed. Add it again under Manage connections… to continue.</span>
+          <span>Server removed. Add it again in Settings → Machines → Connections.</span>
         </div>
       ) : !composerMounted && tab.lost?.reattaching === true ? (
         <div className="ended-bar" role="status">
           <Loader2 className="spin" size={12} />
-          <span>Connection lost. Reattaching when the server is back…</span>
+          <span>Connection lost. Waiting to reconnect…</span>
         </div>
       ) : tab.ended && tab.status !== "error" && tab.expired === true ? (
         <div className="ended-bar">

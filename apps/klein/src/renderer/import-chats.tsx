@@ -157,8 +157,7 @@ export function ImportChatsDialog({
     >
       <DialogHeader id={titleId} icon={<Download size={16} />} onClose={progress === null ? onClose : undefined}>Import chats</DialogHeader>
       <p className="settings-note">
-        Chats from Claude Code and Codex on this computer. An imported chat shows everything that happened in it and
-        goes on in the same session, so the agent remembers it.
+        Resume local Claude Code and Codex sessions with their history.
       </p>
       <div className="import-filters">
         <Segmented
@@ -290,7 +289,7 @@ export function ImportChatsDialog({
               {progress.total}…
             </>
           ) : imported.length > 0 ? (
-            `Imported ${imported.length === 1 ? "1 chat" : `${imported.length} chats`}. They're in the sidebar under their projects.`
+            `Imported ${imported.length === 1 ? "1 chat" : `${imported.length} chats`} to the project sidebar.`
           ) : choices.length > 1 ? (
             <Button size="sm" variant="link" onClick={() => setPicked(allChosen ? new Set() : new Set(choices.map(key)))}>
               {allChosen ? "Select none" : `Select all ${choices.length}`}

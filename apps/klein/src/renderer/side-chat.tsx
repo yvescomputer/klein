@@ -326,8 +326,8 @@ export const SideChat = memo(function SideChat({
   const agent = provider !== undefined ? PROVIDER_LABELS[provider] : "The agent";
   const knows =
     phase.kind === "ready" && !phase.native
-      ? `${agent} here was handed what was said in this chat, not its tool output.`
-      : `A copy of this chat: ${agent} here knows everything the chat's agent does.`;
+      ? `${agent} sees the messages only. Tool output is excluded.`
+      : `${agent} has a copy of the full chat.`;
   const last = turns[turns.length - 1];
   const thinking =
     running && last !== undefined && last.answer?.streaming !== true && !last.work.some((item) => isLive(item));
@@ -370,7 +370,7 @@ export const SideChat = memo(function SideChat({
       >
         {turns.length === 0 && (
           <div className="side-chat-empty">
-            <p>Ask about this chat without interrupting it. Nothing asked here goes into the chat.</p>
+            <p>Ask without interrupting the main chat. Questions stay here.</p>
             <p className="side-chat-knows">{phase.kind === "starting" ? "Starting a copy of this chat…" : knows}</p>
           </div>
         )}
@@ -428,7 +428,7 @@ export const SideChat = memo(function SideChat({
         )}
         {phase.kind === "ended" && (
           <div className="side-chat-problem" role="status">
-            <span>This side chat ended. A new question starts a new one.</span>
+            <span>Ask another question to start a new side chat.</span>
           </div>
         )}
       </div>

@@ -23,7 +23,7 @@ import { safeStorage } from "electron";
 import { legacyScratchId } from "./legacy-chat-folders.js";
 import { changeLine, digest, journalHeader, replay, type Pieces } from "./workspace-journal.js";
 import type { PermissionMode, ProviderId, ReasoningEffort, ReplyMedia } from "@klein-kit/core";
-import { DEFAULT_SETTINGS, LOCAL_CONNECTION_ID, NO_PROJECT, normalizeAutoPermissionSettings, normalizeDefaultModels, normalizeHiddenModels, normalizePinnedModels, PROJECT_COLORS } from "../shared/ipc.js";
+import { DEFAULT_SETTINGS, LOCAL_CONNECTION_ID, NO_PROJECT, normalizeAutoPermissionSettings, normalizeModelSelection, normalizeHiddenModels, normalizePinnedModels, PROJECT_COLORS } from "../shared/ipc.js";
 import { normalizePresets } from "../shared/presets.js";
 import { normalizePetSettings } from "../shared/pets.js";
 import { promptTitle } from "../shared/title.js";
@@ -183,7 +183,7 @@ interface Persisted {
   mobileTls?: { cert: string; key: string; encrypted: boolean };
   /** Permission modes paired phones may use; omitted means all four. */
   mobilePermissionModes?: PermissionMode[];
-  settings?: Partial<Settings>;
+  settings?: Partial<Settings> & { defaultModels?: unknown };
 }
 
 /**
@@ -284,10 +284,15 @@ export class WorkspaceStore {
     this.#journalFile = join(userDataDir, "workspace.journal");
     this.#legacyFile = join(userDataDir, "sessions.json");
     this.#data = this.#load();
-    const migrated = this.#adoptLegacyFolders();
+    let migrated = this.#adoptLegacyFolders();
+    const settings = this.#data.settings;
+    if (settings && typeof settings === "object" && "defaultModels" in settings) {
+      if (settings.defaultModel === undefined) settings.defaultModel = this.#legacyDefault(settings.defaultModels);
+      delete settings.defaultModels;
+      migrated = true;
+    }
     // Older strip profiles could have a dormant hidden-sidebar flag. Only
     // reset it on migration. Preserve a sidebar user's intentional choice.
-    const settings = this.#data.settings;
     if (settings && typeof settings === "object" && "tabLayout" in settings) {
       if (settings.tabLayout === "tabs") this.#data.layout.chatsHidden = false;
       delete settings.tabLayout;
@@ -1350,13 +1355,34 @@ export class WorkspaceStore {
 
   // ---- settings ---------------------------------------------------------------
 
+  /** Prefer the most recently used local agent when several legacy defaults exist. */
+  #legacyDefault(value: unknown): Settings["defaultModel"] {
+    if (!value || typeof value !== "object") return null;
+    const hidden = normalizeHiddenModels(this.#data.settings?.hiddenModels);
+    const choices = Object.entries(value).map(([provider, model]) => normalizeModelSelection({ provider, model }))
+      .filter((choice) => choice !== null)
+      .filter((choice) => !hidden[choice.provider]?.includes(choice.model));
+    if (choices.length < 2) return choices[0] ?? null;
+    let preferred = choices[0] ?? null;
+    let latest = -Infinity;
+    for (const chat of this.#data.chats) {
+      if (chat.connectionId !== LOCAL_CONNECTION_ID || chat.updatedAt <= latest) continue;
+      const choice = choices.find((entry) => entry.provider === chat.provider);
+      if (choice) {
+        preferred = choice;
+        latest = chat.updatedAt;
+      }
+    }
+    return preferred;
+  }
+
   settings(): Settings {
     if (this.#settingsCache === undefined) {
       this.#settingsCache = {
         ...DEFAULT_SETTINGS,
         ...this.#data.settings,
         backdrop: { ...DEFAULT_SETTINGS.backdrop, ...this.#data.settings?.backdrop },
-        defaultModels: normalizeDefaultModels(this.#data.settings?.defaultModels),
+        defaultModel: normalizeModelSelection(this.#data.settings?.defaultModel),
         hiddenModels: normalizeHiddenModels(this.#data.settings?.hiddenModels),
         pinnedModels: normalizePinnedModels(this.#data.settings?.pinnedModels),
         presets: normalizePresets(this.#data.settings?.presets),
@@ -1451,6 +1477,9 @@ export class WorkspaceStore {
   /** Tiny (<1KB) sidecar for `klein chat` CLI so it skips parsing multi-MB workspace.json. */
   #cliDefaultsJson(): string {
     const settings = this.settings();
+    if (settings.defaultModel) {
+      return JSON.stringify({ version: 1, mode: settings.defaultMode, effort: settings.defaultEffort, ...settings.defaultModel });
+    }
     const byProject: Record<string, { provider: ProviderId; model?: string; updatedAt: number }> = {};
     let latest: { provider: ProviderId; model?: string; updatedAt: number } | undefined;
     for (const chat of this.#data.chats) {

@@ -92,7 +92,7 @@ export function AppearancePresets({
 
   return (
     <>
-      <Row title="Presets" hint={full ? `You can save up to ${PRESET_LIMIT} presets.` : "Save your theme, mode, wallpaper and pet together."}>
+      <Row title="Presets" hint={full ? `You can save up to ${PRESET_LIMIT} presets.` : "Theme, mode, wallpaper and pet."}>
         {(label) => (
           <Button className="preset-save" aria-describedby={label["aria-describedby"]} disabled={full} onClick={onSave}>
             <Plus size={14} />
