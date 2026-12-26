@@ -19,6 +19,7 @@ import type {
   TurnResult,
   Usage,
 } from "@klein-kit/core";
+import { resultOnly } from "@klein-kit/core";
 import { allowedMode } from "../shared/ipc.js";
 import { thoughtHeadline } from "../renderer/workgroups.js";
 import type { RunStatus } from "../renderer/timeline.js";
@@ -345,7 +346,7 @@ export class ChatController {
     }
     // The turn's events settle it, once drawn; its promise only covers a turn
     // that ends without them (a queued one taken back, a session that died).
-    turn.then(
+    resultOnly(turn).then(
       () => setTimeout(() => this.#settle(turn.turnId), SETTLE_GRACE_MS),
       (error: unknown) =>
         setTimeout(() => {

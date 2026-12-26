@@ -165,6 +165,9 @@ export interface SessionOptions {
  * for await (const event of turn) render(event);
  * const result = await turn;
  * ```
+ *
+ * It keeps its events until they are iterated, so iterating late misses
+ * nothing. To take only the result of a long turn, use `resultOnly(turn)`.
  */
 export interface Turn extends AsyncIterable<AgentEvent>, PromiseLike<TurnResult> {
   readonly turnId: string;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AgentEvent, PermissionMode, ProviderId } from "@klein-kit/core";
+import type { AgentEvent, PermissionMode, ProviderId, Turn, TurnOptions, UserInput } from "@klein-kit/core";
 import type { EventFrame } from "@klein-kit/protocol";
 import { SessionHost } from "../src/index.js";
 import { FakeSession } from "./fake-provider.js";
@@ -220,6 +220,30 @@ describe("SessionHost", () => {
     expect(JSON.stringify(host.attach(() => undefined, 0))).not.toContain("HIDDEN");
     host.dispose();
     await session.close();
+  });
+
+  it("closes the event queue of every turn it accepts, since it reads the session", async () => {
+    const closed: string[] = [];
+    class WatchedSession extends FakeSession {
+      override prompt(input: UserInput, options?: TurnOptions): Turn {
+        const turn = super.prompt(input, options);
+        const events = turn[Symbol.asyncIterator]();
+        const close = events.return!.bind(events);
+        events.return = async () => {
+          closed.push(turn.turnId);
+          return close();
+        };
+        return turn;
+      }
+    }
+    const host = new SessionHost(new WatchedSession({}), limits, {}, () => undefined);
+    const frames: EventFrame[] = [];
+    host.attach((frame) => frames.push(frame));
+    host.prompt("one", "hello");
+    host.prompt("two", "again");
+    expect(closed).toEqual(["one", "two"]);
+    await until(() => frames.filter((frame) => frame.event.type === "turn.completed").length === 2);
+    host.dispose();
   });
 
   it("carries the prompt on turn.started frames, live and replayed", async () => {
