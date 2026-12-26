@@ -27,11 +27,16 @@ pnpm --filter klein dist:linux  # AppImage + pacman package
 pnpm --filter klein dist:pacman # pacman package only
 ```
 
-On Arch, `./build.sh` builds the pacman package from the latest `origin/main`
-and installs it over the current one with `sudo pacman -U`. It builds in its own
+`./build.sh` builds the latest `origin/main` for this computer and installs it
+over the current one: the pacman package on Arch (with `sudo pacman -U`),
+`Klein.app` in `/Applications` on macOS. It builds in its own
 worktree (`../klein-wt/release`), never in the checkout it runs from, so a stale
 or half-edited checkout can't end up installed. `./build.sh <branch>` builds a
 branch instead, and `--build-only` prints the install command instead of running it.
+
+On macOS, quit Klein first. The app it replaces goes to the Trash.
+`KLEIN_APP_DIR=~/Applications ./build.sh` installs somewhere other than
+`/Applications`. To give the build to someone else, [sign and notarize it](#code-signing).
 
 The Arch package owns `/usr/bin/klein`, the command line described under [Opening folders from a terminal](command-line.md#opening-folders-from-a-terminal); builds before it left that path to an install script, so replacing one of those takes `pacman -U --overwrite /usr/bin/klein` once.
 

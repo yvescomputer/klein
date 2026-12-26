@@ -43,7 +43,7 @@ pnpm install
 pnpm app
 ```
 
-To install it like any other app, see [Building Klein](docs/building.md#packaging). On Arch Linux, `./build.sh` builds and installs the package.
+To install it like any other app, see [Building Klein](docs/building.md#packaging). On Arch Linux and macOS, `./build.sh` builds and installs it.
 
 ## Guides
 
