@@ -187,6 +187,8 @@ export class RandomRepo {
       at -= weight;
       if (at >= 0) continue;
       await run();
+      // Git compares contents when a file is as new as its index: let the clock move on, so it does or doesn't every time.
+      await new Promise((done) => setTimeout(done, 20));
       return `${kind} ${JSON.stringify(name)} ${JSON.stringify(other)}`;
     }
     return "nothing";
