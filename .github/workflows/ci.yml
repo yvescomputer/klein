@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         # Keep ordinary Windows coverage independent of desktop releases.
-        os: ${{ fromJSON(inputs.release_sha && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        os: ${{ fromJSON(inputs.release_sha && '["ubuntu-latest","macos-26-intel"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
