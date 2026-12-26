@@ -163,14 +163,6 @@
   width: 30px;
 }
 
-.pearl-controls .send-button:has(> .dictation-glyph) {
-  border-radius: 999px;
-}
-
-.pearl-controls .send-button:has(> .dictation-glyph:not([data-phase="idle"])) {
-  width: 68px;
-}
-
 .dictation-glyph {
   display: grid;
   height: 100%;
@@ -185,14 +177,14 @@
 
 .dictation-glyph:not([data-phase="idle"]) > svg:first-child {
   opacity: 0;
-  transform: scale(1.5, .08);
+  transform: scale(1.1, .08);
 }
 
 .dictation-wave {
-  height: 20px;
+  height: 16px;
   opacity: 0;
-  transform: scaleX(.2);
-  width: calc(100% - 20px);
+  transform: scaleX(.55);
+  width: 18px;
 }
 
 .dictation-glyph:not([data-phase="idle"]) .dictation-wave {
@@ -205,18 +197,14 @@
 }
 
 .dictation-glint {
-  stroke-dasharray: 12 48;
+  stroke-dasharray: 5 18;
 }
 
 @keyframes dictation-sweep {
-  to { stroke-dashoffset: -34; }
+  to { stroke-dashoffset: -11; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .pearl-controls .send-button:has(> .dictation-glyph) {
-    transition: width 320ms cubic-bezier(.24, 1.36, .4, 1), background-color var(--dur-fast) ease;
-  }
-
   .dictation-glyph > svg {
     transition: transform 180ms ease, opacity 120ms ease;
   }
@@ -232,7 +220,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dictation-glyph[data-phase="recording"] .dictation-wave path {
-    d: path("M1 10H12Q15 10 17 6T22 10T27 10T32 10H47");
+    d: path("M1 8H3C6 8 5 3 7 3S9 13 11 13S12 8 15 8H17");
   }
 }
 

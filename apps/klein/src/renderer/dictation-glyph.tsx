@@ -2,18 +2,18 @@ import { useEffect, useRef } from "react";
 import type { useDictation } from "./dictation.js";
 import { Microphone } from "./icons/index.js";
 
-const line = "M1 10H47";
+const line = "M1 8H17";
 
 // Taper the wave to a fixed point at either end of the button.
 function wave(level: number, time: number) {
   if (level < 0.005) return line;
-  let d = "M1 10";
-  for (let x = 1; x < 46; x++) {
-    const angle = Math.PI * x / 46;
-    const y = Math.sin(angle) ** 2 * Math.sin(6 * angle - time * 0.014);
-    d += `L${x + 1} ${(10 + 8 * level * y).toFixed(2)}`;
+  let d = "M1 8";
+  for (let x = 1; x < 16; x += 0.5) {
+    const angle = Math.PI * x / 16;
+    const y = Math.sin(angle) ** 2 * Math.sin(4 * angle - time * 0.014);
+    d += `L${x + 1} ${(8 + 6 * level * y).toFixed(2)}`;
   }
-  return d + "L47 10";
+  return d + "L17 8";
 }
 
 function animate(stream: MediaStream, path: SVGPathElement) {
@@ -70,7 +70,7 @@ export function DictationGlyph({ phase, stream }: Props) {
   return (
     <span className="dictation-glyph" data-phase={phase} aria-hidden="true">
       <Microphone size={16} />
-      <svg className="dictation-wave" viewBox="0 0 48 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <svg className="dictation-wave" viewBox="0 0 18 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
         <path ref={path} d={line} />
         {phase !== "idle" && phase !== "recording" && <path className="dictation-glint" d={line} />}
       </svg>
