@@ -1,46 +1,38 @@
 # Desktop releases
 
-| Source branch | App version | Git tag | Update feed | GitHub release |
-| --- | --- | --- | --- | --- |
-| `next` | `1.0.0-next.1` | `v1.0.0-next.1` | `next*.yml` | Prerelease |
-| `main` | `1.0.0` | `v1.0.0` | `latest*.yml` | Stable |
+The [desktop release workflow](../../.github/workflows/release.yml) builds Linux x64 (AppImage and pacman) and macOS (DMG and ZIP for Apple Silicon and Intel). Windows stays in ordinary CI and has no role in publishing.
 
-These are examples. The desktop version lives in `apps/klein/package.json`. Vendored SDK packages keep their own versions. Each channel advances monotonically. Never reuse a tag. Increment the final preview number for each new nightly candidate worth distributing. A push to either branch runs CI. Only a version tag starts packaging.
+| Source | Trigger | Example tag | Update feeds | GitHub release |
+| --- | --- | --- | --- | --- |
+| `next` | Daily at 02:17 UTC or manual run from `main` | `v0.1.1-next.123` | `next-linux.yml`, `next-mac.yml` | Published prerelease |
+| `main` | Push a stable version tag | `v0.1.1` | `latest-linux.yml`, `latest-mac.yml` | Draft for review |
 
 ## Configure once
 
-- Protect both branches. Require reviewed pull requests, the Ubuntu, Windows and Swift checks, and no force pushes. Restrict `v*` tags to release maintainers.
-- Configure a GitHub environment named `release-signing`, restricted to release tags and reviewed by a maintainer. Check the tagged commit and workflow diff before approving use of signing secrets.
-- Add environment secrets `WINDOWS_CSC_LINK` (base64 PFX) and `WINDOWS_CSC_KEY_PASSWORD`. The runner must be able to use the signing identity. Hardware-backed signing requires a compatible runner and signing integration.
-- Add `RELEASE_GPG_PRIVATE_KEY` (ASCII-armored signing key) and `RELEASE_GPG_PASSPHRASE`. Publish the public key fingerprint through an independently trusted channel. Keep recovery material offline.
-- Check that `build.publish` in the app manifest points to a repository whose release feeds and assets are publicly readable. Test from a signed-out browser. Never distribute GitHub credentials in the application.
+1. Put the workflow and scripts on both branches. GitHub schedules the workflow from `main`. It runs the checked-out source and build scripts from `next` for nightlies. Protect both branches against unreviewed changes and force pushes, especially changes to workflows, dependencies and build scripts. Restrict stable tag creation to maintainers and allow the workflow to create nightly tags.
+2. In [repository environments](https://github.com/yvescomputer/klein/settings/environments), create `release-signing`. Allow deployments from the **branch** `main` (including scheduled runs) and **tags** `v*`. A required reviewer here pauses every nightly. Stable publication has a separate manual draft review.
+3. Store the following secrets in that environment. Keep credentials out of the repository, build artifacts and command history.
 
-## Prepare a candidate
+| Secret | Value |
+| --- | --- |
+| `CSC_LINK` | Base64-encoded Developer ID Application certificate and private key exported as a password-protected P12 |
+| `CSC_KEY_PASSWORD` | P12 password |
+| `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | Apple notarization credentials |
+| `RELEASE_GPG_PRIVATE_KEY`, `RELEASE_GPG_PASSPHRASE` | ASCII-armored checksum signing key and passphrase |
 
-1. Target feature and fix PRs at `next`. Use descriptive titles and apply release labels from [the changelog configuration](../../.github/release.yml). Update the desktop version in a reviewed change. Include any migration instructions.
-2. For a stable release, freeze new features, merge the tested candidate into `main` with the stable version, then merge stable fixes back into `next`. Cut urgent patches from `main` and forward-port them immediately.
-3. On the appropriate branch, pull with `git pull --ff-only` and check `git status`. Run CI and the [launch checklist](launch-checklist.md). Tag the exact reviewed commit. For example, with a configured signing identity, use `git tag -s v1.0.0-next.1 -m "Klein 1.0 preview 1"` and `git push origin refs/tags/v1.0.0-next.1`.
-4. The [draft workflow](../../.github/workflows/release.yml) checks the tag, manifest and ancestry, reruns CI, packages Linux x64 AppImage and pacman plus Windows x64 NSIS, verifies Windows signatures, compares installer bytes to the SHA-512 feed and signs per-platform SHA-256 manifests. The draft includes a generated changelog. Missing signing material blocks the draft.
-5. Edit the draft to include the most important user-visible changes, known issues, platform requirements, privacy changes, upgrade and rollback steps. A reviewer decides when to publish. Do not publish a partial release.
+Publish the public key fingerprint through an independently trusted channel. Keep recovery material offline. Confirm the app's `build.publish` repository serves the feeds and assets to signed-out users.
 
-## Add macOS builds
+## Run a nightly
 
-The project keeps Mac builds on a Mac. Use a fresh checkout with all origin branches and tags, Node 24, the pinned pnpm, Xcode and a Developer ID Application certificate. Supply `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` from the release keychain. Never put these values in tracked files or shell history.
+Use **Actions → Desktop release → Run workflow** on `main` for an extra run. The workflow resolves `next` once and uses that commit for CI, both builds and the new tag. A commit with a nightly tag is skipped. The version combines the desktop base in `apps/klein/package.json` with `-next.` and the workflow run number. The source manifest and SDK versions stay unchanged. Keep the base version moving forward and never reuse tags.
 
-```sh
-tag=v1.0.0-next.1
-git switch --detach "$tag"
-git verify-tag "$tag"
-pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm test
-bash scripts/package-release.sh "$tag"
-(cd release && shasum -a 256 -c SHA256SUMS-mac)
-gpg --armor --detach-sign release/SHA256SUMS-mac
-gh release upload "$tag" release/*
-```
+Both channels rerun CI on Ubuntu and macOS, verify the packaged Linux helpers, verify Mac signatures and notarization, compare installers against the SHA-512 update feeds and sign both SHA-256 manifests. Missing signing credentials or a failed build blocks publication. Once all assets are ready, a nightly is published as a prerelease and never marked latest.
 
-The script checks both architectures, signatures, notarization tickets, ZIP and DMG hashes and blockmaps. Use the same trusted signing key for the checksum file. Verify the target is still a draft before uploading. Run the iOS simulator build in the [development guide](../building.md#ci) separately for mobile changes.
+## Prepare a stable release
+
+1. Merge the tested candidate into `main` with a new stable desktop version. Use descriptive PR titles and [changelog labels](../../.github/release.yml). Forward-port any stable fixes to `next`.
+2. Review the [launch checklist](launch-checklist.md). In a clean checkout of `main`, run `git pull --ff-only` and tag the exact reviewed commit. For example, for version `0.1.1`, run `git tag -s v0.1.1 -m "Klein 0.1.1"` and `git push origin refs/tags/v0.1.1`. The workflow checks the tag against the manifest and the history of `main`.
+3. Review the generated draft in [Releases](https://github.com/yvescomputer/klein/releases). Verify both platforms, test installation and updates, and add known issues, platform requirements, privacy changes, upgrade and rollback steps. Publish the draft as the latest stable release after approval.
 
 ## Verify and recover
 

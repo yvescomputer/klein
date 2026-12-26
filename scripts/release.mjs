@@ -18,6 +18,28 @@ export function release(tag, version) {
     : { version, channel: "next", branch: "next" };
 }
 
+// A nightly has no remote tag until both platforms are ready. Keep the source
+// manifest unchanged and give electron-builder the same version on both hosts.
+export function nightlyVersion(version, number) {
+  release("v" + version, version);
+  if (!/^[1-9]\d*$/.test(number)) throw new Error("Expected a positive nightly run number");
+  return version.split("-")[0] + "-next." + number;
+}
+
+function checkSource(spec, nightly) {
+  const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+  const tag = "refs/tags/v" + spec.version;
+  if (nightly) {
+    if (spec.channel !== "next" || git("tag", "--list", "v" + spec.version)) {
+      throw new Error("Expected a new nightly version");
+    }
+  } else if (git("rev-parse", tag + "^{commit}") !== git("rev-parse", "HEAD")) {
+    throw new Error("Check out the release tag first");
+  }
+  git("merge-base", "--is-ancestor", "HEAD", "origin/" + spec.branch);
+  if (git("status", "--porcelain")) throw new Error("Release checkout must be clean");
+}
+
 async function digest(path, algorithm, format) {
   const hash = createHash(algorithm);
   for await (const chunk of createReadStream(path)) hash.update(chunk);
@@ -75,19 +97,19 @@ export async function stage({ version, channel }, platform, source, destination)
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, , action, tag, platform] = process.argv;
-  const { version } = JSON.parse(await readFile("apps/klein/package.json", "utf8"));
-  const spec = release(tag, version);
-  if (action === "check") {
-    const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-    if (git("rev-parse", "refs/tags/" + tag + "^{commit}") !== git("rev-parse", "HEAD")) {
-      throw new Error("Check out the release tag first");
+  const manifest = JSON.parse(await readFile("apps/klein/package.json", "utf8"));
+  const number = process.env.KLEIN_NIGHTLY_NUMBER;
+  const version = number ? nightlyVersion(manifest.version, number) : manifest.version;
+  const spec = release(action === "plan" && number ? "v" + version : tag, version);
+  if (action === "plan" || action === "check") {
+    if (action === "plan" && !number && spec.channel !== "latest") {
+      throw new Error("Stable releases require a vX.Y.Z tag");
     }
-    git("merge-base", "--is-ancestor", "HEAD", "origin/" + spec.branch);
-    if (git("status", "--porcelain")) throw new Error("Release checkout must be clean");
-    console.log(spec.channel);
+    checkSource(spec, Boolean(number));
+    console.log(action === "plan" ? "v" + version : spec.channel);
   } else if (action === "stage") {
     await stage(spec, platform, "apps/klein/release", "release");
   } else {
-    throw new Error("Usage: node scripts/release.mjs check|stage TAG [linux|win|mac]");
+    throw new Error("Usage: node scripts/release.mjs plan|check|stage TAG [linux|win|mac]");
   }
 }
