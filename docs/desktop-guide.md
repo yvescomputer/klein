@@ -20,6 +20,12 @@ Compare the answer with the README. To give the agent a specific file, type `@` 
 
 For a first edit, try **Ask me first** in a clean Git project. Ask for one small documentation change. Check the actual command or file changes in any approval request. Choose **Deny** if the action looks wrong. Open **Review changes** to inspect the diff. Keep backups of important work, including files outside Git.
 
+## Dictate a message
+
+Click the microphone in an empty message box and allow microphone access. Speak in English, then click **Stop dictation** or wait for the 90-second limit. Press **Esc** to discard the recording. Typing, adding an attachment or switching chats also cancels dictation. Review the draft, especially names and commands, and press **Enter** to send it.
+
+Klein transcribes audio on this computer with Whisper small.en and cleans up the text with "S1-mini" by "Superwhisper". Audio stays in memory. Packaged builds include both models. When running from source, the first use downloads about 674 MB from Hugging Face before recording.
+
 ## Use a local or paired computer
 
 Open **Settings → Machines**. Pick a computer in **Overview**, then choose

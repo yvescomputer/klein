@@ -24,6 +24,17 @@ const supplementalMIT = new Map([
   ["@alcalzone/ansi-tokenize@0.1.3", "Package author: AlCalzone"],
 ]);
 
+// The platform binding tarballs declare MIT but omit the license files.
+for (const platform of ["linux", "darwin", "win32"]) {
+  for (const cpu of ["x64", "arm64"]) {
+    supplementalMIT.set(`@fugood/node-llama-${platform}-${cpu}@1.8.1`,
+      "Copyright (c) 2023-2026 The ggml authors\nCopyright (c) 2023 Jhen-Jie Hong\nPackage author: Hans Chen");
+    supplementalMIT.set(`@fugood/node-whisper-${platform}-${cpu}@1.2.0-rc.3`,
+      "Copyright (c) 2023-2026 The ggml authors\nCopyright (c) 2025 ggml / whisper.cpp contributors, Jhen-Jie Hong and Hans Chen");
+  }
+}
+supplementalMIT.set("@fugood/llama.node@1.8.1", "Package author: Hans <hans.chen@bricks.tools>");
+
 function licenseFiles(dir, subdir = "") {
   return readdirSync(join(dir, subdir), { withFileTypes: true })
     .filter((entry) => entry.isFile() && /^(licen[cs]e|copying|notice|copyright|ofl|third.party)/i.test(entry.name))
@@ -87,6 +98,14 @@ export function inventory(app = desktop, assets = extraAssets) {
     }
   }
   visit(app);
+  if (app === desktop) {
+    const terms = (file) => read(join(desktop, "resources", "dictation", file));
+    entries.set('"S1-mini" by "Superwhisper"', {
+      license: "Apache-2.0 with additional naming term",
+      text: terms("S1-mini-NOTICE") + "\n\n" + terms("S1-mini-LICENSE"),
+    });
+    entries.set("OpenAI Whisper small.en (whisper.cpp Q5_1)", { license: "MIT", text: terms("Whisper-LICENSE") });
+  }
   return entries;
 }
 

@@ -8,7 +8,7 @@ import { inventory, render } from "./licenses.mjs";
 test("the desktop build covers runtime dependencies, copied assets and supplemental notices", () => {
   const entries = inventory();
   const body = render(entries);
-  for (const fragment of ["react@", "electron@", "ws@", "@fontsource-variable/geist-mono@", "standard_fonts/LICENSE_FOXIT", "wasm/LICENSE_OPENJPEG", "onnxruntime-node@"]) {
+  for (const fragment of ["react@", "electron@", "ws@", "@fontsource-variable/geist-mono@", "standard_fonts/LICENSE_FOXIT", "wasm/LICENSE_OPENJPEG", "onnxruntime-node@", "S1-mini", "Copyright 2026 Superwhisper", "OpenAI Whisper"]) {
     assert.ok(body.includes(fragment), fragment);
   }
   assert.doesNotMatch(body, /^(@klein-kit\/|electron-builder@|vitest@)/m);

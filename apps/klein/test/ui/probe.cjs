@@ -156,8 +156,10 @@ async function run(win) {
   await js(`${visible(".cm-content[contenteditable=true]")}.focus()`);
   await key("i");
   await checkCaret("empty");
+  await ready('.pearl .send-button[aria-label="Dictate message"]:enabled');
   await web.insertText("A quick check ".repeat(30));
   await checkCaret("wrapped");
+  await ready('.pearl .send-button[aria-label="Send"]:enabled');
   if (!settings.colorTheme || settings.colorTheme === "klein") {
     const send = await js(`(() => {
       const button = ${visible(".pearl .send-button:enabled")};

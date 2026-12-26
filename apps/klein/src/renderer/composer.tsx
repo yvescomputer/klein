@@ -9,6 +9,7 @@ import {
   Laptop,
   Loader2,
   MessageSquare,
+  Microphone,
   Pin,
   Plus,
   Server,
@@ -74,6 +75,7 @@ import {
   type ComposerNotice,
 } from "./composer-attachments.js";
 import { ComposerInput, type ComposerInputHandle } from "./composer-input.js";
+import { useDictation } from "./dictation.js";
 import { useDismiss, useMenuKeys } from "./hooks.js";
 import { findModel, modelName, organizeModels } from "./model-list.js";
 import { adoptStash, discardStash, StashMenu, useMessageStash, type StashedMessage } from "./message-stash.js";
@@ -680,6 +682,17 @@ export const Composer = memo(function Composer({
   const hasDraft = hasText || contextItems.length > 0;
   // Main adds referenced chats only after validating the text and files.
   const hasMessage = hasText || contextItems.some((item) => item.kind !== "thread-reference");
+  const canDictate = focused && !disabled && !running && !hasDraft && !submitting && !attachmentBusy && !picking;
+  const dictation = useDictation(canDictate, chatId, sessionId, text => {
+    recall.current = null;
+    setStashIndex(null);
+    setValue(text);
+    setCaret(text.length);
+    setSendError(undefined);
+    setAttachmentError(undefined);
+    textareaRef.current?.focus();
+    requestAnimationFrame(() => textareaRef.current?.setSelectionRange(text.length, text.length));
+  });
   const occupied = hasDraft || stash.length > 0;
   useEffect(() => onTypedChange?.(occupied), [occupied]);
 
@@ -1466,6 +1479,14 @@ export const Composer = memo(function Composer({
             onRemove={removeContext}
           />}
       errors={<>
+          {(dictation.status || dictation.error) && (
+            <ComposerError
+              message={dictation.error || dictation.status}
+              role={dictation.error ? "alert" : "status"}
+              tone={dictation.error ? "error" : "note"}
+              onDismiss={dictation.cancel}
+            />
+          )}
           {sendError !== undefined && (
             <ComposerError
               message={sendError.message}
@@ -1770,6 +1791,16 @@ export const Composer = memo(function Composer({
               )}
       send={running ? (
                 <SendButton stop onClick={onInterrupt} title="Stop  Esc" />
+              ) : !hasDraft && !submitting ? (
+                <SendButton
+                  aria-label={dictation.label}
+                  title={dictation.status || 'Dictate in English with Whisper and "S1-mini" by "Superwhisper"'}
+                  disabled={!canDictate}
+                  onClick={dictation.click}
+                  stop={dictation.recording}
+                >
+                  {dictation.status ? <X size={16} /> : <Microphone size={16} />}
+                </SendButton>
               ) : (
                 <SendButton
                   disabled={disabled || attachmentBusy || submitting || !hasMessage}

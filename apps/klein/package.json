@@ -30,6 +30,8 @@
     "@codemirror/commands": "^6.11.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.14",
+    "@fugood/llama.node": "1.8.1",
+    "@fugood/whisper.node": "1.2.0-rc.3",
     "@klein-kit/client": "workspace:*",
     "@klein-kit/computer": "workspace:*",
     "@klein-kit/core": "workspace:*",
@@ -84,6 +86,10 @@
     },
     "files": [
       "dist/**",
+      "!dist/dictation-models/**",
+      "!dist/dictation-models.mjs",
+      "!**/@fugood/*.node/{scripts,src}/**",
+      "!**/@fugood/node-{llama,whisper}-${platform}-!(${arch})/**",
       "!dist/native/**",
       "!dist/browser-extension/**",
       "!**/node-pty/prebuilds/!(${platform}-${arch})/**",
@@ -94,6 +100,14 @@
     "asar": true,
     "npmRebuild": false,
     "artifactBuildCompleted": "./build/pacman-optdepends.mjs",
+    "beforePack": "./dist/dictation-models.mjs",
+    "extraResources": [
+      {
+        "from": "dist/dictation-models",
+        "to": "dictation-models",
+        "filter": ["ggml-small.en-q5_1.bin", "s1-mini-q4_k_m.gguf"]
+      }
+    ],
     "afterPack": "./build/after-pack.mjs",
     "asarUnpack": [
       "dist/THIRD-PARTY-NOTICES.txt",
@@ -109,6 +123,7 @@
       "dist/browser-host.mjs",
       "node_modules/@klein-kit/core/package.json",
       "node_modules/@klein-kit/core/dist/providers/pi/*.js",
+      "node_modules/@fugood/node-*/**",
       "node_modules/onnxruntime-node/**"
     ],
     "publish": {
@@ -136,6 +151,7 @@
       "entitlementsInherit": "build/entitlements.mac.inherit.plist",
       "notarize": true,
       "extendInfo": {
+        "NSMicrophoneUsageDescription": "Klein uses the microphone to dictate messages on this computer.",
         "CFBundleIconName": "Klein"
       },
       "extraResources": [
