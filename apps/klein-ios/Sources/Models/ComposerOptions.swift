@@ -33,25 +33,24 @@ enum ComposerOptions {
         let icon: String
     }
 
-    /// Least to most permissive, matching the desktop app's `MODE_LABELS`.
     static let modes: [Mode] = [
-        Mode(id: "read-only", label: "Just looking", icon: "eye"),
-        Mode(id: "ask", label: "Ask me first", icon: "hand.raised"),
-        Mode(id: "accept-edits", label: "Edit freely", icon: "square.and.pencil"),
+        Mode(id: "accept-edits", label: "Auto", icon: "checkmark.shield"),
         Mode(id: "full-auto", label: "Full access", icon: "bolt"),
     ]
 
-    /// The modes the server allows; all four when unrestricted.
+    static func defaultMode(_ saved: String?) -> String {
+        saved == "full-auto" ? "full-auto" : "accept-edits"
+    }
+
     static func allowedModes(_ allowed: [String]?) -> [Mode] {
-        guard let allowed, !allowed.isEmpty else { return modes }
-        let set = Set(allowed)
-        let filtered = modes.filter { set.contains($0.id) }
-        return filtered.isEmpty ? modes : filtered
+        guard let allowed else { return modes }
+        return modes.filter { allowed.contains($0.id) }
     }
 
     /// Preserve the least-to-most-permissive order on the wire. The last
     /// enabled option cannot be removed, and enabling all clears the policy.
     static func permissionPatch(for id: String, isOn: Bool, enabled: Set<String>) -> ServerSettingsPatch? {
+        guard modes.contains(where: { $0.id == id }) else { return nil }
         var next = enabled
         if isOn { next.insert(id) } else { next.remove(id) }
         let ordered = modes.map(\.id).filter { next.contains($0) }
@@ -59,29 +58,17 @@ enum ComposerOptions {
         return ServerSettingsPatch(permissionModes: ordered.count == modes.count ? .null : .value(ordered))
     }
 
-    /// Picks `preferred` when allowed, else the nearest less-permissive allowed
-    /// mode (matching the desktop app's `allowedMode`), else the safest allowed.
+    /// A restricted host may support only legacy modes. Keep that restriction
+    /// without offering it as a new choice or promoting Auto to Full access.
     static func clampedMode(_ preferred: String, allowed: [String]?) -> String {
-        let permitted = allowedModes(allowed)
-        if permitted.contains(where: { $0.id == preferred }) { return preferred }
-        let order = modes.map(\.id)
-        if let wantedIndex = order.firstIndex(of: preferred) {
-            for index in stride(from: wantedIndex - 1, through: 0, by: -1) {
-                if permitted.contains(where: { $0.id == order[index] }) { return order[index] }
-            }
-        }
-        return permitted.first?.id ?? "ask"
+        let wanted = defaultMode(preferred)
+        guard let allowed, !allowed.isEmpty else { return wanted }
+        if allowed.contains(wanted) { return wanted }
+        return ["accept-edits", "ask", "read-only", "full-auto"].first(where: allowed.contains) ?? "read-only"
     }
 
-    /// What a mode really does when an agent can't do it as named (desktop `MODE_CAVEATS`).
     static func modeCaveat(provider: String, mode: String) -> String? {
-        guard provider == "cursor" else { return nil }
-        switch mode {
-        case "read-only": return "Cursor is told not to change anything, but can’t be held to it"
-        case "ask": return "Cursor can’t ask first, so it only proposes changes"
-        case "accept-edits": return "Commands Cursor would ask about are refused"
-        default: return nil
-        }
+        provider == "cursor" && mode == "accept-edits" ? "Commands Cursor would ask about are refused" : nil
     }
 
     /// The desktop's levels for a model that doesn't list its own.
@@ -96,10 +83,10 @@ enum ComposerOptions {
 
     /// Until the session says which mode it runs in, the pill claims none.
     static func modeLabel(_ id: String?) -> String {
-        modes.first { $0.id == id }?.label ?? "Mode"
+        modes.first { $0.id == id }?.label ?? (id == nil ? "Mode" : "Restricted")
     }
 
     static func modeIcon(_ id: String?) -> String {
-        modes.first { $0.id == id }?.icon ?? "questionmark.circle"
+        modes.first { $0.id == id }?.icon ?? "shield"
     }
 }

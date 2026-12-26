@@ -384,7 +384,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSummaries: false,
   composerVimMode: false,
   censorSwearWords: true,
-  defaultMode: "ask",
+  defaultMode: "accept-edits",
   defaultEffort: null,
   editorCommand: "",
   terminalCommand: "",

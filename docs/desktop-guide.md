@@ -16,13 +16,13 @@ The toolbar shows the project and chat names when there’s room. If they disapp
 
 ## Try a task you can verify
 
-Choose the agent and model below the message box. Pick **Just looking** if available. Permission options depend on the provider and server. Try this in a sample project with a README.
+Choose the agent and model below the message box. Choose **Auto** to allow edits and prompt for risky actions. **Full access** lets the agent act without approval. A server can restrict these choices. Try this in a sample project with a README.
 
 > Read the README. Which command runs the tests? Quote the line that tells you. Leave the files unchanged and do not run commands.
 
 Compare the answer with the README. To give the agent a specific file, type `@` and select it. Review what you attach. Your chosen agent and its provider receive the material needed for the task.
 
-For a first edit, try **Ask me first** in a clean Git project. Ask for one small documentation change. Check the actual command or file changes in any approval request. Choose **Deny** if the action looks wrong. Open **Review changes** to inspect the diff. Keep backups of important work, including files outside Git.
+For a first edit, use **Auto** in a clean Git project. Ask for one small documentation change. Check the actual command or file changes in any approval request. Choose **Deny** if the action looks wrong. Open **Review changes** to inspect the diff. Keep backups of important work, including files outside Git.
 
 ## Dictate a message
 

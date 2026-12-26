@@ -26,7 +26,7 @@ import {
   Wrench,
   X,
 } from "./icons/index.js";
-import type { PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
+import type { ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { TEXT_MODEL_DEFAULTS } from "../shared/text-model.js";
 import { releaseChannel, RELEASES_URL } from "../shared/releases.js";
 import { CLASS_SETTING, normalizeSite, withAppAccess, withSiteAccess } from "@klein-kit/computer/settings";
@@ -67,7 +67,7 @@ import { Select, type SelectOption } from "./select.js";
 import { ConnectionsSection, remoteAccessHint } from "./servers.js";
 import { MachinesSection } from "./machines.js";
 import { MACHINE_PAGES, showMachines, type MachineSection } from "./machine-status.js";
-import { MODE_LABELS } from "./state.js";
+import { MODE_OPTIONS, defaultChatMode } from "../shared/chat-modes.js";
 import { UsageSection } from "./usage.js";
 import { SITES_BLURB, SitesIcon, SitesSection } from "./sites.js";
 import { backdropActive } from "../shared/presets.js";
@@ -1215,7 +1215,7 @@ export function settingsSearchEntries({
       title: "Mask swear words before sending",
       text: "Filter swear words. Replaces swear words in your prompt with stars (*) before sending. Profanity censor.",
     },
-    { section: "chats", title: "Permission mode", text: Object.values(MODE_LABELS).join(" ") },
+    { section: "chats", title: "Permission mode", text: MODE_OPTIONS.map((mode) => mode.label).join(" ") },
     {
       section: "chats",
       title: "Work in a git worktree",
@@ -2038,11 +2038,8 @@ export function SettingsPage({
                     <Select
                       {...label}
                       shield
-                      options={(Object.keys(MODE_LABELS) as PermissionMode[]).map((mode) => ({
-                        value: mode,
-                        label: MODE_LABELS[mode],
-                      }))}
-                      value={settings.defaultMode}
+                      options={MODE_OPTIONS}
+                      value={defaultChatMode(settings.defaultMode)}
                       onChange={(mode) => update("defaultMode", mode)}
                     />
                   )}

@@ -79,7 +79,7 @@ export function HelpSection({ onShowWelcome }: { onShowWelcome: (() => void) | u
   };
   return (
     <section className="settings-section help-section">
-      <Row title="Getting started" hint="Choose Just looking for a read-only chat.">
+      <Row title="Getting started">
         {() => onShowWelcome && <Button onClick={onShowWelcome}>Show welcome</Button>}
       </Row>
       <Row

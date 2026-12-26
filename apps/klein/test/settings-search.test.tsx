@@ -344,6 +344,19 @@ describe("SettingsPage search UI", () => {
     expect(restoreChatHistory.mock.calls).toEqual([[], [], []]);
   });
 
+  it("offers only Auto and Full access for new chats", async () => {
+    const { render } = setup("chats");
+    const onChange = vi.fn();
+    await act(async () => render({ onChange }));
+    const trigger = container.querySelector<HTMLButtonElement>('.settings-section [role="combobox"]')!;
+    expect(trigger.textContent).toBe("Auto");
+    act(() => trigger.click());
+    const options = [...document.querySelectorAll<HTMLButtonElement>('.select-menu [role="option"]')];
+    expect(options.map((button) => button.textContent)).toEqual(["Auto", "Full access"]);
+    act(() => options[1]!.click());
+    expect(onChange).toHaveBeenCalledWith({ defaultMode: "full-auto" });
+  });
+
   it("chooses one default across providers and offers only its reasoning levels", async () => {
     vi.mocked(window.klein.detectProviders).mockResolvedValue([
       { provider: "claude", installed: true }, { provider: "codex", installed: true },

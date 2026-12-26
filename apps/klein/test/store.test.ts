@@ -161,6 +161,24 @@ describe("WorkspaceStore appearance presets", () => {
   });
 });
 
+describe("WorkspaceStore permission defaults", () => {
+  it("uses Auto for new chats and legacy defaults, preserves Full access and leaves saved chats alone", () => {
+    const store = new WorkspaceStore(dir);
+    expect(store.settings().defaultMode).toBe("accept-edits");
+    const project = store.ensureProject("/work/alpha");
+    const chat = store.createChat({ projectId: project.id, connectionId: "local", provider: "claude" });
+    store.updateChat(chat.id, { mode: "read-only" });
+    for (const defaultMode of ["read-only", "ask", "accept-edits", "full-auto"] as const) {
+      store.saveSettings({ ...store.settings(), defaultMode });
+      store.flush();
+      const expected = defaultMode === "full-auto" ? "full-auto" : "accept-edits";
+      expect(new WorkspaceStore(dir).settings().defaultMode).toBe(expected);
+      expect(readJson(join(dir, "cli-defaults.json")).mode).toBe(expected);
+      expect(readJson(file()).chats[0].mode).toBe("read-only");
+    }
+  });
+});
+
 describe("WorkspaceStore chat models", () => {
   it("persists one default and rejects invalid providers and model IDs", () => {
     const store = new WorkspaceStore(dir);

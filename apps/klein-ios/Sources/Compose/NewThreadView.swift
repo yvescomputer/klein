@@ -37,7 +37,7 @@ struct NewThreadView: View {
         self.onCreated = onCreated
         _path = State(initialValue: path)
         _projects = State(initialValue: connection.projects)
-        _mode = State(initialValue: ComposerOptions.clampedMode(Remembered.mode(on: connection.server.id) ?? "ask", allowed: connection.permissionModes))
+        _mode = State(initialValue: ComposerOptions.clampedMode(Remembered.mode(on: connection.server.id) ?? "accept-edits", allowed: connection.permissionModes))
         _basket = State(initialValue: AttachmentBasket(limit: { connection.uploadLimit }) { name, data in
             try await connection.upload(name: name, data: data)
         })

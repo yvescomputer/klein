@@ -975,21 +975,21 @@ describe("Composer controls", () => {
     expect(mode().textContent).toBe("Visual");
   });
 
-  it("offers only Auto and Full Access without changing an existing ask session on open", () => {
+  it("offers only Auto and Full access without changing an existing ask session on open", () => {
     const props = composer();
-    expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Ask me first");
+    expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Restricted");
     press(".permission-trigger");
-    expect(rows().map((row) => row.textContent)).toEqual(["AutoAsks first if risky", "Full AccessNever asks"]);
+    expect(rows().map((row) => row.textContent)).toEqual(["AutoAsks first if risky", "Full accessNever asks"]);
     expect(rows().some((row) => row.getAttribute("aria-selected") === "true")).toBe(false);
     expect(props.onModeChange).not.toHaveBeenCalled();
     pick("Auto");
     expect(props.onModeChange).toHaveBeenCalledWith("accept-edits");
     press(".permission-trigger");
-    pick("Full Access");
+    pick("Full access");
     expect(props.onModeChange).toHaveBeenLastCalledWith("full-auto");
   });
 
-  it("keeps Full Access out of the menu when the machine disallows it", () => {
+  it("keeps Full access out of the menu when the machine disallows it", () => {
     composer({ mode: "accept-edits", modes: ["ask", "accept-edits"] });
     expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Auto");
     expect(button(".permission-trigger").textContent).toBe("");
@@ -1000,7 +1000,7 @@ describe("Composer controls", () => {
   it("keeps Stop available and shows Queue only for a pending follow-up", async () => {
     const props = composer({ running: true, vimMode: false, mode: "full-auto" });
     const stop = button('[aria-label="Stop"]');
-    expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Full Access");
+    expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Full access");
     expect(button('[aria-label="Send"]')).toBeNull();
     await act(async () => button('[aria-label="Queue message"]').click());
     expect(props.onSend).toHaveBeenCalledWith(expect.objectContaining({ text: "one two" }));

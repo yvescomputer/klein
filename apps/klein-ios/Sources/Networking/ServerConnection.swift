@@ -469,7 +469,7 @@ final class ServerConnection: Identifiable {
     func warmSession(
         provider: String,
         cwd: String?,
-        permissionMode: String = "ask",
+        permissionMode: String = "accept-edits",
         model: String? = nil,
         reasoningEffort: String? = nil
     ) async {
@@ -508,7 +508,7 @@ final class ServerConnection: Identifiable {
     func startOptimisticSession(
         provider: String,
         cwd: String?,
-        permissionMode: String = "ask",
+        permissionMode: String = "accept-edits",
         model: String? = nil,
         reasoningEffort: String? = nil,
         prompt: String,
@@ -601,7 +601,7 @@ final class ServerConnection: Identifiable {
     func createSession(
         provider: String,
         cwd: String?,
-        permissionMode: String = "ask",
+        permissionMode: String = "accept-edits",
         model: String? = nil,
         reasoningEffort: String? = nil
     ) async throws -> SessionController {

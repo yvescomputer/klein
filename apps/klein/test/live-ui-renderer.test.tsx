@@ -1447,7 +1447,7 @@ describe("permission-mode pickers", () => {
     expect(liveUiShieldHeld()).toBe(true);
     expect(css()).toBe("");
     // Klein's own wording for the most permissive mode, unstyled.
-    expect(container.textContent).toContain("Full Access");
+    expect(container.textContent).toContain("Full access");
     act(() => trigger.click());
     expect(liveUiShieldHeld()).toBe(false);
     expect(css()).toContain("--column");

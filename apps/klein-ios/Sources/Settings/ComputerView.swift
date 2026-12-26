@@ -42,7 +42,7 @@ struct ComputerView: View {
             if settings != nil || mcp != nil {
                 Section {
                     if let settings {
-                        let enabled = settings.permissionModes?.count ?? ComposerOptions.modes.count
+                        let enabled = ComposerOptions.allowedModes(settings.permissionModes).count
                         NavigationLink {
                             ModesPage(enabled: self.settings?.permissionModes, canEdit: canEdit, patch: patch)
                         } label: {
@@ -201,7 +201,7 @@ private struct DesktopThreads: View {
 
     var body: some View {
         Section {
-            Picker("Permissions", selection: sending(desktop.defaultMode, \.defaultMode, patch)) {
+            Picker("Permissions", selection: sending(ComposerOptions.defaultMode(desktop.defaultMode), \.defaultMode, patch)) {
                 ForEach(ComposerOptions.modes) { Text($0.label).tag($0.id) }
             }
             Picker("Effort", selection: Binding(
@@ -252,7 +252,7 @@ private struct ModesPage: View {
     let patch: Patch
 
     var body: some View {
-        let on = Set(enabled ?? ComposerOptions.modes.map(\.id))
+        let on = Set(ComposerOptions.allowedModes(enabled).map(\.id))
         GroupedList(title: "Permissions") {
             Section {
                 ForEach(ComposerOptions.modes) { mode in

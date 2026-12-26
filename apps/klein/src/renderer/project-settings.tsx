@@ -319,7 +319,7 @@ export function ProjectSettingsDialog({
             <section className="settings-section">
               <h3>Runs without asking</h3>
               <p className="settings-note">
-                These checks run the project’s scripts. Read-only chats still ask.
+                These checks run the project’s scripts.
               </p>
               <div className="project-folders" role="list">
                 {commands.map((entry) => (
