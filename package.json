@@ -15,7 +15,7 @@
     "test:release": "node --test scripts/release.test.mjs scripts/daily-release.test.mjs scripts/licenses.test.mjs scripts/build-graph.test.mjs"
   },
   "devDependencies": {
-    "oxlint": "1.97.0",
+    "oxlint": "1.99.0",
     "typescript": "^7.1.2",
     "yaml": "2.9.1"
   }
