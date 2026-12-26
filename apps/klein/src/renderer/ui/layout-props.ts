@@ -90,6 +90,8 @@ export interface ComposerLayoutProps {
   onKeyDownCapture: (event: KeyboardEvent<HTMLDivElement>) => void;
   /** `dock` under a chat, `hero` on the new-chat page. */
   variant: "dock" | "hero";
+  /** The box is too narrow for all its controls side by side. */
+  compact: boolean;
   disabled: boolean;
   /** A new chat's folder and computer pickers are shown. */
   hasTray: boolean;
@@ -111,7 +113,7 @@ export interface ComposerLayoutProps {
   errors: ReactNode;
   editor: ReactNode;
   attach: ReactNode;
-  /** The Vim mode's name, when on. */
+  /** The Vim mode, when on; at the end of the prompt's first line. */
   vim: ReactNode;
   liveUi: ReactNode;
   /** Agent, model, effort and fast mode. */

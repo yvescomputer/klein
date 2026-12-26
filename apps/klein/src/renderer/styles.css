@@ -5305,7 +5305,7 @@ button.image-board-more:hover {
   font-weight: 550;
 }
 
-.pearl:is([data-dragging="true"], [data-dragging="blocked"]) :is(textarea, .composer-vim) {
+.pearl:is([data-dragging="true"], [data-dragging="blocked"]) :is(textarea, .composer-vim, .composer-vim-mode) {
   opacity: 0;
 }
 
@@ -5711,22 +5711,12 @@ button.image-board-more:hover {
   color: var(--muted);
 }
 
-/* Only the : and / input lands here; the mode sits in the bottom row. */
+/* Only the : and / input lands here; the mode sits at the end of the first line. */
 .composer-vim .cm-panels.cm-panels-bottom {
   background: transparent;
   border: 0;
   color: var(--foreground);
   position: static;
-}
-
-.composer-vim-mode {
-  color: var(--muted);
-  font-size: var(--text-meta);
-  padding-inline: 4px;
-}
-
-.pearl:not(:focus-within) .composer-vim-mode {
-  visibility: hidden;
 }
 
 .composer-vim .cm-vim-panel {

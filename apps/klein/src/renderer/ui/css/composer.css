@@ -133,6 +133,7 @@
 
 .pearl-controls .attachment-trigger {
   color: var(--muted);
+  flex: none;
   margin-inline-end: 2px;
 }
 
@@ -224,10 +225,55 @@
   }
 }
 
+/* The Vim mode has a place of its own at the end of the first line, as wide as its
+   longest word, so changing it moves nothing. */
+.pearl-editor:has(> .composer-vim-mode) {
+  padding-right: 76px;
+}
+
 .composer-vim-mode {
+  border-radius: var(--radius-sm);
   color: var(--muted);
   font-size: var(--text-meta);
+  line-height: 20px;
   padding-inline: 6px;
+  position: absolute;
+  right: 10px;
+  top: 15px;
+}
+
+/* Where keys are commands, not text, it is a step stronger. */
+.composer-vim-mode:not([data-mode="insert"]) {
+  background: var(--selected);
+  color: var(--foreground);
+}
+
+.pearl[data-compact="true"] .pearl-editor:has(> .composer-vim-mode) {
+  padding-right: 52px;
+}
+
+.pearl[data-compact="true"] .composer-vim-mode {
+  padding-inline: 5px;
+}
+
+.pearl[data-compact="true"] .composer-vim-mode-rest {
+  display: none;
+}
+
+/* A narrow box: the model and its reasoning are one button, and the name gives way first. */
+.model-trigger-level {
+  color: var(--muted);
+  flex: none;
+}
+
+.pearl[data-compact="true"] .pearl-controls {
+  gap: 4px;
+}
+
+.pearl[data-compact="true"] .queue-button {
+  margin-left: 0;
+  padding: 0;
+  width: 28px;
 }
 
 .composer-vim .cm-selectionBackground {

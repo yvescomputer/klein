@@ -397,6 +397,18 @@ export function ComposerError({
   );
 }
 
+/** The Vim mode, in one place whether or not the prompt has the focus. A narrow box shows three letters: an "I" alone reads as a caret. */
+function VimMode({ name }: { name: string }) {
+  return (
+    <span aria-label={`Vim: ${name} mode`} className="composer-vim-mode" data-mode={name.toLowerCase()} role="img" title={`Vim: ${name} mode`}>
+      {name.slice(0, 3)}<span className="composer-vim-mode-rest">{name.slice(3)}</span>
+    </span>
+  );
+}
+
+/** Narrower than this the box groups its controls: the reasoning joins the model, and Queue is an icon. */
+export const COMPACT_WIDTH = 420;
+
 export const Composer = memo(function Composer({
   followUp,
   vimMode = false,
@@ -601,6 +613,7 @@ export const Composer = memo(function Composer({
   const textareaRef = useRef<ComposerInputHandle>(null);
   const [insertMode, setInsertMode] = useState(!vimMode);
   const [vimLabel, setVimLabel] = useState<string | undefined>(undefined);
+  const [compact, setCompact] = useState(false);
   const draftAttachmentsRef = useRef<Attachment[]>([]);
   /** How far back Up has gone through `history`, from the newest; null when nothing is recalled. */
   const recall = useRef<number | null>(null);
@@ -655,6 +668,20 @@ export const Composer = memo(function Composer({
     observer.observe(shell);
     return () => observer.disconnect();
   }, [onHeightChange]);
+
+  useLayoutEffect(() => {
+    const box = shellRef.current?.querySelector(".pearl");
+    if (!box) return;
+    // A pane out of sight has no width: it keeps what it had.
+    const measure = () => {
+      const { width } = box.getBoundingClientRect();
+      if (width > 0) setCompact(width < COMPACT_WIDTH);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     onDraftChange?.(value);
@@ -1436,6 +1463,7 @@ export const Composer = memo(function Composer({
       rootRef={shellRef}
       onKeyDownCapture={onStashKey}
       variant={variant}
+      compact={compact}
       disabled={disabled}
       hasTray={setup !== undefined}
       dragging={draggingFiles}
@@ -1727,10 +1755,11 @@ export const Composer = memo(function Composer({
                   ? <Loader2 className="spin" size={16} />
                   : <Plus size={16} />}
               </ItemButton>}
-      vim={vimMode && vimLabel !== undefined && <span className="composer-vim-mode">{vimLabel}</span>}
+      vim={vimMode && <VimMode name={vimLabel ?? "Normal"} />}
       liveUi={<LiveUiComposerButtons />}
       model={(agents !== undefined || modelChangeSupported || effortSupported || provider === "codex") && (
                 <ModelMenu
+                  compact={compact}
                   disabled={agents?.handoff === true && submitting}
                   agents={
                     agents !== undefined
@@ -1782,7 +1811,7 @@ export const Composer = memo(function Composer({
                   onClick={() => void submit()}
                   title="Queue for after this turn (Enter)"
                 >
-                  Queue <CornerDownLeft size={12} />
+                  {!compact && "Queue "}<CornerDownLeft size={compact ? 14 : 12} />
                 </Button>
               )}
       send={running ? (

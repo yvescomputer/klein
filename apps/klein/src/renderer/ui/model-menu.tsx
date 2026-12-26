@@ -23,6 +23,8 @@ import { threadSource } from "../thread-mentions.js";
 import { ChoiceMenu, useChoice, type Choice } from "./choice-menu.js";
 
 interface Props {
+  /** One button for both: the reasoning opens from a row of the model's menu. */
+  compact?: boolean;
   provider: ProviderId | undefined;
   disabled: boolean;
   agents: ComposerAgents | undefined;
@@ -236,6 +238,12 @@ export function ModelMenu(p: Props) {
       rest.push({ key: "recheck", lead: <RefreshCw aria-hidden="true" size={14} />, text: "Check again", name: "Check again", stay: true, run: () => void onRecheck() });
     }
     apart(rest);
+    if (joined) {
+      apart([{
+        key: "level", text: showEffort ? `Reasoning: ${levelLabel}` : "Speed", name: showEffort ? "Reasoning" : "Speed",
+        hint: showEffort ? `${levelLabel}${fast ? ", Fast" : ""}` : fast ? "Fast" : "Standard", items: levelItems(),
+      }]);
+    }
     return items;
   };
   const note = !p.modelChangeSupported && provider !== undefined ? "The model can’t change in a running chat"
@@ -262,6 +270,11 @@ export function ModelMenu(p: Props) {
       : []),
   ];
 
+  const hasLevels = showEffort || canGoFast;
+  const joined = p.compact === true && hasLevels;
+  const levelText = showEffort ? `Reasoning: ${levelLabel}${fast ? ", Fast mode" : ""}` : `Speed: ${fast ? "Fast" : "Standard"}`;
+  const fastMark = fast && <Zap aria-hidden="true" className="model-trigger-fast" size={12} />;
+
   return (
     <>
       <div className="mode-wrap" ref={wrapRef}>
@@ -269,7 +282,7 @@ export function ModelMenu(p: Props) {
           kind="trigger"
           aria-expanded={choosing}
           aria-haspopup="listbox"
-          aria-label={`Model: ${selected !== undefined ? nameParts(label).join(" ").trim() : label}`}
+          aria-label={`Model: ${selected !== undefined ? nameParts(label).join(" ").trim() : label}${joined ? `, ${levelText}` : ""}`}
           className="mode-trigger model-trigger"
           disabled={p.disabled}
           onClick={toggleModels}
@@ -277,6 +290,8 @@ export function ModelMenu(p: Props) {
         >
           {provider !== undefined && logo(provider)}
           <span className="model-trigger-label">{selected !== undefined ? <Name name={label} /> : label}</span>
+          {joined && showEffort && <span className="model-trigger-level">{levelLabel}</span>}
+          {joined && fastMark}
         </ItemButton>
         {choosing && (
           <ChoiceMenu
@@ -289,19 +304,19 @@ export function ModelMenu(p: Props) {
           />
         )}
       </div>
-      {(showEffort || canGoFast) && (
+      {hasLevels && !joined && (
         <div className="mode-wrap" ref={thinking.wrapRef}>
           <ItemButton
             kind="trigger"
             aria-expanded={thinking.open}
             aria-haspopup="listbox"
-            aria-label={showEffort ? `Reasoning: ${levelLabel}${fast ? ", Fast mode" : ""}` : `Speed: ${fast ? "Fast" : "Standard"}`}
+            aria-label={levelText}
             className="mode-trigger level-trigger"
             disabled={p.disabled}
             onClick={() => (thinking.open ? thinking.close() : thinking.show())}
           >
             {showEffort ? levelLabel : "Speed"}
-            {fast && <Zap aria-hidden="true" className="model-trigger-fast" size={12} />}
+            {fastMark}
           </ItemButton>
           {thinking.open && <ChoiceMenu wrapRef={thinking.wrapRef} label="Reasoning" close={thinking.close} items={levelItems()} />}
         </div>
