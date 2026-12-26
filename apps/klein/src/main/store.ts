@@ -1561,7 +1561,9 @@ export class WorkspaceStore {
     let journal = this.#journal;
     let bytes = change;
     if (journal === undefined) {
-      const contents = await readFile(this.#file);
+      // Windows won't replace a file that is open: a flush during an async read
+      // would fail, and lose the newest changes when Klein is quitting.
+      const contents = process.platform === "win32" ? readFileSync(this.#file) : await readFile(this.#file);
       if (this.#writeGen !== gen) return false;
       if (stamp(this.#file) !== this.#baseStamp) {
         this.#saved = undefined;
