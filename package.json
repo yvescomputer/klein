@@ -12,7 +12,7 @@
     "typecheck": "tsc -b --stopBuildOnErrors apps/klein packages/computer/tsconfig.test.json",
     "test": "pnpm build:packages && pnpm -r test",
     "lint": "oxlint --quiet packages apps/klein scripts",
-    "test:release": "node --test scripts/release.test.mjs scripts/licenses.test.mjs scripts/build-graph.test.mjs"
+    "test:release": "node --test scripts/release.test.mjs scripts/daily-release.test.mjs scripts/licenses.test.mjs scripts/build-graph.test.mjs"
   },
   "devDependencies": {
     "oxlint": "1.97.0",

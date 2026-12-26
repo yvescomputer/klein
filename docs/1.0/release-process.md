@@ -25,11 +25,11 @@ The [checksum verification key](Klein-Releases.asc) has fingerprint `DA99 8249 2
 
 ## Daily release checks
 
-The two branches have independent limits of one release build attempt per UTC calendar day. Each check compares the branch's Git tree with its last attempt. An empty commit or changes reverted before the next check do not trigger a build. Changes after a build wait for the next day. The first check of each branch has no previous attempt and is eligible.
+Each branch gets at most one **scheduled** release build attempt per UTC calendar day. The scheduled check skips the build if the source tree matches the latest attempt, including a manual build. An empty commit or changes reverted before the check do not trigger a build. A failed or cancelled scheduled attempt still counts for that day.
 
-The workflow serializes each branch and records its pinned commit and version in GitHub Deployments (`desktop-nightly` or `desktop-main`, task `desktop-build`) before starting CI. A failed or cancelled attempt consumes the slot. Fix the source before the next daily check. Keep these records so the workflow can identify unchanged source and reserved versions. Reruns and tag pushes cannot trigger a second package build. Ordinary PR and push CI continues independently.
+Use **Actions → Desktop release → Run workflow** on `main` and select `nightly` or `main` as the source. Leave **Preview only** checked to inspect the plan. Clear it to build immediately, even on the same commit or after another build that day. Each manual build gets a new version. Start a fresh **Run workflow** for each retry so it gets a new run number. Nightlies publish as prereleases and stable builds create review drafts.
 
-Use **Actions → Desktop release → Run workflow** on `main` and select a source branch. The default preview shows the decision without consuming a slot, packaging or publishing. Clear preview to use today's slot early under the same checks.
+Manual attempts never use the scheduled allowance. If the branch changes after a manual build and today's scheduled attempt is still available, the scheduled check can build the new source. The workflow serializes builds per branch and records versions in GitHub Deployments (`desktop-nightly` or `desktop-main`, tasks `desktop-build` and `desktop-manual`). Keep these records for source comparisons and draft version tracking.
 
 Nightly builds keep the `-next.N` version suffix and `next` updater feeds for compatibility. The number comes from the workflow run. Stable builds take the next patch above the last reserved or tagged stable version, or use a higher version from `apps/klein/package.json`. With no prior version, the first build increments the manifest patch. The workflow applies versions during packaging and leaves the source and SDK manifests unchanged.
 
