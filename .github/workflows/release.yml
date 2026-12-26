@@ -12,7 +12,7 @@ on:
         options: [nightly, main]
         default: nightly
       preview:
-        description: Show the plan without reserving a build or publishing
+        description: Preview only. Uncheck to build now, even if already built or unchanged
         type: boolean
         default: true
 
@@ -161,7 +161,7 @@ jobs:
     permissions:
       deployments: write
     steps:
-      - name: Record the outcome of the daily build
+      - name: Record the outcome of the release build
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT: ${{ needs.validate.outputs.deployment }}
