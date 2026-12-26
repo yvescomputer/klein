@@ -37,12 +37,12 @@ jobs:
       tag: ${{ steps.spec.outputs.tag }}
       deployment: ${{ steps.spec.outputs.deployment }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: refs/heads/${{ env.SOURCE }}
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           package-manager-cache: false
@@ -72,16 +72,16 @@ jobs:
     env:
       TAG: ${{ needs.validate.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate.outputs.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           package-manager-cache: false
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -104,7 +104,7 @@ jobs:
           (umask 077 && printf '%s\n' "${APPLE_API_KEY_P8:?Missing notary key}" > "$APPLE_API_KEY")
           unset APPLE_API_KEY_P8
           KLEIN_DAILY_BRANCH="$SOURCE" bash scripts/package-release.sh "$TAG"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           path: release/*
           name: desktop-${{ runner.os }}
@@ -121,7 +121,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: desktop-*
           merge-multiple: true
