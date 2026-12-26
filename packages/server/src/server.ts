@@ -355,6 +355,10 @@ interface ClientConn {
   /** The address it connected to, so dropping that address can drop it too. */
   host: string | undefined;
   alive: boolean;
+  /** What its connection had received at the last heartbeat, unfinished messages included. */
+  bytesRead: number;
+  /** The TCP or TLS connection under the socket. */
+  connection: IncomingMessage["socket"];
   /** Negotiated wire capabilities active on this socket. */
   capabilities: Set<WireCapability>;
   /** Per-connection event batcher & delta coalescer (no-op unless `event-batch` is active). */
@@ -2289,6 +2293,8 @@ export async function startServer(options: KleinServerOptions = {}): Promise<Kle
       socket,
       host: req.socket.localAddress?.replace(/^::ffff:/, ""),
       alive: true,
+      bytesRead: 0,
+      connection: req.socket,
       capabilities: new Set(),
       batcher: new ConnectionEventBatcher((frame) => sendFrame(conn, frame)),
       subscriptions: new Map(),
@@ -2382,6 +2388,10 @@ export async function startServer(options: KleinServerOptions = {}): Promise<Kle
     heartbeatMs > 0
       ? setInterval(() => {
           for (const conn of conns) {
+            // A long message on a slow link counts as it comes in, not only once it is whole.
+            const { bytesRead } = conn.connection;
+            if (bytesRead !== conn.bytesRead) conn.alive = true;
+            conn.bytesRead = bytesRead;
             if (!conn.alive) {
               conn.socket.terminate();
               continue;
