@@ -21,7 +21,7 @@ The development app uses a separate Klein-dev profile. It can still use real pro
 | Agent behavior | [Providers](packages/core/src/providers), [orchestration](packages/orchestrate) |
 | Remote sessions | [Protocol](packages/protocol), [client](packages/client), [server](packages/server) |
 | Desktop control | [Computer](packages/computer), [user guide](docs/computer-use.md) |
-| Mobile | [iOS app](apps/klein-ios), [build instructions](README.md#klein-for-ios) |
+| Mobile | [iOS app](apps/klein-ios), [build instructions](docs/ios.md#build-it) |
 
 ## Develop and verify
 
@@ -43,7 +43,7 @@ pnpm --filter klein run build:app
 pnpm audit --audit-level high
 ```
 
-Run `pnpm --filter klein test:ui` on Linux for desktop changes. See [platform checks](README.md#ci) for Swift, macOS and iOS.
+Run `pnpm --filter klein test:ui` on Linux for desktop changes. See [platform checks](docs/building.md#ci) for Swift, macOS and iOS.
 
 ## Open a pull request
 
