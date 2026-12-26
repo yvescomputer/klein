@@ -409,10 +409,6 @@ body:not([data-platform="darwin"]) .app .side-head {
   z-index: var(--z-chrome);
 }
 
-body[data-platform="darwin"] .sidebar-toggle {
-  left: 84px;
-}
-
 .app .toolbar {
   transition: padding-left var(--dur-base) var(--ease-swift);
 }
