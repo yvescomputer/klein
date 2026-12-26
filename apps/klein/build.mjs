@@ -53,6 +53,8 @@ await Promise.all([
       "electron",
       "ws",
       "onnxruntime-node",
+      "@touchifyapp/volumecontrol",
+      "pulseaudio.js",
       "@klein-kit/core",
       "@klein-kit/client",
       "@klein-kit/server",

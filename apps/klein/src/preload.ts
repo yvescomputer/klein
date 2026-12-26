@@ -191,6 +191,7 @@ const api: KleinApi = {
   startAndPrompt: (request: StartAndPromptRequest) => invoke("session:start-and-prompt", request),
   prepareDictation: () => invoke("dictation:prepare"),
   transcribe: (samples: Float32Array) => invoke("dictation:transcribe", samples),
+  setDictationRecording: (recording: boolean) => ipcRenderer.send("dictation:recording", recording),
   cancelDictation: () => ipcRenderer.send("dictation:cancel"),
   pickAttachments: (owner: AttachmentOwner) => invoke("attachments:pick", { owner }),
   stageAttachment: (owner: AttachmentOwner, upload: AttachmentUpload) =>

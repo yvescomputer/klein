@@ -157,6 +157,19 @@ async function run(win) {
   await key("i");
   await checkCaret("empty");
   await ready('.pearl .send-button[aria-label="Dictate message"]:enabled');
+  // Hold preparation so we can check the animation without opening a microphone.
+  const preparation = Promise.withResolvers();
+  stub("dictation:prepare", () => preparation.promise);
+  const mic = visible(".pearl .send-button:enabled");
+  const buttonBounds = () => js(`${mic}.getBoundingClientRect().toJSON()`);
+  const idle = await buttonBounds();
+  await js(`${mic}.click()`);
+  await ready('.pearl .dictation-glyph[data-phase="preparing"]');
+  await wait(400);
+  assert.deepEqual(await buttonBounds(), idle, "The waveform must stay inside the microphone button");
+  await key("Escape");
+  await ready('.pearl .send-button[aria-label="Dictate message"]:enabled');
+  preparation.resolve();
   await web.insertText("A quick check ".repeat(30));
   await checkCaret("wrapped");
   await ready('.pearl .send-button[aria-label="Send"]:enabled');
