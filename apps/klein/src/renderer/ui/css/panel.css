@@ -17,7 +17,21 @@ body[data-easing] .side-panel {
   border-bottom: 0;
   gap: 4px;
   height: var(--bar);
-  padding: 0 14px 0 calc(var(--panel-x) - 8px);
+  padding: 0 calc(14px + var(--window-right)) 0 calc(var(--panel-x) - 8px);
+}
+
+.app[data-panel="max"] .sidebar-toggle {
+  z-index: calc(var(--z-sheet) + 1);
+}
+
+.app[data-chats="hidden"] .side-panel[data-maximized="true"] .panel-head {
+  padding-left: var(--after-toggle);
+}
+
+/* A sheet can reach under the traffic lights at high zoom. Subtract
+   the portion of the window still visible to its left. */
+.side-panel[data-sheet="true"] .panel-head {
+  padding-left: max(12px, calc(var(--window-left, 0px) - (100vw - 100%)));
 }
 
 .panel-tabs {

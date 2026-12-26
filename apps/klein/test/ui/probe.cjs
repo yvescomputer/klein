@@ -556,6 +556,15 @@ async function run(win) {
     const r = toggle.getBoundingClientRect();
     return toggle.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
   })()`), "The toolbar obscures the toggle when the sidebar is hidden");
+  web.setZoomFactor(2);
+  await wait(250);
+  assert.ok(await js(`[".sidebar-toggle", ".bar-lead button", ".panel-toggle", ".toolbar-switcher"].every(selector => {
+    const button = document.querySelector(selector);
+    const r = button.getBoundingClientRect();
+    return r.right <= innerWidth && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  })`), "Workspace actions must still fit at 200% zoom");
+  web.setZoomFactor(1);
+  await wait(250);
   await js('document.querySelector(".sidebar-toggle").click()');
   await capture("sidebar", current);
   assert.ok(await js(`(() => {
