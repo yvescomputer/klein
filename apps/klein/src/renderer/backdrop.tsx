@@ -74,6 +74,25 @@ function close(id: string): void {
   void pending?.then((bitmap) => bitmap?.close());
 }
 
+/** The drawing on screen, for what shows a part of it again (see ThreadScrim). */
+let painted: HTMLCanvasElement | undefined;
+const paintListeners = new Set<() => void>();
+
+function setPainted(canvas: HTMLCanvasElement | undefined): void {
+  painted = canvas;
+  for (const listener of [...paintListeners]) listener();
+}
+
+export function paintedBackdrop(): HTMLCanvasElement | undefined {
+  return painted;
+}
+
+/** Call `listener` whenever the wallpaper is drawn anew or taken away. Returns a function that stops it. */
+export function onBackdropPainted(listener: () => void): () => void {
+  paintListeners.add(listener);
+  return () => void paintListeners.delete(listener);
+}
+
 /** Mark `id` as on screen, and close every other bitmap but the one it replaced. */
 function show(id: string): void {
   const previous = onScreen;
@@ -382,6 +401,7 @@ function paintCanvas(
   const pixels = compositeBackdrop(source, outW, outH, background, strength, dim, EDGE_FADE);
   context.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, outW, outH), 0, 0);
   canvas.dataset.drawn = "true";
+  setPainted(canvas);
 }
 
 function readThemeColors(dark: boolean): { background: string; foreground: string } {
@@ -414,6 +434,7 @@ export const Backdrop = memo(function Backdrop({ backdrop }: { backdrop: Backdro
   const ratio = useDevicePixelRatio();
   // The parent unmounts the entire layer when backgrounds are off.
   useEffect(() => () => {
+    setPainted(undefined);
     onScreen = "";
     for (const id of decoded.keys()) close(id);
   }, []);
