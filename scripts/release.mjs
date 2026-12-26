@@ -6,7 +6,6 @@ import { createReadStream } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parse } from "yaml";
 
 export function release(tag, version) {
   const match = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-next\.(0|[1-9]\d*))?$/.exec(tag);
@@ -15,7 +14,7 @@ export function release(tag, version) {
   }
   return match[4] === undefined
     ? { version, channel: "latest", branch: "main" }
-    : { version, channel: "next", branch: "next" };
+    : { version, channel: "next", branch: "nightly" };
 }
 
 // A nightly has no remote tag until both platforms are ready. Keep the source
@@ -26,10 +25,14 @@ export function nightlyVersion(version, number) {
   return version.split("-")[0] + "-next." + number;
 }
 
-function checkSource(spec, nightly) {
+function checkSource(spec, nightly, dailyBranch) {
   const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
   const tag = "refs/tags/v" + spec.version;
-  if (nightly) {
+  if (dailyBranch) {
+    if (spec.branch !== dailyBranch || git("tag", "--list", "v" + spec.version)) {
+      throw new Error("Wrong daily branch or reused version");
+    }
+  } else if (nightly) {
     if (spec.channel !== "next" || git("tag", "--list", "v" + spec.version)) {
       throw new Error("Expected a new nightly version");
     }
@@ -56,6 +59,7 @@ export async function stage({ version, channel }, platform, source, destination)
   const target = platforms[platform];
   if (!target?.extensions) throw new Error("Unsupported release platform");
   const feed = channel + target.suffix + ".yml";
+  const { parse } = await import("yaml");
   const info = parse(await readFile(join(source, feed), "utf8"));
   if (info.version !== version || !Array.isArray(info.files)) throw new Error("Invalid feed version or files");
   const names = new Set([feed]);
@@ -99,13 +103,14 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, , action, tag, platform] = process.argv;
   const manifest = JSON.parse(await readFile("apps/klein/package.json", "utf8"));
   const number = process.env.KLEIN_NIGHTLY_NUMBER;
-  const version = number ? nightlyVersion(manifest.version, number) : manifest.version;
+  const dailyBranch = process.env.KLEIN_DAILY_BRANCH;
+  const version = dailyBranch ? tag.slice(1) : number ? nightlyVersion(manifest.version, number) : manifest.version;
   const spec = release(action === "plan" && number ? "v" + version : tag, version);
   if (action === "plan" || action === "check") {
     if (action === "plan" && !number && spec.channel !== "latest") {
       throw new Error("Stable releases require a vX.Y.Z tag");
     }
-    checkSource(spec, Boolean(number));
+    checkSource(spec, Boolean(number), dailyBranch);
     console.log(action === "plan" ? "v" + version : spec.channel);
   } else if (action === "stage") {
     await stage(spec, platform, "apps/klein/release", "release");
