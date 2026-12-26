@@ -2,13 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent, ProviderId } from "@klein-kit/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Analytics } from "../src/main/analytics.js";
 
 const active: Analytics[] = [];
 const profiles: string[] = [];
 const canary = "PROMPT_DO_NOT_EXPORT";
-function setup(reply = async () => Response.json({ flags: {} }), allowed = true) {
+function setup(reply = async () => Response.json({ flags: {} }), packaged = true) {
   const profile = mkdtempSync(join(tmpdir(), "klein-metrics-"));
   profiles.push(profile);
   const calls: { url: string; body: Record<string, any>; signal: AbortSignal }[] = [];
@@ -17,13 +17,17 @@ function setup(reply = async () => Response.json({ flags: {} }), allowed = true)
     return reply();
   };
   const open = () => {
-    const analytics = new Analytics({ profile, version: "0.3.0-next.2", request, allowed });
+    const analytics = new Analytics({ profile, version: "0.3.0-next.2", request, packaged });
     active.push(analytics);
     return analytics;
   };
   return { analytics: open(), open, calls, profile };
 }
+beforeEach(() => {
+  for (const key of ["KLEIN_DISABLE_TELEMETRY", "DO_NOT_TRACK", "CI", "NODE_ENV"]) vi.stubEnv(key, undefined);
+});
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const client of active.splice(0)) client.stop();
   for (const path of profiles.splice(0)) rmSync(path, { recursive: true, force: true });
 });
@@ -77,7 +81,7 @@ describe("PostHog privacy boundary", () => {
     expect(JSON.stringify(calls)).not.toContain(canary);
   });
 
-  it("sends nothing before setup or on disabled builds, and fails closed on damaged preferences", () => {
+  it("sends nothing before setup and fails closed on damaged preferences", () => {
     const { analytics, calls, profile, open } = setup();
     analytics.feature("usage");
     analytics.crash();
@@ -85,9 +89,38 @@ describe("PostHog privacy boundary", () => {
     writeFileSync(join(profile, "analytics-preference"), canary);
     open().start();
     expect(calls).toHaveLength(0);
-    const dev = setup(undefined, false);
-    dev.analytics.start();
-    expect(dev.calls).toHaveLength(0);
+  });
+
+  it("reports source launches and turns under their own channel and respects a saved opt-out", () => {
+    const { analytics, calls, open } = setup(undefined, false);
+    analytics.start(true);
+    analytics.start();
+    analytics.session("codex", false)(event("turn.started"));
+    expect(calls.map(({ body }) => body.event)).toEqual([
+      "app_opened", "onboarding_completed", undefined, "agent_turn_started",
+    ]);
+    for (const { body } of calls) {
+      if (body.event) expect(body.properties.channel).toBe("source");
+    }
+    analytics.choose(false);
+    open().start();
+    expect(calls).toHaveLength(4);
+  });
+
+  it.each(["KLEIN_DISABLE_TELEMETRY", "DO_NOT_TRACK"])("respects %s on all builds", key => {
+    vi.stubEnv(key, "1");
+    for (const packaged of [true, false]) {
+      const { analytics, calls } = setup(undefined, packaged);
+      analytics.start(true);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it.each([["CI", "true"], ["NODE_ENV", "test"]])("skips automated source runs with %s=%s", (key, value) => {
+    vi.stubEnv(key, value);
+    const { analytics, calls } = setup(undefined, false);
+    analytics.start(true);
+    expect(calls).toHaveLength(0);
   });
 
   it("aborts outstanding requests, keeps opt-out through restart and rotates identity on re-enable", async () => {
