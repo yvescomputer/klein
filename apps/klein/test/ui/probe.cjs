@@ -566,6 +566,31 @@ async function run(win) {
   await capture("hidden-sidebar", ".toolbar .bar-lead button");
   assert.equal(await js('document.querySelectorAll(".toolbar .toolbar-switcher").length'), 1);
   assert.ok(await js('document.querySelector("#chats-sidebar").inert'));
+  const breadcrumbs = () => js('[".bar-project", ".bar-chat"].map(s => document.querySelector(s).checkVisibility())');
+  assert.deepEqual(await breadcrumbs(), [false, false], "Hide both breadcrumbs in a narrow toolbar");
+  win.setSize(1180, 650);
+  await ready(".bar-chat");
+  assert.deepEqual(await breadcrumbs(), [true, true], "Restore the breadcrumbs when the toolbar widens");
+  win.setSize(760, 650);
+  await wait(250);
+  // Exercise the macOS inset at 200% zoom on the Linux runner.
+  assert.ok(await js(`(() => {
+    const body = document.body;
+    const platform = body.dataset.platform;
+    try {
+      body.dataset.platform = "darwin";
+      body.style.setProperty("--window-zoom", "2");
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const toggle = rect(".sidebar-toggle");
+      const chat = rect(".bar-lead button");
+      return toggle.left === 42 && toggle.right <= chat.left && toggle.top === chat.top
+        && toggle.width === chat.width && toggle.height === chat.height
+        && rect(".sidebar-toggle svg").width === rect(".bar-lead button svg").width;
+    } finally {
+      body.dataset.platform = platform;
+      body.style.removeProperty("--window-zoom");
+    }
+  })()`), "The Mac sidebar button matches New chat and clears the traffic lights at 200% zoom");
   assert.ok(await js(`(() => {
     const toggle = document.querySelector(".sidebar-toggle");
     const r = toggle.getBoundingClientRect();

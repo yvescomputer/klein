@@ -10,6 +10,8 @@ Klein brings your coding agents into a single desktop window. You need one suppo
 4. Under **Workspace**, choose a folder you trust. A small example project works well. You can also import past chats from Claude Code or Codex, or start without a project. Adding the terminal command to PATH is optional.
 5. Choose **Open Klein**. From the main window, press **F1** and choose **Show welcome** to revisit setup at any time.
 
+The toolbar shows the project and chat names when there’s room. If they disappear, widen the window or close a side pane to bring them back.
+
 ## Try a task you can verify
 
 Choose the agent and model below the message box. Pick **Just looking** if available. Permission options depend on the provider and server. Try this in a sample project with a README.
