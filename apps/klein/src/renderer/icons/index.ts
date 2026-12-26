@@ -16,6 +16,9 @@ export const ArrowRight = icon("arrow-right", { line: ARROW });
 export const ArrowDown = icon("arrow-down", { line: ARROW, turn: 90 });
 export const ArrowLeft = icon("arrow-left", { line: ARROW, turn: 180 });
 export const ArrowUp = icon("arrow-up", { line: ARROW, turn: -90 });
+export const Microphone = icon("microphone", {
+  line: box(8.5, 2.6, 7, 12, 3.5) + "M4.6 10.6a7.4 7.4 0 0 0 14.8 0M12 18v3.4",
+});
 export const ArrowUpRight = icon("arrow-up-right", {
   line: "M6.4 17.6 17.2 6.8M8.6 6.9C11.4 7.4 14 7.3 16.7 6.4Q17.9 6.1 17.6 7.3C16.7 10 16.6 12.6 17.1 15.4",
 });

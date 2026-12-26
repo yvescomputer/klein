@@ -1,3 +1,4 @@
+import { Dictation, microphoneAllowed } from "./dictation.js";
 import { ipcReply } from "../shared/ipc-result.js";
 import { connectWorkspace, listenForWindow, workspaceSocket, WorkspaceHandlers, WorkspaceLink } from "./session-service.js";
 import { LegacySuggestions } from "./legacy-suggestions.js";
@@ -3383,6 +3384,10 @@ const windowIpc: Pick<typeof electronIpc, "handle" | "on"> = {
 
 function registerWindowIpc(): void {
   const ipcMain = windowIpc;
+  const dictation = new Dictation();
+  ipcMain.handle("dictation:prepare", () => dictation.prepare());
+  ipcMain.handle("dictation:transcribe", (_event, samples: unknown) => dictation.transcribe(samples));
+  ipcMain.on("dictation:cancel", () => dictation.cancel());
   ipcMain.handle("window:reload", () => refreshWindow("reload"));
   ipcMain.handle("window:restart", () => refreshWindow("restart"));
   ipcMain.handle("window:ready", () => workspace ? workspace.call("ready") : handoff.resume());
@@ -5334,19 +5339,20 @@ function createWindow(): void {
 }
 
 /**
- * The renderer needs no browser permissions beyond writing the clipboard
- * (copy buttons); refuse the rest, and never let any web contents host a
+ * Allow clipboard writes and audio-only dictation in the main window.
+ * Refuse the rest, and never let any web contents host a
  * <webview> or open a window of its own.
  */
 function lockDownWebContents(): void {
   // No field spell-checks (see webPreferences), so don't fetch a dictionary either.
   electronSession.defaultSession.setSpellCheckerEnabled(false);
-  const allowed = (permission: string) => permission === "clipboard-sanitized-write";
-  electronSession.defaultSession.setPermissionRequestHandler((_contents, permission, callback) =>
-    callback(allowed(permission)),
+  electronSession.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(permission === "clipboard-sanitized-write" ||
+      (permission === "media" && microphoneAllowed(contents === window?.webContents, details))),
   );
-  electronSession.defaultSession.setPermissionCheckHandler((_contents, permission) =>
-    allowed(permission),
+  electronSession.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === "clipboard-sanitized-write" ||
+      (permission === "media" && microphoneAllowed(contents === window?.webContents, details)),
   );
   app.on("web-contents-created", (_event, contents) => {
     contents.on("will-attach-webview", (event) => event.preventDefault());

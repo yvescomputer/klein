@@ -35,6 +35,13 @@ async function buildBrowserExtension() {
 
 await Promise.all([
   buildBrowserExtension(),
+  cp("src/main/dictation-worker.cjs", "dist/dictation-worker.cjs"),
+  build({
+    entryPoints: ["src/main/dictation-models.ts"],
+    outfile: "dist/dictation-models.mjs",
+    platform: "node",
+    format: "esm",
+  }),
   build({
     entryPoints: ["src/main/main.ts"],
     outfile: "dist/main.js",

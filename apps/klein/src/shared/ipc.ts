@@ -2124,6 +2124,9 @@ export interface KleinApi {
   warmSession(request: WarmSessionRequest): Promise<boolean>;
   /** Start a new session, adopt any draft checklist/attachments, and dispatch its first prompt in one IPC. */
   startAndPrompt(request: StartAndPromptRequest): Promise<StartAndPromptResult>;
+  prepareDictation(): Promise<void>;
+  transcribe(samples: Float32Array): Promise<string>;
+  cancelDictation(): void;
   pickAttachments(owner: AttachmentOwner): Promise<Attachment[]>;
   stageAttachment(owner: AttachmentOwner, upload: AttachmentUpload): Promise<Attachment>;
   /** Copy files a file manager put on the clipboard; absolute local paths only. */

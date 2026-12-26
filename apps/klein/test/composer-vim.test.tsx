@@ -578,6 +578,100 @@ describe("Message stash", () => {
   });
 });
 
+describe("Composer dictation", () => {
+  const blank = { vimMode: false, initialDraft: " " };
+  const action = () => container.querySelector<HTMLButtonElement>(".send-button")!;
+  const field = () => container.querySelector("textarea")!;
+  const click = () => act(async () => action().click());
+
+  function microphone() {
+    const stop = vi.fn();
+    const stream = { getTracks: () => [{ stop }] };
+    const getUserMedia = vi.fn().mockResolvedValue(stream);
+    vi.stubGlobal("navigator", { userAgent: navigator.userAgent, mediaDevices: { getUserMedia } });
+    vi.stubGlobal("MediaRecorder", class {
+      state = "inactive";
+      onstop?: () => void;
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; this.onstop?.(); }
+    });
+    const samples = new Float32Array(16_000);
+    vi.stubGlobal("OfflineAudioContext", class {
+      async decodeAudioData() { return { getChannelData: () => samples }; }
+    });
+    const api = {
+      prepareDictation: vi.fn().mockResolvedValue(undefined),
+      cancelDictation: vi.fn(),
+      transcribe: vi.fn().mockResolvedValue("Ask Claude and Codex."),
+    };
+    vi.stubGlobal("klein", api);
+    return { getUserMedia, stream, stop, samples, ...api };
+  }
+
+  it("offers dictation only for empty drafts and keeps Stop for active turns", () => {
+    const props = composer(blank);
+    expect(action().ariaLabel).toBe("Dictate message");
+    const attachment = { id: "f", name: "test.txt", path: "/test.txt", kind: "file" as const, previewUrl: "", size: 1, mimeType: "text/plain" };
+    composer({ ...props, attachmentsSupported: true, contextItems: [{ id: "a", kind: "attachment", attachment }] });
+    expect(action().ariaLabel).toBe("Send");
+    expect(action().disabled).toBe(false);
+    composer({ ...props, running: true });
+    expect(action().ariaLabel).toBe("Stop");
+    composer({ ...props, disabled: true });
+    expect(action().disabled).toBe(true);
+  });
+
+  it("releases audio and returns editable text without sending", async () => {
+    const { getUserMedia, transcribe, samples, stop } = microphone();
+    const props = composer(blank);
+    expect(getUserMedia).not.toHaveBeenCalled();
+    await click();
+    expect(action().ariaLabel).toBe("Stop dictation");
+    await click();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(transcribe).toHaveBeenCalledWith(samples);
+    expect(field().value).toBe("Ask Claude and Codex.");
+    expect(action().ariaLabel).toBe("Send");
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("discards on Escape and releases a late microphone grant after switching tabs", async () => {
+    const { getUserMedia, stream, transcribe, stop } = microphone();
+    const props = composer(blank);
+    await click();
+    await act(async () => { key("Escape"); });
+    expect(stop).toHaveBeenCalledOnce();
+    expect(action().ariaLabel).toBe("Dictate message");
+    let resolve!: (value: typeof stream) => void;
+    getUserMedia.mockReturnValueOnce(new Promise<typeof stream>(done => { resolve = done; }));
+    await click();
+    composer({ ...props, focused: false });
+    await act(async () => resolve(stream));
+    expect(stop).toHaveBeenCalledTimes(2);
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it("recovers from denied access and ignores a late transcript after typing", async () => {
+    const { getUserMedia, transcribe } = microphone();
+    getUserMedia.mockRejectedValueOnce(new Error("denied"));
+    composer(blank);
+    await click();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("microphone permissions");
+    let resolve!: (value: string) => void;
+    transcribe.mockReturnValueOnce(new Promise<string>(done => { resolve = done; }));
+    await click();
+    await click();
+    expect(action().ariaLabel).toBe("Cancel dictation");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "typed");
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => resolve("stale"));
+    expect(field().value).toBe("typed");
+    expect(action().ariaLabel).toBe("Send");
+  });
+});
+
 describe("Composer suggestions", () => {
   const followUp = { id: "a1", prompt: "Fix the bug", reply: "The fix is ready for testing." };
   const blank = { initialDraft: "", vimMode: false, followUp };
@@ -636,7 +730,8 @@ describe("Composer suggestions", () => {
     expect(suggestFollowUp).toHaveBeenCalledWith(followUp.prompt, followUp.reply);
     expect(ghost()?.textContent).toBe("Run the testsTab");
     expect(field().value).toBe("");
-    expect(container.querySelector<HTMLButtonElement>('[aria-label="Send"]')?.disabled).toBe(true);
+    expect(container.querySelector('[aria-label="Send"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Dictate message"]')).not.toBeNull();
     type("run ");
     expect(ghost()?.textContent).toBe("run the testsTab");
     expect(key("Tab", true).defaultPrevented).toBe(false);

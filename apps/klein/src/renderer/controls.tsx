@@ -92,8 +92,8 @@ export const ItemButton = forwardRef<HTMLButtonElement, NativeButton & {
 
 /** The same optical centre, disabled state and Stop affordance in both composers. */
 export function SendButton({
-  stop = false, compact = false, type = "button", title, "aria-label": label = stop ? "Stop" : "Send", ...props
-}: Pick<NativeButton, "type" | "title" | "aria-label" | "disabled" | "onClick"> & { stop?: boolean; compact?: boolean }) {
+  stop = false, compact = false, children, type = "button", title, "aria-label": label = stop ? "Stop" : "Send", ...props
+}: Pick<NativeButton, "type" | "title" | "aria-label" | "disabled" | "onClick" | "children"> & { stop?: boolean; compact?: boolean }) {
   return (
     <button
       {...props}
@@ -103,7 +103,7 @@ export function SendButton({
       title={title ?? label}
       type={type}
     >
-      {stop ? <span className="stop-dot" /> : <ArrowUp size={16} strokeWidth={1.9} />}
+      {stop ? <span className="stop-dot" /> : children ?? <ArrowUp size={16} strokeWidth={1.9} />}
     </button>
   );
 }
