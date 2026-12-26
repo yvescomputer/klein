@@ -601,6 +601,7 @@ describe("Composer dictation", () => {
     });
     const api = {
       prepareDictation: vi.fn().mockResolvedValue(undefined),
+      setDictationRecording: vi.fn(),
       cancelDictation: vi.fn(),
       transcribe: vi.fn().mockResolvedValue("Ask Claude and Codex."),
     };
@@ -636,7 +637,7 @@ describe("Composer dictation", () => {
   });
 
   it("discards on Escape and releases a late microphone grant after switching tabs", async () => {
-    const { getUserMedia, stream, transcribe, stop } = microphone();
+    const { getUserMedia, stream, transcribe, stop, setDictationRecording } = microphone();
     const props = composer(blank);
     await click();
     await act(async () => { key("Escape"); });
@@ -648,20 +649,23 @@ describe("Composer dictation", () => {
     composer({ ...props, focused: false });
     await act(async () => resolve(stream));
     expect(stop).toHaveBeenCalledTimes(2);
+    expect(setDictationRecording.mock.calls).toEqual([[true], [false]]);
     expect(transcribe).not.toHaveBeenCalled();
   });
 
   it("recovers from denied access and ignores a late transcript after typing", async () => {
-    const { getUserMedia, transcribe } = microphone();
+    const { getUserMedia, transcribe, setDictationRecording } = microphone();
     getUserMedia.mockRejectedValueOnce(new Error("denied"));
     composer(blank);
     await click();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("microphone permissions");
+    expect(setDictationRecording).not.toHaveBeenCalled();
     let resolve!: (value: string) => void;
     transcribe.mockReturnValueOnce(new Promise<string>(done => { resolve = done; }));
     await click();
     await click();
     expect(action().ariaLabel).toBe("Cancel dictation");
+    expect(setDictationRecording.mock.calls).toEqual([[true], [false]]);
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "typed");
       field().dispatchEvent(new Event("input", { bubbles: true }));

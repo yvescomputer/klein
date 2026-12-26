@@ -2135,6 +2135,7 @@ export interface KleinApi {
   startAndPrompt(request: StartAndPromptRequest): Promise<StartAndPromptResult>;
   prepareDictation(): Promise<void>;
   transcribe(samples: Float32Array): Promise<string>;
+  setDictationRecording(recording: boolean): void;
   cancelDictation(): void;
   pickAttachments(owner: AttachmentOwner): Promise<Attachment[]>;
   stageAttachment(owner: AttachmentOwner, upload: AttachmentUpload): Promise<Attachment>;

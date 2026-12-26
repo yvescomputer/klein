@@ -41,6 +41,8 @@ overrides:
   plist@<5.0.1: ^5.0.1
 # Dictation uses the platform CPU bindings without additional GPU builds.
 ignoredOptionalDependencies:
+  # Linux uses PulseAudio's per-channel API to preserve balance.
+  - '@touchifyapp/volumecontrol-linux-*'
   - '@fugood/*-cuda'
   - '@fugood/*-vulkan'
   - '@fugood/*-snapdragon'

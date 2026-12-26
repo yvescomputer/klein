@@ -61,6 +61,14 @@ export function useDictation(enabled: boolean, chatId: string, sessionId: string
   // Never insert a late result into another chat or over newly typed content.
   useLayoutEffect(() => cancel, [enabled, chatId, sessionId]);
 
+  // Only duck during capture. Permissions, model preparation and local
+  // transcription can take much longer than the recording itself.
+  useLayoutEffect(() => {
+    if (phase !== "recording") return;
+    window.klein.setDictationRecording(true);
+    return () => window.klein.setDictationRecording(false);
+  }, [phase]);
+
   async function start() {
     if (!enabled || active.current) return;
     const task = new AbortController();

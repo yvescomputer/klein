@@ -24,6 +24,11 @@ const supplementalMIT = new Map([
   ["@alcalzone/ansi-tokenize@0.1.3", "Package author: AlCalzone"],
 ]);
 
+// The volumecontrol JS entry and prebuilt Node-API bindings omit the MIT file.
+for (const suffix of ["", "-darwin-arm64", "-darwin-x64", "-win32-arm64-msvc", "-win32-x64-msvc", "-win32-ia32-msvc"]) {
+  supplementalMIT.set(`@touchifyapp/volumecontrol${suffix}@0.1.4`, "Copyright (c) 2026 Maxime LUCE");
+}
+
 // The platform binding tarballs declare MIT but omit the license files.
 for (const platform of ["linux", "darwin", "win32"]) {
   for (const cpu of ["x64", "arm64"]) {

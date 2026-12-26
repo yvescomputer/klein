@@ -1,3 +1,4 @@
+import { DictationAudio } from "./dictation-audio.js";
 import { Dictation, microphoneAllowed } from "./dictation.js";
 import { ipcReply } from "../shared/ipc-result.js";
 import { connectWorkspace, listenForWindow, workspaceSocket, WorkspaceHandlers, WorkspaceLink } from "./session-service.js";
@@ -448,6 +449,7 @@ let pets: PetLibrary;
 /** The Omarchy theme's accent, which the live view draws the agent's cursor in. */
 let computerAccent: string | undefined;
 let window: BrowserWindow | undefined;
+const dictationAudio = new DictationAudio();
 /** The side panel's Browser tabs (panel-browser.ts). */
 const panelBrowsers = new PanelBrowsers((state) => send("klein:panel-browser", state));
 /** Shown notifications, kept alive so their click handlers survive garbage collection. */
@@ -3467,6 +3469,10 @@ function registerWindowIpc(): void {
   const dictation = new Dictation();
   ipcMain.handle("dictation:prepare", () => dictation.prepare());
   ipcMain.handle("dictation:transcribe", (_event, samples: unknown) => dictation.transcribe(samples));
+  ipcMain.on("dictation:recording", (event, recording: unknown) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    void dictationAudio.setRecording(recording === true);
+  });
   ipcMain.on("dictation:cancel", () => dictation.cancel());
   ipcMain.handle("window:reload", () => refreshWindow("reload"));
   ipcMain.handle("window:restart", () => refreshWindow("restart"));
@@ -5350,6 +5356,14 @@ function createWindow(): void {
     window.on("closed", () => clearInterval(onScreenTimer));
   }
 
+  // React cleanup cannot run after a renderer crash or forced reload.
+  const restorePlayback = () => { void dictationAudio.setRecording(false); };
+  window.webContents.on("render-process-gone", restorePlayback);
+  window.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) restorePlayback();
+  });
+  window.webContents.on("destroyed", restorePlayback);
+
   // The island is a window too: with it around, closing Klein's wouldn't quit.
   window.on("closed", () => {
     island?.destroy();
@@ -6487,7 +6501,7 @@ async function shutdown(): Promise<void> {
   keepApprovals([]);
   await withTimeout(
     (async () => {
-      await collectRenderer();
+      await Promise.all([collectRenderer(), dictationAudio.setRecording(false)]);
       await releaseRenderer();
       warmMcpPool.dispose();
       remoteViewers.closeAll();
@@ -6801,7 +6815,7 @@ async function quitDesktop(): Promise<void> {
   try {
     const work = await workspace.call<string>("work");
     if (work && !await confirmStop(work)) return;
-    await collectRenderer();
+    await Promise.all([collectRenderer(), withTimeout(dictationAudio.setRecording(false))]);
     quitPhase = "cleaning";
     const accepted = await workspace.call<boolean>("quit", { force: stopConfirmed });
     if (!accepted) {
@@ -6849,7 +6863,7 @@ async function refreshWindow(action: "reload" | "restart" | "update" | "detach")
     if (action !== "detach" && tabs?.some((tab) => tab.status === "starting")) {
       throw new Error("A chat is starting. Try again once it connects.");
     }
-    await collectRenderer();
+    await Promise.all([collectRenderer(), withTimeout(dictationAudio.setRecording(false))]);
     if (workspace) await workspace.call("snapshot", tabs);
     else handoff.save(tabs);
     if (action === "reload" || !workspace) {
