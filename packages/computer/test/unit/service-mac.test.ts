@@ -80,7 +80,9 @@ async function setup(options: Setup = {}) {
   cleanups.push(async () => {
     await service.dispose();
     for (const helper of helpers) helper.close("test over", true);
-    await rm(dir, { recursive: true, force: true });
+    // On Windows the exiting helper can still hold its log open. Retry
+    // transient removal failures only, and surface persistent ones.
+    await rm(dir, { recursive: true, force: true, maxRetries: process.platform === "win32" ? 5 : 0 });
   });
   const chat = { chatId: "chat-1" };
   const call = (tool: string, args: Record<string, unknown> = {}, signal?: AbortSignal, who = chat) => service.call(who, tool, args, signal);
