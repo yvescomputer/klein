@@ -22,12 +22,13 @@ export function ComposerLayout(p: ComposerLayoutProps) {
           </div>
         </div>
         {p.tray}
-        <section className="pearl" data-disabled={p.disabled ? "true" : "false"} data-tray={p.hasTray ? "true" : "false"} data-dragging={p.dragging}>
+        <section className="pearl" data-compact={p.compact} data-disabled={p.disabled ? "true" : "false"} data-tray={p.hasTray ? "true" : "false"} data-dragging={p.dragging}>
           {p.context}
           {p.errors}
           <div className="pearl-editor" data-drop-label={p.dropLabel}>
             {!hero && p.suggestions}
             {p.editor}
+            {p.vim}
           </div>
           <div className="pearl-controls">
             <div className="pearl-leading">
@@ -36,7 +37,6 @@ export function ComposerLayout(p: ComposerLayoutProps) {
               {p.liveUi}
             </div>
             <div className="pearl-trailing">
-              {p.vim}
               {p.permission}
               {p.queueButton}
               {/* Keep Stop at the outer edge, even when a follow-up is ready. */}

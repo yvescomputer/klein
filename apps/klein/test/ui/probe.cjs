@@ -104,11 +104,11 @@ async function run(win) {
       const rect = selector => editor.querySelector(selector).getBoundingClientRect();
       const view = rect(".cm-scroller"), caret = rect(".cm-cursor");
       const toolbar = editor.closest(".pearl").querySelector(".pearl-controls");
-      const mode = toolbar.querySelector(".composer-vim-mode").getBoundingClientRect();
+      const mode = editor.closest(".pearl").querySelector(".composer-vim-mode").getBoundingClientRect();
       return { x: Math.round(caret.left), y: Math.round(caret.top + caret.height / 2),
         top: caret.top-view.top, bottom: view.bottom-caret.bottom,
         left: caret.left-view.left, right: view.right-caret.right, width: caret.width,
-        height: caret.height, gap: mode.top-view.bottom, overflow: toolbar.scrollWidth-toolbar.clientWidth };
+        height: caret.height, gap: mode.left-view.right, overflow: toolbar.scrollWidth-toolbar.clientWidth };
     })()`);
     console.log("caret", JSON.stringify(metrics));
     assert.ok(metrics.left >= 0 && metrics.right >= 0 && metrics.width >= 1 && metrics.height > 0);
@@ -214,6 +214,16 @@ async function run(win) {
     return bar.closest(".pearl-controls").querySelector(".model-trigger").checkVisibility() && bar.querySelector(".queue-button").textContent.includes("Queue")
       && bar.lastElementChild.getAttribute("aria-label") === "Stop" && bar.scrollWidth <= bar.clientWidth + 1;
   })()`), "Running controls should fit the compact composer");
+  // The narrowest window groups the reasoning with the model and keeps only Queue's icon.
+  win.setSize(720, 650);
+  await capture("grouped", '.pearl[data-compact="true"]');
+  assert.ok(await js(`(() => {
+    const box = ${visible('.pearl[data-compact="true"]')};
+    const bar = box.querySelector(".pearl-controls");
+    return !box.querySelector(".level-trigger") && box.querySelector(".model-trigger-level").checkVisibility()
+      && box.querySelector(".queue-button").textContent.trim() === "" && box.querySelector(".composer-vim-mode").checkVisibility()
+      && box.querySelector(".permission-trigger").checkVisibility() && bar.scrollWidth <= bar.clientWidth + 1;
+  })()`), "A narrow composer groups its controls without hiding the Vim mode or permission");
   // The chat's context stays away until its button or the window's edge asks for it.
   const card = '.aside[data-shown="true"]';
   assert.equal(await js(`document.querySelector('${card}')`), null, "The context starts out of sight");

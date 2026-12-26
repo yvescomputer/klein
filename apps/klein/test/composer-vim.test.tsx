@@ -944,6 +944,37 @@ describe("Composer controls", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
+  it("groups the reasoning with the model and shortens Queue in a narrow box", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 340, 120));
+    const props = composer({
+      running: true, model: "reasoner", effortSupported: true, effort: "medium", modelChangeSupported: true,
+      models: [{ id: "reasoner", displayName: "Reasoner", reasoningEfforts: ["low", "medium", "high"] }],
+    });
+    expect(button(".level-trigger")).toBeNull();
+    expect(button(".model-trigger").textContent).toBe("ReasonerMedium");
+    expect(button(".model-trigger").getAttribute("aria-label")).toBe("Model: Reasoner, Reasoning: Medium");
+    expect(button(".queue-button").textContent).toBe("");
+    expect(button(".queue-button").getAttribute("aria-label")).toBe("Queue message");
+    expect(button(".permission-trigger")).not.toBeNull();
+    press(".model-trigger");
+    pick("Reasoning");
+    pick("High");
+    expect(props.onEffortChange).toHaveBeenCalledWith("high");
+  });
+
+  it("always shows the Vim mode, with or without the focus", () => {
+    composer({ initialDraft: "one two" });
+    const mode = () => container.querySelector(".pearl-editor > .composer-vim-mode")!;
+    expect(mode().textContent).toBe("Normal");
+    key("i");
+    expect(mode().getAttribute("aria-label")).toBe("Vim: Insert mode");
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(mode().textContent).toBe("Insert");
+    key("Escape");
+    key("v");
+    expect(mode().textContent).toBe("Visual");
+  });
+
   it("offers only Auto and Full Access without changing an existing ask session on open", () => {
     const props = composer();
     expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Ask me first");

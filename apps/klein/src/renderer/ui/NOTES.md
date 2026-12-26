@@ -227,6 +227,10 @@ level it gives, or "Default". Setting an agent up is in Settings, under Models. 
 headings, pills or meters; what a model is good for is in its tooltip. (Tried and
 turned down: a wide panel of all agents, a scale for reasoning, options unfolding on the line itself.)
 
+- A box under 400px (`COMPACT_WIDTH`, `data-compact`) has one button for the model and its reasoning, which
+  opens from the last row of the model's menu. Queue is only its icon. Permission stays in sight.
+- The Vim mode is at the end of the prompt's first line, focused or not: its word, or its first three letters
+  in a narrow box. It has a fill in every mode but Insert, where keys are text.
 - A mention in the text is a small button: it lights up and takes the press without moving the caret.
   A press does nothing yet. The plain field does it by position (`chipPointer`), Vim's by the chip.
 - Models (`model-menu.tsx`): the pinned ones, whichever agent runs them, each with its agent's logo; under
