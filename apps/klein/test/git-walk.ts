@@ -91,6 +91,9 @@ export class RandomRepo {
     await mkdir(dirname(this.#path(name)), { recursive: true });
     await this.#delete(name);
     await writeFile(this.#path(name), content);
+    // A time `disguise` can put back exactly.
+    const now = new Date();
+    await utimes(this.#path(name), now, now);
   }
 
   async #read(name: string): Promise<Buffer | undefined> {
