@@ -25,9 +25,15 @@
 
 /* The bar */
 
+/* Only the native traffic lights stay fixed in points as the UI zooms. */
+body[data-platform="darwin"] .app {
+  --toggle-left: calc(84px / var(--window-zoom, 1));
+}
+
 .app .toolbar,
 body:not([data-platform="darwin"]) .app[data-chats="hidden"] .toolbar {
   background: none;
+  container: toolbar / inline-size;
   gap: 0;
   height: var(--bar);
   padding-left: 0;
@@ -58,7 +64,8 @@ body:not([data-platform="darwin"]) .app:not([data-panel]) .toolbar {
 }
 
 body[data-platform="darwin"] .app[data-chats="hidden"] .bar-lead {
-  padding-left: calc(116px / var(--window-zoom, 1));
+  /* The 28px sidebar button and a 4px gap before New chat. */
+  padding-left: calc(var(--toggle-left) + 32px);
 }
 
 .bar-lead button {
@@ -72,8 +79,16 @@ body[data-platform="darwin"] .app[data-chats="hidden"] .bar-lead {
   font-size: var(--text-ui);
   gap: 10px;
   line-height: 20px;
-  min-width: 48px;
+  min-width: 0;
   overflow: hidden;
+}
+
+/* Side panes and zoom can leave a narrow toolbar even in a wide window. */
+@container toolbar (max-width: 864px) {
+  .bar-project,
+  .bar-chat {
+    display: none;
+  }
 }
 
 .bar-title > span {
@@ -193,7 +208,7 @@ body[data-platform="darwin"] .app[data-chats="hidden"] .bar-lead {
 
 .sidebar-toggle {
   left: calc(env(titlebar-area-x, 0px) + 14px);
-  top: calc((var(--bar) - 28px) / 2);
+  top: calc((var(--bar) - var(--icon-hit)) / 2);
   /* Above the toolbar's drag region when the list is hidden. */
   z-index: calc(var(--z-sheet) - 1);
 }
@@ -204,9 +219,7 @@ body[data-platform="darwin"] .list-drag {
 }
 
 body[data-platform="darwin"] .sidebar-toggle {
-  left: 84px;
-  top: 6px;
-  zoom: calc(1 / var(--window-zoom, 1));
+  left: var(--toggle-left);
 }
 
 .panel-toggle[data-running="true"]::after {
