@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -50,7 +50,7 @@ describe("which untracked files a rename can't involve", () => {
   let dir: string;
   beforeEach(async () => {
     Object.assign(sparing, { worthBytes: 0 });
-    dir = await mkdtemp(join(tmpdir(), "klein-untracked-"));
+    dir = await realpath(await mkdtemp(join(tmpdir(), "klein-untracked-")));
     await git(dir, ["init", "-q", "-b", "main"]);
     await git(dir, ["config", "user.email", "test@example.com"]);
     await git(dir, ["config", "user.name", "Test"]);
