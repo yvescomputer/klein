@@ -97,7 +97,14 @@
 
 .pearl-trailing {
   flex: none;
+  gap: 2px;
+}
+
+/* As close to its neighbours as the icons are to each other. */
+.pearl-controls .queue-button {
   gap: 4px;
+  margin-left: 0;
+  padding-inline: 6px;
 }
 
 .pearl-leading .mode-wrap:has(.model-trigger) {
@@ -271,7 +278,6 @@
 }
 
 .pearl[data-compact="true"] .queue-button {
-  margin-left: 0;
   padding: 0;
   width: 28px;
 }

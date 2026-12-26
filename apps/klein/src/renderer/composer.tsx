@@ -407,7 +407,7 @@ function VimMode({ name }: { name: string }) {
 }
 
 /** Narrower than this the box groups its controls: the reasoning joins the model, and Queue is an icon. */
-export const COMPACT_WIDTH = 420;
+export const COMPACT_WIDTH = 400;
 
 export const Composer = memo(function Composer({
   followUp,
@@ -1811,7 +1811,7 @@ export const Composer = memo(function Composer({
                   onClick={() => void submit()}
                   title="Queue for after this turn (Enter)"
                 >
-                  {!compact && "Queue "}<CornerDownLeft size={compact ? 14 : 12} />
+                  {!compact && "Queue"}<CornerDownLeft size={compact ? 14 : 12} />
                 </Button>
               )}
       send={running ? (
