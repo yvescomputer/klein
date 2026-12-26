@@ -169,6 +169,7 @@ import {
   startedSetup,
   type TimelineItem,
 } from "./timeline.js";
+import { TimelineSaves } from "./timeline-saves.js";
 import {
   afterClose,
   applyEventsToTab,
@@ -635,10 +636,11 @@ export function App() {
   const computerPrompts = useRef(new Map<string, ComputerPrompt>());
   /** Servers whose Reconnect is in progress, for the dialog's spinner. */
   const [reconnecting, setReconnecting] = useState<ReadonlySet<string>>(new Set());
-  /** The last timeline saved per open chat, so unchanged ones aren't rewritten. */
-  const savedTimelines = useRef(new Map<string, TimelineItem[]>());
-  /** The next round of timeline saves, while one is waiting. */
-  const timelineTimer = useRef<number | undefined>(undefined);
+  /** Saves the open chats' timelines. The fixture's chats aren't in the store. */
+  const [timelineSaves] = useState(() => new TimelineSaves(
+    () => (fixture.current ? [] : tabsRef.current),
+    (chatId, items) => window.klein.saveTimeline(chatId, items),
+  ));
   /** The next round of workflow view saves, while one is waiting. */
   const workflowSaveTimer = useRef<number | undefined>(undefined);
   /** The layout as last saved, serialized. */
@@ -866,12 +868,10 @@ export function App() {
   }, []);
 
   /** Save a chat's timeline, so reopening it shows its tool calls and diffs, unless this one already was. */
-  const saveTimeline = useCallback((tab: Tab): Promise<void> | undefined => {
-    if (fixture.current || tab.chatId === undefined || tab.status !== "live") return undefined;
-    if (savedTimelines.current.get(tab.chatId) === tab.items) return undefined;
-    savedTimelines.current.set(tab.chatId, tab.items);
-    return window.klein.saveTimeline(tab.chatId, compactTimeline(tab.items)).catch(() => undefined);
-  }, []);
+  const saveTimeline = useCallback(
+    (tab: Tab): Promise<void> | undefined => (fixture.current ? undefined : timelineSaves.save(tab)),
+    [timelineSaves],
+  );
 
   /** Say what deleting chats left on disk (a worktree with work in it, an unmerged branch), if anything. */
   const showKept = useCallback((notes: string[]) => {
@@ -1937,7 +1937,7 @@ export function App() {
         // Its last turn may have settled too recently for the regular save;
         // one cut short by the close keeps what it did so far.
         void saveTimeline(tab);
-        if (tab.chatId !== undefined) savedTimelines.current.delete(tab.chatId);
+        if (tab.chatId !== undefined) timelineSaves.forget(tab.chatId);
         if (tab.sessionId !== undefined) void window.klein.closeSession(tab.sessionId);
         draftTexts.current.delete(tab.id);
         mountedTabs.current.delete(tab.id);
@@ -2248,7 +2248,7 @@ export function App() {
         tab !== undefined ? [tab.id] : [],
         () => {
           void window.klein.deleteChat(chatId).then(showKept, () => undefined);
-          savedTimelines.current.delete(chatId);
+          timelineSaves.forget(chatId);
           commitClosed(forgetChats(closedRef.current, new Set([chatId])));
           setChats((current) => current.filter((chat) => chat.id !== chatId));
         },
@@ -2355,7 +2355,7 @@ export function App() {
           return;
         }
         if (deleted === true || archived === true) {
-          if (deleted === true) savedTimelines.current.delete(chatId);
+          if (deleted === true) timelineSaves.forget(chatId);
           commitClosed(forgetChats(closedRef.current, new Set([chatId])));
           removeTabs(new Set(showing.map((tab) => tab.id)), "forget");
           return;
@@ -4602,16 +4602,14 @@ export function App() {
     };
   }, [saveWorkflows]);
 
-  // Settled chats' timelines are saved at most this often while anything
-  // changes, rather than once everything goes quiet: a turn streaming in one
-  // tab mustn't hold off another tab's save.
+  useEffect(() => timelineSaves.changed(), [tabs, timelineSaves]);
   useEffect(() => {
-    if (timelineTimer.current !== undefined) return;
-    timelineTimer.current = window.setTimeout(() => {
-      timelineTimer.current = undefined;
-      for (const tab of tabsRef.current) if (!tab.running) void saveTimeline(tab);
-    }, 700);
-  }, [tabs, saveTimeline]);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") timelineSaves.saveHeld();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [timelineSaves]);
 
   // Unsent messages are looked at every couple of seconds rather than on each
   // key: they live outside React, so typing never renders the app.
