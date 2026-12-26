@@ -7025,6 +7025,19 @@ input[type="range"]:focus-visible,
   padding: 10px 14px 12px;
 }
 
+/* A run of finished lines in a block that is still being written (items.tsx). */
+.markdown .code-lines {
+  display: block;
+  /* The block's own margin after its longest line: scrolled to the end, it would be lost. */
+  padding-right: 16px;
+  width: max-content;
+}
+
+.markdown .code-head:has(.code-wrap[aria-pressed="true"]) + pre .code-lines {
+  padding-right: 0;
+  width: auto;
+}
+
 .markdown .code-head:has(.code-wrap[aria-pressed="true"]) + pre {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

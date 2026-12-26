@@ -583,7 +583,11 @@ describe("incremental streaming <Markdown> DOM (code blocks & plain prose)", () 
     // Settle and compare DOM innerHTML against a fresh non-streaming render
     const finalMd = "Streaming code:\n\n```typescript\n" + lines.join("\n") + "\n```\n";
     act(() => root.render(<Markdown streaming={false} text={finalMd} />));
-    const settledHtml = host.innerHTML;
+    // The boxes that hold its finished lines stay, so a selection in them does too; all else must be equal.
+    const settled = host.cloneNode(true) as HTMLElement;
+    expect(settled.querySelectorAll(".code-lines").length).toBeGreaterThan(1);
+    for (const box of settled.querySelectorAll(".code-lines")) box.replaceWith(...box.childNodes);
+    const settledHtml = settled.innerHTML;
 
     const freshHost = document.createElement("div");
     document.body.appendChild(freshHost);
