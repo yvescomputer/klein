@@ -77,6 +77,6 @@ See the [release process](1.0/release-process.md) for signed installer builds, u
 
 ## CI
 
-Pull requests and pushes to `next` and `main` run linting, release tests, type checks, unit tests, a production desktop build and a high-severity dependency audit on Ubuntu and Windows. Linux also tests the shared Swift helper logic and runs [isolated desktop checks](../apps/klein/test/ui/README.md) for keyboard navigation, accessibility and the onboarding opt-out. Use Node 24 and the pnpm version in the root manifest. Run `pnpm lint` for blocking checks or `pnpm exec oxlint packages apps/klein scripts` to include advisory warnings.
+Pull requests and pushes to `nightly` and `main` run linting, release tests, type checks, unit tests, a production desktop build and a high-severity dependency audit on Ubuntu and Windows. Linux also tests the shared Swift helper logic and runs [isolated desktop checks](../apps/klein/test/ui/README.md) for keyboard navigation, accessibility and the onboarding opt-out. Use Node 24 and the pnpm version in the root manifest. Run `pnpm lint` for blocking checks or `pnpm exec oxlint packages apps/klein scripts` to include advisory warnings.
 
 Desktop releases run CI on Ubuntu and macOS at the selected commit, including Swift tests on both platforms. Windows checks run separately on branch pushes and pull requests. To check the iOS app on a Mac, run `cd apps/klein-ios && xcodegen generate && xcodebuild -project Klein.xcodeproj -scheme Klein -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`.

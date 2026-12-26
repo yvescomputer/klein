@@ -1,6 +1,6 @@
 # Klein 1.0 release review
 
-**Current stage is private preview.** Development lands on `next`. Stable promotion to `main` needs a reviewed candidate and evidence for the [launch checklist](launch-checklist.md). A green CI run alone does not authorize a release.
+**Current stage is private preview.** Development lands on `nightly`. Stable promotion to `main` needs a reviewed candidate and evidence for the [launch checklist](launch-checklist.md). A green CI run alone does not authorize a release.
 
 | Decision | Evidence |
 | --- | --- |

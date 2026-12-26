@@ -25,7 +25,7 @@ The development app uses a separate Klein-dev profile. It can still use real pro
 
 ## Develop and verify
 
-Start a topic branch from `next` and target the pull request there. Stable fixes start on `main` and also go into `next`. Keep changes focused so a reviewer can reproduce the original behavior and verify the fix.
+Start a topic branch from `nightly` and target the pull request there. Stable fixes start on `main` and also go into `nightly`. Keep changes focused so a reviewer can reproduce the original behavior and verify the fix.
 
 - Add a test for the affected behavior. Cover cancellation and recovery when a change touches persistence, agent actions or connections.
 - For a UI change, check light and dark themes, a narrow window, keyboard navigation, visible focus and names read by assistive technology. Use fictional data for screenshots.
