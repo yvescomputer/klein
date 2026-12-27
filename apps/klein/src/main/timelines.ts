@@ -222,6 +222,7 @@ export class TimelineStore {
     if (!Array.isArray(change?.rows)) throw new Error("a timeline is a list of items");
     return this.#queue(chatId, () => {
       const timeline = this.#timeline(chatId);
+      if (change.take !== undefined) return this.#takeOver(chatId, timeline, change.take, change.rows);
       if (change.saves !== undefined && (timeline?.saves ?? 0) !== change.saves) throw new StaleTimeline();
       if (timeline === undefined) {
         if (change.after !== undefined) throw new StaleTimeline();
@@ -302,7 +303,24 @@ export class TimelineStore {
     if (now?.id !== before?.id || now?.saves !== before?.saves) throw new StaleTimeline();
   }
 
-  #replace(chatId: string, items: unknown[], offset: number, fromFile = false): number[] {
+  /** All of a window's items in place of a save it didn't know of, if every message in that is among them. */
+  #takeOver(chatId: string, timeline: Timeline | undefined, saves: number, rows: readonly RowChange[]): number[] {
+    const items = rows.map((row) => {
+      if (typeof row === "number" || !("item" in row)) throw new StaleTimeline();
+      return row.item;
+    });
+    if (timeline !== undefined) {
+      const missing = messagesIn(this.#light(timeline).items);
+      for (const message of messagesIn(items)) {
+        const at = missing.indexOf(message);
+        if (at >= 0) missing.splice(at, 1);
+      }
+      if (missing.length > 0) throw new StaleTimeline();
+    }
+    return this.#replace(chatId, items, 0, false, saves);
+  }
+
+  #replace(chatId: string, items: unknown[], offset: number, fromFile = false, saves = (this.#timeline(chatId)?.saves ?? 0) + 1): number[] {
     const db = this.#db;
     const before = this.#timeline(chatId);
     const own = new Set(before ? db.all("SELECT id FROM bodies WHERE timeline = ?", before.id).map((row) => Number(row["id"])) : []);
@@ -320,7 +338,7 @@ export class TimelineStore {
       db.run("DELETE FROM rows WHERE timeline = ?", id);
       for (const body of own) if (!kept.has(body)) db.run("DELETE FROM bodies WHERE id = ?", body);
       rows.forEach((row, index) => db.run("INSERT INTO rows (timeline, row, item) VALUES (?, ?, ?)", id, first + index, row));
-      db.run("UPDATE timelines SET user_offset = ?, next_row = ?, saves = saves + 1 WHERE id = ?", offset, first + rows.length, id);
+      db.run("UPDATE timelines SET user_offset = ?, next_row = ?, saves = ? WHERE id = ?", offset, first + rows.length, saves, id);
       return rows.map((_, index) => first + index);
     });
   }
@@ -497,6 +515,13 @@ export class TimelineStore {
 function encode(body: Body): string | Uint8Array {
   const json = JSON.stringify(body);
   return json.length > COMPRESS_PAST ? zstdCompressSync(json, FAST) : json;
+}
+
+/** What was said in a timeline, to tell whether another one has all of it. */
+function messagesIn(items: readonly unknown[]): string[] {
+  return (items as Array<{ kind?: string; text?: unknown }>)
+    .filter((item) => item?.kind === "user" || item?.kind === "steer" || item?.kind === "assistant")
+    .map((item) => `${item.kind === "assistant" ? "assistant" : "user"} ${String(item.text)}`);
 }
 
 function decode(row: Row): Body {

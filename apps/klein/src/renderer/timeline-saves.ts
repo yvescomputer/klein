@@ -122,9 +122,11 @@ export class TimelineSaves {
           this.#wholeOnly = true;
           return this.writer.whole(chatId, items);
         }
-        // Only older services lack a save count. Never overwrite a newer save.
-        if (saves !== undefined || !message.includes(STALE_TIMELINE)) throw error;
-        rows = await this.writer.change(chatId, { rows: items.map((item) => ({ item })) });
+        if (!message.includes(STALE_TIMELINE)) throw error;
+        // Something else saved the chat meanwhile. The store takes all of this one unless it lacks a message.
+        const take = saves === undefined ? undefined : Math.floor(Math.random() * 2 ** 48);
+        rows = await this.writer.change(chatId, { ...(take !== undefined ? { take } : {}), rows: items.map((item) => ({ item })) });
+        saves = take;
       }
     }
     // A service on its way out answers without having saved.

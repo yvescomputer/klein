@@ -456,6 +456,22 @@ describe("rows and bodies", () => {
     }
   });
 
+  it("lets the window that has everything said take over, and no other", async () => {
+    const store = open();
+    const say = (kind: "user" | "assistant", text: string) => ({ item: { kind, text } });
+    await store.write(CHAT, [{ kind: "user", text: "one" }, { kind: "assistant", text: "two" }, { kind: "tool", output: "x" }]);
+    await expect(store.change(CHAT, { take: 900, rows: [say("user", "one"), say("user", "one")] })).rejects.toThrow("changed");
+    expect((await store.read(CHAT))!.items).toHaveLength(3);
+    const rows = await store.change(CHAT, { take: 900, rows: [say("user", "one"), say("assistant", "two"), say("user", "three")] });
+    expect((await store.readLight(CHAT))!.saves).toBe(900);
+    await store.change(CHAT, { saves: 900, after: rows.at(-1)!, rows: [say("assistant", "four")] });
+    expect((await store.read(CHAT))!.items.map((item) => (item as { text: string }).text)).toEqual(["one", "two", "three", "four"]);
+    // Its timeline can also have been dropped meanwhile.
+    await store.delete(CHAT);
+    await store.change(CHAT, { take: 7, rows: [say("user", "one")] });
+    expect(await store.readLight(CHAT)).toMatchObject({ saves: 7, items: [{ text: "one" }] });
+  });
+
   it("rejects a stale window's save even when its last row still exists", async () => {
     const first = open(), second = open();
     const [row] = await first.write(CHAT, timeline(1, 1));

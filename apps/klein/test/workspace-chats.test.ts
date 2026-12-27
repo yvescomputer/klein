@@ -93,14 +93,21 @@ describe("moving a workspace's chats into their database", () => {
     expect(chats(again)).toEqual(Object.fromEntries(old.chats.map((chat) => [chat.id, chat])));
   });
 
-  it("keeps the original and tries its backup when two imported chats have the same id", () => {
+  it("keeps both of two old chats with the same id", () => {
     const old = before();
-    copyFileSync(at("workspace.json"), at("workspace.json.bak"));
-    writeFileSync(at("workspace.json"), JSON.stringify({ ...old, chats: [record("a"), record("a", { title: "another" })] }));
+    writeFileSync(at("workspace.json"), JSON.stringify({ ...old, chats: [record("a"), record("a", { title: "another" })],
+      removedProjects: [{ project: { id: "q", name: "q", path: "/work/q", createdAt: 1, lastOpenedAt: 1 }, removedAt: 1, chats: [record("a", { projectId: "q", title: "aside" })] }] }));
     const store = open();
-    expect(store.loadState).toBe("recovered");
-    expect(readJson(store.corruptPath!).chats).toHaveLength(2);
-    expect(store.chatRecords().map((chat) => chat.id)).toEqual(["a", "b", "empty"]);
+    expect(store.loadState).toBe("loaded");
+    const titles = Object.fromEntries(store.chatRecords().map((chat) => [chat.title, chat.id]));
+    expect(titles["Chat a"]).toBe("a");
+    expect(titles["another"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(store.chat(titles["another"]!)!.transcript).toEqual(store.chat("a")!.transcript);
+    store.flush();
+    store.close();
+    // Read in again after a crash, they are the same chats.
+    writeFileSync(at("workspace.json"), readFileSync(at("workspace.json.before-sqlite")));
+    expect(open().chatRecords().map((chat) => chat.id).sort()).toEqual(Object.values(titles).sort());
   });
 
   it("keeps chats from the database copy when the older workspace returns without the database", () => {

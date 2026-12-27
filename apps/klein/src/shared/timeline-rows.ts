@@ -200,6 +200,12 @@ export type RowChange = number | { row: number; item: unknown } | { row: number;
 export interface TimelineChange {
   /** Save count seen by the window. Another window can change a row in place. */
   saves?: number;
+  /**
+   * Something else saved the chat meanwhile, and these are all of the window's
+   * items: they take its place unless a message in it is missing here. The save
+   * count goes on from this number, which nobody else can have seen.
+   */
+  take?: number;
   after?: number;
   rows: RowChange[];
 }

@@ -300,13 +300,32 @@ describe("what a save sends", () => {
     expect(app.writes.at(-1)!.change.saves).toBe(3);
   });
 
+  it("takes over once something else saved the chat, and goes on from there", async () => {
+    const app = setup();
+    const loaded = [prompt("a")];
+    noteRows(loaded, [1], 5);
+    app.edit((tab) => ({ ...tab, items: restoreTimeline(loaded) }));
+    const change = vi.fn(async (_id: string, change: TimelineChange) => {
+      if (change.saves === 5) throw new Error("The saved timeline changed.");
+      return change.rows.map((_, index) => 10 + index);
+    });
+    const saves = new TimelineSaves(() => [app.tab()], { change, whole: async () => undefined });
+    for (const id of ["b", "c"]) {
+      app.edit((tab) => ({ ...tab, items: [...tab.items, prompt(id)] }));
+      await saves.save(app.tab());
+    }
+    const [, taken, next] = change.mock.calls.map(([, change]) => change);
+    expect(taken).toEqual({ take: expect.any(Number), rows: [{ item: expect.objectContaining({ text: "a" }) }, { item: expect.objectContaining({ text: "b" }) }] });
+    expect(next).toEqual({ saves: taken!.take, after: 11, rows: [{ item: expect.objectContaining({ text: "c" }) }] });
+  });
+
   it("carries the save number forward and never overwrites another window on conflict", async () => {
     const app = setup();
     const loaded = [prompt("a")];
     noteRows(loaded, [1], 5);
     app.edit((tab) => ({ ...tab, items: restoreTimeline(loaded) }));
     const change = vi.fn(async (_id: string, change: TimelineChange) => {
-      if (change.saves === 6) throw new Error("The saved timeline changed.");
+      if (change.saves === 6 || change.take !== undefined) throw new Error("The saved timeline changed.");
       return [2];
     });
     const saves = new TimelineSaves(() => [app.tab()], { change, whole: async () => undefined });
@@ -314,7 +333,8 @@ describe("what a save sends", () => {
       app.edit((tab) => ({ ...tab, items: [...tab.items, prompt(id)] }));
       await saves.save(app.tab());
     }
-    expect(change.mock.calls.map(([, change]) => change.saves)).toEqual([5, 6, 6]);
+    // What it lacks is for the store to tell: it is asked each time.
+    expect(change.mock.calls.map(([, change]) => change.saves ?? "take")).toEqual([5, 6, "take", 6, "take"]);
   });
 
   it("is everything once the rows were changed by something else", async () => {

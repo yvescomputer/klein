@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -705,10 +705,10 @@ export class WorkspaceStore {
     let entries: LegacyEntry[];
     try {
       entries = JSON.parse(text) as LegacyEntry[];
-      if (!Array.isArray(entries) || !entries.every((entry) => validHistory(entry) && typeof entry.cwd === "string")
-        || new Set(entries.map((entry) => entry.id)).size !== entries.length) {
+      if (!Array.isArray(entries) || !entries.every((entry) => validHistory(entry) && typeof entry.cwd === "string")) {
         throw new Error("Invalid legacy history");
       }
+      separateIds(entries);
     } catch {
       this.#setAside(this.#legacyFile);
       this.#loadState = "corrupt";
@@ -2230,6 +2230,18 @@ function validRecord(chat: ChatRecord): boolean {
     && typeof chat.projectId === "string" && typeof chat.connectionId === "string";
 }
 
+/** The database has one record per id: a second chat with one gets an id of its own, the same each time it is read. */
+function separateIds(chats: Array<{ id: string }>): void {
+  const seen = new Set<string>();
+  for (const chat of chats) {
+    const { id } = chat;
+    for (let copy = 1; seen.has(chat.id); copy += 1) {
+      chat.id = createHash("sha256").update(`${id} ${copy}`).digest("hex").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, "$1-$2-$3-$4-$5");
+    }
+    seen.add(chat.id);
+  }
+}
+
 function validChat(chat: ChatRecord): boolean {
   return validHistory(chat) && typeof chat.projectId === "string" && typeof chat.connectionId === "string";
 }
@@ -2299,9 +2311,7 @@ function readWorkspace(path: string, journal: string): ReadResult {
           && Array.isArray(entry.chats) && entry.chats.every(validChat))))) {
       return { ok: false, missing: false };
     }
-    // SQLite has one record per id. Never collapse two old transcripts into one.
-    const ids = [...parsed.chats, ...(parsed.removedProjects ?? []).flatMap((entry) => entry.chats)].map((chat) => chat.id);
-    if (new Set(ids).size !== ids.length) return { ok: false, missing: false };
+    separateIds([...parsed.chats, ...(parsed.removedProjects ?? []).flatMap((entry) => entry.chats)]);
     return {
       ok: true,
       data: { ...parsed, servers: parsed.servers ?? [], layout: parsed.layout ? checkedLayout(parsed.layout) : { tabs: [] } },
