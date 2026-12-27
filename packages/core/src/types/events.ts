@@ -1,4 +1,4 @@
-import type { ProviderCapabilities, ProviderId } from "./provider.js";
+import type { ProviderCapabilities, ProviderId, Support } from "./provider.js";
 import type { PermissionMode, PermissionRequest } from "./permissions.js";
 import type { TurnResult, Usage } from "./session.js";
 
@@ -131,6 +131,8 @@ export type AgentEvent =
       nativeSessionId?: string;
       model?: string;
       mode?: PermissionMode;
+      /** Set when the agent turned out to take a steered prompt another way than its capabilities said. */
+      steering?: Support;
     })
   | (EventBase & { type: "session.ended"; reason: "closed" | "exit" | "error" })
   | (EventBase & { type: "session.error"; error: ErrorInfo })

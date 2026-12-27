@@ -26,6 +26,14 @@ For a first edit, try **Ask me first** in a clean Git project. Ask for one small
 
 Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed, except messages you send while the agent is still starting. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
 
+## Write while the agent works
+
+With Claude, Codex or Antigravity, **Enter** adds your message to the turn under way. The agent reads it at its next step and keeps going. Until then it waits under **Queued**, where you can still edit or remove it. If the turn ends first, the message starts the next one.
+
+To hold a message until the turn is over, press **Alt+Enter** (**⌥Enter** on macOS) or click **Queue**. The arrow on a queued message adds it to the turn after all.
+
+Cursor, OpenCode and Pi cannot read a message mid-turn, so **Enter** queues it there. The same goes for slash commands, for Antigravity before 1.5, for older versions of Claude Code, for agents with several accounts, and for paired servers that run an older Klein. An empty message box tells you which one applies: **Add to this turn…** or **Queue a follow-up…**.
+
 ## Dictate a message
 
 Click the microphone in an empty message box, or press **Ctrl+Shift+H** (**⇧⌘H** on macOS) whenever the message box can take text: in a message you have begun, or while an agent works. Allow microphone access. The microphone turns into a line that moves with your voice, in Send's place, or beside Stop while an agent works. Speak in English, then click the waveform, press the shortcut again or press **Enter** to stop, or wait for the 90-second limit. The line shimmers while Klein transcribes.
@@ -64,6 +72,7 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Reopen the last settled or closed chat | Ctrl+Shift+T | ⇧⌘T |
 | Stash or restore a draft | Ctrl+S | ⌘S |
 | Bring back an earlier message, from an empty message box | ↑ | ↑ |
+| Queue a message for after the turn | Alt+Enter | ⌥Enter |
 | Review changes | Ctrl+Shift+D | ⇧⌘D |
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
 | Start or stop dictating | Ctrl+Shift+H | ⇧⌘H |

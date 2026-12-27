@@ -129,6 +129,20 @@ describe("klein-remote/1 integration", () => {
     expect(await session.steer(second.turnId)).toBe(false);
   });
 
+  it("leaves a prompt that may only join the turn queued where the agent can't take it mid-turn", async () => {
+    const server = await makeServer();
+    const client = await makeClient(server);
+    const session = await client.createAgent({ provider: "pi" });
+    expect(session.joinsTurns).toBe(true);
+
+    const first = session.prompt("slow:300");
+    const second = session.prompt("second");
+    expect(await session.steer(second.turnId, { join: true })).toBe(false);
+    const [r1, r2] = await Promise.all([first, second]);
+    expect(r1.stopReason).toBe("completed");
+    expect(r2.text).toBe("echo: second");
+  });
+
   it("routes permission requests through a client-side handler", async () => {
     const server = await makeServer();
     const client = await makeClient(server);

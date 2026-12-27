@@ -33,7 +33,7 @@ app.once("browser-window-created", (_, win) => {
     ...request, ...chats.find(c => c.id === request.chatId),
     sessionId: "test-" + request.chatId, cwd: "/work", local: true,
     modelChangeSupported: true, modelDiscoverySupported: true,
-    attachmentsSupported: true, effortSupported: true, steering: "native",
+    attachmentsSupported: true, effortSupported: true, steering: "native", joinsTurns: true,
   }));
   win.webContents.once("did-finish-load", () => {
     run(win).then(() => app.exit(0), error => {
@@ -214,14 +214,14 @@ async function run(win) {
     return bar.closest(".pearl-controls").querySelector(".model-trigger").checkVisibility() && bar.querySelector(".queue-button").textContent.includes("Queue")
       && bar.lastElementChild.getAttribute("aria-label") === "Stop" && bar.scrollWidth <= bar.clientWidth + 1;
   })()`), "Running controls should fit the compact composer");
-  // The narrowest window groups the reasoning with the model and keeps only Queue's icon.
+  // The narrowest window groups the reasoning with the model and keeps only Queue's keys.
   win.setSize(720, 650);
   await capture("grouped", '.pearl[data-compact="true"]');
   assert.ok(await js(`(() => {
     const box = ${visible('.pearl[data-compact="true"]')};
     const bar = box.querySelector(".pearl-controls");
     return !box.querySelector(".level-trigger") && box.querySelector(".model-trigger-level").checkVisibility()
-      && box.querySelector(".queue-button").textContent.trim() === "" && box.querySelector(".composer-vim-mode").checkVisibility()
+      && box.querySelector(".queue-button").textContent.trim() === "Alt" && box.querySelector(".composer-vim-mode").checkVisibility()
       && box.querySelector(".permission-trigger").checkVisibility() && bar.scrollWidth <= bar.clientWidth + 1;
   })()`), "A narrow composer groups its controls without hiding the Vim mode or permission");
   // The chat's context stays away until its button or the window's edge asks for it.
@@ -268,6 +268,22 @@ async function run(win) {
   await js(`${visible(".composer-reply .composer-context-remove")}.click()`);
   web.send("klein:checklist", { chatId, checklist: null });
   win.setSize(760, 650);
+  // Enter puts the message into the running turn and stays in the chat.
+  const sent = [], joined = [];
+  stub("session:prompt", (_, request) => { sent.push(request.input.turnId); });
+  stub("session:steer-queued", (_, request) => { joined.push(request); return true; });
+  await js(`${visible(".composer-vim .cm-content")}.focus()`);
+  await key("Enter");
+  await js(`${visible(".queue-tray .tab-head")}.click()`);
+  await ready(".queue-joining");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(joined, [{ sessionId: "test-" + chatId, turnId: sent[0], join: true }]);
+  web.send("klein:event", {
+    sessionId: "test-" + chatId,
+    event: { type: "turn.steered", turnId: sent[0], intoTurnId: "test-turn", timestamp: Date.now() },
+  });
+  await ready(".message-steered");
+  assert.equal(await js('document.querySelector(".queue-row")'), null, "A message the agent read leaves the queue");
   // A settled turn can clip both sides of a wide frame even when its bounds look right.
   writeFileSync("/work/wide.html", '<div style="height:80px;background:teal"></div>');
   const text = 'Preview\n\nvisualize{"path":"/work/wide.html","mode":"wide"}';

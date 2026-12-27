@@ -18,11 +18,15 @@ import type { ModelInfo, ProviderCapabilities } from "../../types/provider.js";
 import type {
   ReasoningEffort,
   SessionOptions,
+  SteerOptions,
   StopReason,
   TurnOptions,
   Usage,
   UserInput,
 } from "../../types/session.js";
+
+/** How long a prompt meant for the running turn waits to hear whether the CLI takes it there; less than a remote op may take. */
+const INIT_WAIT_MS = 5_000;
 
 /** The slice of the spawned CLI process the session drives; lets tests inject a fake. */
 export interface ClaudeProcess extends TerminableProcess {
@@ -105,6 +109,9 @@ export class ClaudeSession extends BaseSession {
   readonly #reportedMcp = new Map<string, string>();
   /** The CLI reports what becomes of messages sent mid-turn (msg_lifecycle_v1), which steering follows. */
   #lifecycle = false;
+  /** Resolves with the CLI's first `init`, which says the two capabilities around it. */
+  #initArrived: () => void = () => undefined;
+  readonly #init = new Promise<void>((resolve) => { this.#initArrived = resolve; });
   /** The CLI can make a running turn take a queued message, or stop for it (interrupt_send_now_v1). */
   #sendNow = false;
   /**
@@ -125,6 +132,8 @@ export class ClaudeSession extends BaseSession {
   /** send_now found nothing queued yet; retried once the `queued` frame arrives. */
   readonly #retrySendNow = new Set<string>();
   readonly #sawQueued = new Set<string>();
+  /** Steered turns the user took back before the CLI read them. */
+  readonly #withdrawn = new Set<string>();
 
   constructor(
     capabilities: ProviderCapabilities,
@@ -132,7 +141,7 @@ export class ClaudeSession extends BaseSession {
     child: ClaudeProcess,
     onCleanup?: () => Promise<void>,
   ) {
-    super("claude", capabilities, options);
+    super("claude", { ...capabilities }, options);
     this.#child = child;
     this.#onCleanup = onCleanup;
     this.#askedModel = options.model;
@@ -424,20 +433,29 @@ export class ClaudeSession extends BaseSession {
     return super.steerable && this.#lifecycle;
   }
 
+  /** The CLI lists what it can do as its first turn starts. */
+  protected override async steeringKnown(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>((resolve) => { timer = setTimeout(resolve, INIT_WAIT_MS); });
+    await Promise.race([this.#init, limit]).finally(() => clearTimeout(timer));
+  }
+
   /**
-   * Hand the message to the CLI at priority "now". A CLI that advertises
+   * With `join`, priority "next": the running turn reads the message after the
+   * tool it is running, and one that ends first is followed by a turn for it.
+   * Otherwise hand it to the CLI at priority "now". A CLI that advertises
    * send_now is then asked to make the running turn take it, or to stop so
    * the message runs next. command_lifecycle says which happened. Without
    * that capability the message only waits out the turn.
    */
-  protected override async steerNative(input: UserInput, turnId: string): Promise<void> {
+  protected override async steerNative(input: UserInput, turnId: string, { join = false }: SteerOptions = {}): Promise<void> {
     const uuid = randomUUID();
     this.#steers.set(uuid, turnId);
     try {
       this.#write({
         type: "user",
         uuid,
-        priority: "now",
+        priority: join ? "next" : "now",
         session_id: this.nativeSessionId ?? "",
         parent_tool_use_id: null,
         message: { role: "user", content: toClaudeContent(input) },
@@ -446,7 +464,32 @@ export class ClaudeSession extends BaseSession {
       this.#steers.delete(uuid);
       throw error;
     }
-    if (this.#sendNow) void this.#askSendNow(uuid, turnId);
+    if (this.#sendNow && !join) void this.#askSendNow(uuid, turnId);
+  }
+
+  protected override withdrawSteer(turnId: string): boolean {
+    const uuid = [...this.#steers].find(([, steered]) => steered === turnId)?.[0];
+    if (uuid === undefined) return false;
+    this.#withdrawn.add(turnId);
+    void this.sendControlRequest({ subtype: "cancel_async_message", message_uuid: uuid }).then(
+      (response) => {
+        if (isRecord(response) && response["cancelled"] === true) this.#finishWithdrawal(uuid, turnId);
+        else this.#withdrawn.delete(turnId); // Read already: the turn takes it.
+      },
+      () => this.#withdrawn.delete(turnId),
+    );
+    return true;
+  }
+
+  /** The CLI let go of a message the user took back: off the queue, and not sent again. */
+  #finishWithdrawal(uuid: string, turnId: string): void {
+    this.#steers.delete(uuid);
+    if (this.#steerSettled.has(turnId)) return;
+    this.#steerSettled.add(turnId);
+    this.#runAfter.delete(turnId);
+    this.#earlyStart.delete(turnId);
+    this.#sendNowInFlight.delete(turnId);
+    this.steerLost(turnId, "canceled while queued");
   }
 
   /**
@@ -690,6 +733,10 @@ export class ClaudeSession extends BaseSession {
         this.#takeSteered(turnId);
         break;
       case "cancelled":
+        if (this.#withdrawn.has(turnId)) {
+          this.#finishWithdrawal(uuid, turnId);
+          break;
+        }
         this.#steers.delete(uuid);
         this.#runAfter.delete(turnId);
         this.#earlyStart.delete(turnId);
@@ -727,6 +774,10 @@ export class ClaudeSession extends BaseSession {
         const capabilities = arrayValue(message["capabilities"]);
         if (capabilities.includes("msg_lifecycle_v1")) this.#lifecycle = true;
         if (capabilities.includes("interrupt_send_now_v1")) this.#sendNow = true;
+        // An older CLI can only be stopped for a steered prompt.
+        const steering = this.#lifecycle ? undefined : "emulated";
+        if (steering !== undefined) this.capabilities.steering = steering;
+        this.#initArrived();
         const nativeSessionId = stringValue(message["session_id"]);
         const model = stringValue(message["model"]);
         const mode = fromClaudePermissionMode(stringValue(message["permissionMode"]));
@@ -736,6 +787,7 @@ export class ClaudeSession extends BaseSession {
           ...(nativeSessionId ? { nativeSessionId } : {}),
           ...(model ? { model } : {}),
           ...(mode ? { mode } : {}),
+          ...(steering ? { steering } : {}),
           raw: message,
         });
         this.#reportMcpStatus(message);

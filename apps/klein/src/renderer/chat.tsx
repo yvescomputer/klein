@@ -105,7 +105,7 @@ export interface ChatViewProps {
   /** Look again for the agents this chat's connection can run. */
   onCheckAgents: (connectionId: string) => void;
   builtins: readonly BuiltinCommand[];
-  onSend: (tabId: string, input: PromptInput, options?: { steer?: boolean }) => Promise<void>;
+  onSend: (tabId: string, input: PromptInput, options?: { steer?: boolean; join?: boolean }) => Promise<void>;
   /** A message went out with Ctrl/Cmd+Enter, which leaves for the next chat. */
   onSentAway: (tabId: string) => void;
   onInterrupt: (tabId: string) => void;
@@ -699,7 +699,7 @@ function ChatPane({
   }
 
   const send = useCallback(
-    (input: PromptInput, options?: { steer?: boolean }) => {
+    (input: PromptInput, options?: { steer?: boolean; join?: boolean }) => {
       pin(true);
       return onSend(tab.id, input, options);
     },
@@ -1447,6 +1447,7 @@ function ChatPane({
           fastMode={selection.fastMode}
           queue={tab.queue}
           {...(tab.steering !== undefined ? { steering: tab.steering } : {})}
+          joinsTurns={tab.joinsTurns === true}
           {...(composerBanner !== undefined ? { banner: composerBanner } : {})}
           prefill={tab.prefill}
           fileTarget={fileTarget}

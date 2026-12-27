@@ -107,6 +107,13 @@
   padding-inline: 6px;
 }
 
+.queue-keys {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  gap: 2px;
+}
+
 .pearl-leading .mode-wrap:has(.model-trigger) {
   min-width: 0;
 }
@@ -278,8 +285,8 @@
 }
 
 .pearl[data-compact="true"] .queue-button {
-  padding: 0;
-  width: 28px;
+  min-width: 28px;
+  padding: 0 4px;
 }
 
 .composer-vim .cm-selectionBackground {
@@ -496,6 +503,12 @@
   display: flex;
   flex: none;
   gap: 4px;
+  margin-right: 4px;
+}
+
+.queue-joining {
+  color: var(--muted);
+  flex: none;
   margin-right: 4px;
 }
 

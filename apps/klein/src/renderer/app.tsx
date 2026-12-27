@@ -2545,11 +2545,30 @@ export function App() {
     [updateTab],
   );
 
+  /**
+   * Its turn.steered event moves a queued prompt into the running turn; a turn that started first keeps it.
+   * With `join` the turn is never stopped for it: it stays queued where the agent can't take it there.
+   */
+  const steerInto = useCallback(
+    (tabId: string, sessionId: string, queuedTurnId: string, join: boolean) => {
+      void window.klein.steerQueued(sessionId, queuedTurnId, join).then(
+        (taken) => {
+          if (!taken || !join) return;
+          updateTab(tabId, (current) => current.queue.some((entry) => entry.turnId === queuedTurnId)
+            ? { ...current, queue: current.queue.map((entry) => entry.turnId === queuedTurnId ? { ...entry, joining: true } : entry) }
+            : current);
+        },
+        (error: unknown) => addNotice(tabId, describeError(error), "warning"),
+      );
+    },
+    [addNotice, updateTab],
+  );
+
   const sendPrompt = useCallback(
     async (
       tabId: string,
       input: PromptInput,
-      { started, steer = false, awaitSteer = false }: { started?: Tab; steer?: boolean; awaitSteer?: boolean } = {},
+      { started, steer = false, join = false, awaitSteer = false }: { started?: Tab; steer?: boolean; join?: boolean; awaitSteer?: boolean } = {},
     ): Promise<{ steered?: boolean; steerError?: string }> => {
       // A draft's first message arrives before its new session has rendered.
       const tab = started ?? tabsRef.current.find((entry) => entry.id === tabId);
@@ -2627,8 +2646,9 @@ export function App() {
         }));
         throw error;
       }
-      // Ctrl/Cmd+Enter or a steered thread message: straight into the running turn, as the queued row's Steer button does.
-      if (steer && (queued || (awaitSteer && tab.local))) {
+      // Straight into the running turn, as the queued row's Steer button does. Enter's `join` leaves the
+      // message queued where that would stop the turn; if the turn ended first, it runs next either way.
+      if ((steer || join) && (queued || (awaitSteer && tab.local))) {
         if (awaitSteer) {
           try {
             return { steered: await window.klein.steerQueued(sessionId, id) };
@@ -2638,19 +2658,18 @@ export function App() {
             return { steered: false, steerError };
           }
         }
-        void window.klein.steerQueued(sessionId, id).catch((error: unknown) =>
-          addNotice(tabId, describeError(error), "warning"));
+        steerInto(tabId, sessionId, id, join);
       }
       return awaitSteer ? { steered: false } : {};
     },
-    [addNotice, updateTab],
+    [addNotice, steerInto, updateTab],
   );
 
   const send = useCallback(
     async (
       tabId: string,
       input: PromptInput,
-      options?: { started?: Tab; steer?: boolean },
+      options?: { started?: Tab; steer?: boolean; join?: boolean },
     ): Promise<void> => {
       const tab = options?.started ?? tabsRef.current.find((entry) => entry.id === tabId);
       if (tab !== undefined && options?.started === undefined && mustHold(tab)) {
@@ -3298,15 +3317,12 @@ export function App() {
     [addNotice],
   );
 
-  /** Its turn.steered event moves it from the queue into the running turn; a turn that started first keeps it. */
   const steerQueued = useCallback(
     (tabId: string, queuedTurnId: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
-      if (!tab?.sessionId) return;
-      void window.klein.steerQueued(tab.sessionId, queuedTurnId).catch((error: unknown) =>
-        addNotice(tabId, describeError(error), "warning"));
+      if (tab?.sessionId) steerInto(tabId, tab.sessionId, queuedTurnId, tab.joinsTurns === true);
     },
-    [addNotice],
+    [steerInto],
   );
 
   /** Take a queued prompt off the queue and back into the composer, files and quotes too. */
@@ -7829,6 +7845,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     fastMode: result.fastMode,
     effortSupported: result.effortSupported,
     steering: result.steering,
+    joinsTurns: result.joinsTurns,
     local: result.local,
     running: result.running,
     queue: [...(result.queued ?? []), ...tab.queue.filter(isHeld)],

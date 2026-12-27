@@ -415,6 +415,18 @@ describe("Queued messages", () => {
     expect(container.querySelector(".queue-row")).toBeNull();
   });
 
+  it("say when the agent already has one, which can still be taken back", () => {
+    composer({ running: true, onSteerQueued: vi.fn(), onEditQueued: vi.fn(), queue: [
+      { turnId: "a", text: "First", attachments: [], joining: true },
+      { turnId: "b", text: "Second", attachments: [] },
+    ] });
+    act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
+    const rows = [...container.querySelectorAll(".queue-row")];
+    expect(rows.map((row) => row.textContent)).toEqual(["FirstAt the next step", "Second"]);
+    expect([...rows[0]!.querySelectorAll("button")].map((button) => button.ariaLabel)).toEqual(["Edit queued message", "Remove from queue"]);
+    expect(rows[1]!.querySelector('[aria-label="Steer with this message now"]')).not.toBeNull();
+  });
+
   it("name their files where nothing was typed", () => {
     composer({ running: true, queue: [{ turnId: "a", text: "", attachments: [file] }] });
     act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
@@ -480,6 +492,74 @@ describe("Ctrl/Cmd+Enter", () => {
     await send({});
     expect(container.querySelector("textarea")!.value).toBe("");
     expect(onSentAway).not.toHaveBeenCalled();
+  });
+});
+
+describe("Enter while a turn runs", () => {
+  const press = async (init: KeyboardEventInit = {}) => {
+    await act(async () => {
+      container.querySelector(".cm-content, textarea")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
+    });
+  };
+  const running = (patch: Partial<ComponentProps<typeof Composer>> = {}) => {
+    const onSend = vi.fn<ComponentProps<typeof Composer>["onSend"]>(async () => {});
+    composer({ vimMode: false, running: true, joinsTurns: true, steering: "native", ...patch, onSend });
+    return onSend;
+  };
+  const button = () => container.querySelector<HTMLButtonElement>(".queue-button")!;
+  const placeholder = () => container.querySelector(".cm-placeholder")?.textContent ?? container.querySelector("textarea")?.placeholder;
+
+  it.each([["off", undefined], ["Normal", "Normal"], ["Insert", "Insert"]] as const)("joins the turn and stays, and Alt+Enter queues (Vim: %s)", async (_name, mode) => {
+    const onSentAway = vi.fn();
+    const onSend = running({ vimMode: mode !== undefined, initialDraft: "Check the tests too", onSentAway });
+    if (mode === "Insert") key("i");
+    expect(button().title).toBe("Queue for after this turn  Alt+Enter\nAdd to this turn  Enter");
+    expect(button().textContent).toBe("QueueAlt");
+    await press();
+    expect(onSend).toHaveBeenLastCalledWith(expect.objectContaining({ text: "Check the tests too" }), { join: true });
+    expect(onSentAway).not.toHaveBeenCalled();
+    expect(placeholder()).toBe("Add to this turn…");
+    act(() => root.unmount());
+    root = createRoot(container);
+    const again = running({ vimMode: mode !== undefined, initialDraft: "And later this" });
+    if (mode === "Insert") key("i");
+    await press({ altKey: true });
+    expect(again.mock.lastCall).toEqual([expect.objectContaining({ text: "And later this" })]);
+  });
+
+  it("queues from the button, files included", async () => {
+    const attachment = { id: "f", name: "notes.txt", path: "/notes.txt", kind: "file" as const, previewUrl: "", size: 1, mimeType: "text/plain" };
+    const onSend = running({ contextItems: [{ kind: "attachment", id: "a", attachment }] });
+    await act(async () => button().click());
+    expect(onSend.mock.lastCall).toEqual([expect.objectContaining({ attachments: [attachment] })]);
+  });
+
+  it("queues where the agent would have to stop, and says so", async () => {
+    const onSend = running({ joinsTurns: false, steering: "emulated", initialDraft: "Next, the docs" });
+    expect(button().title).toBe("Queue for after this turn  Enter");
+    expect(button().textContent).toBe("Queue");
+    await press();
+    expect(onSend.mock.lastCall).toEqual([expect.objectContaining({ text: "Next, the docs" })]);
+    expect(placeholder()).toBe("Queue a follow-up…");
+  });
+
+  it("holds the agent's own slash commands for a turn of their own, but not a path", async () => {
+    const onSend = running({ initialDraft: "/compact now" });
+    expect(button().title).toBe("Queue for after this turn  Enter");
+    await press();
+    expect(onSend.mock.lastCall).toEqual([expect.objectContaining({ text: "/compact now" })]);
+    act(() => root.unmount());
+    root = createRoot(container);
+    const path = running({ initialDraft: "/srv/app/log has the error" });
+    await press();
+    expect(path.mock.lastCall?.[1]).toEqual({ join: true });
+  });
+
+  it("just sends when nothing runs", async () => {
+    const onSend = running({ running: false, initialDraft: "Go" });
+    await press();
+    expect(onSend.mock.lastCall).toEqual([expect.objectContaining({ text: "Go" })]);
   });
 });
 

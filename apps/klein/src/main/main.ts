@@ -1322,6 +1322,8 @@ async function startedSessionResult(
     attachmentsSupported: acceptsAttachments(session),
     effortSupported: session.capabilities.reasoningControls !== "none",
     steering: session.capabilities.steering === "native" ? "native" : "emulated",
+    joinsTurns: session.capabilities.steering === "native"
+      && (local || (session as AgentSession & { joinsTurns?: boolean }).joinsTurns === true),
     local,
     ...(worktree !== undefined ? { worktree } : {}),
     running: entry.turns.size > 0 || entry.pending.size > 0 || busy(session),
@@ -4842,13 +4844,13 @@ function registerIpc(): void {
 
   ipcMain.handle(
     "session:steer-queued",
-    async (_event, { sessionId, turnId }: { sessionId: string; turnId: string }): Promise<boolean> => {
+    async (_event, { sessionId, turnId, join }: { sessionId: string; turnId: string; join?: boolean }): Promise<boolean> => {
       const entry = requireLive(sessionId);
       analytics.feature("steer");
       const prep = entry.preparing.get(turnId);
       if (prep !== undefined) await prep.done;
       try {
-        return await entry.session.steer(turnId);
+        return await entry.session.steer(turnId, { join: join === true });
       } catch (error) {
         if (error instanceof RemoteError && /unknown op/i.test(error.message)) {
           const label = connections.get(entry.connectionId).info.label;
@@ -4894,6 +4896,7 @@ function registerIpc(): void {
           clearTimeout(timer);
           offFailed();
           offStarted();
+          offSteered();
           resolve(value);
         };
         const offFailed = entry.session.on("turn.failed", (event) => {
@@ -4902,6 +4905,10 @@ function registerIpc(): void {
           done(event.error.code === "QUEUE_CANCELED");
         });
         const offStarted = entry.session.on("turn.started", (event) => {
+          if (event.turnId === turnId) done(false);
+        });
+        // The running turn read it before the agent could let go of it.
+        const offSteered = entry.session.on("turn.steered", (event) => {
           if (event.turnId === turnId) done(false);
         });
         const timer = setTimeout(() => done(false), 10_000);

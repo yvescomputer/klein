@@ -548,6 +548,7 @@ export const Composer = memo(function Composer({
   fastMode,
   queue,
   steering,
+  joinsTurns = false,
   banner,
   prefill,
   fileTarget,
@@ -629,6 +630,8 @@ export const Composer = memo(function Composer({
   queue: readonly QueuedPrompt[];
   /** How the agent takes a steered prompt: mid-turn, or by stopping the turn for it. */
   steering?: "native" | "emulated";
+  /** A message can go into the running turn without any risk of stopping it, so Enter puts it there. */
+  joinsTurns?: boolean;
   /** Shown above the input, e.g. the chat's agent desktop strip. */
   banner?: React.ReactNode;
   /**
@@ -652,9 +655,10 @@ export const Composer = memo(function Composer({
   pet?: React.ReactNode;
   /**
    * False when nothing went out (a new chat that failed to start): the draft and its files stay.
-   * `steer` (Ctrl/Cmd+Enter): while a turn runs, it goes into that turn rather than the queue.
+   * While a turn runs, `join` (Enter) puts it into that turn where the agent can take it there and
+   * leaves it queued where not; `steer` (Ctrl/Cmd+Enter) stops the turn for it if it must.
    */
-  onSend: (input: PromptInput, options?: { steer?: boolean }) => Promise<void | false>;
+  onSend: (input: PromptInput, options?: { steer?: boolean; join?: boolean }) => Promise<void | false>;
   /** Ctrl/Cmd+Enter got its message out: on to the next chat that has something for the user. */
   onSentAway?: () => void;
   onAddContext: (draft: ComposerContextDraft) => void;
@@ -1303,8 +1307,16 @@ export const Composer = memo(function Composer({
     event.stopPropagation();
   };
 
-  /** `away` (Ctrl/Cmd+Enter): send at once, into a running turn too, and leave for the next chat. */
-  const submit = async (away = false) => {
+  // An agent runs its own slash commands as turns of their own, so those wait for this one to end.
+  const joins = running && joinsTurns && !/^\/[^\s/]+(\s|$)/.test(value.trim());
+  const queueKeys = shortcutLabel("Alt+Enter");
+
+  /**
+   * `away` (Ctrl/Cmd+Enter): send at once, into a running turn too, and leave for the next chat.
+   * `queue` (Alt+Enter): after the running turn, also where Enter puts it into that turn.
+   */
+  const submit = async (how?: "away" | "queue") => {
+    const away = how === "away";
     // Klein's own commands never reach the agent; custom ones are expanded
     // unless the agent runs them itself (Claude Code reads its own commands and skills).
     const command = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(value.trim());
@@ -1373,7 +1385,8 @@ export const Composer = memo(function Composer({
     const sent = heldItems;
     let out = false;
     try {
-      if ((await (away ? onSend(input, { steer: true }) : onSend(input))) === false) return;
+      const options = away ? { steer: true } : joins && how !== "queue" ? { join: true } : undefined;
+      if ((await (options ? onSend(input, options) : onSend(input))) === false) return;
       out = true;
       setValue("");
       setCaret(0);
@@ -1786,7 +1799,7 @@ export const Composer = memo(function Composer({
                   : disabled
                     ? (disabledReason ?? "No live session")
                     : running
-                      ? "Queue a follow-up…"
+                      ? joinsTurns ? "Add to this turn…" : "Queue a follow-up…"
                       : waiting === "starting"
                         ? `Ask a follow-up while ${agentName} starts…`
                       : hasHistory || waiting !== undefined
@@ -1944,7 +1957,8 @@ export const Composer = memo(function Composer({
                     }
                   }
                 }
-                // Ctrl/Cmd+Enter steers the running turn, and leaves; plain Enter queues behind it.
+                // Enter goes into the running turn where the agent takes it there, else behind it; Alt+Enter
+                // always behind it. Ctrl/Cmd+Enter steers the running turn, and leaves.
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
                   // While dictating it says "done speaking", so half a message never goes out.
@@ -1952,7 +1966,7 @@ export const Composer = memo(function Composer({
                     if (!event.repeat) dictation.finish();
                     return;
                   }
-                  void submit(event.ctrlKey || event.metaKey);
+                  void submit(event.ctrlKey || event.metaKey ? "away" : event.altKey ? "queue" : undefined);
                 }
               }}
             />}
@@ -2024,10 +2038,14 @@ export const Composer = memo(function Composer({
                   aria-label="Queue message"
                   className="queue-button"
                   disabled={disabled || attachmentBusy || submitting}
-                  onClick={() => void submit()}
-                  title="Queue for after this turn (Enter)"
+                  onClick={() => void submit("queue")}
+                  title={joins
+                    ? `Queue for after this turn  ${queueKeys}\nAdd to this turn  Enter`
+                    : "Queue for after this turn  Enter"}
                 >
-                  {!compact && "Queue"}<CornerDownLeft size={compact ? 14 : 12} />
+                  {!compact && "Queue"}
+                  {/* The keys: the modifier in the platform's writing, then Enter's sign. */}
+                  <span className="queue-keys">{joins && queueKeys.replace(/\+?Enter$/, "")}<CornerDownLeft size={compact ? 14 : 12} /></span>
                 </Button>
               )}
       send={running ? (

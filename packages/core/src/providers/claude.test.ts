@@ -639,6 +639,69 @@ describe("Claude stream-json translation", () => {
       await session.close();
     });
 
+    const controls = (written: unknown[], subtype: string) =>
+      written.filter((message): message is { request_id: string; request: { message_uuid?: string } } =>
+        (message as { request?: { subtype?: string } }).request?.subtype === subtype);
+
+    it("joins the turn without stopping it, even on a CLI that could be asked to make way", async () => {
+      const { child, session, written, events, first, second } = await steering(["msg_lifecycle_v1", "interrupt_send_now_v1"]);
+      expect(await session.steer(second.turnId, { join: true })).toBe(true);
+      const sent = userMessages(written())[1]!;
+      expect(sent).toMatchObject({ priority: "next" });
+      expect(controls(written(), "interrupt")).toEqual([]);
+      child.send({ type: "command_lifecycle", command_uuid: sent.uuid, state: "started" });
+      await nextTick();
+      expect(events).toContainEqual(expect.objectContaining({ type: "turn.steered", turnId: second.turnId, intoTurnId: first.turnId }));
+      await session.close();
+    });
+
+    it("waits for the CLI to say what it can do before joining its first turn", async () => {
+      const { child, session, written } = await startSession();
+      const turns = [session.prompt("count to ten"), session.prompt("skip the odd ones")];
+      for (const turn of turns) Promise.resolve(turn).catch(() => undefined);
+      await nextTick();
+      const joined = session.steer(turns[1]!.turnId, { join: true });
+      await nextTick();
+      expect(userMessages(written())).toHaveLength(1);
+      expect(controls(written(), "interrupt")).toEqual([]);
+      child.send({ type: "system", subtype: "init", session_id: "s-1", capabilities: ["msg_lifecycle_v1"] });
+      expect(await joined).toBe(true);
+      expect(userMessages(written())).toHaveLength(2);
+      await session.close();
+    });
+
+    it("leaves a prompt queued on a CLI that would have to stop for it, and says so", async () => {
+      const { session, written, events, second } = await steering([]);
+      expect(await session.steer(second.turnId, { join: true })).toBe(false);
+      expect(controls(written(), "interrupt")).toEqual([]);
+      expect(session.queuedTurns.map((turn) => turn.turnId)).toContain(second.turnId);
+      expect(session.capabilities.steering).toBe("emulated");
+      expect(CLAUDE_CAPABILITIES.steering).toBe("native");
+      expect(events).toContainEqual(expect.objectContaining({ type: "session.started", steering: "emulated" }));
+      await session.close();
+    });
+
+    it.each([true, false])("takes an unread prompt back only when the CLI lets go of it (%s)", async (cancelled) => {
+      const { child, session, written, events, first, second } = await steering();
+      await session.steer(second.turnId, { join: true });
+      const uuid = userMessages(written())[1]!.uuid;
+      expect(session.cancelQueued(second.turnId)).toBe(true);
+      await nextTick();
+      const request = controls(written(), "cancel_async_message")[0]!;
+      expect(request.request.message_uuid).toBe(uuid);
+      child.send({ type: "command_lifecycle", command_uuid: uuid, state: cancelled ? "cancelled" : "started" });
+      child.send({ type: "control_response", response: { subtype: "success", request_id: request.request_id, response: { cancelled } } });
+      await nextTick();
+      expect(events.filter((event) => event.type === "turn.failed" || event.type === "turn.steered")).toEqual([
+        cancelled
+          ? expect.objectContaining({ type: "turn.failed", turnId: second.turnId, error: expect.objectContaining({ code: "QUEUE_CANCELED" }) })
+          : expect.objectContaining({ type: "turn.steered", turnId: second.turnId, intoTurnId: first.turnId }),
+      ]);
+      // Never sent a second time.
+      expect(userMessages(written()).filter((message) => JSON.stringify(message).includes("skip the odd ones"))).toHaveLength(1);
+      await session.close();
+    });
+
     it("stops the turn and runs the steered prompt next on a CLI without message lifecycles", async () => {
       const { child, session, written, first, second } = await steering([]);
       const steered = session.steer(second.turnId);

@@ -34,8 +34,9 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   ⌘-scroll), find in the document, and the page each file was left on.
   Rendered with pdf.js inside Klein; nothing goes over the network.
 - **Composer:** `@` to mention files, or drop a folder to mention it, `/` for Klein's commands plus your own
-  Claude Code commands and skills and Codex prompts. Follow-ups typed while a
-  turn runs are queued; **Stop** ends the turn, and ↑ in an empty composer brings
+  Claude Code commands and skills and Codex prompts. A follow-up typed while a
+  turn runs joins it where the agent can read it mid-turn, and Alt+Enter queues
+  it for afterwards; **Stop** ends the turn, and ↑ in an empty composer brings
   back earlier prompts, this chat's and then those from the project's other
   chats. Reasoning effort, a context/usage meter with rate
   limits, and "allow for this chat" on approvals.

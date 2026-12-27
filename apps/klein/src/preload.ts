@@ -212,7 +212,7 @@ const api: KleinApi = {
   cancelQueued: (sessionId: string, turnId: string) =>
     invoke("session:cancel-queued", { sessionId, turnId }),
   editQueued: (sessionId, turnId) => invoke("session:edit-queued", { sessionId, turnId }),
-  steerQueued: (sessionId, turnId) => invoke("session:steer-queued", { sessionId, turnId }),
+  steerQueued: (sessionId, turnId, join) => invoke("session:steer-queued", { sessionId, turnId, join }),
   interrupt: (sessionId: string) => invoke("session:interrupt", { sessionId }),
   closeSession: (sessionId: string) => invoke("session:close", { sessionId }),
   releaseSession: (sessionId: string, agreed: boolean) => invoke("session:release", { sessionId, agreed }),

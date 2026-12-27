@@ -69,6 +69,7 @@ export type {
 export type {
   AgentSession,
   QueuedTurn,
+  SteerOptions,
   SessionOptions,
   Turn,
   TurnOptions,

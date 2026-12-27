@@ -178,6 +178,14 @@ export interface Turn extends AsyncIterable<AgentEvent>, PromiseLike<TurnResult>
   interrupt(): Promise<void>;
 }
 
+export interface SteerOptions {
+  /**
+   * Only into the running turn: where the agent can't take the prompt there,
+   * it stays queued and the turn goes on, instead of being stopped for it.
+   */
+  join?: boolean;
+}
+
 /** A turn waiting in the session's queue. */
 export interface QueuedTurn {
   turnId: string;
@@ -220,6 +228,8 @@ export interface AgentSession extends AsyncIterable<AgentEvent> {
   /**
    * Remove a queued turn before it starts; its result rejects. Returns false
    * when the turn is not in the queue (already started, finished, or unknown).
+   * One already steered to the agent but unread is asked back: true then only
+   * means asked, and its `turn.failed` says it came back.
    */
   cancelQueued(turnId: string): boolean;
 
@@ -229,10 +239,10 @@ export interface AgentSession extends AsyncIterable<AgentEvent> {
    * it at its next step: a `turn.steered` event says so, and the steered
    * Turn settles with the result of the turn that took it. An agent that
    * finished before reading it runs it as its own turn, next. Elsewhere the
-   * running turn is stopped and this one starts next. Returns false when the
-   * turn is not in the queue.
+   * running turn is stopped and this one starts next, unless `join` rules
+   * that out. Returns false when the turn is not in the queue, or stays there.
    */
-  steer(turnId: string): Promise<boolean>;
+  steer(turnId: string, options?: SteerOptions): Promise<boolean>;
   /** Best-effort context for the current turn only. Never queued, retried or sent as a new prompt. */
   advise?(input: string, turnId: string): Promise<boolean>;
 
