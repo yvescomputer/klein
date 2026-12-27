@@ -89,7 +89,7 @@ import { ChatLayout } from "./ui/thread/layout.js";
 import { Subagent } from "./ui/thread/subagent.js";
 import { ContextHandoff, Permission, TurnWork } from "./ui/thread/work.js";
 import { awaitsAgent } from "./held-prompts.js";
-import { connectionStatusText, handoffBlocker, PROVIDER_LABELS, type AgentChoice, type Tab } from "./state.js";
+import { connectionLine, handoffBlocker, PROVIDER_LABELS, type AgentChoice, type Tab } from "./state.js";
 
 export interface ChatViewProps {
   composerSuggestions?: boolean;
@@ -1113,7 +1113,7 @@ function ChatPane({
   const dropped = offline || tab.lost?.reattaching === true;
   const seen = useMemo(() => {
     const step = dropped ? lastSeen(activeTurn, pathBase) : undefined;
-    return step !== undefined ? `Last seen: ${step}. It may still be working there.` : undefined;
+    return step !== undefined ? `Last seen: ${step}` : undefined;
   }, [activeTurn, dropped, pathBase]);
   // The dial under way needs no second one; a refused token needs a new one, which Connections takes.
   const reconnection = useMemo(() => {
@@ -1128,11 +1128,9 @@ function ChatPane({
         ? {
             status: connection.status,
             failed: connection.error !== undefined,
-            text:
-              connection.status === "connecting" || connection.status === "reconnecting"
-                ? `${connection.label} is reconnecting… Messages will send when it's back.`
-                : `${connection.label}: ${connectionStatusText(connection)}`,
-            seen,
+            // What its agent was at says more than where messages go, which the prompt shows once there is one.
+            text: `${connectionLine(connection)} ${seen ?? "Messages will send when it's back."}`,
+            detail: connection.error,
             action: reconnection,
           }
         : undefined,
@@ -1430,8 +1428,7 @@ function ChatPane({
         <div className="ended-bar" role="status">
           <Loader2 className="spin" size={12} />
           <span className="ended-text">
-            {connection !== undefined ? `Connection to ${connection.label} lost. Waiting to reconnect…` : "Connection lost. Waiting to reconnect…"}
-            {seen !== undefined && <span className="ended-reason">{seen}</span>}
+            {connection !== undefined ? connectionLine(connection) : "Reconnecting…"}{seen !== undefined && ` ${seen}`}
           </span>
           {reconnection !== undefined && <Button size="sm" onClick={reconnection.run}>{reconnection.label}</Button>}
         </div>

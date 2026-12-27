@@ -697,53 +697,40 @@ button.message-report:hover {
 }
 
 /* What went wrong and what would help (recovery.tsx): in a chat, over the prompt and
-   on the start page. The agent's own words stay, a step quieter than ours. */
+   on the start page. One line with its buttons after it, or under it where they don't fit. */
 .recovery {
+  align-items: flex-start;
   color: var(--foreground);
   display: flex;
   flex: 1;
-  flex-direction: column;
+  flex-wrap: wrap;
   font-size: var(--text-ui);
-  gap: 4px;
+  gap: 10px 12px;
   line-height: 20px;
   min-width: 0;
+}
+
+.recovery-text {
+  flex: 1 1 auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .recovery p {
   margin: 0;
 }
 
-.recovery-title {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.recovery :is(.recovery-detail, .recovery-advice, .recovery-steps, .recovery-found) {
+.recovery-note {
   color: var(--secondary);
-  overflow-wrap: anywhere;
 }
 
-.recovery-detail:not(.notice-text) {
-  cursor: text;
-  max-height: 5lh;
-  overflow-y: auto;
-  user-select: text;
-  white-space: pre-wrap;
-}
-
-.recovery-steps {
-  cursor: text;
-  user-select: text;
-}
-
-.recovery-steps code {
-  color: var(--foreground);
+.recovery-title code {
   font-family: var(--mono);
   font-size: var(--text-meta);
 }
 
-.recovery-steps .icon-button {
-  margin: -4px 0 -4px 4px;
+.recovery-title .icon-button {
+  margin: -4px 0;
   vertical-align: middle;
 }
 
@@ -751,12 +738,46 @@ button.message-report:hover {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
+  gap: 4px 8px;
 }
 
-.recovery-actions:empty {
-  display: none;
+/* Beside the line, a button doesn't make it taller. */
+.recovery > .recovery-actions {
+  margin-block: -3px;
+}
+
+.recovery-found {
+  color: var(--secondary);
+}
+
+/* It stays for screen readers to hear it change, without its gap. */
+.recovery-found:empty {
+  margin-left: -8px;
+}
+
+.recovery-details {
+  display: grid;
+  flex: 1 0 100%;
+  gap: 8px;
+  min-width: 0;
+}
+
+.recovery-raw {
+  align-items: flex-start;
+  color: var(--secondary);
+  display: flex;
+  gap: 8px;
+}
+
+.recovery-message {
+  cursor: text;
+  flex: 1;
+  max-height: 8lh;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  user-select: text;
+  white-space: pre-wrap;
 }
 
 .notice-repeats {

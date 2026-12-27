@@ -403,10 +403,14 @@
   align-items: flex-start;
 }
 
-.connection-seen {
-  color: var(--muted);
-  display: block;
-  font-size: var(--text-meta);
+/* Its details open under the line. */
+.connection-notice {
+  flex-wrap: wrap;
+}
+
+.connection-notice > .queue-text {
+  flex: 1 1 200px;
+  white-space: normal;
 }
 
 /* Above the prompt: one tab on the box's top edge, like the one that says where a

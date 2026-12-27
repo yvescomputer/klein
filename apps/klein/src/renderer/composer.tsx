@@ -59,7 +59,8 @@ import {
   type ComposerContextDraft,
   type ComposerContextItem,
 } from "./composer-context.js";
-import { agentStartProblem, Recovery, type RecoveryAgent } from "./recovery.js";
+import { isBrief } from "./problems.js";
+import { agentStartProblem, Recovery, useDetails, type RecoveryAgent } from "./recovery.js";
 import { matchThreads, threadLabel, threadSource } from "./thread-mentions.js";
 import { matchMachines, matchModels, useMentionCatalog } from "./mention-catalog.js";
 import { findMentions, mentionsIn } from "../shared/mentions.js";
@@ -481,9 +482,34 @@ export interface ConnectionNotice {
   status: ConnectionInfo["status"];
   failed: boolean;
   text: string;
-  /** What its agent was last seen doing there. */
-  seen?: string | undefined;
+  /** Why, in the words of whatever failed. */
+  detail?: string | undefined;
   action?: { label: string; run: () => void } | undefined;
+}
+
+function ConnectionLine({ notice, onActed }: { notice: ConnectionNotice; onActed: () => void }) {
+  const { toggle, panel } = useDetails(notice.detail);
+  return (
+    <div className="queue-item connection-notice">
+      <span className="conn-dot" data-error={notice.failed ? "" : undefined} data-status={notice.status} />
+      <span className="queue-text" role="status">{notice.text}</span>
+      {notice.action !== undefined && (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            notice.action?.run();
+            // The button goes once it is under way, and would take the focus with it.
+            onActed();
+          }}
+        >
+          {notice.action.label}
+        </Button>
+      )}
+      {toggle}
+      {panel}
+    </div>
+  );
 }
 
 /** A failed attach or send, or a note on one, above the prompt until it's dismissed or the draft changes. */
@@ -494,6 +520,7 @@ export function ComposerError({
   onDismiss,
   onRetry,
   agent,
+  long,
 }: {
   message: string;
   role: "alert" | "status";
@@ -503,13 +530,15 @@ export function ComposerError({
   onRetry?: () => void;
   /** The agent it came from, for an error of one: it then says what would help. */
   agent?: RecoveryAgent | undefined;
+  /** What to say in place of a long message, which then waits behind "Show details". */
+  long?: string;
 }) {
   const problem = agent !== undefined ? agentStartProblem(message, agent) : undefined;
   const again = onRetry !== undefined && <Button size="sm" onClick={onRetry}><RotateCcw size={12} /> Try again</Button>;
   return (
     <div className="composer-attachment-error" data-tone={tone} role={role}>
-      {agent !== undefined && problem !== undefined ? (
-        <Recovery agent={agent} detail={<div className="recovery-detail">{message}</div>} problem={problem}>{again}</Recovery>
+      {agent !== undefined && (problem !== undefined || !isBrief(message)) ? (
+        <Recovery agent={agent} message={message} problem={problem} title={problem === undefined ? long : undefined}>{again || undefined}</Recovery>
       ) : (
         <>
           <span>{message}</span>
@@ -1766,32 +1795,7 @@ export const Composer = memo(function Composer({
       pet={pet}
       suggestions={suggestionMenu}
       connection={connectionNotice !== undefined && (
-              <div className="queue" role="status">
-                <div className="queue-item connection-notice">
-                  <span
-                    className="conn-dot"
-                    data-error={connectionNotice.failed ? "" : undefined}
-                    data-status={connectionNotice.status}
-                  />
-                  <span className="queue-text">
-                    {connectionNotice.text}
-                    {connectionNotice.seen !== undefined && <span className="connection-seen">{connectionNotice.seen}</span>}
-                  </span>
-                  {connectionNotice.action !== undefined && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        connectionNotice.action?.run();
-                        // The button goes once it is under way, and would take the focus with it.
-                        backToPrompt();
-                      }}
-                    >
-                      {connectionNotice.action.label}
-                    </Button>
-                  )}
-                </div>
-              </div>
+              <div className="queue"><ConnectionLine notice={connectionNotice} onActed={backToPrompt} /></div>
             )}
       banner={banner}
       queue={<QueueList
@@ -1828,13 +1832,14 @@ export const Composer = memo(function Composer({
           />}
       errors={<>
           <span className="visually-hidden" role="status">{dictation.status}</span>
-          {startError !== undefined && <ComposerError agent={recovering} message={startError} role="alert" onRetry={onStartAgain!} />}
+          {startError !== undefined && <ComposerError agent={recovering} long={`${recovering !== undefined ? PROVIDER_LABELS[recovering.provider] : "The agent"} couldn't start.`} message={startError} role="alert" onRetry={onStartAgain!} />}
           {dictation.error && (
             <ComposerError message={dictation.error} role="alert" onDismiss={dictation.cancel} />
           )}
           {sendError !== undefined && (
             <ComposerError
               agent={recovering}
+              long="Your message wasn't sent."
               message={sendError.message}
               role="alert"
               tone={sendError.tone}
@@ -1854,7 +1859,7 @@ export const Composer = memo(function Composer({
               <Recovery
                 agent={recovering}
                 problem="sign-in"
-                title={`${PROVIDER_LABELS[provider]} says it isn't signed in${agents?.machine !== undefined ? ` on ${agents.machine}` : ""}. You can still send.`}
+                title={`${PROVIDER_LABELS[provider]} may be signed out.`}
               />
               <IconButton size="xs" aria-label="Dismiss" className="composer-context-remove" onClick={dismissSignIn}>
                 <X size={14} />

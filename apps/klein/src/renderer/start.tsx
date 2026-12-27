@@ -14,6 +14,7 @@ import type { BuiltinCommand } from "./composer-extras.js";
 import { useMinuteClock } from "./hooks.js";
 import { groupOf } from "./project-groups.js";
 import { formatAge, PROVIDER_LABELS, type AgentChoice, type Prefill } from "./state.js";
+import { isBrief } from "./problems.js";
 import { agentStartProblem, Recovery, type RecoveryAgent } from "./recovery.js";
 import { StartLayout } from "./ui/start.js";
 
@@ -292,8 +293,8 @@ export const StartPage = memo(
         ) : error !== undefined ? (
           <div className="start-error" role="alert">
             <AlertCircle size={14} />
-            {agent !== undefined && problem !== undefined
-              ? <Recovery agent={agent} detail={<div className="recovery-detail">{error}</div>} problem={problem} />
+            {agent !== undefined && (problem !== undefined || !isBrief(error))
+              ? <Recovery agent={agent} key={error} message={error} problem={problem} title={problem === undefined ? `${PROVIDER_LABELS[agent.provider]} couldn't start.` : undefined} />
               : <span className="start-error-text">{error}</span>}
           </div>
         ) : worktree && worktreeBlocked !== undefined && local ? (

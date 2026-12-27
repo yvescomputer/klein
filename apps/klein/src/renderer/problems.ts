@@ -69,6 +69,20 @@ export function startProblem(message: string, server: { offline: boolean } | und
   return problem ?? (server.offline ? "server" : undefined);
 }
 
+/** Short enough to be the line itself, rather than wait behind one. */
+export function isBrief(message: string): boolean {
+  const text = message.trim();
+  return text.length <= 140 && !text.includes("\n");
+}
+
+/** When a limit frees again as the agent put it, for when it is only in its words: "resets 3pm". */
+export function saidReset(message: string): string | undefined {
+  const at = /\bresets?\s+(?:(?:at|in|on)\s+)?(?:[ap]\.m\b|[^.\n·|]){1,40}/i.exec(message)?.[0]
+    ?? /\btry again (?:at|in|on)\s+(?:[ap]\.m\b|[^.\n·|]){1,40}/i.exec(message)?.[0];
+  // A number or a day is in every time; "reset your password" has neither.
+  return at !== undefined && /\d|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day/i.test(at) ? at.trim() : undefined;
+}
+
 /** The limit that is used up, in words, and when it frees again where that's known. */
 export interface SpentLimit {
   name: string;
@@ -133,8 +147,8 @@ export function workBefore(rows: readonly TimelineRow[]): string | undefined {
   };
   rows.forEach(visit);
   const did = [
-    files.size > 0 ? `changed ${pluralize(files.size, "file")}` : undefined,
-    commands > 0 ? `ran ${pluralize(commands, "command")}` : undefined,
+    files.size > 0 ? pluralize(files.size, "file change") : undefined,
+    commands > 0 ? pluralize(commands, "command") : undefined,
   ].filter((part) => part !== undefined);
   return did.length > 0 ? did.join(" and ") : undefined;
 }

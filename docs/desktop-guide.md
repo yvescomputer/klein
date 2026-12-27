@@ -93,17 +93,17 @@ Check the selected computer and agent. Open **Show welcome** and verify the agen
 
 ### What can I do when a message fails?
 
-Klein says what went wrong above the agent’s own message and offers what can help. Nothing is sent, switched or paid for until you choose it. Your unsent text and files stay in the message box.
+Klein says what went wrong in one line, with a button for what can help. **Show details** has the agent’s own message, to read or copy, and what helps less often. Nothing is sent, switched or paid for until you choose it. Your unsent text and files stay in the message box.
 
 | Klein says | What to do |
 | --- | --- |
-| The agent isn’t installed, or needs you to sign in | Run the command shown in a terminal on the computer named, then choose **Check again**. **Open setup** shows the steps for every agent on this computer. Then choose **Retry** or **Try again**, or send your message again in a new chat. |
-| A limit is used up | Wait for the reset, which Klein shows if the agent reported it, or select **Choose a model**. **See usage** opens your limits. |
+| The agent isn’t installed, or needs you to sign in | Run the command shown in a terminal, on the computer named if it isn’t this one. Then choose **Retry** or **Try again**, or send your message again in a new chat. **Check again** looks for the agent without sending anything. **Open setup**, in the details, shows the steps for every agent on this computer. |
+| A limit is used up | Wait for the reset, which Klein shows if the agent reported it, or select **Choose a model**. **See usage**, in the details, opens your limits. |
 | The model isn’t available | Select **Choose a model**, pick another, then choose **Retry**. |
 | The chat is too long | Start a new chat, or choose a model with more room. |
 | The service is busy, or its connection failed | Wait a minute or check the internet connection, then choose **Retry**. |
 
-For other errors you see the agent’s own words. If the task had changed files or run commands, Klein counts them. They stay as they are. **Retry** asks first and then sends the whole message again, so review earlier changes before you confirm. If you pick another agent, your next message goes to it with the conversation, while **Retry** stays with the agent that failed.
+For other errors you see the agent’s own words, or find them in the details if they are long. If the task had changed files or run commands, Klein says how many a retry may repeat. They stay as they are. **Retry** asks first and then sends the whole message again, so review earlier changes before you confirm. If you pick another agent, your next message goes to it with the conversation, while **Retry** stays with the agent that failed.
 
 ### Why did my chat stop progressing?
 

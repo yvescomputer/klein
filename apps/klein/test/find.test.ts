@@ -261,6 +261,8 @@ describe("findSegments", () => {
       { kind: "notice", id: "n1", level: "error", message: "rate limited" },
     ]);
     expect(segments.map((segment) => segment.id)).toEqual(["u1", "p1:0", "p1:1", "pm1:title", "pm1:command", "a1", "n1"]);
+    // An error's own words can be behind its details.
+    expect(segments.at(-1)!.reveal).toContain("details:n1");
   });
 
   it("builds a row's segments once while it doesn't change", () => {

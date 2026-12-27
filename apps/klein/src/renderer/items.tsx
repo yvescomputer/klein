@@ -69,7 +69,7 @@ import { CopyButton } from "./copy-button.js";
 import type { Attachment, FileLinkAction, MessageOrigin, PromptAnswer, ReplySummary } from "../shared/ipc.js";
 import { PROVIDER_LABELS } from "../shared/ipc.js";
 import type { Attention } from "./attention.js";
-import { problemOf } from "./problems.js";
+import { isBrief, problemOf } from "./problems.js";
 import { Recovery, RecoveryContext } from "./recovery.js";
 import { ImageViewer } from "./image-viewer.js";
 import { ContextMenu, MENU_SEPARATOR, MenuButton, type MenuEntry } from "./menu.js";
@@ -2723,21 +2723,18 @@ export const Notice = memo(function Notice({
   const running = item.setup?.running === true;
   const problem = onRetry !== undefined && agent !== undefined ? problemOf(item.message, item.code) : undefined;
   const Icon = running ? Loader2 : item.level === "error" ? CircleAlert : item.level === "warning" ? TriangleAlert : null;
-  if (onRetry !== undefined && agent !== undefined && (problem !== undefined || before !== undefined)) {
+  if (onRetry !== undefined && agent !== undefined && (problem !== undefined || before !== undefined || !isBrief(item.message))) {
     return (
       <div className="notice" data-level={item.level} {...(shown ? { "data-shown": "true" } : {})}>
         <CircleAlert className="notice-icon" size={14} />
         <Recovery
           agent={agent}
           before={before}
+          findId={item.id}
+          message={capitalize(item.message)}
           problem={problem}
-          detail={
-            <Folded className={problem !== undefined ? "notice-text recovery-detail" : "notice-text"} findId={item.id} lines={6}>
-              {capitalize(item.message)}
-            </Folded>
-          }
         >
-          <Button size="sm" variant={problem === undefined ? "secondary" : "ghost"} onClick={() => onRetry()}>
+          <Button size="sm" onClick={() => onRetry()}>
             <RotateCcw size={12} /> Retry
           </Button>
         </Recovery>
