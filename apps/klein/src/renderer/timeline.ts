@@ -10,6 +10,8 @@ import type { Reference } from "../shared/references.js";
 import { sessionGone } from "../shared/sessions.js";
 import { setupMessage } from "../shared/worktree-setup.js";
 import { isChecklistTool } from "../shared/checklists.js";
+import type { Cut } from "../shared/timeline-rows.js";
+import { keepRow } from "./saved-rows.js";
 
 /**
  * The failure code a remote session's mirror gives its turns when Klein lets
@@ -87,6 +89,8 @@ export type TimelineItem =
       input: unknown;
       output: string;
       status: RunStatus;
+      /** Loaded without its long texts: these are their starts, and `useWhole` reads the rest. */
+      cut?: Cut;
     }
   | {
       kind: "subagent";
@@ -163,6 +167,8 @@ export type TimelineItem =
       restorable: boolean;
       /** The files were put back to how they were before this turn. */
       reverted?: boolean;
+      /** Loaded without its long patches, as a tool call's `cut`. */
+      cut?: Cut;
     };
 
 const KINDS = new Set([
@@ -215,8 +221,12 @@ export function restoreTimeline(saved: unknown[]): TimelineItem[] {
       const legacy = legacyOrigin(fresh.text);
       if (legacy !== undefined) Object.assign(fresh, legacy);
     }
+    // A save names a subagent's steps by their place, so one that loses a step here is saved whole.
+    let steady = true;
     if (fresh.kind === "subagent") {
-      fresh.items = restoreTimeline(Array.isArray(fresh.items) ? fresh.items : []);
+      const steps = Array.isArray(fresh.items) ? fresh.items : [];
+      fresh.items = restoreTimeline(steps);
+      steady = fresh.items.length === steps.length;
       if (fresh.status === "running") fresh.status = "canceled";
     }
     if (fresh.kind === "tool" && fresh.status === "running") fresh.status = "canceled";
@@ -237,6 +247,7 @@ export function restoreTimeline(saved: unknown[]): TimelineItem[] {
         fresh.expired = true;
       }
     }
+    if (steady) keepRow(item, fresh);
     out.push(fresh);
   }
   return out;

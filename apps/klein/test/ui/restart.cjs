@@ -35,6 +35,10 @@ async function test(win) {
     await require("./attention.cjs").run({ web, js, visible, pass });
     return;
   }
+  if (existsSync("/work/history.cjs")) {
+    await require("./history.cjs").run({ web, js, visible, pass });
+    return;
+  }
   if (existsSync("/work/idle.cjs")) {
     await require("./idle.cjs").run({ web, js, visible, pass });
     return;
