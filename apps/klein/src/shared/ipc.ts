@@ -335,7 +335,7 @@ export interface Settings {
   hiddenModels: Partial<Record<ProviderId, string[]>>;
   /** Models at the top of the model menu, whichever agent runs them, in the order they were pinned. */
   pinnedModels: PinnedModel[];
-  /** Allow anonymous usage counts and PostHog feature flag checks. */
+  /** Allow pseudonymous usage counts and PostHog feature flag checks. */
   telemetryEnabled: boolean;
   /** The first-run welcome was finished or skipped; it shows again only when asked for. */
   onboarded: boolean;
@@ -2130,6 +2130,8 @@ export interface KleinApi {
   /** Mints a new token, disconnecting every paired device. Returns the new pairing. */
   revokeMobileDevices(): Promise<MobilePairing | null>;
 
+  analyticsLink(action: "status" | "create" | "join" | "unlink", code?: string):
+    Promise<{ available: boolean; linked: boolean; code?: string }>;
   saveSettings(settings: Settings): Promise<Settings>;
   /** Applies a partial settings update atomically against current settings in main (deep-merges backdrop/pet/computer). */
   patchSettings(
