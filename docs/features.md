@@ -33,7 +33,7 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   image, each naming the file and page. Page thumbnails, zoom (⌘ +/−,
   ⌘-scroll), find in the document, and the page each file was left on.
   Rendered with pdf.js inside Klein; nothing goes over the network.
-- **Composer:** `@` to mention files, `/` for Klein's commands plus your own
+- **Composer:** `@` to mention files, or drop a folder to mention it, `/` for Klein's commands plus your own
   Claude Code commands and skills and Codex prompts. Follow-ups typed while a
   turn runs are queued; Esc stops the turn, and ↑ in an empty composer brings
   back earlier prompts. Reasoning effort, a context/usage meter with rate

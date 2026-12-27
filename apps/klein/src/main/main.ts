@@ -90,6 +90,7 @@ import { countsAsUse, holdsSomething, IDLE_AGENT_MS, IdleAgents, nothingToLose, 
 import { Island, islandSupported } from "./island.js";
 import { rememberableCheck } from "../shared/checks.js";
 import { DraftStore } from "./drafts.js";
+import { placeFolders } from "./dropped-folders.js";
 import { islandToast, notifyKind } from "../shared/island.js";
 import type { IslandActionId } from "../shared/island.js";
 import { ThemeLibrary } from "./themes.js";
@@ -4248,6 +4249,14 @@ function registerIpc(): void {
   ipcMain.handle("files:list", async (_event, { target, query }: { target: DirTarget; query: string }) =>
     tools.findFiles(await dirFor(target), String(query)),
   );
+  ipcMain.handle("files:place-folders", async (_event, { target, paths }: { target: DirTarget | null; paths: unknown }) => {
+    if (!Array.isArray(paths) || !paths.every((path) => typeof path === "string" && isAbsolute(path))) {
+      throw new TypeError("Couldn't tell where that folder is.");
+    }
+    return target === null
+      ? placeFolders(paths)
+      : placeFolders(paths, await dirFor(target), store.project(target.projectId)?.path);
+  });
   ipcMain.handle("files:all", async (_event, { target }: { target: DirTarget }) => listFolderFiles(await dirFor(target)));
   ipcMain.handle("files:read", async (_event, { target, path }: { target: DirTarget; path: string }) =>
     readPanelFile(await dirFor(target), String(path)),
