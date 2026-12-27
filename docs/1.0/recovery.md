@@ -26,17 +26,31 @@ For a full restore, quit Klein, preserve the current folders under new names and
 
 ## When Klein reports a recovery
 
-Klein checks `workspace.json` on startup. If it is missing or malformed, Klein tries the previous save in `workspace.json.bak`. Damaged contents are kept under a name ending in `.corrupt-<timestamp>`. A backup may predate recent changes. A newer file format or unreadable path puts workspace saving on hold. Install a compatible version or correct the folder access problem before doing further work.
+A profile keeps its history in two SQLite databases, `chats.db` (chats and their messages) and `timelines.db` (tool activity and diffs). Projects, settings, open tabs and servers are in `workspace.json`. While Klein runs, a database's newest changes are in the `-wal` file beside it: copy a profile only once Klein has quit, or copy all three files together.
+
+Klein checks `workspace.json` on startup. If it is missing or malformed, Klein tries the previous save in `workspace.json.bak`. If `chats.db` is missing or damaged, Klein uses `chats.db.bak`, a copy made once a day. Damaged contents are kept under a name ending in `.corrupt-<timestamp>`. A backup may predate recent changes. A newer file format or unreadable path puts workspace saving on hold. Install a compatible version or correct the folder access problem before doing further work.
 
 1. If you see a recovery warning, quit and make a private copy of the entire profile before further launches. Preserve any `.bak`, `.corrupt-*` and temporary files.
 2. If you have a known good snapshot, restore it as described above. If only a chat export survives, use **Restore…** once the workspace is writable.
-3. If a chat lacks tool activity, its separate `timelines/<chat-id>.json` may be damaged. Klein tries that file's backup automatically. Text history lives in the workspace and may still be available.
+3. If a chat lacks tool activity, `timelines.db` may have been damaged and set aside. It has no backup. The messages themselves are in `chats.db` and stay available.
 4. If saving fails during use, keep Klein open while freeing space or fixing folder permissions. Export saved message text to another private folder if possible. Verify that the save warning clears before quitting.
 
-The rolling backup changes on subsequent saves. Previous snapshots, quarantined files and user-made exports can retain copies of deleted chat text. Manage those separately according to your retention needs.
+## Go back to a version from before the databases
+
+Versions before the databases kept chats in `workspace.json` and tool activity in `timelines/<chat-id>.json`. They refuse the current `workspace.json` and change nothing. The first launch of a newer version leaves what they need:
+
+1. Quit Klein and copy the whole profile.
+2. Move `workspace.json`, `workspace.json.bak` and `workspace.journal` out of the profile.
+3. Rename `workspace.json.before-sqlite` to `workspace.json`, and start the older version.
+
+Chats are then as they were when the newer version first started. Saved servers and phone pairing are left out of that file, as it is unencrypted text, and have to be added again. The `timelines` files are removed 30 days after they were read in. When the newer version starts again, it takes the newer of each chat from either side. Chats deleted in the older version come back then, and ones from a project that only the newer version knew are found under no project.
+
+## Copies of deleted chats
+
+Deleting a chat also removes it from `chats.db.bak`, `workspace.json.before-sqlite` and the old `timelines` files. Previous snapshots, quarantined files and user-made exports can retain copies of deleted chat text. Manage those separately according to your retention needs.
 
 ## Release verification
 
-Run the store, timeline, chat archive and settings tests from `apps/klein`. The fixtures cover malformed histories, legacy migration, downgrade refusal, cancelled writes, corrupted timelines, untrusted archive fields, failed restores and settings feedback.
+Run the store, timeline, chat archive and settings tests from `apps/klein`. The fixtures cover malformed histories, legacy migration, downgrade refusal, cancelled writes, damaged databases, untrusted archive fields, failed restores and settings feedback.
 
 Before shipping each platform build, use a disposable profile to export two sample chats, restore in a fresh profile and verify that both are searchable after relaunch. Confirm the native picker can be cancelled, an interrupted save allows recovery from the previous snapshot, a future-version workspace remains untouched, and no project or agent starts from restoring the file.

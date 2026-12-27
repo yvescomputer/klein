@@ -33,7 +33,7 @@ app.once("browser-window-created", (_, win) => {
     ...request, ...chats.find(c => c.id === request.chatId),
     sessionId: "test-" + request.chatId, cwd: "/work", local: true,
     modelChangeSupported: true, modelDiscoverySupported: true,
-    attachmentsSupported: true, effortSupported: true, steering: "native",
+    attachmentsSupported: true, effortSupported: true, steering: "native", joinsTurns: true,
   }));
   win.webContents.once("did-finish-load", () => {
     run(win).then(() => app.exit(0), error => {
@@ -214,14 +214,14 @@ async function run(win) {
     return bar.closest(".pearl-controls").querySelector(".model-trigger").checkVisibility() && bar.querySelector(".queue-button").textContent.includes("Queue")
       && bar.lastElementChild.getAttribute("aria-label") === "Stop" && bar.scrollWidth <= bar.clientWidth + 1;
   })()`), "Running controls should fit the compact composer");
-  // The narrowest window groups the reasoning with the model and keeps only Queue's icon.
+  // The narrowest window groups the reasoning with the model and keeps only Queue's keys.
   win.setSize(720, 650);
   await capture("grouped", '.pearl[data-compact="true"]');
   assert.ok(await js(`(() => {
     const box = ${visible('.pearl[data-compact="true"]')};
     const bar = box.querySelector(".pearl-controls");
     return !box.querySelector(".level-trigger") && box.querySelector(".model-trigger-level").checkVisibility()
-      && box.querySelector(".queue-button").textContent.trim() === "" && box.querySelector(".composer-vim-mode").checkVisibility()
+      && box.querySelector(".queue-button").textContent.trim() === "Alt" && box.querySelector(".composer-vim-mode").checkVisibility()
       && box.querySelector(".permission-trigger").checkVisibility() && bar.scrollWidth <= bar.clientWidth + 1;
   })()`), "A narrow composer groups its controls without hiding the Vim mode or permission");
   // The chat's context stays away until its button or the window's edge asks for it.
@@ -268,6 +268,22 @@ async function run(win) {
   await js(`${visible(".composer-reply .composer-context-remove")}.click()`);
   web.send("klein:checklist", { chatId, checklist: null });
   win.setSize(760, 650);
+  // Enter puts the message into the running turn and stays in the chat.
+  const sent = [], joined = [];
+  stub("session:prompt", (_, request) => { sent.push(request.input.turnId); });
+  stub("session:steer-queued", (_, request) => { joined.push(request); return true; });
+  await js(`${visible(".composer-vim .cm-content")}.focus()`);
+  await key("Enter");
+  await js(`${visible(".queue-tray .tab-head")}.click()`);
+  await ready(".queue-joining");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(joined, [{ sessionId: "test-" + chatId, turnId: sent[0], join: true }]);
+  web.send("klein:event", {
+    sessionId: "test-" + chatId,
+    event: { type: "turn.steered", turnId: sent[0], intoTurnId: "test-turn", timestamp: Date.now() },
+  });
+  await ready(".message-steered");
+  assert.equal(await js('document.querySelector(".queue-row")'), null, "A message the agent read leaves the queue");
   // A settled turn can clip both sides of a wide frame even when its bounds look right.
   writeFileSync("/work/wide.html", '<div style="height:80px;background:teal"></div>');
   const text = 'Preview\n\nvisualize{"path":"/work/wide.html","mode":"wide"}';
@@ -633,7 +649,7 @@ async function run(win) {
   })()`), "Active chat is obscured after restoring the sidebar");
   await js(`${visible(current)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`);
   await capture("chat-menu", ".menu");
-  assert.ok(await js('Array.from(document.querySelectorAll(".menu-item")).some(e => e.textContent.includes("Close below"))'));
+  assert.ok(await js('Array.from(document.querySelectorAll(".menu-item")).some(e => e.textContent.includes("Snooze…"))'));
   await key("Escape");
   if (await js('!!document.querySelector(".list-scroll [data-shelf] .list-more[aria-expanded]")')) {
     const count = () => js('document.querySelectorAll("#chats-sidebar .row").length');
@@ -641,13 +657,42 @@ async function run(win) {
     await js('document.querySelector(".list-scroll [data-shelf] .list-more[aria-expanded]").click()');
     assert.ok(await count() > before);
   }
-  // Ctrl+N follows the conversation. The global button still starts outside a project.
+  // Ctrl+N follows the conversation. New chat goes to the project last used, which it was in too.
   const sourceProject = await js('document.querySelector(".bar-project").textContent.trim()');
   await js(`${visible(current)}.focus()`);
   await key("n", ["control"]);
   await ready(".composer-tray");
   assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), sourceProject, "Ctrl+N should keep the active project");
   await js(`${visible(".list-nav > button")}.click()`);
+  assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), sourceProject, "New chat should open on the project last used");
+  // Ctrl+T there goes on to other projects, ends without one and starts over, with what was typed.
+  // Without an agent on this machine (CI) the box takes no text, and the page says how to get one.
+  const box = visible(".start .cm-content[contenteditable=true]");
+  await ready(".start .cm-content[contenteditable=true], .start-agents");
+  const typable = await js(`!!${box}`);
+  if (typable) {
+    await js(`${box}.focus()`);
+    await web.insertText("Kept between projects");
+  }
+  const passed = [];
+  while (passed.length < 50 && passed.at(-1) !== sourceProject) {
+    web.send("klein:menu", "new-tab");
+    await wait(150);
+    passed.push(await js(`${visible(".tray-picker")}.innerText.trim()`));
+  }
+  assert.equal(passed.at(-2), "No project", "Ctrl+T should step through the projects: " + passed);
+  assert.equal(new Set(passed).size, passed.length, "Each project comes once: " + passed);
+  if (typable) {
+    assert.equal(await js(`${box}.textContent`), "Kept between projects");
+    assert.ok(await js(`document.activeElement === ${box}`), "The focus stays in the message box");
+    await js('document.execCommand("selectAll"); document.execCommand("delete")');
+  }
+  // Typing finds a project, "No project" too.
+  await js(`${visible(".tray-picker button")}.click()`);
+  await ready(".tray-menu-search");
+  await web.insertText("no project");
+  await key("Enter");
+  await wait(300);
   await capture("new-chat", ".composer-tray");
   win.setSize(1280, 850);
   await wait(300);

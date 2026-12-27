@@ -136,11 +136,19 @@ function revealInScrollers(range: Range, thread: HTMLElement): void {
   }
 }
 
+/** A match to open the bar at: what to look for, and the row that has it. */
+export interface FindTarget {
+  query: string;
+  segment: string;
+}
+
 export interface FindBarProps {
   /** The chat's pane is the one on screen; only it answers the find keys. */
   active: boolean;
   turns: readonly TurnBlock[];
   pathBase: PathBase;
+  /** Whether `turns` have all their text yet; the first match waits for it. */
+  ready: boolean;
   threadRef: RefObject<HTMLDivElement | null>;
   /** The thread's content, watched for the rows a match lives in changing. */
   inner: HTMLDivElement | null;
@@ -149,6 +157,10 @@ export interface FindBarProps {
   following: boolean;
   /** What covers the bottom of the thread (the composer), so a match isn't scrolled under it. */
   bottomInset: number;
+  /** Where the chat was opened from a search result; each new one opens the bar at its match. */
+  target?: FindTarget | undefined;
+  /** The reader took over the find (typed, stepped or closed it), so its target no longer counts. */
+  onTakeOver?: () => void;
   /** A match is being shown: stop following the newest output while it's brought out. */
   onShowMatch: () => void;
   /** The match is in place; the thread may be back at its end, and following again. */
@@ -171,11 +183,14 @@ export const FindBar = memo(function FindBar({
   active,
   turns,
   pathBase,
+  ready,
   threadRef,
   inner,
   bus,
   following,
   bottomInset,
+  target,
+  onTakeOver,
   onShowMatch,
   onShown,
   onClose,
@@ -190,7 +205,11 @@ export const FindBar = memo(function FindBar({
   // streaming reply doesn't search again on every token. While closed, pass a
   // stable empty list so streaming tokens never schedule deferred re-renders.
   const search = useDeferredValue(open ? query : "");
-  const searchedTurns = useDeferredValue(open ? turns : NO_TURNS);
+  // Whether the turns are whole goes with them: the query must not be used up on ones that are not.
+  const { turns: searchedTurns, ready: whole } = useDeferredValue(useMemo(
+    () => ({ turns: open ? turns : NO_TURNS, ready: open && ready }),
+    [open, ready, turns],
+  ));
   const inputRef = useRef<HTMLInputElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   /** The match on show, by place rather than index, so new output doesn't move it. `seq` asks for it to be shown. */
@@ -216,22 +235,41 @@ export const FindBar = memo(function FindBar({
 
   // A new query shows its first match from where the search began.
   const searched = useRef("");
+  // Opened at a match: the bar comes up with its query, and the focus stays where it is.
+  const aimed = useRef<FindTarget | undefined>(undefined);
+  /** The target's row, until the search has come to it. */
+  const awaited = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!active || target === undefined || aimed.current === target) return;
+    aimed.current = target;
+    awaited.current = target.segment;
+    origin.current = { segment: target.segment, start: 0 };
+    // The same query again is a new search; another one still in the field is not.
+    searched.current = query === target.query ? "" : query;
+    setFocusRequest(0);
+    setCurrent(null);
+    setQuery(target.query);
+    setOpen(true);
+  }, [active, target]);
   // Only a new query moves the view; the matches changing under it (new output) don't.
   useEffect(() => {
-    if (!freshQuery(open, query, search, searched.current)) return;
+    if (!whole || !freshQuery(open, query, search, searched.current)) return;
+    if (awaited.current !== undefined && !positions.has(awaited.current)) return;
+    awaited.current = undefined;
     searched.current = search;
     const first = place(matches[matchFrom(matches, segments, origin.current)]);
     setCurrent(first === null ? null : { ...first, seq: (requests.current += 1) });
-  }, [open, query, search, matches]);
+  }, [open, query, search, matches, whole, target]);
 
   const step = useCallback(
     (direction: 1 | -1) => {
       const next = place(matches[stepMatch(index, matches.length, direction)]);
       if (next === null) return;
+      onTakeOver?.();
       origin.current = next;
       setCurrent({ ...next, seq: (requests.current += 1) });
     },
-    [index, matches, place],
+    [index, matches, onTakeOver, place],
   );
 
   /** Where a search starts: the first row on screen, or the end while following. */
@@ -264,12 +302,14 @@ export const FindBar = memo(function FindBar({
   }, [inner, open, startHere]);
 
   const close = useCallback(() => {
+    onTakeOver?.();
+    awaited.current = undefined;
     setOpen(false);
     setCurrent(null);
     bus.settle();
     clearHighlights();
     onClose();
-  }, [bus, onClose]);
+  }, [bus, onClose, onTakeOver]);
 
   useLayoutEffect(() => {
     if (!open || focusRequest === 0) return;
@@ -525,7 +565,11 @@ export const FindBar = memo(function FindBar({
         inline
         aria-label="Find in chat"
         className="find-input"
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => {
+          onTakeOver?.();
+          awaited.current = undefined;
+          setQuery(event.target.value);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();

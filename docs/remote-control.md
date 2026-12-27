@@ -26,14 +26,14 @@ gave a device away, revoke it in Remote Access.
 
 ## Use it
 
-**From your iPhone**, choose the computer and open its screen. Computers this
+**From your iPhone**, open **… → Screens** and choose the computer. Computers this
 one is paired with are listed too, if remote control is on at both. They say
 *through* which computer they are reached.
 
 - On an iPhone Duo, half open, the screen stands above the fold and a full
   keyboard with a trackpad lies below it.
 - Klein asks for Face ID before it shows a screen, and again when you have been
-  away for more than a minute. You can turn that off in the app's settings.
+  away for more than a minute. You can turn that off in the app's **Settings**.
 - A tap on the picture clicks at once, and two fingers zoom.
 
 **From Klein on another computer**, open **Settings → Machines → Screen**,

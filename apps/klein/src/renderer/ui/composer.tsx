@@ -3,7 +3,34 @@
 // runs. The stash stands over all of it, at the right. What the chat has used is
 // in its context (context.tsx), not here.
 
+import { useState, type ReactNode } from "react";
+import { Collapse } from "../collapse.js";
+import { ItemButton } from "../controls.js";
+import { ChevronDown } from "../icons/index.js";
 import type { ComposerLayoutProps } from "./layout-props.js";
+
+/** Each list starts folded when it appears, unless it is `startOpen`, and stays as the user left it until it empties. */
+export function DockSection({ label, title, action, startOpen = false, children }: {
+  label: string;
+  title: string;
+  action?: ReactNode;
+  startOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <>
+      <div className="tab-line">
+        <ItemButton kind="disclosure" className="tab-head" aria-expanded={open} title={title} onClick={() => setOpen(!open)}>
+          {label}
+          <ChevronDown aria-hidden="true" className="dock-caret" data-open={open} size={12} />
+        </ItemButton>
+        {action}
+      </div>
+      <Collapse open={open}>{children}</Collapse>
+    </>
+  );
+}
 
 export function ComposerLayout(p: ComposerLayoutProps) {
   const hero = p.variant === "hero";

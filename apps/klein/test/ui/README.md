@@ -81,11 +81,13 @@ search, settings, sidebar keyboard navigation, hiding and restoring the sidebar,
 
 Run `pnpm build && bash test/ui/restart.sh`. The test runs a disposable copy of the build with the server test suite's Pi adapter and a synthetic workspace. It exercises a window reload, an upgraded desktop reconnecting while approval is pending, a renderer crash, a queued prompt, and replacement of the background process after work finishes. It uses the same isolation and display tools as `run.sh`.
 
-Run `bash test/ui/restart.sh retry` to cancel a follow-up, deny an approval, retry the original message, stop at the fresh approval and recover after a simulated failure. The final reply must remain visible across a late checklist update.
+Run `bash test/ui/restart.sh retry` to cancel a follow-up, deny an approval, retry the original message, stop at the fresh approval and recover after a simulated failure. The final reply must remain visible across a late checklist update. It then stops a turn with messages queued and checks that they wait, follow the next message in order, and can be sent from their row.
 
 Run `bash test/ui/restart.sh handoff` after the build to test switching from Pi to Codex and back. Both providers are simulated. The test covers a busy chat, cancellation, launch failure, and a permission change. It compares the inputs Codex received with the saved transcript and timeline to verify that the new agent gets the conversation once.
 
 Run `bash test/ui/restart.sh idle` after the build to check that Klein ends an agent that sits idle and off screen, and only that one: the chat on screen, one with a server its agent started and one with a wake-up set keep theirs. Nothing in the sidebar may change, a draft must stay, and the chat must go on when it is opened, when another chat's agent sends to it, and when prompts arrive just as the agent ends. Claude Code is simulated.
+
+Run `bash test/ui/restart.sh history` after the build to check the move into the databases: a chat saved by an older Klein is read in without being written back, a folded row and a diff show their whole text once opened, find reaches text inside folded rows, and a new turn is saved beside the old rows and is there after a restart.
 
 Run `bash test/ui/restart.sh projectless` after the build to start from an empty workspace, send messages in two chats without a project, reload the window, restart the app, and check that each chat keeps its own folder.
 
@@ -113,7 +115,7 @@ Use `UI_THEME=light` or `UI_THEME=dark` to choose the appearance and
 
 Build the desktop and unpack it with `pnpm exec electron-builder --linux --dir --publish never`. Run `bash test/ui/privacy.sh` from the app directory, optionally passing the unpacked Linux directory. This check also requires OpenSSL and Node on the system path.
 
-Each run has a private home and a loopback HTTPS receiver. Only the test namespace resolves the analytics host to that receiver and trusts the temporary certificate. The packaged app runs unchanged. The test checks for one launch event and one flag request with sharing enabled. It requires zero connections during setup, with sharing disabled, after an old workspace is restored over an opt-out, and with DO_NOT_TRACK set. A synthetic marker in the project and chat must stay out of requests and process output. This exercises startup. The analytics unit tests cover events during a turn.
+Each run has a private home and a loopback HTTPS receiver. Only the test namespace resolves the analytics host to that receiver and trusts the temporary certificate. The packaged app runs unchanged. The test checks for one launch event and one flag request with sharing enabled. It requires zero connections during setup, with sharing disabled, after an old workspace is restored over an opt-out, with DO_NOT_TRACK set, and in internal mode. A synthetic marker in the project and chat must stay out of requests and process output. This exercises startup. The analytics unit tests cover events during a turn.
 
 `bash test/ui/restart.sh attention` checks Needs you, a project-wide approval, the line shown after
 days away, and an unsent message and stash across a quit. Set `UI_CAPTURE=1` for screenshots.

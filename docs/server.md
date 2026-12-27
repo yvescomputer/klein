@@ -71,6 +71,9 @@ started over MCP are ordinary hosted sessions, so they show up in Klein too.
   `list_models`, and a mistake names the valid values. `send_message` switches
   them for that message and the ones after it (`"default"` resets the effort);
   a message queued behind a running turn takes the switch with it.
+- **Stop.** `interrupt` starts the next queued message. When the user presses
+  Stop in Klein on the desktop, what is queued waits for their next message
+  instead: one sent over MCP doesn't set it going, `steer` does.
 - **Attachments.** `start_session`, `send_message` and `resume_session` take
   `attachments`: `{path}` (inside the session's folder, the `--project`
   folders or an `--attach-dir`), `{url}` (https, from a host allowed by

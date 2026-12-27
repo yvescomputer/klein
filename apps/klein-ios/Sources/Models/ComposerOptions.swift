@@ -85,8 +85,4 @@ enum ComposerOptions {
     static func modeLabel(_ id: String?) -> String {
         modes.first { $0.id == id }?.label ?? (id == nil ? "Mode" : "Restricted")
     }
-
-    static func modeIcon(_ id: String?) -> String {
-        modes.first { $0.id == id }?.icon ?? "shield"
-    }
 }

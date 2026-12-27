@@ -1,4 +1,4 @@
-import { glob, open } from "node:fs/promises";
+import { glob, open, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { seedTimeline } from "../renderer/state.js";
@@ -11,6 +11,8 @@ type Chat = Pick<ChatRecord, "provider" | "connectionId" | "nativeSessionId" | "
 
 // History preview and session startup can request the same file concurrently.
 const repairs = new WeakMap<SavedTimeline, Promise<SavedTimeline>>();
+/** Session files, as they were, that had nothing to add to a timeline of so many rows: they can be long to read. */
+const complete = new Map<string, string>();
 
 /** Older saves replaced whole turns with transcript text. A prompt seeded
  * that way has no timestamp, and an interrupted turn has no transcript reply. */
@@ -49,8 +51,14 @@ async function recover(chat: Chat, saved: SavedTimeline, id: string): Promise<Sa
   const home = process.env["CODEX_HOME"] || join(homedir(), ".codex");
   const cwd = join(home, "sessions");
   for await (const path of glob(`*/*/*/rollout-*-${id}.jsonl`, { cwd })) {
+    const { size, mtimeMs } = await stat(join(cwd, path));
+    const read = `${saved.items.length} ${size} ${mtimeMs}`;
+    if (complete.get(id) === read) return saved;
     const recovered = await readMessages(join(cwd, path), prompts, gaps);
-    if (!recovered.size) return saved;
+    if (!recovered.size) {
+      complete.set(id, read);
+      return saved;
+    }
     return { items: items.flatMap((item, i) => [item, ...(recovered.get(i) ?? [])]), userOffset: 0 };
   }
   return saved;

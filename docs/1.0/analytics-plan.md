@@ -1,9 +1,10 @@
 # Klein desktop analytics
 
-The [Klein project](https://ph.yves.computer/project/4/home) on the shared PostHog server has IP address removal enabled and session recording disabled. The desktop sends analytics and flag requests exclusively to `ph.yves.computer`. It drops failed requests and refuses redirects. The marketing site and iOS companion do not run their own analytics clients.
+The [Klein project](https://ph.yves.computer/project/4/home) on the shared PostHog server has IP address removal enabled and session recording disabled. The desktop sends analytics and flag requests exclusively to `ph.yves.computer`. It retries transient event delivery failures in memory and refuses redirects. The marketing site and iOS companion do not run their own analytics clients.
 
 ## What to learn
 
+- **Daily active users (estimated)** counts distinct `analytics_user_id` values on `user_prompt_submitted` per project day. The ID defaults to the installation. Explicitly linked computers share an ID. This is a count of reporting identities, not a census of people. Changing links during the day can split a person across IDs.
 - **Activation** measures how many installations finishing setup complete a task in the next 24 hours. People who opt out or leave before finishing setup are unobserved. Do not interpret this as total signup conversion.
 - **Retention** compares weekly cohorts with a new turn start. One installation can represent several people and one person can use several installations.
 - **Release health** compares the distribution of turn outcomes, session errors, tool errors and renderer crashes by version and platform against a comparable earlier window. Use counts and denominators together.
@@ -14,18 +15,25 @@ Use the [release dashboard](dashboard.md) for these questions. Record feedback s
 
 ## Consent and network behavior
 
-Source and packaged builds use one default-on switch in setup and **Settings → General → Privacy and data**. A new profile makes no analytics or flag requests before setup finishes or is skipped. Existing workspaces start after bootstrap. Set `DO_NOT_TRACK=1` or `KLEIN_DISABLE_TELEMETRY=1` to suppress both. Source runs also skip both when `CI` is nonempty or `NODE_ENV=test`. Set process overrides before launching the background service.
+Source and packaged builds use one default-on switch in setup and **Settings → General → Privacy and data**. A new profile makes no analytics or flag requests before setup finishes or is skipped. Existing workspaces start after bootstrap. Set `KLEIN_INTERNAL=1`, `DO_NOT_TRACK=1` or `KLEIN_DISABLE_TELEMETRY=1` to suppress both. Source runs also skip both when `CI` is nonempty or `NODE_ENV=test`. Set process overrides before launching the background service.
 
 The `pnpm app` command uses a separate `Klein-dev` profile and reports `channel=source`. A person running both source and packaged builds can count as two installations.
 
-The workspace owner stores a random UUID or the word `off` in the profile's `analytics-preference` file. A separate opt-out marker prevents an older workspace backup from silently enabling collection. Switching off cancels pending requests, clears flag decisions and replaces the ID. Switching back on creates a fresh ID. It cannot retract data already transmitted. Network infrastructure still processes source addresses. There is no offline spool or request replay.
+The workspace owner stores a random installation UUID, optionally followed by a colon and the link UUID, or the word `off` in the profile's `analytics-preference` file. A separate opt-out marker prevents an older workspace backup from silently enabling collection. Switching off cancels pending requests, clears flag decisions and replaces the ID. Switching back on creates a fresh ID. It cannot retract data already transmitted. Network infrastructure still processes source addresses. No event queue is written to disk. Network errors, HTTP 408, 429 and 5xx responses qualify for up to three retries after 30 seconds, 2 minutes and 10 minutes. Each retry uses the original UUID and timestamp. Up to 100 pending timers are retained. Stopping analytics or changing the link cancels pending retries. Flag checks follow their normal schedule.
+
+## Optional linking and country
+
+**Settings → General → Privacy and data → Link analytics across computers** creates or accepts a random analytics code. Linked installations send a SHA-256 digest of this code as `analytics_user_id`. Otherwise they use their installation ID. The installation remains the PostHog `distinct_id` for all events and flags. No PostHog person profiles or historical merges are required. This is independent of machine pairing. An analytics code grants no device access. Unlinking affects only future reports from that installation.
+
+`device_country` is the uppercase two-letter region reported by Electron’s `app.getLocaleCountryCode()` on the desktop host. Missing values are omitted. This measures configured regions, which can differ from physical location. GeoIP stays disabled. Do not infer identity from this property.
 
 ## Event contract
 
-[Analytics](../../apps/klein/src/main/analytics.ts) runs in the desktop workspace owner. It uses HTTPS POST to `/i/v0/e/` for individual events and the [PostHog flag evaluation endpoint](https://posthog.com/docs/api/flags) at `/flags/?v=2`. The public project token can ingest data but cannot administer the project. Keep personal keys out of distributed builds. The event envelope carries a random installation ID, OS family, app version and release channel. It disables person profiles and geographic enrichment.
+[Analytics](../../apps/klein/src/main/analytics.ts) runs in the desktop workspace owner. It uses HTTPS POST to `/i/v0/e/` for individual events and the [PostHog flag evaluation endpoint](https://posthog.com/docs/api/flags) at `/flags/?v=2`. The public project token can ingest data but cannot administer the project. Keep personal keys out of distributed builds. The event envelope carries an event UUID, timestamp, installation ID, analytics user ID, link status, random app run ID, optional system region, OS family, app version and release channel. It disables person profiles and geographic enrichment.
 
 | Event | Additional properties and boundary |
 | --- | --- |
+| user_prompt_submitted | Desktop or mobile submission dispatched by the UI. Excludes thread orchestration and automatic machine resumes. A dispatched prompt can still fail or be canceled later. |
 | app_opened | Once per analytics start, including after re-enabling. Window reloads on the same running host do not double count. |
 | onboarding_completed | First-run completion or skip while sharing is enabled |
 | agent_turn_started | Local provider from a closed list |

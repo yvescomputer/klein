@@ -9,7 +9,7 @@ import type { ProviderId } from "@klein-kit/core";
 import { ATTENTION_DESCRIPTIONS, ATTENTION_LABELS, isWaiting, type Attention } from "../../attention.js";
 import { IconButton, ItemButton } from "../../controls.js";
 import { ListPet, listPetState } from "../../pets.js";
-import { closeTargets, onTabKey, type TabMenuTarget } from "../../sidebar-navigation.js";
+import { onTabKey, type TabMenuTarget } from "../../sidebar-navigation.js";
 import { PROVIDER_LABELS, type TabStatus } from "../../state.js";
 import type { PrCheck, PrState } from "../../../shared/ipc.js";
 import type { PetInfo } from "../../../shared/pets.js";
@@ -87,7 +87,7 @@ export const Row = memo(function Row(p: RowProps) {
   const menu = (row: HTMLElement, at?: { x: number; y: number }) => {
     const box = row.getBoundingClientRect();
     p.onMenu(
-      { ...closeTargets(row), tabId: p.id, ...(at ? {} : { keyboard: true }), x: at?.x ?? box.left + 12, y: at?.y ?? box.bottom },
+      { tabId: p.id, ...(at ? {} : { keyboard: true }), x: at?.x ?? box.left + 12, y: at?.y ?? box.bottom },
       p.saved ? p.chatId : undefined,
     );
   };

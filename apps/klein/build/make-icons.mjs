@@ -13,7 +13,7 @@
  *   node build/make-icons.mjs
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,7 +63,7 @@ const gradient = (id) =>
  * along the bottom, inside the shape. `inset` leaves room around it for a
  * drop shadow, as macOS icons do; a square tile (iOS) fills the canvas.
  */
-function tile({ canvas = 1024, inset = 0, square = false, shadow = false }) {
+function tile({ canvas = 1024, inset = 0, square = false, shadow = false, hammer = "" }) {
   const size = canvas - 2 * inset;
   const shape = square ? `M ${inset} ${inset} h ${size} v ${size} h ${-size} Z` : roundedSquare(inset, inset, size);
   const shifted = (dy) => (square ? `M ${inset} ${inset + dy} h ${size} v ${size} h ${-size} Z` : roundedSquare(inset, inset + dy, size));
@@ -83,7 +83,7 @@ ${shadow ? `<path d="${shifted(size * 0.014)}" fill="#000a2e" fill-opacity="0.32
   <path d="${shape} ${shifted(glint)}" fill-rule="evenodd" fill="#ffffff" fill-opacity="0.3" filter="url(#crisp)"/>
   <path d="${shape} ${shifted(-shade)}" fill-rule="evenodd" fill="#000000" fill-opacity="0.32" filter="url(#soft)"/>
 </g>
-  ${eyes(inset, inset, size)}
+  ${eyes(hammer ? inset - 64 : inset, inset, size)}${hammer}
 </svg>
 `;
 }
@@ -95,6 +95,14 @@ function run(command, args) {
 const png = (svg, out, size) => run("rsvg-convert", ["-w", String(size), "-h", String(size), "-o", out, svg]);
 
 const scratch = mkdtempSync(join(tmpdir(), "klein-icons-"));
+
+// Nightlies use the desktop tile with a hammer. Keep the browser, mobile
+// and in-app marks untouched. Builder derives the platform sizes from this PNG.
+const hammer = readFileSync(join(build, "hammer.svg"), "utf8");
+const nightly = join(scratch, "nightly.svg");
+writeFileSync(nightly, tile({ inset: 100, shadow: true, hammer }));
+png(nightly, join(build, "nightly.png"), 1024);
+if (process.argv.includes("--nightly-only")) process.exit(0);
 
 // The masters. macOS's grid: an 824 tile on a 1024 canvas.
 const logo = join(build, "logo.svg");

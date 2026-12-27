@@ -19,7 +19,7 @@ import {
   createAgent, resumeSession, detectProviders, disposeWarmPools, getAdapter, listProviderAccounts, PROVIDER_IDS,
   ProviderNotAuthenticatedError, ProviderNotInstalledError, warmSession,
 } from "@klein-kit/core";
-import type { AgentSession, ModelInfo, PermissionMode, ProviderId, ReasoningEffort } from "@klein-kit/core";
+import type { AgentSession, ModelInfo, PermissionMode, ProviderId, ReasoningEffort, UserInput } from "@klein-kit/core";
 import { validateDefinition } from "@klein-kit/orchestrate";
 import {
   BATCH_WINDOW_HEADER,
@@ -118,6 +118,7 @@ const SERVER_CAPABILITIES: readonly WireCapability[] = [
   "push-sync",
   "create-with-prompt",
   "warm-session",
+  "steer-join",
 ];
 const SERVER_CAPABILITY_SET: ReadonlySet<string> = new Set<string>(SERVER_CAPABILITIES);
 /** How long a models.list probe may take before its CLI is given up on. */
@@ -145,6 +146,8 @@ export interface SessionSource {
   create(provider: ProviderId, options: WireSessionOptions, nativeSessionId?: string): Promise<SessionHost>;
   /** Route prompts through app bookkeeping (attachments, checkpoints, persistence). */
   prompt?(host: SessionHost, params: OpParams<"prompt">): Promise<OpResult<"prompt">>;
+  /** The same for a queued prompt's new words. */
+  replaceQueued?(host: SessionHost, turnId: string, input: UserInput): Promise<boolean>;
   /** Start a new provider in place and accept the next turn through app bookkeeping. */
   handoff?(host: SessionHost, params: OpParams<"session.handoff">): Promise<OpResult<"session.handoff">>;
   setModel?(host: SessionHost, model: string): Promise<void>;
@@ -1700,14 +1703,31 @@ export async function startServer(options: KleinServerOptions = {}): Promise<Kle
       }
       return { canceled: getHost(params.sessionId).session.cancelQueued(params.turnId) };
     },
+    holdQueued: async (conn, params) => {
+      if (typeof params?.turnId !== "string" || typeof params.held !== "boolean") {
+        throw new OpError("BAD_REQUEST", "holdQueued requires turnId and held");
+      }
+      const target = getHost(params.sessionId);
+      const subscription = conn.subscriptions.get(target.id);
+      if (subscription === undefined) throw new OpError("BAD_REQUEST", "attach to the session before holding its queue");
+      return { queued: await target.holdQueued(subscription.subscriber, params.turnId, params.held) };
+    },
+    replaceQueued: async (_conn, params) => {
+      if (typeof params?.turnId !== "string" || (typeof params.input !== "string" && !Array.isArray(params.input))) {
+        throw new OpError("BAD_REQUEST", "replaceQueued requires turnId and input");
+      }
+      const target = getHost(params.sessionId);
+      const replace = options.sessionSource?.replaceQueued;
+      return { replaced: await (replace ? replace(target, params.turnId, params.input) : target.replaceQueued(params.turnId, params.input)) };
+    },
     steer: async (_conn, params) => {
       if (typeof params?.turnId !== "string") {
         throw new OpError("BAD_REQUEST", "steer requires turnId");
       }
-      return { steered: await getHost(params.sessionId).session.steer(params.turnId) };
+      return { steered: await getHost(params.sessionId).session.steer(params.turnId, { join: params.join === true }) };
     },
     interrupt: async (_conn, params) => {
-      await getHost(params?.sessionId).session.interrupt();
+      await getHost(params?.sessionId).session.interrupt({ holdQueue: params.holdQueue === true });
       return {};
     },
     respond: async (_conn, params) => {

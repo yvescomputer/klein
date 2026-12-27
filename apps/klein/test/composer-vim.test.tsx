@@ -9,13 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComposerInput } from "../src/renderer/composer-input.js";
 import type { ComposerInputHandle } from "../src/renderer/composer-input.js";
 import { Composer } from "../src/renderer/composer.js";
+import { DICTATE_EVENT, spaced } from "../src/renderer/dictation.js";
 import { MessageStashProvider } from "../src/renderer/message-stash.js";
 import { focusComposer } from "../src/renderer/hooks.js";
 import { Notice } from "../src/renderer/items.js";
 import { draftTab } from "../src/renderer/state.js";
 import { AsideHost } from "../src/renderer/ui/aside-host.js";
 import { ContextButton } from "../src/renderer/ui/context.js";
+import { BackgroundDock } from "../src/renderer/ui/thread/dock.js";
 import { ContextHandoff } from "../src/renderer/ui/thread/work.js";
+import type { EarlierPrompt } from "../src/shared/ipc.js";
 import { findMentions } from "../src/shared/mentions.js";
 import { passageReference } from "../src/shared/passages.js";
 
@@ -341,6 +344,42 @@ it("opens the exact token counts under the context row, and links the limits to 
   host.remove();
 });
 
+it("folds running tasks and queued messages independently, including when a task finishes", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const show = (status: "running" | "success") => composer({
+    running: true,
+    queue: [{ turnId: "a", text: "Next", attachments: [] }],
+    banner: <BackgroundDock turnRunning={false} onShowAgent={vi.fn()} turns={[{
+      user: null, origin: null, running: false, tail: [],
+      work: [{ kind: "subagent", agentKind: "shell", id: "job", subId: "job", task: "Build", native: true, startedAt: 1, status, items: [] }],
+    }]} />,
+  });
+  show("running");
+  const tasks = container.querySelector<HTMLButtonElement>(".bg-dock .tab-head")!;
+  const queue = container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!;
+  expect(tasks.textContent).toBe("Running");
+  expect(tasks.getAttribute("aria-expanded")).toBe("false");
+  expect(container.querySelector(".bg-dock-row")).toBeNull();
+  expect(queue.getAttribute("aria-expanded")).toBe("false");
+  expect(container.querySelector(".queue-row")).toBeNull();
+
+  act(() => tasks.click());
+  expect(container.querySelector(".bg-dock-row")?.textContent).toContain("Build");
+  expect(queue.getAttribute("aria-expanded")).toBe("false");
+  act(() => queue.click());
+  expect(container.querySelector(".queue-text")?.textContent).toBe("Next");
+  act(() => tasks.click());
+  show("success");
+  expect(tasks.textContent).toBe("Finished");
+  expect(tasks.getAttribute("aria-expanded")).toBe("false");
+  expect(queue.getAttribute("aria-expanded")).toBe("true");
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Dismiss finished background tasks"]')!.click());
+  expect(container.querySelector(".bg-dock")).toBeNull();
+  act(() => queue.click());
+  expect(queue.getAttribute("aria-expanded")).toBe("false");
+});
+
 describe("Queued messages", () => {
   const image = { id: "i", name: "shot.png", path: "/shot.png", kind: "image" as const, previewUrl: "klein://shot", size: 1, mimeType: "image/png" };
   const file = { id: "f", name: "notes.txt", path: "/notes.txt", kind: "file" as const, previewUrl: "", size: 1, mimeType: "text/plain" };
@@ -351,6 +390,7 @@ describe("Queued messages", () => {
       { turnId: "b", text: "Second", attachments: [image, file] },
     ] });
     expect(container.querySelector(".queue-tray .tab-head")!.textContent).toBe("Queued");
+    act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
     const rows = [...container.querySelectorAll(".queue-row")];
     expect(rows.map((row) => row.textContent)).toEqual(["First", "Second"]);
     expect(rows[0]!.querySelector(".queue-files")).toBeNull();
@@ -360,8 +400,203 @@ describe("Queued messages", () => {
     expect(files.querySelectorAll("img")).toHaveLength(1);
   });
 
+  it("stay open as messages arrive and start closed again after the queue drains", () => {
+    const show = (...ids: string[]) => composer({
+      running: true, queue: ids.map((turnId) => ({ turnId, text: turnId, attachments: [] })),
+    });
+    show("a");
+    act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
+    show("a", "b");
+    expect(container.querySelectorAll(".queue-row")).toHaveLength(2);
+    show();
+    expect(container.querySelector(".queue-tray")).toBeNull();
+    show("c");
+    expect(container.querySelector(".queue-tray .tab-head")?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector(".queue-row")).toBeNull();
+  });
+
+  it.each([[true, false, 1], [false, true, 0]])("go back into the running turn after an edit, unless Stop left them waiting (running %s)", async (running, stopped, rejoined) => {
+    vi.stubGlobal("requestAnimationFrame", (run: () => void) => { run(); return 0; });
+    const actions = { onSteerQueued: vi.fn(), onHoldQueued: vi.fn(async () => true), onEditQueued: vi.fn(async () => true) };
+    const entry = { turnId: "a", text: "First", attachments: [] };
+    composer({ ...actions, running: true, queue: [{ ...entry, joining: true }] });
+    act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Edit queued message"]')!.click());
+    composer({ ...actions, running, queue: [{ ...entry, ...(stopped ? { held: true as const } : {}) }] });
+    const field = container.querySelector<HTMLTextAreaElement>(".message-editor textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Changed");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(actions.onEditQueued).toHaveBeenCalledOnce();
+    expect(actions.onSteerQueued).toHaveBeenCalledTimes(rejoined);
+    expect(container.querySelector(".message-editor")).toBeNull();
+  });
+
+  describe("edited in their row", () => {
+    const quote = "The header is blue.";
+    const model = { mention: "model", label: "Astra", agent: "codex", name: "GPT-6 Astra" } as const;
+    const first = { turnId: "a", text: "Ask @Astra to check", attachments: [image, file], references: [quote, model] };
+    const second = { turnId: "b", text: "Then ship", attachments: [] };
+    const editor = () => container.querySelector<HTMLTextAreaElement>(".message-editor textarea");
+    const draft = () => container.querySelector(".pearl .cm-content, .pearl textarea")!;
+    const words = () => { const field = draft(); return field instanceof HTMLTextAreaElement ? field.value : field.textContent; };
+    const type = (text: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor(), text);
+      editor()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const press = async (value: string, options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true, ...options });
+      await act(async () => { editor()!.dispatchEvent(event); });
+      return event;
+    };
+    const open = async (patch: Partial<ComponentProps<typeof Composer>> = {}) => {
+      vi.stubGlobal("requestAnimationFrame", (run: () => void) => { run(); return 0; });
+      const props = composer({
+        running: true, queue: [first, second],
+        onHoldQueued: vi.fn(async () => true), onEditQueued: vi.fn(async () => true), onQueuedEditMissed: vi.fn(),
+        ...patch,
+      });
+      act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Edit queued message"]')!.click());
+      return props;
+    };
+
+    it.each([true, false])("saves with Enter, with its files, mentions and quotes, and leaves the draft alone (Vim %s)", async (vimMode) => {
+      const props = await open({ vimMode });
+      expect(props.onHoldQueued).toHaveBeenCalledWith("a", true);
+      expect(document.activeElement).toBe(editor());
+      expect(editor()!.value).toBe(first.text);
+      expect(container.querySelector(".message-editor .queue-files")!.getAttribute("aria-label")).toBe("Attached: shot.png, notes.txt");
+      expect(container.querySelector(".queue-row")!.textContent).toBe("Then ship");
+
+      type("Ask @Astra to check twice");
+      expect((await press("Enter", { shiftKey: true })).defaultPrevented).toBe(false);
+      expect(props.onEditQueued).not.toHaveBeenCalled();
+      await press("Enter");
+      expect(props.onEditQueued).toHaveBeenCalledExactlyOnceWith("a", {
+        text: "> The header is blue.\n\nAsk @Astra to check twice",
+        shown: "Ask @Astra to check twice", attachments: [image, file], references: [quote, model],
+      });
+      expect(editor()).toBeNull();
+      expect(words()).toBe("one two");
+      expect(document.activeElement).toBe(draft());
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(props.onAddContext).not.toHaveBeenCalled();
+    });
+
+    it("drops a mention whose words are gone", async () => {
+      const props = await open();
+      type("Check it yourself");
+      await press("Enter");
+      expect(vi.mocked(props.onEditQueued!).mock.calls[0]![1].references).toEqual([quote]);
+    });
+
+    it("lets go of it as it was with Esc, without stopping the agent", async () => {
+      const props = await open();
+      type("Something else");
+      await press("Escape");
+      expect(props.onHoldQueued).toHaveBeenLastCalledWith("a", false);
+      expect(props.onEditQueued).not.toHaveBeenCalled();
+      expect(props.onInterrupt).not.toHaveBeenCalled();
+      expect(container.querySelector(".queue-text")!.textContent).toBe(first.text);
+      expect(document.activeElement).toBe(draft());
+      expect(words()).toBe("one two");
+    });
+
+    it("keeps the words when saving fails", async () => {
+      await open({ onEditQueued: vi.fn(async () => { throw new Error("The server is out of reach."); }) });
+      type("Changed");
+      await press("Enter");
+      expect(editor()!.value).toBe("Changed");
+      expect(container.querySelector(".message-editor [role=alert]")!.textContent).toBe("Couldn't save: The server is out of reach.");
+    });
+
+    it("hands over changed words when the message left the queue first, and nothing when they weren't changed", async () => {
+      const props = await open();
+      composer({ ...props, queue: [second] });
+      expect(editor()).toBeNull();
+      expect(props.onQueuedEditMissed).not.toHaveBeenCalled();
+
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Edit queued message"]')!.click());
+      type("Then ship it");
+      composer({ ...props, queue: [] });
+      expect(props.onQueuedEditMissed).toHaveBeenCalledExactlyOnceWith("Then ship it", []);
+    });
+
+    it("hands over the words when the server says it had started", async () => {
+      const props = await open({ onEditQueued: vi.fn(async () => false) });
+      type("Ask @Astra later");
+      await press("Enter");
+      expect(props.onQueuedEditMissed).toHaveBeenCalledExactlyOnceWith("Ask @Astra later", [quote, model]);
+    });
+
+    it("lets go of it when the chat closes", async () => {
+      const props = await open();
+      act(() => root.render(null));
+      expect(props.onHoldQueued).toHaveBeenLastCalledWith("a", false);
+    });
+
+    it("sends one the agent already had into the turn again, and only that one", async () => {
+      const onSteerQueued = vi.fn();
+      const props = await open({ queue: [{ ...first, joining: true }, second], onSteerQueued });
+      composer({ ...props, queue: [first, second] });
+      type("Ask @Astra to check twice");
+      await press("Enter");
+      expect(onSteerQueued).toHaveBeenCalledExactlyOnceWith("a");
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Edit queued message"]')!.click());
+      await press("Escape");
+      expect(onSteerQueued).toHaveBeenCalledOnce();
+    });
+
+    it("stays a row where it can't be held", async () => {
+      await open({ onHoldQueued: vi.fn(async () => false) });
+      expect(editor()).toBeNull();
+      expect(container.querySelectorAll(".queue-row")).toHaveLength(2);
+    });
+  });
+
+  it("say when the agent already has one, which can still be taken back", () => {
+    composer({ running: true, onSteerQueued: vi.fn(), onEditQueued: vi.fn(), queue: [
+      { turnId: "a", text: "First", attachments: [], joining: true },
+      { turnId: "b", text: "Second", attachments: [] },
+    ] });
+    act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
+    const rows = [...container.querySelectorAll(".queue-row")];
+    expect(rows.map((row) => row.textContent)).toEqual(["FirstAt the next step", "Second"]);
+    expect([...rows[0]!.querySelectorAll("button")].map((button) => button.ariaLabel)).toEqual(["Edit queued message", "Remove from queue"]);
+    expect(rows[1]!.querySelector('[aria-label="Steer with this message now"]')).not.toBeNull();
+  });
+
+  it("say after Stop that they wait for the next message, without closing the list", () => {
+    const onSteerQueued = vi.fn();
+    const show = (running: boolean, held: boolean) => composer({
+      running, onSteerQueued, steering: "native",
+      queue: ["a", "b"].map((turnId) => ({ turnId, text: turnId, attachments: [], ...(held ? { held } : {}) })),
+    });
+    const names = () => [...container.querySelectorAll(".queue-row")].map((row) => row.querySelector("button")!.getAttribute("aria-label"));
+    show(true, false);
+    const heading = container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!;
+    act(() => heading.click());
+    expect(names()).toEqual(["Steer with this message now", "Steer with this message now"]);
+    show(false, true);
+    expect(container.querySelectorAll(".queue-tray")).toHaveLength(1);
+    expect(heading.textContent).toBe("Queued for after your next message");
+    expect(names()).toEqual(["Send this message now", "Send this message now"]);
+    act(() => container.querySelectorAll<HTMLButtonElement>('[aria-label="Send this message now"]')[1]!.click());
+    expect(onSteerQueued).toHaveBeenCalledExactlyOnceWith("b");
+    show(true, false);
+    expect(heading.textContent).toBe("Queued");
+    expect(names()).toHaveLength(2);
+    composer({ running: true, queue: [{ turnId: "a", text: "a", attachments: [] }, { turnId: "b", text: "b", attachments: [], held: true }] });
+    expect([...container.querySelectorAll(".queue-tray .tab-head")].map((head) => head.textContent))
+      .toEqual(["Queued", "Queued for after your next message"]);
+  });
+
   it("name their files where nothing was typed", () => {
     composer({ running: true, queue: [{ turnId: "a", text: "", attachments: [file] }] });
+    act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
     expect(container.querySelector(".queue-text")!.textContent).toBe("notes.txt");
   });
 });
@@ -424,6 +659,74 @@ describe("Ctrl/Cmd+Enter", () => {
     await send({});
     expect(container.querySelector("textarea")!.value).toBe("");
     expect(onSentAway).not.toHaveBeenCalled();
+  });
+});
+
+describe("Enter while a turn runs", () => {
+  const press = async (init: KeyboardEventInit = {}) => {
+    await act(async () => {
+      container.querySelector(".cm-content, textarea")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
+    });
+  };
+  const running = (patch: Partial<ComponentProps<typeof Composer>> = {}) => {
+    const onSend = vi.fn<ComponentProps<typeof Composer>["onSend"]>(async () => {});
+    composer({ vimMode: false, running: true, joinsTurns: true, steering: "native", ...patch, onSend });
+    return onSend;
+  };
+  const button = () => container.querySelector<HTMLButtonElement>(".queue-button")!;
+  const placeholder = () => container.querySelector(".cm-placeholder")?.textContent ?? container.querySelector("textarea")?.placeholder;
+
+  it.each([["off", undefined], ["Normal", "Normal"], ["Insert", "Insert"]] as const)("joins the turn and stays, and Alt+Enter queues (Vim: %s)", async (_name, mode) => {
+    const onSentAway = vi.fn();
+    const onSend = running({ vimMode: mode !== undefined, initialDraft: "Check the tests too", onSentAway });
+    if (mode === "Insert") key("i");
+    expect(button().title).toBe("Queue for after this turn  Alt+Enter\nAdd to this turn  Enter");
+    expect(button().textContent).toBe("QueueAlt");
+    await press();
+    expect(onSend).toHaveBeenLastCalledWith(expect.objectContaining({ text: "Check the tests too" }), { join: true });
+    expect(onSentAway).not.toHaveBeenCalled();
+    expect(placeholder()).toBe("Add to this turn…");
+    act(() => root.unmount());
+    root = createRoot(container);
+    const again = running({ vimMode: mode !== undefined, initialDraft: "And later this" });
+    if (mode === "Insert") key("i");
+    await press({ altKey: true });
+    expect(again.mock.lastCall).toEqual([expect.objectContaining({ text: "And later this" })]);
+  });
+
+  it("queues from the button, files included", async () => {
+    const attachment = { id: "f", name: "notes.txt", path: "/notes.txt", kind: "file" as const, previewUrl: "", size: 1, mimeType: "text/plain" };
+    const onSend = running({ contextItems: [{ kind: "attachment", id: "a", attachment }] });
+    await act(async () => button().click());
+    expect(onSend.mock.lastCall).toEqual([expect.objectContaining({ attachments: [attachment] })]);
+  });
+
+  it("queues where the agent would have to stop, and says so", async () => {
+    const onSend = running({ joinsTurns: false, steering: "emulated", initialDraft: "Next, the docs" });
+    expect(button().title).toBe("Queue for after this turn  Enter");
+    expect(button().textContent).toBe("Queue");
+    await press();
+    expect(onSend.mock.lastCall).toEqual([expect.objectContaining({ text: "Next, the docs" })]);
+    expect(placeholder()).toBe("Queue a follow-up…");
+  });
+
+  it("holds the agent's own slash commands for a turn of their own, but not a path", async () => {
+    const onSend = running({ initialDraft: "/compact now" });
+    expect(button().title).toBe("Queue for after this turn  Enter");
+    await press();
+    expect(onSend.mock.lastCall).toEqual([expect.objectContaining({ text: "/compact now" })]);
+    act(() => root.unmount());
+    root = createRoot(container);
+    const path = running({ initialDraft: "/srv/app/log has the error" });
+    await press();
+    expect(path.mock.lastCall?.[1]).toEqual({ join: true });
+  });
+
+  it("just sends when nothing runs", async () => {
+    const onSend = running({ running: false, initialDraft: "Go" });
+    await press();
+    expect(onSend.mock.lastCall).toEqual([expect.objectContaining({ text: "Go" })]);
   });
 });
 
@@ -609,7 +912,7 @@ describe("Composer dictation", () => {
     return { getUserMedia, stream, stop, samples, ...api };
   }
 
-  it("offers dictation only for empty drafts and keeps Stop for active turns", () => {
+  it("shows the microphone only for empty drafts and keeps Stop for active turns", () => {
     const props = composer(blank);
     expect(action().ariaLabel).toBe("Dictate message");
     const attachment = { id: "f", name: "test.txt", path: "/test.txt", kind: "file" as const, previewUrl: "", size: 1, mimeType: "text/plain" };
@@ -732,7 +1035,7 @@ describe("Composer dictation", () => {
     expect(transcribe).not.toHaveBeenCalled();
   });
 
-  it("recovers from denied access and ignores a late transcript after typing", async () => {
+  it("recovers from denied access and puts the words beside what was typed meanwhile", async () => {
     const { getUserMedia, transcribe, setDictationRecording } = microphone();
     getUserMedia.mockRejectedValueOnce(new Error("denied"));
     composer(blank);
@@ -749,9 +1052,161 @@ describe("Composer dictation", () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "typed");
       field().dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => resolve("stale"));
-    expect(field().value).toBe("typed");
+    await act(async () => resolve("spoken"));
+    expect(field().value).toBe("typed spoken");
     expect(action().ariaLabel).toBe("Send");
+  });
+
+  const shortcut = () => act(async () => { window.dispatchEvent(new Event(DICTATE_EVENT)); });
+  const mic = () => container.querySelector<HTMLElement>(".dictation-glyph")?.closest("button");
+
+  it("dictates into a draft by its shortcut, at the cursor or over a selection, and sends nothing", async () => {
+    const { transcribe } = microphone();
+    transcribe.mockResolvedValue("the login test");
+    const props = composer({ vimMode: false, initialDraft: "Fix now, please" });
+    expect(action().ariaLabel).toBe("Send");
+    act(() => field().setSelectionRange(3, 3));
+    await shortcut();
+    expect(action().ariaLabel).toBe("Stop dictation");
+    expect(field().value).toBe("Fix now, please");
+    await shortcut();
+    expect(field().value).toBe("Fix the login test now, please");
+    expect(action().ariaLabel).toBe("Send");
+    act(() => field().setSelectionRange(0, "Fix the login test now".length));
+    await shortcut();
+    await shortcut();
+    expect(field().value).toBe("the login test, please");
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("shows the recording beside a running agent's Stop, which stays the agent's", async () => {
+    microphone();
+    const props = composer({ vimMode: false, initialDraft: "", running: true });
+    expect(mic()).toBeUndefined();
+    await shortcut();
+    const buttons = () => [...container.querySelectorAll(".pearl-trailing button")].slice(-2).map((button) => button.ariaLabel);
+    expect(buttons()).toEqual(["Stop dictation", "Stop"]);
+    act(() => container.querySelector<HTMLButtonElement>("[data-stop]")!.click());
+    expect(props.onInterrupt).toHaveBeenCalledOnce();
+    // The turn ending meanwhile does not end the recording.
+    composer({ ...props, running: false });
+    expect(mic()?.ariaLabel).toBe("Stop dictation");
+    composer(props);
+    await act(async () => mic()!.click());
+    expect(field().value).toBe("Ask Claude and Codex.");
+    expect(buttons()).toEqual(["Queue message", "Stop"]);
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("discards on a held Escape without reaching the running agent", async () => {
+    const { transcribe } = microphone();
+    const props = composer({ vimMode: false, initialDraft: "Fix", running: true });
+    await shortcut();
+    const press = (repeat: boolean) => act(async () => {
+      field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+    });
+    await press(false);
+    await press(true);
+    await press(true);
+    expect(mic()).toBeUndefined();
+    expect(field().value).toBe("Fix");
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+  });
+
+  it("finishes on Enter instead of sending half a message", async () => {
+    microphone();
+    const props = composer({ vimMode: false, initialDraft: "Fix" });
+    await shortcut();
+    await act(async () => { key("Enter"); });
+    expect(field().value).toBe("Fix Ask Claude and Codex.");
+    expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () => { key("Enter"); });
+    expect(props.onSend).toHaveBeenCalledWith(expect.objectContaining({ text: "Fix Ask Claude and Codex." }));
+  });
+
+  it("neither discards nor flickers when the shortcut is pressed again too soon or held", async () => {
+    const { transcribe } = microphone();
+    let resolve!: (value: string) => void;
+    transcribe.mockReturnValueOnce(new Promise<string>(done => { resolve = done; }));
+    composer({ vimMode: false, initialDraft: "Fix" });
+    const press = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true, ...init });
+      act(() => { field().dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    // The menu runs its command unless the page has handled the key.
+    expect(press({ key: "H", code: "KeyH" })).toBe(false);
+    expect(press({ key: "H", code: "KeyH", repeat: true })).toBe(true);
+    expect(press({ key: "Р", code: "KeyH", repeat: true })).toBe(true);
+    expect(press({ key: "D", code: "KeyH", repeat: true })).toBe(false);
+    await shortcut();
+    await shortcut();
+    expect(mic()?.ariaLabel).toBe("Cancel dictation");
+    await shortcut();
+    await act(async () => resolve("it"));
+    expect(field().value).toBe("Fix it");
+  });
+
+  it("dismisses a dictation error with Escape before anything else, and on typing", async () => {
+    const { getUserMedia } = microphone();
+    getUserMedia.mockRejectedValue(new Error("denied"));
+    const props = composer({ vimMode: false, initialDraft: "Fix", running: true });
+    await shortcut();
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    key("Escape");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+  });
+
+  it("dictates in Vim's Normal, Insert and Visual modes, each undone in one step", async () => {
+    const { transcribe } = microphone();
+    transcribe.mockResolvedValue("three");
+    composer({ initialDraft: "one two" });
+    const doc = () => view().state.doc.toString();
+    // Normal, on the last character: the words go after it.
+    act(() => view().dispatch({ selection: { anchor: 6 } }));
+    await shortcut();
+    expect(doc()).toBe("one two");
+    await shortcut();
+    expect(doc()).toBe("one two three");
+    key("u");
+    expect(doc()).toBe("one two");
+    // Insert, right after something typed.
+    act(() => view().dispatch({ selection: { anchor: 3 } }));
+    key("i");
+    act(() => view().dispatch({ changes: { from: 3, insert: "!" }, selection: { anchor: 4 }, userEvent: "input.type" }));
+    await shortcut();
+    await shortcut();
+    expect(doc()).toBe("one! three two");
+    expect(getCM(view())!.state.vim?.insertMode).toBe(true);
+    key("Escape");
+    key("u");
+    expect(doc()).toBe("one! two");
+    // Visual: the selection is replaced.
+    key("0");
+    key("v");
+    key("l");
+    key("l");
+    await shortcut();
+    await shortcut();
+    expect(doc()).toBe("three! two");
+    expect(getCM(view())!.state.vim?.visualMode).toBe(false);
+    key("u");
+    expect(doc()).toBe("one! two");
+  });
+
+  it.each([
+    ["", "", "words"],
+    ["Fix ", " now", "words"],
+    ["Fix", "now", " words "],
+    ["Fix", ", now", " words"],
+    ["see (", ")", "words"],
+    ['say "', '"', "words"],
+    ['said "so"', "", " words"],
+    ["Fix:\n", "\nthen", "words"],
+  ])("spaces dictated words between %j and %j", (before, after, expected) => {
+    expect(spaced("words", before, after)).toBe(expected);
   });
 });
 
@@ -901,10 +1356,16 @@ describe("Vim mode in the composer", () => {
     expect(getCM(view())!.state.vim?.insertMode).toBe(false);
   });
 
-  it("keeps textarea behavior and Escape-to-stop when Vim mode is disabled", () => {
+  it("keeps textarea behavior when Vim mode is disabled, and leaves stopping to the Stop button", () => {
     const props = composer({ vimMode: false, running: true });
     expect(container.querySelector("textarea")).not.toBeNull();
     key("Escape");
+    key("Escape");
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+    const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')!;
+    expect(stop.title).toBe("Stop");
+    expect(stop.tabIndex).toBe(0);
+    act(() => stop.click());
     expect(props.onInterrupt).toHaveBeenCalledTimes(1);
   });
 
@@ -927,6 +1388,100 @@ describe("Vim mode in the composer", () => {
     expect(view().state.doc.toString()).toBe("first prompt");
     key("ArrowDown");
     expect(view().state.doc.toString()).toBe("second prompt");
+  });
+});
+
+describe.each([["with Vim", true], ["without Vim", false]])("Up into the project's other chats, %s", (_, vimMode) => {
+  const text = () => vimMode ? view().state.doc.toString() : container.querySelector("textarea")!.value;
+  const settle = () => act(async () => {});
+  const open = (patch: Partial<ComponentProps<typeof Composer>> = {}, prompts: EarlierPrompt[] = [{ text: "newest there" }, { text: "mine" }, { text: "oldest there" }]) => {
+    const earlierPrompts = vi.fn(async () => prompts);
+    vi.stubGlobal("klein", { earlierPrompts });
+    const props = composer({ vimMode, initialDraft: "", projectId: "project", ...patch });
+    if (vimMode) key("i");
+    return { props, earlierPrompts };
+  };
+  const type = (value: string) => act(() => {
+    if (vimMode) {
+      view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: value } });
+      return;
+    }
+    const field = container.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("walks this chat first, then the others, and back to the empty box", async () => {
+    const { earlierPrompts } = open({ history: ["older", "mine"] });
+    // Its own come at once, before the others are here.
+    key("ArrowUp");
+    expect(text()).toBe("mine");
+    await settle();
+    const walk = ["older", "newest there", "oldest there"];
+    for (const prompt of walk) {
+      expect(key("ArrowUp").defaultPrevented).toBe(true);
+      expect(text()).toBe(prompt);
+    }
+    // Nowhere further: the key is the text's again.
+    key("ArrowUp");
+    expect(text()).toBe("oldest there");
+    for (const prompt of ["newest there", "older", "mine", ""]) {
+      key("ArrowDown");
+      expect(text()).toBe(prompt);
+    }
+    expect(earlierPrompts).toHaveBeenCalledTimes(1);
+    expect(earlierPrompts).toHaveBeenCalledWith("project", "chat");
+  });
+
+  it("starts there in a new chat, and asks once for a held key", async () => {
+    const { earlierPrompts } = open();
+    key("ArrowUp");
+    key("ArrowUp");
+    expect(text()).toBe("");
+    await settle();
+    expect(text()).toBe("newest there");
+    expect(earlierPrompts).toHaveBeenCalledTimes(1);
+    key("ArrowDown");
+    expect(text()).toBe("");
+    // A new walk looks again: more may have been said since.
+    key("ArrowUp");
+    await settle();
+    expect(text()).toBe("newest there");
+    expect(earlierPrompts).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps what was typed while the prompts were on their way", async () => {
+    open();
+    key("ArrowUp");
+    type("hello");
+    await settle();
+    expect(text()).toBe("hello");
+    key("ArrowUp");
+    expect(text()).toBe("hello");
+  });
+
+  it("does nothing without a project, or when they can't be read", async () => {
+    const { earlierPrompts } = open({ projectId: "" });
+    key("ArrowUp");
+    expect(earlierPrompts).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.stubGlobal("klein", { earlierPrompts: async () => { throw new Error("gone"); } });
+    composer({ vimMode, initialDraft: "", projectId: "project" });
+    if (vimMode) key("i");
+    key("ArrowUp");
+    await settle();
+    expect(text()).toBe("");
+  });
+
+  it("brings the passages a prompt from another chat quotes", async () => {
+    const passage = passageReference("held until 18:00", "make it noon");
+    const onAddContext = vi.fn();
+    open({ onAddContext }, [{ text: `Change ${passage.label}`, passages: [passage] }]);
+    key("ArrowUp");
+    await settle();
+    expect(text()).toBe(`Change ${passage.label}`);
+    expect(onAddContext).toHaveBeenCalledWith({ kind: "message-reference", ...passage });
   });
 });
 
@@ -1188,5 +1743,98 @@ describe("Composer controls", () => {
     act(() => root.render(<Notice item={{ kind: "notice", level: "info", id: "switch", message, handoff }} />));
     expect(container.querySelector('[data-find="switch"]')?.textContent).toBe("Continued byCodexafter Claude Code");
     expect(container.querySelector("button")).toBeNull();
+  });
+});
+
+describe("Folders dropped on the composer", () => {
+  const src = new File([], "src");
+  const specs = new File([], "old specs");
+  const target = { projectId: "project", chatId: "chat" };
+  const inSrc = { path: "src/", inside: true };
+  const outside = { path: "/shared/old specs/", inside: false };
+  const mention = { kind: "mention", reference: { mention: "file", label: "src/", path: "src/", directory: true } };
+  const field = () => container.querySelector("textarea")!;
+  const notice = () => container.querySelector(".composer-attachment-error")?.textContent;
+
+  function drop(folders: File[], files: File[] = []) {
+    const item = (file: File, isDirectory: boolean) => ({ kind: "file", getAsFile: () => file, webkitGetAsEntry: () => ({ isDirectory, name: file.name }) });
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.assign(event, { dataTransfer: {
+      types: ["Files"], items: [...folders.map((folder) => item(folder, true)), ...files.map((file) => item(file, false))],
+    } });
+    return act(async () => { container.querySelector(".chat")!.dispatchEvent(event); });
+  }
+
+  it("mentions them at the cursor and keeps the words around it", async () => {
+    const placeFolders = vi.fn(async () => [inSrc, outside]);
+    vi.stubGlobal("klein", { placeFolders });
+    const props = composer({ vimMode: false, initialDraft: "Compare with this", fileTarget: target, attachmentsSupported: true });
+    act(() => { field().focus(); field().setSelectionRange(7, 7); });
+    await drop([src, specs]);
+    expect(placeFolders).toHaveBeenCalledWith(target, [src, specs]);
+    expect(field().value).toBe('Compare @src/ "/shared/old specs/" with this');
+    expect(props.onAddContext).toHaveBeenCalledExactlyOnceWith(mention);
+    expect(notice()).toBeUndefined();
+    expect(container.querySelector(".suggest-item")).toBeNull();
+  });
+
+  it.each([false, true])("does the same in Vim mode (inserting: %s)", async (inserting) => {
+    vi.stubGlobal("klein", { placeFolders: async () => [inSrc] });
+    composer({ initialDraft: "Look at and explain", fileTarget: target, attachmentsSupported: true });
+    if (inserting) key("i");
+    act(() => view().dispatch({ selection: { anchor: 7 } }));
+    await drop([src]);
+    expect(view().state.doc.toString()).toBe("Look at @src/ and explain");
+    expect(!!getCM(view())!.state.vim?.insertMode).toBe(inserting);
+  });
+
+  it("leaves the contents of files dropped on the text out of it in Vim mode", async () => {
+    const read = vi.spyOn(FileReader.prototype, "readAsText");
+    composer({ initialDraft: "Look at", fileTarget: target });
+    const notes = new File(["Ship on Friday"], "notes.txt", { type: "text/plain" });
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.assign(event, { dataTransfer: { types: ["Files"], files: [notes], items: [], getData: () => "" } });
+    await act(async () => { view().contentDOM.dispatchEvent(event); });
+    expect(read).not.toHaveBeenCalled();
+    expect(notice()).toContain("doesn't accept attachments");
+  });
+
+  it("attaches the files dropped with them", async () => {
+    const notes = new File(["hi"], "notes.txt", { type: "text/plain" });
+    const attachment = { id: "a", name: "notes.txt", path: "/staged/notes.txt", kind: "file" as const, previewUrl: "", size: 2, mimeType: "text/plain" };
+    // jsdom's File can't be read.
+    Object.assign(notes, { arrayBuffer: async () => new ArrayBuffer(2) });
+    vi.stubGlobal("klein", { placeFolders: async () => [inSrc], stageAttachment: async () => attachment });
+    const props = composer({ vimMode: false, initialDraft: "", fileTarget: target, attachmentsSupported: true });
+    await drop([src], [notes]);
+    expect(field().value).toBe("@src/ ");
+    expect(props.onAddContext).toHaveBeenCalledWith(mention);
+    expect(props.onAddContext).toHaveBeenCalledWith({ kind: "attachment", attachment });
+    expect(notice()).toBeUndefined();
+  });
+
+  it("needs no agent that takes attachments, but still says so about files", async () => {
+    vi.stubGlobal("klein", { placeFolders: async () => [inSrc] });
+    composer({ vimMode: false, initialDraft: "", fileTarget: target });
+    await drop([src]);
+    expect(field().value).toBe("@src/ ");
+    expect(notice()).toBeUndefined();
+    await drop([src], [new File(["hi"], "notes.txt")]);
+    expect(field().value).toBe("@src/ @src/ ");
+    expect(notice()).toContain("doesn't accept attachments");
+  });
+
+  it("says why it can't in a chat on another machine, and when the folder can't be placed", async () => {
+    const placeFolders = vi.fn(async () => { throw new Error("That project no longer exists."); });
+    vi.stubGlobal("klein", { placeFolders });
+    const props = composer({ vimMode: false, initialDraft: "Look at", fileTarget: null, attachmentsSupported: true });
+    await drop([src]);
+    expect(placeFolders).not.toHaveBeenCalled();
+    expect(notice()).toContain("src is a folder on this computer, and this chat runs on another machine.");
+    composer({ ...props, fileTarget: target });
+    await drop([src]);
+    expect(notice()).toContain("That project no longer exists.");
+    expect(field().value).toBe("Look at");
+    expect(props.onAddContext).not.toHaveBeenCalled();
   });
 });

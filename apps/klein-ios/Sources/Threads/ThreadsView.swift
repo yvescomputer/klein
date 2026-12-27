@@ -1,119 +1,141 @@
 import SwiftUI
 
-/// Every thread on one computer. The title is the computer, and tapping it
-/// switches; the bar at the bottom narrows, searches and starts.
+/// The inbox: what waits for the reader, then the latest threads. The title
+/// says which threads, and tapping it narrows them to a computer or a project;
+/// the bar at the bottom searches and starts.
 struct ThreadsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.fold) private var fold
-    let connection: ServerConnection
+    /// The computers whose threads are listed.
+    let shown: [ServerConnection]
+    /// The one used last: where a new thread goes unless another is chosen.
+    let home: ServerConnection
     let navigator: Navigator
-    let onSelect: (ServerConnection) -> Void
+    /// One computer, or all of them.
+    let onSelect: (ServerConnection?) -> Void
     let onSettings: () -> Void
     let onScreens: () -> Void
     let onPair: () -> Void
 
     @State private var query = ""
-    /// Only this project, by key.
+    /// Only this project, by its id.
     @State private var filter: String?
-    /// Projects shown past their first few threads, and families unfolded.
+    @State private var width: CGFloat = 390
+    /// Families whose subthreads are shown.
     @State private var unfolded: Set<String> = []
-    /// Folded projects, kept across launches.
-    @AppStorage("collapsed-project-keys") private var foldedRaw = ""
 
-    /// A project's threads before "Show More".
-    private static let preview = 5
+    /// The latest threads before "Earlier".
+    private static let preview = 8
 
     private var needle: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var showsAll: Bool { shown.count == model.connections.count }
 
     var body: some View {
-        let projects = ThreadArrangement.identities(on: connection)
-        let active = filter.flatMap { key in projects.first { $0.identity.key == key }?.identity }
+        let projects = ProjectChoice.gather(shown)
+        let active = projects.first { $0.id == filter }
+        let says = ThreadRow.Says(project: active == nil && projects.count > 1)
+        let title = active?.name ?? (showsAll ? "Threads" : home.server.name)
         List {
             if needle.isEmpty {
-                threads(ThreadArrangement(connection, filter: active?.key), isFiltered: active != nil)
+                threads(Inbox(shown, project: active), says: says, isFiltered: active != nil)
             } else {
-                results(in: active?.key)
+                ForEach(Inbox.matches(needle, on: shown, project: active)) { ThreadRow(entry: $0, navigator: navigator, says: says) }
             }
         }
+        // Another list starts at its top.
+        .id([filter ?? ""] + shown.map(\.server.id.uuidString))
         .listStyle(.plain)
-        .softEdges()
+        .softEdges(solidTop: true)
+        .solidBar(BackdropStore.shared.image == nil)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .listSectionSpacing(.compact)
+        // Back from another page, the end of the list has slipped under the bar.
+        .contentMargins(.bottom, 44, for: .scrollContent)
         .environment(\.defaultMinListHeaderHeight, 0)
+        .environment(\.defaultMinListRowHeight, 1)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .background { BackdropLayer() }
-        .overlay { empty(filter: active?.key) }
-        .animation(.snappy(duration: 0.26), value: connection.sessions.map(\.sessionId))
-        .refreshable {
-            guard connection.status == .connected else { return connection.wake() }
-            await connection.refreshSessions()
-            Task { await connection.refresh() }
-        }
+        .overlay { empty(project: active) }
+        .animation(.snappy(duration: 0.26), value: shown.map { $0.sessions.map(\.sessionId) })
+        .refreshable { await refresh() }
         .searchable(text: $query, prompt: "Search")
-        .modifier(ListTitle(name: connection.server.name, line: active.map { "\($0.name) only" } ?? connection.summary))
-        .toolbarTitleDisplayMode(.inlineLarge)
-        .toolbarTitleMenu { computers }
-        .toolbar { toolbar(projects.map(\.identity), active: active) }
-        .navigationDestination(for: Shelf.self) { shelf in
-            ShelfView(shelf: shelf, filter: active?.key, connection: connection, navigator: navigator)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ListTitle(
+                name: title, hasChoices: model.connections.count > 1 || projects.count > 1,
+                inset: fold.hasVerticalBar ? 10 : 6, width: max(120, width - 120)
+            ) { choices(projects, active: active) }
+            toolbar(projects, active: active)
         }
-        // Another computer's threads: nothing carries over.
-        .onChange(of: connection.server.id) {
+        .navigationDestination(for: Shelf.self) { shelf in
+            ShelfView(shelf: shelf, shown: shown, filter: filter, navigator: navigator)
+        }
+        // Other computers' threads: nothing carries over.
+        .onChange(of: shown.map(\.server.id)) {
             query = ""
             filter = nil
             unfolded = []
         }
     }
 
+    private func refresh() async {
+        for connection in shown where connection.status != .connected { connection.wake() }
+        let answering = shown.filter { $0.status == .connected }
+        await withTaskGroup(of: Void.self) { group in
+            for connection in answering { group.addTask { await connection.refreshSessions() } }
+        }
+        for connection in answering { Task { await connection.refresh() } }
+    }
+
     // MARK: - bars
 
-    private var computers: some View {
-        Group {
-            if model.connections.count > 1 {
-                Picker("Computer", selection: Binding(
-                    get: { connection.server.id },
-                    set: { id in model.connections.first { $0.server.id == id }.map(onSelect) }
-                )) {
-                    ForEach(model.connections) { Text($0.server.name).tag($0.server.id) }
+    /// Which threads to show: all of them, one computer's or one project's.
+    @ViewBuilder
+    private func choices(_ projects: [ProjectChoice], active: ProjectChoice?) -> some View {
+        Toggle("All Threads", isOn: Binding(get: { showsAll && active == nil }, set: { _ in
+            filter = nil
+            if !showsAll { onSelect(nil) }
+        }))
+        if model.connections.count > 1 {
+            Section("Computers") {
+                ComputerChoices(selected: showsAll ? nil : home) { connection in
+                    filter = nil
+                    onSelect(connection)
                 }
-                .pickerStyle(.inline)
             }
-            Button("Pair a Computer…", systemImage: "qrcode.viewfinder", action: onPair)
+        }
+        if projects.count > 1 {
+            let picker = ForEach(projects) { project in
+                Toggle(project.name, isOn: Binding(get: { active?.id == project.id }, set: { filter = $0 ? project.id : nil }))
+            }
+            // A long list would push the computers out of sight.
+            if projects.count > 6 { Menu("Projects") { picker } } else { Section("Projects") { picker } }
+        }
+    }
+
+    /// Where the compose button starts a thread.
+    private func start(in project: ProjectChoice?) {
+        if let place = project?.start(preferring: home) {
+            navigator.startThread(on: place.connection, in: place.identity.path ?? "")
+        } else if let connection = home.status == .connected ? home : shown.first(where: { $0.status == .connected }) {
+            navigator.startThread(on: connection)
         }
     }
 
     @ToolbarContentBuilder
-    private func toolbar(_ projects: [ProjectIdentity], active: ProjectIdentity?) -> some ToolbarContent {
+    private func toolbar(_ projects: [ProjectChoice], active: ProjectChoice?) -> some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Screens", systemImage: "display", action: onScreens)
-                .accessibilityIdentifier("screens")
-        }
-        .duoAxis(.vertical)
-        ToolbarItem(placement: .topBarTrailing) {
-            Button("Settings", systemImage: "gearshape", action: onSettings)
-                .accessibilityIdentifier("settings")
+            Menu("More", systemImage: "ellipsis") {
+                Button("Screens", action: onScreens).accessibilityIdentifier("screens")
+                Button("Settings", action: onSettings).accessibilityIdentifier("settings")
+            }
+            .accessibilityIdentifier("more")
         }
         .duoAxis(.vertical)
 
-        ToolbarItem(placement: .bottomBar) {
-            Menu {
-                Toggle("All Projects", isOn: Binding(get: { active == nil }, set: { _ in filter = nil }))
-                Section {
-                    ForEach(ThreadArrangement(connection).projects) { project in
-                        Toggle(isOn: Binding(get: { active?.key == project.id }, set: { filter = $0 ? project.id : nil })) {
-                            Text(project.identity.name)
-                            Text(project.summary)
-                        }
-                    }
-                }
-            } label: {
-                Label("Filter", systemImage: active == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-            }
-            .disabled(projects.count < 2)
-            .accessibilityValue(active?.name ?? "All projects")
-        }
         if #available(iOS 26.0, *) {
-            ToolbarSpacer(.flexible, placement: .bottomBar)
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarSpacer(.flexible, placement: .bottomBar)
         } else {
@@ -122,16 +144,16 @@ struct ThreadsView: View {
         ToolbarItem(placement: .bottomBar) {
             Menu {
                 Section("New Thread In") {
-                    ForEach(connection.projects) { project in
-                        Button(project.name) { navigator.startThread(on: connection, in: project.path) }
+                    ForEach(projects) { project in
+                        Button(project.name) { start(in: project) }.disabled(project.start(preferring: home) == nil)
                     }
                 }
             } label: {
                 Label("New Thread", systemImage: "square.and.pencil")
             } primaryAction: {
-                navigator.startThread(on: connection, in: active?.path ?? "")
+                start(in: active)
             }
-            .disabled(connection.status != .connected)
+            .disabled(!shown.contains { $0.status == .connected })
             .accessibilityIdentifier("new-thread")
         }
     }
@@ -139,182 +161,130 @@ struct ThreadsView: View {
     // MARK: - the list
 
     @ViewBuilder
-    private func threads(_ arrangement: ThreadArrangement, isFiltered: Bool) -> some View {
+    private func threads(_ inbox: Inbox, says: ThreadRow.Says, isFiltered: Bool) -> some View {
         let requests = ScreenDirectory.requests(model.connections)
-        if let trouble = ConnectionTrouble(connection, onPair: onPair) {
-            TroubleRow(trouble: trouble)
+        ForEach(troubled) { connection in
+            if let trouble = ConnectionTrouble(connection, onPair: onPair) { TroubleRow(trouble: trouble) }
         }
-        if !requests.isEmpty || !arrangement.waiting.isEmpty {
+        // Whichever computer it is on: an agent has stopped for this. Narrowed
+        // to one project, the list is about that project alone.
+        let elsewhere = isFiltered ? [] : Inbox.waiting(on: model.connections.filter { one in !shown.contains { $0 === one } })
+        // Its line is the screen's, unless it wants an answer too.
+        let waiting = inbox.waiting.filter { entry in
+            entry.state != .handedOff || !requests.contains { $0.handoff.sessionId == entry.info.sessionId }
+        }
+        let needsReader = !requests.isEmpty || !waiting.isEmpty || !elsewhere.isEmpty
+        if needsReader {
             Section {
                 SectionTitle("Needs You").headingRow()
-                // Whichever computer it is on: an agent has stopped for this.
                 ForEach(requests) { request in
                     HandoffRow(request: request) { model.screen = request.target }
                 }
-                ForEach(arrangement.waiting.filter { entry in
-                    // Its line is the screen's, above, unless it wants an answer too.
-                    entry.state != .handedOff || !requests.contains { $0.handoff.sessionId == entry.id }
-                }) { entry in
-                    ThreadRow(entry: entry, connection: connection, navigator: navigator, showsProject: true)
+                ForEach(waiting) { ThreadRow(entry: $0, navigator: navigator, says: says).id("waiting-\($0.id)") }
+                ForEach(elsewhere) { entry in
+                    ThreadRow(entry: entry, navigator: navigator, says: ThreadRow.Says(project: true, computer: true))
                         .id("waiting-\(entry.id)")
                 }
             }
             .listSectionSeparator(.hidden)
         }
-        // One whose threads all wait for the reader is at the top already.
-        ForEach(arrangement.projects.filter { $0.families.isEmpty || $0.families.contains { !$0.isOnTop } }) { project in
-            section(project, isFiltered: isFiltered)
+        let latest = Self.latest(inbox.threads, isWhole: isFiltered)
+        let hasEarlier = inbox.threads.count > latest.count || !inbox.ended.isEmpty
+        Section {
+            if needsReader, !latest.isEmpty { SectionTitle("Recent").headingRow() }
+            ForEach(latest) { family($0, says: says) }
         }
-        if !arrangement.ended.isEmpty || !arrangement.archived.isEmpty {
+        .listSectionSeparator(.hidden)
+        if hasEarlier || !inbox.working.isEmpty || !inbox.archived.isEmpty {
             Section {
-                if !arrangement.ended.isEmpty { shelf(.ended, arrangement.ended.count) }
-                if !arrangement.archived.isEmpty { shelf(.archived, arrangement.archived.count) }
-            } header: {
-                Color.clear.frame(height: 8)
+                // The room that tells them from the threads above.
+                Color.clear.frame(height: 14).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden).accessibilityHidden(true)
+                if !inbox.working.isEmpty { ShelfLink(shelf: .working, count: inbox.working.count) }
+                if hasEarlier {
+                    ShelfLink(shelf: .earlier)
+                } else if !inbox.archived.isEmpty {
+                    ShelfLink(shelf: .archived)
+                }
             }
             .listSectionSeparator(.hidden)
         }
     }
 
-    @ViewBuilder
-    private func section(_ project: ThreadArrangement.Project, isFiltered: Bool) -> some View {
-        let key = "\(connection.server.id.uuidString)::\(project.id)"
-        let isFolded = !isFiltered && folded.contains(key) && !project.families.isEmpty
-        let families = project.families.filter { !$0.isOnTop }
-        let capped = !isFiltered && families.count > Self.preview
-        let isWhole = unfolded.contains(key)
-        Section {
-            header(project, key: key, isFolded: isFolded, canFold: !isFiltered).headingRow()
-            if !isFolded {
-                ForEach(capped && !isWhole ? Array(families.prefix(Self.preview)) : families) { family in
-                    self.family(family)
-                }
-                if capped {
-                    MoreRow(title: isWhole ? "Show Fewer" : "Show \(families.count - Self.preview) More") { toggle(key) }
-                }
-            }
-        }
-        .listSectionSeparator(.hidden)
+    /// Whose trouble belongs in the list. Of several computers, one that is
+    /// off is no news: its threads are dimmed. One that needs the reader is.
+    private var troubled: [ServerConnection] {
+        guard showsAll else { return shown }
+        if shown.allSatisfy({ $0.status == .offline }) { return [home] }
+        return shown.filter { $0.status != .offline }
     }
 
-    private func header(_ project: ThreadArrangement.Project, key: String, isFolded: Bool, canFold: Bool) -> some View {
-        let isEmpty = project.families.isEmpty
-        return Button {
-            Haptics.selection()
-            if isEmpty {
-                navigator.startThread(on: connection, in: project.identity.path ?? "")
-            } else if canFold {
-                withAnimation(.snappy(duration: 0.24)) { setFolded(key, !isFolded) }
-            }
-        } label: {
-            HStack(spacing: 8) {
-                SectionTitle(project.identity.name)
-                if isFolded, project.waiting > 0 {
-                    Circle().fill(Theme.tint).frame(width: 8, height: 8).accessibilityLabel("Needs you")
-                }
-                Spacer(minLength: 8)
-                if isFolded {
-                    Text(project.working > 0 ? "\(project.working) working" : "\(project.families.count)")
-                        .font(.klein(.subheadline))
-                        .foregroundStyle(Theme.secondary)
-                }
-                if isEmpty {
-                    Image(systemName: "plus").font(.klein(.subheadline).weight(.medium)).foregroundStyle(Theme.secondary)
-                } else if canFold {
-                    Chevron(open: !isFolded)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.kleinContent)
-        .disabled(isEmpty && connection.status != .connected)
-        .contextMenu {
-            Button("New Thread", systemImage: "square.and.pencil") {
-                navigator.startThread(on: connection, in: project.identity.path ?? "")
-            }
-            .disabled(connection.status != .connected)
-            Button("Show Only \(project.identity.name)", systemImage: "line.3.horizontal.decrease") { filter = project.id }
-        }
-        .accessibilityLabel(isEmpty ? "New thread in \(project.identity.name)" : project.identity.name)
-        .accessibilityValue(isEmpty ? "" : isFolded ? "Folded, \(project.families.count) threads" : "Open")
+    /// Every pinned thread and the latest others. Two more are no reason to
+    /// open a page.
+    fileprivate static func latest(_ threads: [Inbox.Family], isWhole: Bool) -> [Inbox.Family] {
+        let count = threads.prefix { $0.top.info.isPinned }.count + preview
+        return isWhole || threads.count <= count + 2 ? threads : Array(threads.prefix(count))
     }
 
     @ViewBuilder
-    private func family(_ family: ThreadArrangement.Family) -> some View {
-        ThreadRow(entry: family.top, connection: connection, navigator: navigator)
-        if !family.others.isEmpty {
-            let isOpen = unfolded.contains(family.id)
-            MoreRow(title: Self.others(family), open: isOpen) { toggle(family.id) }
-            if isOpen {
-                ForEach(family.others) { ThreadRow(entry: $0, connection: connection, navigator: navigator, indent: 18) }
-            }
-        }
-    }
-
-    private static func others(_ family: ThreadArrangement.Family) -> String {
-        let count = family.others.count == 1 ? "1 subthread" : "\(family.others.count) subthreads"
-        return family.working > 0 ? "\(count), \(family.working) working" : count
-    }
-
-    private func shelf(_ shelf: Shelf, _ count: Int) -> some View {
-        NavigationLink(value: shelf) {
-            LabeledContent {
-                Text("\(count)").foregroundStyle(Theme.secondary)
-            } label: {
-                Text(shelf.title).foregroundStyle(Theme.label)
-            }
-        }
-        .listRowInsets(EdgeInsets(top: 10, leading: 12 + Metrics.gutter, bottom: 10, trailing: Metrics.margin))
-        .listRowBackground(Color.clear)
+    private func family(_ family: Inbox.Family, says: ThreadRow.Says) -> some View {
+        FamilyRows(family: family, navigator: navigator, says: says, isOpen: unfolded.contains(family.id)) { toggle(family.id) }
     }
 
     @ViewBuilder
-    private func results(in filter: String?) -> some View {
-        Section {
-            ForEach(ThreadArrangement.matches(needle, on: connection, filter: filter)) { entry in
-                ThreadRow(entry: entry, connection: connection, navigator: navigator, showsProject: true)
-            }
-        }
-        .listSectionSeparator(.hidden)
-    }
-
-    @ViewBuilder
-    private func empty(filter: String?) -> some View {
+    private func empty(project: ProjectChoice?) -> some View {
         if !needle.isEmpty {
-            if ThreadArrangement.matches(needle, on: connection, filter: filter).isEmpty { ContentUnavailableView.search(text: needle) }
-        } else if connection.loaded, connection.sessions.isEmpty, connection.projects.isEmpty, connection.status == .connected {
-            ContentUnavailableView {
-                Label("No Threads", systemImage: "text.bubble")
-            } description: {
-                Text("Start one here and it runs on \(connection.server.name).")
-            } actions: {
-                Button("New Thread") { navigator.startThread(on: connection) }
-                    .buttonStyle(.klein(.primary))
+            if Inbox.matches(needle, on: shown, project: project).isEmpty { ContentUnavailableView.search(text: needle) }
+        } else if shown.allSatisfy({ $0.sessions.isEmpty }) {
+            if shown.contains(where: { $0.loaded && $0.status == .connected }) {
+                ContentUnavailableView {
+                    Label("No Threads", systemImage: "text.bubble")
+                } description: {
+                    Text(shown.count > 1 ? "Start one here and it runs on the computer you choose." : "Start one here and it runs on \(home.server.name).")
+                } actions: {
+                    Button("New Thread") { start(in: nil) }
+                        .buttonStyle(.klein(.primary))
+                }
+            } else if shown.contains(where: { !$0.loaded && ConnectionTrouble($0, onPair: onPair) == nil }) {
+                ProgressView().controlSize(.large)
             }
-        } else if !connection.loaded, ConnectionTrouble(connection, onPair: onPair) == nil {
-            ProgressView().controlSize(.large)
         }
     }
 
-    // MARK: - folding
-
-    private var folded: Set<String> { Set(foldedRaw.split(separator: "\n").map(String.init)) }
-
-    private func setFolded(_ key: String, _ on: Bool) {
-        var keys = folded
-        if on { keys.insert(key) } else { keys.remove(key) }
-        foldedRaw = keys.sorted().joined(separator: "\n")
-    }
-
-    private func toggle(_ key: String) {
+    private func toggle(_ id: String) {
         Haptics.selection()
         withAnimation(.snappy(duration: 0.24)) {
-            if unfolded.remove(key) == nil { unfolded.insert(key) }
+            if unfolded.remove(id) == nil { unfolded.insert(id) }
         }
     }
 }
 
 // MARK: - pieces of the list
+
+/// A thread, and behind one line the threads its agent started.
+private struct FamilyRows: View {
+    let family: Inbox.Family
+    let navigator: Navigator
+    let says: ThreadRow.Says
+    let isOpen: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        ThreadRow(entry: family.top, navigator: navigator, says: says)
+            .listRowSeparator(family.others.isEmpty ? .automatic : .hidden, edges: .bottom)
+        if !family.others.isEmpty {
+            MoreRow(title: title, open: isOpen, action: onToggle)
+            if isOpen {
+                // They run where the thread above them does.
+                ForEach(family.others) { ThreadRow(entry: $0, navigator: navigator, says: ThreadRow.Says(project: false), indent: 18) }
+            }
+        }
+    }
+
+    private var title: String {
+        let count = family.others.count == 1 ? "1 subthread" : "\(family.others.count) subthreads"
+        return family.working > 0 ? "\(count), \(family.working) working" : count
+    }
+}
 
 struct SectionTitle: View {
     let text: String
@@ -332,35 +302,88 @@ struct SectionTitle: View {
 }
 
 extension View {
+    /// The line under a row ends where its text does.
+    func dividerUnderText() -> some View { alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] } }
+
     /// A heading is a row of its own: the list would pin a real one, on top of
     /// the row that is scrolling away under it.
     func headingRow() -> some View {
-        listRowInsets(EdgeInsets(top: 18, leading: 16, bottom: 4, trailing: 16))
+        listRowInsets(EdgeInsets(top: 18, leading: Metrics.margin, bottom: 2, trailing: Metrics.margin))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
     }
 }
 
-/// The computer's name, and under it how its threads stand. Before iOS 26 the
-/// bar has no second line, so that opens the list.
-private struct ListTitle: ViewModifier {
+/// Which threads these are: a button that opens the menu to pick others. It is
+/// drawn here, as the system marks a title with a menu only while it is small.
+private struct ListTitle<Choices: View>: ToolbarContent {
     let name: String
-    let line: String
+    /// With one computer and one project there is nothing to pick.
+    let hasChoices: Bool
+    /// How far the bar sets its items in from where the list's headings start.
+    let inset: CGFloat
+    /// The bar puts an item that doesn't fit behind "…", so a long name is cut short.
+    let width: CGFloat
+    @ViewBuilder let choices: () -> Choices
 
-    func body(content: Content) -> some View {
+    var body: some ToolbarContent {
         if #available(iOS 26.0, *) {
-            content.navigationTitle(name).navigationSubtitle(Text(line).font(.klein(.subheadline)))
+            item(inset: inset).sharedBackgroundVisibility(.hidden)
         } else {
-            content.navigationTitle(name).safeAreaInset(edge: .top, spacing: 0) {
-                Text(line)
-                    .font(.klein(.subheadline))
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Metrics.margin)
-                    .padding(.bottom, 6)
-                    .background(.bar)
+            item(inset: 0)
+        }
+        // In place of the same name in the middle.
+        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+    }
+
+    private func item(inset: CGFloat) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Menu(content: choices) {
+                HStack(spacing: 6) {
+                    Text(name).font(.klein(.title2).weight(.bold)).foregroundStyle(Theme.label)
+                    if hasChoices {
+                        Image(systemName: "chevron.down")
+                            .font(.klein(.footnote).weight(.bold))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: width, alignment: .leading)
+                // The bar keeps its height at every text size.
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.kleinContent)
+            .padding(.leading, -inset)
+            .accessibilityLabel(name)
+            .accessibilityHint(hasChoices ? "Picks a computer or a project" : "")
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("shown")
+            .allowsHitTesting(hasChoices)
+        }
+        .duoAxis(.horizontal)
+    }
+}
+
+/// The paired computers in a menu. One that doesn't answer says so.
+struct ComputerChoices: View {
+    @Environment(AppModel.self) private var model
+    let selected: ServerConnection?
+    /// Where only one that answers is of use.
+    var needsConnection = false
+    let onSelect: (ServerConnection) -> Void
+
+    var body: some View {
+        ForEach(model.connections) { connection in
+            Toggle(isOn: Binding(get: { connection === selected }, set: { _ in
+                guard connection !== selected else { return }
+                Haptics.selection()
+                onSelect(connection)
+            })) {
+                Text(connection.server.name)
+                if connection.status != .connected { Text(connection.status.label) }
+            }
+            .disabled(needsConnection && connection.status != .connected)
         }
     }
 }
@@ -368,54 +391,106 @@ private struct ListTitle: ViewModifier {
 /// A quiet line that unfolds more of what is above it.
 private struct MoreRow: View {
     let title: String
-    var open: Bool?
+    let open: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Text(title).font(.klein(.subheadline)).foregroundStyle(Theme.secondary)
-                if let open { Chevron(open: open) }
+                Chevron(open: open)
                 Spacer(minLength: 0)
             }
+            .padding(.vertical, 8)
             .contentShape(Rectangle())
+            .dividerUnderText()
         }
-        .listRowInsets(EdgeInsets(top: 8, leading: 12 + Metrics.gutter, bottom: 10, trailing: Metrics.margin))
+        .listRowInsets(EdgeInsets(top: 0, leading: Metrics.margin, bottom: 4, trailing: Metrics.margin))
         .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden, edges: .bottom)
-        .accessibilityValue(open.map { $0 ? "Shown" : "Hidden" } ?? "")
+        .listRowSeparator(.hidden, edges: .top)
+        .accessibilityValue(open ? "Shown" : "Hidden")
     }
 }
 
-/// Threads put away, each kind on a page of its own.
-enum Shelf: Hashable {
-    case ended, archived
-    var title: String { self == .ended ? "Ended" : "Archived" }
+/// Threads that are not in the way, each kind on a page of its own.
+enum Shelf: String, Hashable {
+    /// Still at it: back in the list, at the top, when they finish.
+    case working = "Working"
+    /// Older than the latest few, and those that have ended.
+    case earlier = "Earlier"
+    case archived = "Archived"
+}
+
+private struct ShelfLink: View {
+    let shelf: Shelf
+    var count: Int?
+
+    var body: some View {
+        NavigationLink(value: shelf) {
+            LabeledContent {
+                if let count { Text("\(count)").foregroundStyle(Theme.secondary) }
+            } label: {
+                Text(shelf.rawValue).foregroundStyle(Theme.secondary)
+            }
+            .font(.klein(.subheadline))
+            .frame(minHeight: 32)
+        }
+        .listRowInsets(EdgeInsets(top: 6, leading: Metrics.margin, bottom: 6, trailing: Metrics.margin))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .accessibilityIdentifier("shelf-\(shelf.rawValue)")
+    }
 }
 
 private struct ShelfView: View {
     let shelf: Shelf
+    let shown: [ServerConnection]
     let filter: String?
-    let connection: ServerConnection
     let navigator: Navigator
+    @State private var unfolded: Set<String> = []
 
     var body: some View {
-        let arrangement = ThreadArrangement(connection, filter: filter)
-        let entries = shelf == .ended ? arrangement.ended : arrangement.archived
+        let projects = ProjectChoice.gather(shown)
+        let active = projects.first { $0.id == filter }
+        let says = ThreadRow.Says(project: active == nil && projects.count > 1)
+        let inbox = Inbox(shown, project: active)
+        let families = families(inbox, isFiltered: active != nil)
         List {
             Section {
-                ForEach(entries) { ThreadRow(entry: $0, connection: connection, navigator: navigator, showsProject: true) }
+                ForEach(families) { family in
+                    FamilyRows(family: family, navigator: navigator, says: says, isOpen: unfolded.contains(family.id)) {
+                        withAnimation(.snappy(duration: 0.24)) {
+                            if unfolded.remove(family.id) == nil { unfolded.insert(family.id) }
+                        }
+                    }
+                }
+                if shelf == .earlier, !inbox.archived.isEmpty { ShelfLink(shelf: .archived) }
             }
             .listSectionSeparator(.hidden)
         }
         .listStyle(.plain)
+        .softEdges(solidTop: true)
+        .solidBar(BackdropStore.shared.image == nil)
+        .environment(\.defaultMinListRowHeight, 1)
         .scrollContentBackground(.hidden)
         .background { BackdropLayer() }
         .overlay {
-            if entries.isEmpty { ContentUnavailableView("Nothing \(shelf.title)", systemImage: "archivebox") }
+            if families.isEmpty { ContentUnavailableView(shelf == .working ? "Nothing Running" : "Nothing Here", systemImage: "tray") }
         }
-        .navigationTitle(shelf.title)
+        .animation(.snappy(duration: 0.26), value: families.map(\.id))
+        .navigationTitle(shelf.rawValue)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func families(_ inbox: Inbox, isFiltered: Bool) -> [Inbox.Family] {
+        let alone = { (entry: Inbox.Entry) in Inbox.Family(top: entry, activity: entry.info.activityAt) }
+        switch shelf {
+        case .working: return inbox.working
+        case .earlier:
+            let older = inbox.threads.dropFirst(ThreadsView.latest(inbox.threads, isWhole: isFiltered).count)
+            return (older + inbox.ended.map(alone)).sorted { $0.activity > $1.activity }
+        case .archived: return inbox.archived.map(alone)
+        }
     }
 }
 

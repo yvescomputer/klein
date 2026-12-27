@@ -6,6 +6,7 @@ import type { MentionRange } from "../shared/mentions.js";
 import { isPassage, outsidePassages, passageRemains, type PassageRange } from "../shared/passages.js";
 import { TextArea } from "./controls.js";
 import { MentionChip } from "./mention-chip.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { loadVimEngine, vimEngineNow, type VimEngine } from "./vim-engine.js";
 
 /** The composer uses the same focus and selection API for either editor. */
@@ -288,6 +289,8 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
           undoHistory.current.of(history()),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           EditorView.lineWrapping,
+          // The composer attaches dropped files; CodeMirror would type their contents out as well.
+          EditorView.domEventHandlers({ drop: (event) => event.dataTransfer?.types.includes("Files") === true }),
           EditorState.changeFilter.of(() => !latest.current.disabled && !latest.current.readOnly),
           options.current.of(configuration(engine)),
           EditorView.updateListener.of((update) => {
@@ -304,6 +307,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
     scroller.addEventListener("scroll", mark, { passive: true });
     let width = scroller.clientWidth;
     const scrollerSize = new ResizeObserver(() => {
+      if (inHiddenPane(scroller)) return;
       mark();
       // Rewrapping a long draft can move the insertion point below the
       // viewport without a selection change. Leave manual scrolling alone.
@@ -378,6 +382,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
     fit();
     let width = input.getBoundingClientRect().width;
     const observer = new ResizeObserver(() => {
+      if (inHiddenPane(input)) return;
       const next = input.getBoundingClientRect().width;
       if (next !== width) { width = next; fit(); }
     });

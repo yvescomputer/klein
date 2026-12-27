@@ -34,6 +34,7 @@ import type {
   QueuedTurn,
   ReasoningEffort,
   SessionOptions,
+  SteerOptions,
   TaskState,
   TurnOptions,
   TurnResult,
@@ -153,7 +154,9 @@ export type WireCapability =
   | "linked-files"
   | "push-sync"
   | "create-with-prompt"
-  | "warm-session";
+  | "warm-session"
+  /** `steer` takes `join`. */
+  | "steer-join";
 
 /** First frame the server sends on every accepted socket. */
 export interface HelloFrame {
@@ -786,13 +789,24 @@ export interface Ops extends PairedComputerOps, MachineOps, RemoteOps {
     params: { sessionId: string; turnId: string };
     result: { canceled: boolean };
   };
+  /** Keep a queued prompt from starting, until released or the client detaches; see AgentSession.holdQueued. */
+  holdQueued: {
+    params: { sessionId: string; turnId: string; held: boolean };
+    result: { queued: boolean };
+  };
+  /** Give a queued prompt other input at its place; see AgentSession.replaceQueued. */
+  replaceQueued: {
+    params: { sessionId: string; turnId: string; input: UserInput };
+    result: { replaced: boolean };
+  };
   /** Send a queued prompt into the running turn now; see AgentSession.steer. */
   steer: {
-    params: { sessionId: string; turnId: string };
+    params: { sessionId: string; turnId: string } & SteerOptions;
     result: { steered: boolean };
   };
   interrupt: {
-    params: { sessionId: string };
+    /** `holdQueue` leaves queued turns waiting; servers from before it start the next one. */
+    params: { sessionId: string; holdQueue?: boolean };
     result: Record<string, never>;
   };
   respond: {

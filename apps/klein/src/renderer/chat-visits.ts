@@ -10,7 +10,10 @@ import type { Tab } from "./state.js";
  */
 export interface ChatVisit {
   seen: number;
-  /** Its files changed since the Review panel last showed them. Absent: not known yet. */
+  /**
+   * Its files changed since the Changes panel last showed them. Absent: not
+   * known yet. Holds back only a chat whose copy of the files is on another computer.
+   */
   unreviewed?: boolean;
   /** How its last turn ended. Absent: not known yet. */
   end?: "done" | "failed" | "stopped";
@@ -103,12 +106,23 @@ export function noteTabs(tabs: readonly Tab[]): void {
   }));
 }
 
-/** Read, finished well, reviewed and left alone for days: it can leave the list without being missed. */
+/** The chat has files of its own (a worktree, or a copy made for it) rather than the project's folder. */
+export function hasOwnCopy(tab: Tab): boolean {
+  return tab.worktree !== undefined || tab.execution !== undefined;
+}
+
+/**
+ * Read, finished well and left alone for days: it can leave the list without
+ * being missed. Changed files don't hold it back: in the project's folder they
+ * are there whichever chat is listed. Only in a chat's own copy can they be
+ * forgotten with it. On this computer git says whether anything there is
+ * uncommitted (use-shelves asks); elsewhere, having looked at them has to do.
+ */
 export function readyToSettle(tab: Tab, chat: ChatSummary | undefined, visit: ChatVisit | undefined, now: number): boolean {
   return tab.chatId !== undefined && visit !== undefined && chat !== undefined
     && tab.pinned !== true && !tab.running && tab.status !== "starting" && tab.status !== "error" && tab.lost === undefined
     && !tab.unread && attentionOf(tab) === undefined
-    && visit.unreviewed === false && visit.end === "done"
+    && visit.end === "done" && (tab.local || !hasOwnCopy(tab) || visit.unreviewed === false)
     && now - Math.max(visit.seen, chat.updatedAt) >= SETTLE_AFTER;
 }
 
