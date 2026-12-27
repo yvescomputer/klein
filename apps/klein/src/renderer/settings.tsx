@@ -68,7 +68,7 @@ import { Select, type SelectOption } from "./select.js";
 import { ConnectionsSection, remoteAccessHint } from "./servers.js";
 import { MachinesSection } from "./machines.js";
 import { MACHINE_PAGES, showMachines, type MachineSection } from "./machine-status.js";
-import { MODE_OPTIONS, defaultChatMode } from "../shared/chat-modes.js";
+import { MODE_OPTIONS, defaultChatMode, modeDetail, modeHolds } from "../shared/chat-modes.js";
 import { UsageSection } from "./usage.js";
 import { SITES_BLURB, SitesIcon, SitesSection } from "./sites.js";
 import { backdropActive } from "../shared/presets.js";
@@ -1285,7 +1285,7 @@ export function settingsSearchEntries({
       title: "Mask swear words before sending",
       text: "Filter swear words. Replaces swear words in your prompt with stars (*) before sending. Profanity censor.",
     },
-    { section: "chats", title: "Permission mode", text: MODE_OPTIONS.map((mode) => mode.label).join(" ") },
+    { section: "chats", title: "Permission for new chats", text: `Permission mode. ${MODE_OPTIONS.map((mode) => `${mode.label}: ${mode.detail}`).join(" ")}` },
     {
       section: "chats",
       title: "Work in a git worktree",
@@ -2104,7 +2104,11 @@ export function SettingsPage({
           {current.id === "chats" && (
             <section className="settings-section">
               <div className="settings-group">
-                <Row title="Permission mode">
+                <Row
+                  // Whatever is picked here, a chat can be given another under its message box.
+                  hint={modeDetail(settings.defaultMode) + (modeHolds(settings.defaultMode, "cursor") ? "" : " Cursor can’t be held to this and runs restricted.")}
+                  title="Permission for new chats"
+                >
                   {(label) => (
                     <Select
                       {...label}

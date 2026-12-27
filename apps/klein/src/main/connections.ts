@@ -1,6 +1,7 @@
 import WebSocket from "ws";
 import * as core from "@klein-kit/core";
 import { createAgent, detectProviders, resumeSession } from "@klein-kit/core";
+import { holdClaudeModes } from "./claude-modes.js";
 import type {
   AgentSession,
   CreateAgentOptions,
@@ -194,17 +195,20 @@ class LocalConnection implements Connection {
     return detectProviders();
   }
 
-  createAgent(options: CreateConnectionAgentOptions): Promise<AgentSession> {
+  async createAgent(options: CreateConnectionAgentOptions): Promise<AgentSession> {
+    if (options.provider === "claude") await holdClaudeModes();
     return createAgent(options as CreateAgentOptions);
   }
 
-  resumeSession(options: ResumeConnectionSessionOptions): Promise<AgentSession> {
+  async resumeSession(options: ResumeConnectionSessionOptions): Promise<AgentSession> {
+    if (options.provider === "claude") await holdClaudeModes();
     return resumeSession(options as ResumeSessionOptions);
   }
 
   async warmSession(params: WarmSessionParams): Promise<boolean> {
     const warm = (core as unknown as { warmSession?: (opts: WarmSessionParams) => Promise<boolean> }).warmSession;
     if (typeof warm !== "function") return false;
+    if (params.provider === "claude") await holdClaudeModes();
     return warm(params).catch(() => false);
   }
 

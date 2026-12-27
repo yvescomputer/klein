@@ -1,4 +1,4 @@
-import { defaultChatMode } from "../shared/chat-modes.js";
+import { defaultChatMode, modeLabel } from "../shared/chat-modes.js";
 import { DictationAudio } from "./dictation-audio.js";
 import { Dictation, microphoneAllowed } from "./dictation.js";
 import { ipcReply } from "../shared/ipc-result.js";
@@ -153,6 +153,7 @@ import {
 import { copyIgnored, projectSetupInfo, setupToRun, validAllowed, validSetup } from "./worktree-setup.js";
 import {
   allowedMode,
+  allowsMore,
   PERMISSION_MODES,
   DEFAULT_SETTINGS,
   FILE_LINK_ACTIONS,
@@ -1018,9 +1019,11 @@ async function startIn(
   // can help it) rather than refusing to start.
   const wanted = isPermissionMode(request.mode) ? request.mode : (existing?.mode ?? settings.defaultMode);
   const permissionMode = allowedMode(await connection.permissionModes(), wanted);
-  if ((checkout || existing?.execution || request.execution || request.startedBy || request.spawnedFrom) &&
-      PERMISSION_MODES.indexOf(permissionMode) > PERMISSION_MODES.indexOf(wanted)) {
-    throw new Error("The destination requires a higher permission mode. Choose another computer.");
+  if (allowsMore(permissionMode, wanted)) {
+    throw new Error(checkout || existing?.execution || request.execution || request.startedBy || request.spawnedFrom
+      ? "The destination requires a higher permission mode. Choose another computer."
+      // More access than the user chose is theirs to give, so nothing starts until they pick it.
+      : `${connection.info.label} doesn’t allow ${modeLabel(wanted)}. Choose another permission by the message box to go on.`);
   }
   const mcpCapable = local && (provider === "claude" || provider === "codex" || provider === "antigravity");
   // Who started a new chat: as a subthread working for that chat, or as a
@@ -6026,6 +6029,7 @@ async function startUp(): Promise<void> {
     version: app.getVersion(),
     send,
     windowReady: () => rendererBootstrapped && (hosting || (!!window && !window.isDestroyed())),
+    looksOnly: (chatId) => store.chat(chatId)?.mode === "read-only",
   });
   visualizations = new VizHost({
     root: join(userDataDir, "visualizations"),

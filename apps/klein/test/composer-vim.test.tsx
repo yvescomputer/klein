@@ -1530,12 +1530,15 @@ describe("Composer controls", () => {
     expect(mode().textContent).toBe("Visual");
   });
 
-  it("offers only Auto and Full access without changing an existing ask session on open", () => {
+  it("names every permission in words and doesn't change an ask session by opening the menu", () => {
     const props = composer();
-    expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Restricted");
+    expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Ask first");
+    expect(button(".permission-trigger").textContent).toBe("Ask first");
     press(".permission-trigger");
-    expect(rows().map((row) => row.textContent)).toEqual(["AutoAsks first if risky", "Full accessNever asks"]);
-    expect(rows().some((row) => row.getAttribute("aria-selected") === "true")).toBe(false);
+    expect(rows().map((row) => row.textContent)).toEqual([
+      "Just lookingNo edits", "Ask firstAsks before changes", "AutoEdits, asks if risky", "Full accessNever asks",
+    ]);
+    expect(rows().filter((row) => row.getAttribute("aria-selected") === "true").map((row) => row.textContent)).toEqual(["Ask firstAsks before changes"]);
     expect(props.onModeChange).not.toHaveBeenCalled();
     pick("Auto");
     expect(props.onModeChange).toHaveBeenCalledWith("accept-edits");
@@ -1547,9 +1550,27 @@ describe("Composer controls", () => {
   it("keeps Full access out of the menu when the machine disallows it", () => {
     composer({ mode: "accept-edits", modes: ["ask", "accept-edits"] });
     expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Auto");
-    expect(button(".permission-trigger").textContent).toBe("");
     press(".permission-trigger");
-    expect(rows().map((row) => row.textContent)).toEqual(["AutoAsks first if risky"]);
+    expect(rows().map((row) => row.textContent)).toEqual(["Ask firstAsks before changes", "AutoEdits, asks if risky"]);
+    expect(container.querySelector(".choice-note")?.textContent).toBe("This computer limits the choices.");
+  });
+
+  it("shows only the icon where the word would take room from the model", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 599, 120));
+    composer({ mode: "accept-edits" });
+    expect(button(".permission-trigger").textContent).toBe("");
+    expect(button(".permission-trigger").getAttribute("aria-label")).toBe("Permissions: Auto");
+    expect(button(".permission-trigger").title).toBe("Auto\nEdits, asks if risky");
+  });
+
+  it("can be given another permission when it couldn't start, not while it starts", () => {
+    composer({ mode: "ask", waiting: "starting" });
+    expect(button(".permission-trigger").disabled).toBe(true);
+    expect(button(".permission-trigger").textContent).toBe("Ask first");
+    const props = composer({ mode: "ask", waiting: "failed", modes: ["full-auto"] });
+    press(".permission-trigger");
+    pick("Full access");
+    expect(props.onModeChange).toHaveBeenCalledExactlyOnceWith("full-auto");
   });
 
   it("keeps Stop available and shows Queue only for a pending follow-up", async () => {

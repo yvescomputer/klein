@@ -48,8 +48,14 @@ function samePersistedTab(a: Tab, b: Tab): boolean {
     a.workflow?.runId === b.workflow?.runId &&
     a.openedAt === b.openedAt &&
     (a.pinned === true) === (b.pinned === true) &&
+    savedMode(a) === savedMode(b) &&
     savedAttention(a) === savedAttention(b)
   );
+}
+
+/** The permission the layout saves: the one picked for a chat that hasn't started. */
+function savedMode(tab: Tab): Tab["draftMode"] {
+  return tab.status === "draft" ? tab.draftMode : undefined;
 }
 
 /** What the layout saves of a reply nobody has read yet: that it is unread, and why. */

@@ -16,13 +16,29 @@ The toolbar shows the project and chat names when there’s room. If they disapp
 
 ## Try a task you can verify
 
-Choose the agent and model below the message box. Choose **Auto** to allow edits and prompt for risky actions. **Full access** lets the agent act without approval. A server can restrict these choices. Try this in a sample project with a README.
+Choose the agent and model below the message box, and what the agent may do at the right, beside **Send**. In a narrow window only the icon shows; point at it for the name.
+
+| Permission | What the agent may do |
+| --- | --- |
+| **Just looking** | Reads and answers. It can’t edit files or make changes with commands. |
+| **Ask first** | Asks before every edit, and before commands that could change something. |
+| **Auto** | Edits files on its own and asks before risky commands. New chats start here. |
+| **Full access** | Edits and runs commands without asking. |
+
+You can change it at any time, also while the agent works. Set the one new chats start with in **Settings → Chats → Permission for new chats**. Some chats offer fewer choices:
+
+- **Cursor** can’t stop to ask, so it only has **Auto**, which skips the commands it would ask about, and **Full access**. If your default is stricter, a Cursor chat runs as limited as Cursor can and shows **Restricted**.
+- **Another computer** can limit the choices. If it only allows more access than you picked, the message box says **Choose access** and nothing starts until you do. **Just looking** isn’t offered for Claude there.
+
+These limits cover the agent’s own file tools and commands. Rules you saved in the agent itself still apply, and a tool server you connected may make changes elsewhere, so remove the ones you don’t want used. With Claude, **Just looking** may end in a plan. If you approve it, the chat goes on in **Ask first**.
+
+Pick **Just looking** and try this in a sample project with a README.
 
 > Read the README. Which command runs the tests? Quote the line that tells you. Leave the files unchanged and do not run commands.
 
 Compare the answer with the README. To give the agent a specific file, type `@` and select it. You can also drop files and folders on the message box: a file is attached, and a folder is mentioned where the cursor is. A folder outside the project is given by its full path, and the agent may have to ask before it reads there. Review what you attach. Your chosen agent and its provider receive the material needed for the task.
 
-For a first edit, use **Auto** in a clean Git project. Ask for one small documentation change. Check the actual command or file changes in any approval request. Choose **Deny** if the action looks wrong. Open **Review changes** to inspect the diff. Keep backups of important work, including files outside Git.
+For a first edit, switch to **Ask first** in a clean Git project. Ask for one small documentation change. Klein shows the edit before it is made. Check the actual command or file changes in any approval request. Choose **Deny** if the action looks wrong. Open **Review changes** to inspect the diff. Keep backups of important work, including files outside Git.
 
 Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed, except messages you send while the agent is still starting. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
 

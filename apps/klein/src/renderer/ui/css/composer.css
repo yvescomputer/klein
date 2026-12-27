@@ -186,8 +186,16 @@
   display: none;
 }
 
-.pearl-controls .permission-trigger[data-mode="full-auto"] {
+.pearl-controls .permission-trigger {
+  flex: none;
+}
+
+.pearl-controls .permission-trigger[data-mode="full-auto"]:not([data-choose]) {
   color: var(--p-orange);
+}
+
+.pearl-controls .permission-trigger[data-choose] {
+  color: var(--p-amber);
 }
 
 .model-trigger-label {

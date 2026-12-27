@@ -2183,6 +2183,7 @@ function writeFailure(error: unknown, directory: string): string {
 
 /** ChatRecord fields reflected in ChatSummary (changing others needn't invalidate the summary cache). */
 const SUMMARY_KEYS = new Set([
+  "mode",
   "hostedSessionId",
   "execution",
   "projectId",
@@ -2233,6 +2234,7 @@ function summarize(chat: ChatRecord): ChatSummary {
     title: chat.title,
     ...(chat.model !== undefined ? { model: chat.model } : {}),
     ...(chat.effort != null ? { effort: chat.effort } : {}),
+    ...(chat.mode !== undefined ? { mode: chat.mode } : {}),
     createdAt: chat.createdAt,
     updatedAt: chat.updatedAt,
     messageCount: messageCount(chat),

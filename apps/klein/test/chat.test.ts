@@ -47,9 +47,11 @@ describe("parseChatArgs", () => {
 
   it("reports what it can't use before any agent starts", () => {
     expect(parseChatArgs(["-a", "gpt"], root)).toMatchObject({ kind: "error", message: expect.stringContaining('no agent "gpt"') });
-    for (const mode of ["yolo", "ask", "read-only"]) {
+    for (const mode of ["yolo", "plan"]) {
       expect(parseChatArgs(["--mode", mode], root)).toMatchObject({ kind: "error" });
     }
+    expect(parseChatArgs(["--mode", "just-looking"], root)).toMatchObject({ options: { mode: "read-only" } });
+    expect(parseChatArgs(["--mode", "ask"], root)).toMatchObject({ options: { mode: "ask" } });
     expect(parseChatArgs(["--mode", "auto"], root)).toMatchObject({ options: { mode: "accept-edits" } });
     expect(parseChatArgs(["--mode", "full-access"], root)).toMatchObject({ options: { mode: "full-auto" } });
     expect(parseChatArgs(["-e", "huge"], root)).toMatchObject({ kind: "error" });
@@ -373,11 +375,14 @@ describe("panels", () => {
   });
 
   it("cycles modes within what the machine allows", () => {
+    expect(nextMode("read-only", undefined)).toBe("ask");
     expect(nextMode("ask", undefined)).toBe("accept-edits");
-    expect(nextMode("read-only", undefined)).toBe("accept-edits");
     expect(nextMode("accept-edits", undefined)).toBe("full-auto");
-    expect(nextMode("full-auto", undefined)).toBe("accept-edits");
-    expect(nextMode("ask", ["ask", "read-only"])).toBe("ask");
+    expect(nextMode("full-auto", undefined)).toBe("read-only");
+    expect(nextMode("ask", ["ask", "read-only"])).toBe("read-only");
+    expect(nextMode("full-auto", undefined, "cursor")).toBe("accept-edits");
+    expect(nextMode("read-only", undefined, "cursor")).toBe("accept-edits");
+    expect(nextMode("full-auto", undefined, "claude", true)).toBe("ask");
   });
 });
 

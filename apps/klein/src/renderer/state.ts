@@ -139,6 +139,8 @@ export interface Tab {
   /** When the user last stayed on it; unset until they do. */
   openedAt?: number;
   mode: PermissionMode;
+  /** A stored chat from before Klein kept its mode: `mode` is a placeholder until it runs. */
+  modeUnknown?: true;
   model: string | null;
   modelChangeSupported: boolean;
   attachmentsSupported: boolean;
@@ -321,7 +323,9 @@ export function coldTab(persisted: PersistedTab, chat: ChatSummary | undefined):
     ended: false,
     unread,
     ...(unread && persisted.unreadEnd ? { unreadEnd: persisted.unreadEnd } : {}),
-    mode: chat ? "ask" : "accept-edits",
+    mode: chat ? chat.mode ?? "ask" : "accept-edits",
+    ...(chat !== undefined && chat.mode === undefined ? { modeUnknown: true as const } : {}),
+    ...(chat === undefined && isPermissionMode(persisted.mode) ? { draftMode: persisted.mode } : {}),
     model: chat?.model ?? null,
     modelChangeSupported: false,
     attachmentsSupported: false,
@@ -807,6 +811,8 @@ export function toPersisted(tabs: Tab[]): PersistedTab[] {
     ...persistedReply(tab),
     ...(tab.openedAt !== undefined ? { openedAt: tab.openedAt } : {}),
     ...(tab.pinned === true ? { pinned: true } : {}),
+    // Lost, the chat would fall back to the default, which may allow more than was picked.
+    ...(tab.status === "draft" && tab.draftMode !== undefined ? { mode: tab.draftMode } : {}),
   }));
 }
 

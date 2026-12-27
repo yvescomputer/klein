@@ -390,7 +390,7 @@ describe("SettingsPage search UI", () => {
     expect(restoreChatHistory.mock.calls).toEqual([[], [], []]);
   });
 
-  it("offers only Auto and Full access for new chats", async () => {
+  it("offers the composer's permissions for new chats, with what the picked one does", async () => {
     const { render } = setup("chats");
     const onChange = vi.fn();
     await act(async () => render({ onChange }));
@@ -398,9 +398,13 @@ describe("SettingsPage search UI", () => {
     expect(trigger.textContent).toBe("Auto");
     act(() => trigger.click());
     const options = [...document.querySelectorAll<HTMLButtonElement>('.select-menu [role="option"]')];
-    expect(options.map((button) => button.textContent)).toEqual(["Auto", "Full access"]);
-    act(() => options[1]!.click());
+    expect(options.map((button) => button.textContent)).toEqual(["Just looking", "Ask first", "Auto", "Full access"]);
+    act(() => options[3]!.click());
     expect(onChange).toHaveBeenCalledWith({ defaultMode: "full-auto" });
+    expect(container.textContent).toContain("Edits files on its own. Asks before risky commands.");
+    act(() => trigger.click());
+    act(() => document.querySelector<HTMLButtonElement>('.select-menu [role="option"]')!.click());
+    expect(onChange).toHaveBeenLastCalledWith({ defaultMode: "read-only" });
   });
 
   it("chooses one default across providers and offers only its reasoning levels", async () => {

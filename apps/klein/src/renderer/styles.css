@@ -5895,9 +5895,9 @@ button.image-board-more:hover {
   color: color-mix(in oklab, var(--foreground) 72%, transparent);
 }
 
-.permission-trigger[data-mode="full-auto"],
-.permission-trigger[data-mode="full-auto"]:hover,
-.permission-trigger[data-mode="full-auto"][aria-expanded="true"] {
+.permission-trigger[data-mode="full-auto"]:not([data-choose]),
+.permission-trigger[data-mode="full-auto"]:not([data-choose]):hover,
+.permission-trigger[data-mode="full-auto"]:not([data-choose])[aria-expanded="true"] {
   color: var(--risk);
 }
 
