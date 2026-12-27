@@ -11,7 +11,7 @@ body:
     attributes:
       label: Klein version and platform
       description: On desktop, find your version in Settings → About.
-      placeholder: e.g. 0.1.0 on macOS, Linux or Windows
+      placeholder: e.g. 1.0.0 on macOS, Linux or Windows
     validations:
       required: true
   - type: dropdown
