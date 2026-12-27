@@ -1298,7 +1298,7 @@ function ChatPane({
           onShowMatch={holdForFind}
           onShown={findShown}
           pathBase={pathBase}
-          ready={findReady}
+          ready={findOpen && findReady}
           threadRef={threadRef}
           turns={findOpen ? turns : EMPTY_TURNS_LIST}
         />

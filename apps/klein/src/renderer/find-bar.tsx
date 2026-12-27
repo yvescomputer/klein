@@ -193,7 +193,11 @@ export const FindBar = memo(function FindBar({
   // streaming reply doesn't search again on every token. While closed, pass a
   // stable empty list so streaming tokens never schedule deferred re-renders.
   const search = useDeferredValue(open ? query : "");
-  const searchedTurns = useDeferredValue(open ? turns : NO_TURNS);
+  // Whether the turns are whole goes with them: the query must not be used up on ones that are not.
+  const { turns: searchedTurns, ready: whole } = useDeferredValue(useMemo(
+    () => ({ turns: open ? turns : NO_TURNS, ready: open && ready }),
+    [open, ready, turns],
+  ));
   const inputRef = useRef<HTMLInputElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   /** The match on show, by place rather than index, so new output doesn't move it. `seq` asks for it to be shown. */
@@ -221,11 +225,11 @@ export const FindBar = memo(function FindBar({
   const searched = useRef("");
   // Only a new query moves the view; the matches changing under it (new output) don't.
   useEffect(() => {
-    if (!ready || !freshQuery(open, query, search, searched.current)) return;
+    if (!whole || !freshQuery(open, query, search, searched.current)) return;
     searched.current = search;
     const first = place(matches[matchFrom(matches, segments, origin.current)]);
     setCurrent(first === null ? null : { ...first, seq: (requests.current += 1) });
-  }, [open, query, search, matches, ready]);
+  }, [open, query, search, matches, whole]);
 
   const step = useCallback(
     (direction: 1 | -1) => {

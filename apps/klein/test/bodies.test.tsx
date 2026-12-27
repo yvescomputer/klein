@@ -1,17 +1,20 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useMemo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useWholeItems } from "../src/renderer/bodies.js";
 import { ChangesCard } from "../src/renderer/diff.js";
+import { FindBar } from "../src/renderer/find-bar.js";
+import { RevealBus } from "../src/renderer/find-reveal.js";
 import { WorkEntry } from "../src/renderer/items.js";
 import type { TimelineItem } from "../src/renderer/timeline.js";
+import { deriveTurns } from "../src/renderer/workgroups.js";
 import { lighten, type Body } from "../src/shared/timeline-rows.js";
 
 type Tool = Extract<TimelineItem, { kind: "tool" }>;
 type Changes = Extract<TimelineItem, { kind: "changes" }>;
 
-let host: HTMLElement, root: Root;
+let host: HTMLDivElement, root: Root;
 let stored: Map<number, Body>;
 const read = vi.fn(async (ids: number[]) => new Map(ids.flatMap((id) => (stored.has(id) ? [[id, stored.get(id)!] as const] : []))));
 let nextBody = 1;
@@ -107,4 +110,36 @@ it("gives find every text, nested ones too, and lets go of them after", async ()
   act(() => root.render(<Probe list={items} wanted={false} />));
   expect(seen!.items).toBe(items);
   expect(read).toHaveBeenCalledTimes(1);
+});
+
+it("shows the first match when a folded text it is in arrives after the query", async () => {
+  const list = [{ kind: "user", id: "l", text: "Hi" } as TimelineItem, light(tool("m", `${"line\n".repeat(100)}needle\n${"line\n".repeat(100)}`))];
+  let arrive = () => undefined as void;
+  read.mockImplementationOnce(async (ids) => {
+    await new Promise<void>((resolve) => { arrive = resolve; });
+    return new Map(ids.map((id) => [id, stored.get(id)!] as const));
+  });
+  const bus = new RevealBus(), shown = vi.fn();
+  bus.onReveal(shown);
+  const thread = { current: host };
+  const Chat = () => {
+    const [open, setOpen] = useState(false);
+    const { items, ready } = useWholeItems(list, open);
+    const turns = useMemo(() => deriveTurns(null, items, false).turns, [items]);
+    return <FindBar active bottomInset={0} bus={bus} following inner={host} onClose={() => undefined} onOpenChange={setOpen} onShowMatch={() => undefined}
+      onShown={() => undefined} pathBase={{} as never} ready={open && ready} threadRef={thread} turns={open ? turns : []} />;
+  };
+  act(() => root.render(<Chat />));
+  act(() => { window.dispatchEvent(new Event("klein:find")); });
+  const input = host.querySelector("input")!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "needle");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  expect(shown).not.toHaveBeenCalled();
+  arrive();
+  await settle();
+  expect(host.textContent).toContain("1 of 1");
+  expect(shown).toHaveBeenCalled();
 });
