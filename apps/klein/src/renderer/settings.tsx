@@ -83,10 +83,58 @@ import type { UiActionRunner } from "./live-ui-frame.js";
 
 const NOTIFICATIONS_HINT = "Alerts for background chat requests, errors and limits.";
 const AUTO_SUMMARY_HINT = "Sends long replies to the selected agent.";
-const PRIVACY_HINT = "Sends usage and crash data to PostHog. Excludes prompts, replies and files.";
-const PRIVACY_MORE = "Includes a random installation ID, app version, platform, feature use, crash counts, agent outcomes, token counts and reported cost.";
+const PRIVACY_HINT = "Shares usage, crashes and system country or region with PostHog. Excludes prompts, replies and files.";
+const PRIVACY_MORE = "Includes random installation and session IDs, app version, platform, prompt counts, feature use, agent outcomes, token counts and reported cost. Opting out clears local analytics IDs and pending retries.";
 const HISTORY_HINT = "Exports are unencrypted. Keep them private.";
 const HISTORY_MORE = "JSON exports include titles and messages from all chats. Restore adds text copies to Archived, excluding files, settings and sessions. Only restore trusted exports.";
+
+function AnalyticsLinkSettings() {
+  const [linked, setLinked] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const manage = async (action: "status" | "create" | "join" | "unlink") => {
+    setError("");
+    setBusy(true);
+    try {
+      const result = await window.klein.analyticsLink(action, action === "join" ? code.trim() : undefined);
+      if (!result.available) {
+        setLinked(undefined);
+        setError("Analytics are unavailable for this session.");
+        return;
+      }
+      setLinked(result.linked);
+      setCode("");
+      return result.code;
+    } catch {
+      setError(action === "join" ? "Couldn’t link. Check the analytics code and try again." : "Couldn’t access analytics settings.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Disclosure title="Link analytics across computers" hint={linked ? "Code active" : "Optional"}
+      onToggle={(event) => {
+        if (event.currentTarget.open) void manage("status");
+        else setCode("");
+      }}>
+      <p className="settings-note">Count your computers as one user in future usage reports. Copy a code here and enter it on your other computer. This gives no access to chats or devices.</p>
+      {linked !== undefined && <>
+        <div className="computer-buttons">
+          <CopyButton appearance="text" label={linked ? "Copy code" : "Create and copy code"}
+            disabled={busy} text={() => manage("create")} />
+          {linked && <Button disabled={busy} onClick={() => void manage("unlink")}>Unlink this computer</Button>}
+        </div>
+        {!linked && <div className="computer-buttons">
+          <TextField aria-label="Analytics code" placeholder="Analytics code from another computer"
+            autoComplete="off" spellCheck={false} value={code} onChange={(e) => setCode(e.currentTarget.value)} />
+          <Button disabled={busy || !code.trim()} onClick={() => void manage("join")}>Link</Button>
+        </div>}
+      </>}
+      {error && <p role="alert" className="dialog-error">{error}</p>}
+    </Disclosure>
+  );
+}
 
 function ChatHistorySettings() {
   const [busy, setBusy] = useState(false);
@@ -1160,6 +1208,7 @@ export function settingsSearchEntries({
     { section: "general", title: "Export chat history", text: `${HISTORY_HINT} ${HISTORY_MORE} Backup` },
     { section: "general", title: "Restore chat history", text: "Import backup" },
     { section: "general", title: "Share usage data and check feature flags", text: `Privacy telemetry analytics diagnostics ${PRIVACY_HINT} ${PRIVACY_MORE}` },
+    ...(settings.telemetryEnabled ? [{ section: "general" as const, title: "Link analytics across computers", text: "Optional analytics code" }] : []),
     { section: "general", title: "Notifications", text: NOTIFICATIONS_HINT },
     ...(settings.notifications ? [{ section: "general" as const, title: "Notify when chats finish", text: "Ready to review. Right-click a chat for Tell me when it’s done." }] : []),
     { section: "general", title: "Notification style", text: "Choose Island to approve requests at the bottom of your screen. Island or system." },
@@ -1980,6 +2029,7 @@ export function SettingsPage({
                     <Toggle {...label} checked={settings.telemetryEnabled} onChange={(value) => update("telemetryEnabled", value)} />
                   )}
                 </Row>
+                {settings.telemetryEnabled && <AnalyticsLinkSettings />}
                 <ChatHistorySettings />
               </div>
             </section>

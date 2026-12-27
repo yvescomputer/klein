@@ -23,10 +23,14 @@
     <p>When you use an agent, it sends the prompt and relevant context to its configured model provider. If you switch agents, the new agent gets context from the conversation. The services you connect have their own terms and data practices.</p>
     <h2>Optional analytics and feature flags</h2>
     <p><strong>Product analytics never include your prompts, replies, file contents, screenshots or credentials.</strong> Klein does not use session replay.</p>
-    <p>To understand which features people use and where the app fails, Klein sends usage and diagnostic events to our self-hosted PostHog service. These can include a random installation identifier, app version, operating system, feature interactions, task outcomes, crash categories, provider information and token counts such as input, cached, reasoning and output totals, and provider-reported cost when available.</p>
-    <p>We also use PostHog to check which features to enable for an installation. The service receives network information such as the IP address when the app connects.</p>
+    <p>Our self-hosted PostHog service measures usage and failures and checks which features to enable. Events include random installation, session and event IDs, timestamps, app version, operating system, feature use, prompt source (desktop or mobile), agent provider, task outcomes, crashes, tool and approval counts, token counts and reported costs.</p>
+    <h2>Country or region</h2>
+    <p>Klein sends the desktop’s two-letter country or region setting when available, including for paired mobile use. This can differ from your location. Our servers receive your IP address when you connect. We use neither IP lookup nor GPS to determine your country.</p>
+    <h2>Linking computers</h2>
+    <p>Each installation counts separately unless you choose <strong>Link analytics across computers</strong>. Klein sends a hash of your shared code alongside each installation ID to group future activity. The code grants no device or chat access. Unlinking affects future reports from this computer only.</p>
     <h2>How to opt out</h2>
-    <p>Analytics and remote feature checks are on by default. Turn them off during setup or under <strong>Settings → General → Privacy</strong> to stop future collection. This does not change the requests your agents send to their providers.</p>
+    <p>Analytics and feature checks are on by default. Turn them off during setup or under <strong>Settings → General → Privacy and data</strong> to stop both and clear local analytics IDs and pending retries. Re-enabling creates a fresh ID. Past reports and agent provider requests are unaffected.</p>
+    <p>Klein holds up to 100 failed events in memory for up to three retries over about 13 minutes. Stopping the desktop service clears the queue.</p>
     <h2>This website</h2>
     <p>This website uses no analytics scripts or advertising cookies. The hosting service receives standard web requests, including the page address and IP address. If you email us to request access, we receive your address and message so we can respond.</p>
     <h2>Questions or data requests</h2>

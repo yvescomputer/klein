@@ -66,6 +66,7 @@ describe("desktop onboarding", () => {
     const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(checkbox.checked).toBe(true);
     expect(container.textContent).toContain("token counts");
+    expect(container.textContent).toContain("system country or region");
     expect(container.textContent).toContain("Prompts and replies stay out of analytics");
     act(() => checkbox.click());
     expect(props.onTelemetry).toHaveBeenCalledWith(false);
