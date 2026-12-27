@@ -29,6 +29,9 @@ case ${1:-restart} in
   attention)
     cp test/ui/attention.cjs "$scratch/"
     ;;
+  history)
+    cp test/ui/history.cjs "$scratch/"
+    ;;
   idle)
     cp test/ui/idle.cjs test/ui/idle-claude.mjs "$scratch/"
     mkdir "$scratch/bin"
@@ -40,7 +43,7 @@ case ${1:-restart} in
     cp "test/ui/$1.cjs" test/ui/saved.cjs "$scratch/"
     node_modules/.bin/esbuild src/main/workspace-journal.ts --format=cjs --platform=node --log-level=warning --outfile="$scratch/journal.cjs"
     ;;
-  *) echo "Usage: bash test/ui/restart.sh [restart|attention|handoff|idle|projectless|retry]" >&2; exit 1 ;;
+  *) echo "Usage: bash test/ui/restart.sh [restart|attention|handoff|history|idle|projectless|retry]" >&2; exit 1 ;;
 esac
 ln -s "$PWD/node_modules" "$scratch/"
 echo '{"name":"klein-test","type":"module","main":"restart.cjs"}' > "$scratch/package.json"
@@ -85,6 +88,21 @@ writeFileSync(`${profile}/timelines/${data.chats[0].id}.json`, JSON.stringify({ 
   { kind: "plan", id: "p", steps: [{ text: "Fix it", status: "completed" }, { text: "Update the docs", status: "pending" }] },
   { kind: "assistant", id: "a", text: "Welcome back", streaming: false },
   { kind: "changes", id: "c", turnId: "t", files: [file("src/login.ts"), file("test/login.test.ts")], source: "git", restorable: false },
+] }));
+JS
+fi
+if [[ ${1:-} == history ]]; then
+  node --input-type=module - "$scratch/profile" <<'JS'
+import { mkdirSync, writeFileSync } from "node:fs";
+const profile = process.argv[2];
+const output = Array.from({ length: 400 }, (_, i) => `line ${i} of the test run${i === 200 ? ", needle in the very middle" : ""}`).join("\n") + "\nthe last line";
+const patch = "@@ -1,300 +1,300 @@\n" + Array.from({ length: 300 }, (_, i) => `-old line ${i}\n+changed line ${i}\n`).join("");
+mkdirSync(`${profile}/timelines`);
+writeFileSync(`${profile}/timelines/40af1cb3-5a0c-4d9a-84fb-465d65f21181.json`, JSON.stringify({ version: 2, userOffset: 0, items: [
+  { kind: "user", id: "u", text: "Hello", at: 1000, turnEndedAt: 181000, turnId: "t" },
+  { kind: "tool", id: "x", toolId: "x", name: "bash", toolKind: "shell", input: { command: "pnpm test" }, output, status: "success" },
+  { kind: "changes", id: "c", turnId: "t", files: [{ path: "src/login.ts", status: "modified", additions: 300, deletions: 300, patch }], source: "git", restorable: false },
+  { kind: "assistant", id: "a", text: "All fixed", streaming: false },
 ] }));
 JS
 fi
