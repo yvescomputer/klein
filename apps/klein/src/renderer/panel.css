@@ -272,11 +272,6 @@
   z-index: var(--z-drag);
 }
 
-/* With the chats list away, the window's controls sit where the strip starts. */
-body[data-platform="darwin"] .app:not([data-chats="shown"]) .side-panel[data-maximized="true"] .panel-head {
-  padding-left: 84px;
-}
-
 .side-panel[data-sheet="true"] {
   animation: panel-sheet-in var(--dur-base) var(--ease-out);
   bottom: 0;

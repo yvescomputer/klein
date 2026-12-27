@@ -82,6 +82,32 @@
   padding: 0;
 }
 
+/* Keep the conversation visible above the prompt on short screens.
+   Long drafts and the activity above them scroll independently. */
+@media (max-height: 480px) {
+  .composer-content {
+    padding-bottom: 10px;
+  }
+
+  .composer-shell[data-variant="dock"] .composer-dock-row {
+    max-height: clamp(40px, 50vh - 90px, 140px);
+  }
+
+  .pearl-editor {
+    padding-block: 10px 4px;
+  }
+
+  .pearl-editor textarea {
+    min-height: 32px;
+    max-height: max(32px, 50vh - 96px);
+  }
+
+  .composer-vim .cm-scroller {
+    min-height: 24px;
+    max-height: max(24px, 50vh - 104px);
+  }
+}
+
 /* Controls: small buttons without edges. A word where one is needed, else an icon. */
 
 .pearl-controls {
