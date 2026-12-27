@@ -107,8 +107,10 @@ one settled or snoozed since isn't gone back to. Ctrl+PageDown and PageUp still 
 
 Unread is said by weight, not by a word or a dot. What runs is as quiet as what was read. A title fades where
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
-are Snooze and Settle, nothing else, Settle always at the row's edge; pin, close and the rest are in the
-menu. An `Approval` is never covered. What a chat started is behind a count that shows on hover.
+are Snooze and Settle, nothing else, Settle always at the row's edge; both are in the menu too, with pin and
+the rest. Chats aren't tabs: Ctrl/Cmd+W, middle click and Delete settle, which stops nothing, and only what
+can't be settled (not sent yet, a workflow, a subthread, a chat that waits for an answer) closes, asking if an agent works.
+Ctrl/Cmd+Shift+T brings back the last one settled by hand or closed. An `Approval` is never covered. What a chat started is behind a count that shows on hover.
 Drop a row on Pinned, Snoozed or Settled at the foot, or on a project; projects are dragged in their drawer.
 The note with Undo sits between the two. `focusPrompt` (from the row) puts the cursor in the message
 box when a chat is picked with the pointer.

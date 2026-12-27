@@ -58,10 +58,13 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Next chat that needs you | Ctrl+Shift+A | ⇧⌘A |
 | Open a chat by its number in the list. Hold Ctrl or ⌘ to see the numbers; 9 is the last chat | Ctrl+1 to 9 | ⌘1 to 9 |
 | Find in the chat or document | Ctrl+F | ⌘F |
-| Restore a closed chat | Ctrl+Shift+T | ⇧⌘T |
+| Settle this chat | Ctrl+W | ⌘W |
+| Reopen the last settled or closed chat | Ctrl+Shift+T | ⇧⌘T |
 | Stash or restore a draft | Ctrl+S | ⌘S |
 | Review changes | Ctrl+Shift+D | ⇧⌘D |
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
+
+Settling puts a chat under **Settled** at the foot of the list and stops nothing: an agent at work goes on, and the chat comes back when it finishes or has a question. With nothing else open, Klein shows a new chat. Ctrl+W or ⌘W closes what can’t be settled, such as a chat you haven’t sent, and asks first if that would stop an agent.
 
 Close open menus or dialogs before using workspace shortcuts. When you take control of a remote desktop, keyboard input can go to that desktop. Return focus to Klein first.
 

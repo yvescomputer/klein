@@ -199,7 +199,7 @@ export const Sidebar = memo(function Sidebar({
   const shelves = useShelves({
     tabs: all, saved, chats: byChat, scope, activeTabId, openThreads, filter,
     hold: held || hold || drag !== null, busy: drag !== null || snoozeAt !== null, now, visibleOrder,
-    onActivate, onResume, onToggleSubthreads,
+    onActivate, onNew: onNewTab, onResume, onToggleSubthreads,
     onPin: (tab, closed, pinned) => (closed ? onPinSaved(closed.id, pinned) : onTogglePin(tab.id)),
   });
   const { on, byId, visiting } = shelves;
@@ -334,9 +334,36 @@ export const Sidebar = memo(function Sidebar({
   };
   const activate = useCallback((id: string) => activateRef.current(id), []);
   const menuRef = useRef(onTabMenu);
-  menuRef.current = onTabMenu;
+  menuRef.current = (target) => onTabMenu({ ...target, shelving: shelving(target) });
   const openMenu = useCallback((target: Parameters<typeof onTabMenu>[0], savedChatId?: string) =>
     menuRef.current(savedChatId === undefined ? target : { ...target, savedChatId }), []);
+  // Middle click and Delete put a chat away like Ctrl+W does; only what can't be settled closes.
+  const closeRef = useRef(onClose);
+  closeRef.current = (id) => { if (!shelves.settle(id)) onClose(id); };
+  const close = useCallback((id: string) => closeRef.current(id), []);
+
+  /** What a chat's menu says about putting it away. Picked later, so each item asks for the list as it is then. */
+  function shelving({ tabId: id, x, y, keyboard = false }: TabMenuTarget): MenuEntry[] {
+    const tab = byId.get(id);
+    if (tab?.chatId === undefined || shelves.nested(tab)) return [];
+    const shelf = shelves.shelfById.get(id);
+    const pick = (what: "settle" | "restore") => () => actRef.current(what, id, nav.current!, keyboard);
+    return [
+      ...(shelf === "Settled" ? [{ label: "Reopen", onSelect: pick("restore") }]
+        : [
+            ...(shelf === "Snoozed" ? [{ label: "Wake", onSelect: pick("restore") }] : []),
+            {
+              label: "Settle",
+              ...(id === activeTabId ? { hint: keysFor("close-tab") } : {}),
+              disabled: !shelves.canGo(tab, "Settled"),
+              onSelect: pick("settle"),
+            },
+          ]),
+      ...(shelf === "Snoozed" ? [] : [{
+        label: "Snooze…", disabled: !shelves.canGo(tab, "Snoozed"), onSelect: () => setSnoozeAt({ id, x, y, keyboard }),
+      }]),
+    ];
+  }
 
   const serverLabel = (id: string | undefined) => (id === undefined ? undefined : connections.find((entry) => entry.id === id)?.label ?? "a server");
 
@@ -398,7 +425,7 @@ export const Sidebar = memo(function Sidebar({
         restore={away ? (shelf === "Settled" ? "Reopen" : "Wake") : undefined}
         snoozing={snoozeAt?.id === tab.id}
         onActivate={activate}
-        onClose={onClose}
+        onClose={close}
         onMenu={openMenu}
         onMarkUnread={!tab.unread && !tab.running && (tab.chatId || tab.workflow) ? onMarkUnread : undefined}
         onToggleSubthreads={onToggleSubthreads}

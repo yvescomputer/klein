@@ -4,6 +4,7 @@ import { runInNewContext } from "node:vm";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/renderer/app.js";
+import { SETTLE_CHAT_EVENT } from "../src/renderer/sidebar-navigation.js";
 import { DEFAULT_SETTINGS, type ChatSummary, type Project } from "../src/shared/ipc.js";
 
 // The React people run: the development one keeps more of old renders.
@@ -110,6 +111,13 @@ async function open(id: string): Promise<void> {
   await emit("onOpenChat", { chat: entry, project: projects.find((project) => project.id === entry.projectId) });
   await until(() => expect(paneOf(id)?.getAttribute("data-active")).toBe("true"));
 }
+/** Ctrl+W settles what it can and leaves it open; this one can't be settled, so it closes. */
+async function closeTab(): Promise<void> {
+  const unhandled = (event: Event) => event.stopImmediatePropagation();
+  window.addEventListener(SETTLE_CHAT_EVENT, unhandled, { capture: true });
+  await emit("onMenuCommand", "close-tab");
+  window.removeEventListener(SETTLE_CHAT_EVENT, unhandled, { capture: true });
+}
 let changes = 0;
 /** What changes while Klein is used, one thing per render: each renews other callbacks of App's. */
 async function workABit(): Promise<void> {
@@ -157,7 +165,7 @@ it("lets go of a chat's timeline once its tab is closed, and brings the chat bac
   for (const id of CLOSING) {
     await open(id);
     await workABit();
-    await emit("onMenuCommand", "close-tab");
+    await closeTab();
     await until(() => expect(paneOf(id)).toBeUndefined());
   }
   await expectReleased(CLOSING);
@@ -182,7 +190,7 @@ it("lets go of archived, deleted and moved chats' timelines", async () => {
   await open(moved);
   for (const id of [moved, ...closed]) {
     await open(id);
-    await emit("onMenuCommand", "close-tab");
+    await closeTab();
     await workABit();
   }
   timelines.set("moved, before", before);
@@ -205,7 +213,7 @@ it("lets go of a server's chats closed in its workspace", async () => {
   }
   for (const id of CLOSING) {
     await open(id);
-    await emit("onMenuCommand", "close-tab");
+    await closeTab();
     await workABit();
   }
   await pick("This computer");
@@ -222,9 +230,9 @@ it("still acts on the chat in front once others have closed", async () => {
   await emit("onAgentIdle", { sessionId: "session-two", messages: 0, unseenSince: Number.MAX_SAFE_INTEGER });
   await open("two");
   await emit("onAgentIdle", { sessionId: "session-one", messages: 0, unseenSince: Number.MAX_SAFE_INTEGER });
-  await emit("onMenuCommand", "close-tab");
+  await closeTab();
   await open("three");
-  await emit("onMenuCommand", "close-tab");
+  await closeTab();
   await emit("onEvents", [{ sessionId: "session-three", event: { type: "text.delta", turnId: "turn", text: "Too late" } }]);
   expect(paneOf("three")).toBeUndefined();
 

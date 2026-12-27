@@ -633,7 +633,7 @@ async function run(win) {
   })()`), "Active chat is obscured after restoring the sidebar");
   await js(`${visible(current)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`);
   await capture("chat-menu", ".menu");
-  assert.ok(await js('Array.from(document.querySelectorAll(".menu-item")).some(e => e.textContent.includes("Close below"))'));
+  assert.ok(await js('Array.from(document.querySelectorAll(".menu-item")).some(e => e.textContent.includes("Snooze…"))'));
   await key("Escape");
   if (await js('!!document.querySelector(".list-scroll [data-shelf] .list-more[aria-expanded]")')) {
     const count = () => js('document.querySelectorAll("#chats-sidebar .row").length');
