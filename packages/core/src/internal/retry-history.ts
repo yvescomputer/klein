@@ -20,6 +20,12 @@ export class RetryHistory {
     this.#prompts.set(id, { input, options });
   }
 
+  /** The same submission with other words. */
+  replace(id: string, input: UserInput): void {
+    const prompt = this.#prompts.get(id);
+    if (prompt !== undefined) this.#prompts.set(id, { ...prompt, input });
+  }
+
   accepted(id: string): void {
     this.#held.delete(id);
     // Ignore other clients' prompts, replay and unsolicited agent turns.

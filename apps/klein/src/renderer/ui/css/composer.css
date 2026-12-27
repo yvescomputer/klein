@@ -534,6 +534,23 @@
   color: var(--muted);
 }
 
+/* Its words, open in the row: a sent message's editor, at the queue's size. */
+.queue-tray .message-editor {
+  margin-block: 2px;
+  padding: 8px 9px;
+}
+
+.queue-tray .message-editor textarea {
+  font-size: var(--text-ui);
+  line-height: 20px;
+  max-height: 6lh;
+  min-height: 1lh;
+}
+
+.queue-tray .message-editor > div {
+  margin-top: 6px;
+}
+
 .queue-item {
   background: none;
   border: 0;

@@ -20,6 +20,8 @@ exports.run = async ({ web, js, visible, session, start }) => {
     await js('document.querySelector(".pearl textarea").focus()');
     await web.insertText(text);
     await click(`button[aria-label="${action}"]`);
+    // The box clears once the message is accepted, which would take the next one's words along.
+    await until(() => js('document.querySelector(".pearl textarea").value === ""'), "the message to go");
   }
   const snapshot = () => js(start);
   const ready = async () => {
@@ -84,4 +86,43 @@ exports.run = async ({ web, js, visible, session, start }) => {
   await until(async () => (await ready()) && (await replies()).length === 6, "the held message sent now");
   assert.deepEqual((await replies()).slice(-2), ["sooner", "later"]);
   assert.equal(await js('document.querySelectorAll(".queue-row").length'), 0);
+
+  // A queued message is edited in its row, at its place, beside a draft. It waits when its turn comes.
+  await send("ask: hold");
+  await until(async () => (await snapshot()).pendingApprovals?.length === 1, "second approval");
+  await send("edit-me", "Queue message");
+  await send("after-it", "Queue message");
+  await until(async () => (await snapshot()).queued?.length === 2, "two queued messages");
+  await js('document.querySelector(".pearl textarea").focus()');
+  await web.insertText("my draft");
+  await click('.queue-tray button[aria-expanded="false"]', "Queued");
+  await click('[aria-label="Edit queued message"]');
+  await until(() => js('document.activeElement.matches(".message-editor textarea")'), "the row to open");
+  await click(".permission-actions button", "Deny");
+  await until(async () => !(await snapshot()).pendingApprovals?.length, "the turn before it to end");
+  await wait(600);
+  assert.deepEqual((await snapshot()).queued.map((m) => m.text), ["edit-me", "after-it"]);
+  await web.insertText(", edited");
+  for (const type of ["keyDown", "char", "keyUp"]) web.sendInputEvent({ type, keyCode: "Enter" });
+  await visible("echo: after-it");
+  await until(ready, "the edited queue to finish");
+  assert.equal(await js('document.querySelector(".pearl textarea").value'), "my draft");
+  assert.equal(await js('document.activeElement === document.querySelector(".pearl textarea")'), true);
+  const edited = await js(`klein.chatHistory(${JSON.stringify(session.chatId)})`);
+  assert.deepEqual(edited.transcript.map((m) => m.text).filter((text) => /edit-me|after-it/.test(text)),
+    ["edit-me, edited", "echo: edit-me, edited", "after-it", "echo: after-it"]);
+
+  // Its file and quote go to the agent with the new words.
+  const id = JSON.stringify(session.sessionId);
+  await js(`klein.prompt(${id}, { text: "slow:900", attachments: [] })`);
+  assert.equal(await js(`(async () => {
+    const file = await klein.stageAttachment({ sessionId: ${id} }, { name: "notes.txt", mimeType: "text/plain", data: new TextEncoder().encode("hi").buffer });
+    await klein.prompt(${id}, { text: "with-file", attachments: [file], turnId: "queued-file" });
+    if (!await klein.holdQueued(${id}, "queued-file", true)) return "not held";
+    return klein.replaceQueued(${id}, "queued-file", { text: "> quoted\\n\\nnew words", shown: "new words", references: ["quoted"], attachments: [file] });
+  })()`), true);
+  await until(async () => (await js(`klein.chatHistory(${JSON.stringify(session.chatId)})`)).transcript.at(-1).text.includes("new words /"), "the message with a file");
+  const [asked, reply] = (await js(`klein.chatHistory(${JSON.stringify(session.chatId)})`)).transcript.slice(-2);
+  assert.deepEqual([asked.text, asked.references, asked.attachments.map((file) => file.name)], ["new words", ["quoted"], ["notes.txt"]]);
+  assert.equal(reply.text, `echo: > quoted\n\nnew words ${asked.attachments[0].path}`);
 };

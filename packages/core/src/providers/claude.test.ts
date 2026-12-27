@@ -755,6 +755,26 @@ describe("Claude stream-json translation", () => {
       await session.close();
     });
 
+    it("takes an unread prompt back to edit, and joins the turn with its new words", async () => {
+      const { child, session, written, events, first, second } = await steering();
+      await session.steer(second.turnId, { join: true });
+      const held = session.holdQueued(second.turnId, true);
+      await nextTick();
+      const request = controls(written(), "cancel_async_message")[0]!;
+      child.send({ type: "command_lifecycle", command_uuid: request.request.message_uuid, state: "cancelled" });
+      child.send({ type: "control_response", response: { subtype: "success", request_id: request.request_id, response: { cancelled: true } } });
+      expect(await held).toBe(true);
+      expect(await session.replaceQueued(second.turnId, "skip the even ones")).toBe(true);
+      expect(await session.steer(second.turnId, { join: true })).toBe(true);
+      const again = userMessages(written()).at(-1)!;
+      expect(again).toMatchObject({ priority: "next", message: { content: [{ type: "text", text: "skip the even ones" }] } });
+      child.send({ type: "command_lifecycle", command_uuid: again.uuid, state: "started" });
+      await nextTick();
+      expect(events).toContainEqual(expect.objectContaining({ type: "turn.steered", turnId: second.turnId, intoTurnId: first.turnId }));
+      expect(events.filter((event) => event.type === "turn.failed")).toEqual([]);
+      await session.close();
+    });
+
     it("stops the turn and runs the steered prompt next on a CLI without message lifecycles", async () => {
       const { child, session, written, first, second } = await steering([]);
       const steered = session.steer(second.turnId);

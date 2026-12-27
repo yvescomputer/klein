@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Attachment, PromptInput } from "../src/shared/ipc.js";
-import { handBackHeld, holdPrompt, mustHold, releaseHeld, withUnsent } from "../src/renderer/held-prompts.js";
+import { editUnsent, handBackHeld, holdPrompt, letEditGo, mustHold, releaseHeld, withUnsent } from "../src/renderer/held-prompts.js";
 import { draftTab, isBusy, type Tab } from "../src/renderer/state.js";
 
 const file: Attachment = { id: "f", name: "notes.txt", path: "/notes.txt", kind: "file", previewUrl: "", size: 1, mimeType: "text/plain" };
@@ -88,6 +88,28 @@ describe("a message sent before the agent is up", () => {
     await release();
     expect(send).not.toHaveBeenCalled();
     expect(state.tab.prefill?.text).toBe("one");
+  });
+
+  it("waits while it is edited in its row, with those behind it, and goes with its new words", async () => {
+    let tab = holdPrompt(chat({ status: "live", sessionId: "s" }), "1", say("one", { references: ["quote"] }), true);
+    tab = editUnsent(holdPrompt(tab, "2", say("two")), "1");
+    const { state, send, release } = running(tab);
+    await release();
+    expect(send).not.toHaveBeenCalled();
+    state.tab = letEditGo(state.tab, "1", 1, say("> q\n\nnew", { shown: "new" }));
+    expect(state.tab.queue[0]).toEqual({ turnId: "1", text: "new", attachments: [], unsent: { input: say("> q\n\nnew", { shown: "new" }), steer: true } });
+    await release();
+    expect(send.mock.calls.map(([input]) => input.text)).toEqual(["> q\n\nnew", "two"]);
+  });
+
+  it("keeps its open editor when the agent can't start, and goes to the composer once the edit is over", () => {
+    const failed = handBackHeld({ ...editUnsent(holdPrompt(holdPrompt(chat(), "1", say("one")), "2", say("two")), "1"), status: "error" }, 1);
+    expect(failed.queue.map((entry) => entry.turnId)).toEqual(["1"]);
+    expect(failed.prefill?.text).toBe("two");
+    expect(letEditGo(failed, "1", 2, say("one, edited"))).toMatchObject({ queue: [], prefill: { text: "two\n\none, edited" } });
+    // Closed mid-edit, it is still the chat's draft.
+    const pane = { draft: "", references: [], context: [], scroll: { top: 0, pinned: true } };
+    expect(withUnsent(pane, failed)?.draft).toContain("one");
   });
 
   it("leaves other queued prompts alone, and what already waits for the composer goes first", () => {

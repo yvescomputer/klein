@@ -250,7 +250,7 @@ export interface QueuedPrompt {
   references?: Reference[];
   from?: MessageOrigin;
   /** Sent before the chat's agent was up, and still here: what goes to it once it is (held-prompts.ts). */
-  unsent?: { input: PromptInput; steer?: boolean };
+  unsent?: { input: PromptInput; steer?: boolean; editing?: true };
   /** The agent has it, and reads it at the running turn's next step. */
   joining?: boolean;
   /** Stop left it waiting: it goes after the user's next message, or when they send it. */
@@ -883,12 +883,21 @@ export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?:
       if (isPermissionMode(event.mode)) next.mode = event.mode;
       break;
     case "turn.queued":
-      // Said again when Stop leaves it waiting, when it no longer is, and when the agent gives it back unread.
-      if (tab.queue.some((entry) => entry.turnId === event.turnId && (entry.held !== event.held || (event.returned && entry.joining)))) {
+      // Said again when Stop leaves it waiting and when it no longer is, when the agent gives it back unread,
+      // and when its words were edited, here or on another device.
+      if (tab.queue.some((entry) => entry.turnId === event.turnId
+        && (entry.held !== event.held || (event.returned && entry.joining) || (input !== undefined && entry.text !== input.text)))) {
         next.queue = tab.queue.map((entry) => {
           if (entry.turnId !== event.turnId) return entry;
-          const { held: _held, joining, ...rest } = entry;
-          return { ...rest, ...(event.held ? { held: event.held } : {}), ...(joining && !event.returned ? { joining } : {}) };
+          const { held: _held, joining, references, ...rest } = entry;
+          const said = input !== undefined && input.text !== entry.text ? input : { text: entry.text, references };
+          return {
+            ...rest,
+            text: said.text,
+            ...(said.references !== undefined ? { references: said.references } : {}),
+            ...(event.held ? { held: event.held } : {}),
+            ...(joining && !event.returned ? { joining } : {}),
+          };
         });
       }
       break;

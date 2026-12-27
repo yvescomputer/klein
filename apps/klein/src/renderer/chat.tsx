@@ -25,6 +25,7 @@ import type {
 import { NO_PROJECT } from "../shared/ipc.js";
 import { canDelegate } from "../shared/model-names.js";
 import { isPassage } from "../shared/passages.js";
+import type { Reference } from "../shared/references.js";
 import { ReturnLine } from "./ui/thread/return-line.js";
 import { resultLabel, turnResult } from "./turn-result.js";
 import { listAgents, SHOW_AGENT_EVENT, turnAgentSummary, type AgentEntry, type ShowAgentDetail } from "./agents.js";
@@ -133,8 +134,12 @@ export interface ChatViewProps {
   /** Model ids Settings left out of this agent's menu. */
   hiddenModels?: readonly string[];
   onCancelQueued: (tabId: string, turnId: string) => void;
-  /** Take a queued prompt back into the composer to change it. */
-  onEditQueued: (tabId: string, turnId: string) => void;
+  /** Keep a queued prompt from starting while it is edited in its row, or let it go. */
+  onHoldQueued: (tabId: string, turnId: string, held: boolean) => Promise<boolean>;
+  /** Give a queued prompt new words at its place in the queue. */
+  onEditQueued: (tabId: string, turnId: string, input: PromptInput) => Promise<boolean>;
+  /** A queued prompt left the queue before its edit was saved. */
+  onQueuedEditMissed: (tabId: string, text: string, references: readonly Reference[]) => void;
   /** Send a queued prompt now, into the running turn if there is one. */
   onSteerQueued: (tabId: string, turnId: string) => void;
   /** The tab's prefill reached the composer; it shouldn't come back on a remount. */
@@ -286,7 +291,9 @@ function ChatPane({
   onRetryModels,
   hiddenModels = [],
   onCancelQueued,
+  onHoldQueued,
   onEditQueued,
+  onQueuedEditMissed,
   onSteerQueued,
   onPrefillApplied,
   onFoundShown,
@@ -824,7 +831,12 @@ function ChatPane({
   );
   const cancelQueued = useCallback((turnId: string) => onCancelQueued(tab.id, turnId), [onCancelQueued, tab.id]);
   const builtin = useCallback((name: string, args: string) => onBuiltin(tab.id, name, args), [onBuiltin, tab.id]);
-  const editQueued = useCallback((turnId: string) => onEditQueued(tab.id, turnId), [onEditQueued, tab.id]);
+  const holdQueued = useCallback((turnId: string, held: boolean) => onHoldQueued(tab.id, turnId, held), [onHoldQueued, tab.id]);
+  const editQueued = useCallback((turnId: string, input: PromptInput) => onEditQueued(tab.id, turnId, input), [onEditQueued, tab.id]);
+  const queuedEditMissed = useCallback(
+    (text: string, references: readonly Reference[]) => onQueuedEditMissed(tab.id, text, references),
+    [onQueuedEditMissed, tab.id],
+  );
   const steerQueued = useCallback((turnId: string) => onSteerQueued(tab.id, turnId), [onSteerQueued, tab.id]);
   const prefillApplied = useCallback(() => onPrefillApplied(tab.id), [onPrefillApplied, tab.id]);
   const retryModels = useCallback(() => onRetryModels(tab.id), [onRetryModels, tab.id]);
@@ -1466,7 +1478,9 @@ function ChatPane({
           onEffortChange={changeEffort}
           onFastModeChange={changeFastMode}
           onCancelQueued={cancelQueued}
+          onHoldQueued={holdQueued}
           onEditQueued={editQueued}
+          onQueuedEditMissed={queuedEditMissed}
           {...(tab.running || tab.queue.some((entry) => entry.held) ? { onSteerQueued: steerQueued } : {})}
           onPrefillApplied={prefillApplied}
           onBuiltin={builtin}

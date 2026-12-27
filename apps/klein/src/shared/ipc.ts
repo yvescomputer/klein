@@ -2197,7 +2197,15 @@ export interface KleinApi {
   retry(sessionId: string, turnId: string, effort?: ReasoningEffort | null, fastMode?: boolean): Promise<void>;
   cancelQueued(sessionId: string, turnId: string): Promise<void>;
   /**
-   * Takes a queued prompt back to edit: its files are staged again for the
+   * Keeps a queued prompt (and those behind it) from starting while its words
+   * are edited, or lets it go. False when it is no longer queued. Rejects
+   * where the server or background service is too old to.
+   */
+  holdQueued(sessionId: string, turnId: string, held: boolean): Promise<boolean>;
+  /** Gives a queued prompt new words at its place, and lets it go. False when it is no longer queued. */
+  replaceQueued(sessionId: string, turnId: string, input: PromptInput): Promise<boolean>;
+  /**
+   * Takes a queued prompt back to edit where it can't be held: its files are staged again for the
    * composer, or `problem` says why they couldn't be. Null when its turn
    * started first.
    */

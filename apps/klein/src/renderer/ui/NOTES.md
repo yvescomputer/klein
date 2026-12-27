@@ -206,6 +206,9 @@ The placeholder says who is starting; a row over the box would move the conversa
 meanwhile waits in the queue, which then starts open and says what it waits for. If the agent doesn't start, the
 reason and Try again are in the box, over the text that came back. Only an ended chat has a bar instead.
 
+A queued message is edited in its row, in a sent message's editor at the row's text size. The draft in
+the box stays as it is, and the message box has the keyboard again afterwards.
+
 The checklist has no word: its line is the step at hand, behind a ring for how far along it is (a tick
 when all is done, amber when it is stuck). Opened, the line has the list's name and the steps stand under
 it on the same two edges; a long list opens at the step at hand. Hidden once finished, it stays away

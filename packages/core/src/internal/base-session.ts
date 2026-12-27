@@ -49,6 +49,8 @@ const randomUUID = (): string => globalThis.crypto.randomUUID();
 
 /** How long a turn's prompt waits on the `beforeTurn` hook. */
 const BEFORE_TURN_TIMEOUT_MS = 3_000;
+/** How long an agent may take to let go of a prompt it hasn't read. */
+const TAKE_BACK_TIMEOUT_MS = 10_000;
 
 /** Event payload before the envelope is stamped on. */
 type DistributedOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -105,6 +107,10 @@ export abstract class BaseSession implements AgentSession {
   #settlingTurn: { id: string; cancel: () => void; flushNow: () => void } | undefined;
   readonly #history = new RetryHistory();
   #queue: PendingTurn[] = [];
+  /** Queued turns that don't start yet, nor anything behind them: someone is changing their words. */
+  #editing = new Set<string>();
+  /** Held turns the agent already had, and was asked to let go of; called with whether it did. */
+  #takingBack = new Map<string, (taken: boolean) => void>();
   /**
    * Steered turns the agent has been sent but hasn't taken in yet, in order.
    * Nothing else starts meanwhile: the agent may yet run them as turns of
@@ -453,6 +459,44 @@ export abstract class BaseSession implements AgentSession {
       error: { message: "canceled while queued", code: "QUEUE_CANCELED" },
       turnId,
     });
+    // It may have been all that kept the ones behind it from starting.
+    if (this.#editing.delete(turnId)) this.#startNext();
+    return true;
+  }
+
+  async holdQueued(turnId: string, held: boolean): Promise<boolean> {
+    if (held && !this.#closed && this.#steering.some((turn) => turn.turnId === turnId)) {
+      return this.#takeBack(turnId);
+    }
+    if (this.#closed || !this.#queue.some((turn) => turn.turnId === turnId)) return false;
+    if (held) this.#editing.add(turnId);
+    else if (this.#editing.delete(turnId)) this.#startNext();
+    return true;
+  }
+
+  /** Ask the agent for a turn it hasn't read, to hold in the queue. False when it read it first, or can't let go of it. */
+  async #takeBack(turnId: string): Promise<boolean> {
+    if (this.#takingBack.has(turnId) || !this.withdrawSteer(turnId)) return false;
+    this.#editing.add(turnId);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const taken = await new Promise<boolean>((resolve) => {
+      this.#takingBack.set(turnId, resolve);
+      timer = setTimeout(() => resolve(false), TAKE_BACK_TIMEOUT_MS);
+    });
+    clearTimeout(timer);
+    // Not answered: it stays asked, so one let go of late runs as it was instead of being lost.
+    if (!taken && this.#editing.delete(turnId)) this.#startNext();
+    return taken;
+  }
+
+  async replaceQueued(turnId: string, input: UserInput): Promise<boolean> {
+    const turn = this.#queue.find((queued) => queued.turnId === turnId);
+    if (this.#closed || turn === undefined) return false;
+    turn.input = input;
+    this.#history.replace(turnId, input);
+    // Said again, so whoever shows the queue has the new words before the turn starts.
+    this.#emitQueued(turn);
+    if (this.#editing.delete(turnId)) this.#startNext();
     return true;
   }
 
@@ -486,6 +530,7 @@ export abstract class BaseSession implements AgentSession {
     if (this.#closed || index < 0) return false;
     if (join && this.#activeTurn !== undefined && !this.steerable) return false;
     const [turn] = this.#queue.splice(index, 1) as [PendingTurn];
+    this.#editing.delete(turnId);
     if (turn.held) {
       delete turn.held;
       this.#history.hold(turnId, false);
@@ -520,6 +565,10 @@ export abstract class BaseSession implements AgentSession {
   protected steerLost(turnId: string, message: string): boolean {
     const index = this.#steering.findIndex((turn) => turn.turnId === turnId);
     if (this.#closed || index < 0) return false;
+    if (this.#takingBack.has(turnId)) {
+      this.steerDropped(turnId);
+      return true;
+    }
     this.#steering.splice(index, 1);
     this.#history.cancel(turnId);
     this.emit({
@@ -537,7 +586,10 @@ export abstract class BaseSession implements AgentSession {
     if (this.#closed || index < 0) return;
     const [turn] = this.#steering.splice(index, 1) as [PendingTurn];
     this.#queue.unshift(turn);
+    // Said again: it waits here now, not with the agent.
     this.#emitQueued(turn, true);
+    this.#takingBack.get(turnId)?.(true);
+    this.#takingBack.delete(turnId);
     this.#startNext();
   }
 
@@ -550,6 +602,8 @@ export abstract class BaseSession implements AgentSession {
     const index = this.#steering.findIndex((turn) => turn.turnId === turnId);
     if (index < 0) return;
     const [turn] = this.#steering.splice(index, 1) as [PendingTurn];
+    this.#takingBack.get(turnId)?.(false);
+    this.#takingBack.delete(turnId);
     if (intoTurnId !== undefined) {
       this.#history.accepted(turnId);
       this.emit({ type: "turn.steered", intoTurnId, turnId });
@@ -630,7 +684,8 @@ export abstract class BaseSession implements AgentSession {
     queueMicrotask(() => {
       if (this.#closed || this.#activeTurn || this.#settlingTurn || this.#steering.length > 0) return;
       const index = this.#queue.findIndex((turn) => !turn.held);
-      if (index < 0) return;
+      // Nothing overtakes a turn whose words are being changed.
+      if (index < 0 || this.#editing.has(this.#queue[index]!.turnId)) return;
       const [next] = this.#queue.splice(index, 1);
       if (next) this.#beginTurn(next.turnId, next.input, next.options);
     });
@@ -809,6 +864,7 @@ export abstract class BaseSession implements AgentSession {
   }
 
   #failQueued(message: string): void {
+    for (const takingBack of this.#takingBack.values()) takingBack(false);
     for (const { turnId } of [...this.#steering.splice(0), ...this.#queue.splice(0)]) {
       this.emit({ type: "turn.failed", error: { message, code: "QUEUE_CANCELED" }, turnId });
     }

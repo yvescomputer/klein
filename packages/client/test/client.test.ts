@@ -463,6 +463,32 @@ describe("RemoteAgentSession", () => {
     expect(order).toEqual(["prompt:start", "prompt:ack", "steer"]);
   });
 
+  it("edits a queued turn on the server and keeps the new words for retry", async () => {
+    class QueueRpc extends StubRpc {
+      override async request<O extends OpName>(op: O, params: OpParams<O>): Promise<OpResult<O>> {
+        await super.request(op, params);
+        return (op === "holdQueued" ? { queued: true } : { replaced: true }) as OpResult<O>;
+      }
+    }
+    const rpc = new QueueRpc();
+    const session = new RemoteAgentSession(rpc, makeSnapshot({ activeTurnId: "t-1" }));
+    const { turnId } = session.prompt("before");
+    wire(session, 1, { type: "turn.queued", turnId, position: 1 });
+    expect(await session.holdQueued(turnId, true)).toBe(true);
+    expect(await session.replaceQueued(turnId, "after")).toBe(true);
+    expect(rpc.calls.slice(1)).toEqual([
+      { op: "holdQueued", params: { sessionId: "s-1", turnId, held: true } },
+      { op: "replaceQueued", params: { sessionId: "s-1", turnId, input: "after" } },
+    ]);
+    expect(session.queuedTurns).toEqual([{ turnId, input: "after" }]);
+    expect(session.lastInput).toBe("after");
+
+    wire(session, 2, { type: "turn.started", turnId });
+    expect(await session.holdQueued(turnId, true)).toBe(false);
+    expect(await session.replaceQueued(turnId, "late")).toBe(false);
+    expect(rpc.calls).toHaveLength(3);
+  });
+
   it("recovers steered pending turns from activeTurnSteers and settledTurns on snapshot reset", async () => {
     const rpc = new StubRpc();
     const session = new RemoteAgentSession(rpc, makeSnapshot({ activeTurnId: "t-1" }));

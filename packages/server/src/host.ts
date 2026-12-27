@@ -141,6 +141,8 @@ export class SessionHost {
   #settledTurns: SettledTurn[] = [];
   /** Inputs of accepted turns, kept until the turn settles. */
   #turnInputs = new Map<string, UserInput>();
+  /** Queued turns each subscriber keeps from starting. */
+  #holds = new Map<EventSubscriber, Set<string>>();
   #acceptedTurnIds = new Set<string>();
   #activeTurnId: string | undefined;
   #activeTurnStartedAt: number | undefined;
@@ -732,8 +734,26 @@ export class SessionHost {
     return { snapshot, replay: "cursor", frames, ...(trimmed ? { snapshotTrimmed: true } : {}) };
   }
 
+  /** Hold a queued prompt for `subscriber`: one that leaves can't let go of it any more, so detaching does. */
+  holdQueued(subscriber: EventSubscriber, turnId: string, held: boolean): Promise<boolean> {
+    const holds = this.#holds.get(subscriber) ?? new Set();
+    if (held) this.#holds.set(subscriber, holds.add(turnId));
+    else holds.delete(turnId);
+    return this.session.holdQueued(turnId, held);
+  }
+
+  /** `displayInput` as for `prompt`. */
+  replaceQueued(turnId: string, input: UserInput, displayInput: UserInput = input): Promise<boolean> {
+    if (this.#turnInputs.has(turnId) && this.session.queuedTurns.some((turn) => turn.turnId === turnId)) {
+      this.#turnInputs.set(turnId, displayInput);
+    }
+    return this.session.replaceQueued(turnId, input);
+  }
+
   detach(subscriber: EventSubscriber): void {
     this.#subscribers.delete(subscriber);
+    for (const turnId of this.#holds.get(subscriber) ?? []) void this.session.holdQueued(turnId, false);
+    this.#holds.delete(subscriber);
     this.#refreshIdle();
   }
 

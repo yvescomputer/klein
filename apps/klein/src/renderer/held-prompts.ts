@@ -56,8 +56,34 @@ export function handBack(tab: Tab, unsent: readonly Unsent[], nonce: number): Ta
   };
 }
 
+/** One being edited in its row stays there; letEditGo has it follow. */
 export function handBackHeld(tab: Tab, nonce: number): Tab {
-  return handBack({ ...tab, queue: tab.queue.filter((entry) => !isUnsent(entry)) }, tab.queue.filter(isUnsent), nonce);
+  const goes = (entry: QueuedPrompt) => isUnsent(entry) && entry.unsent?.editing !== true;
+  return handBack({ ...tab, queue: tab.queue.filter((entry) => !goes(entry)) }, tab.queue.filter(goes), nonce);
+}
+
+/** Keep one from going out while it is edited in its row. */
+export function editUnsent(tab: Tab, turnId: string): Tab {
+  return amendUnsent(tab, turnId, (entry) => ({ ...entry, unsent: { ...entry.unsent!, editing: true } }));
+}
+
+/** Its edit is over, with new words or without: it waits as before, or goes back to the composer if its agent couldn't start meanwhile. */
+export function letEditGo(tab: Tab, turnId: string, nonce: number, input?: PromptInput): Tab {
+  const next = amendUnsent(tab, turnId, ({ references, unsent, ...rest }) => {
+    const { editing: _editing, ...waiting } = unsent!;
+    const kept = input === undefined ? references : input.references;
+    return {
+      ...rest,
+      ...(input !== undefined ? { text: input.shown ?? input.text } : {}),
+      ...(kept !== undefined && kept.length > 0 ? { references: kept } : {}),
+      unsent: { ...waiting, ...(input !== undefined ? { input } : {}) },
+    };
+  });
+  return next.status === "error" ? handBackHeld(next, nonce) : next;
+}
+
+function amendUnsent(tab: Tab, turnId: string, change: (entry: QueuedPrompt) => QueuedPrompt): Tab {
+  return { ...tab, queue: tab.queue.map((entry) => (entry.turnId === turnId && isUnsent(entry) ? change(entry) : entry)) };
 }
 
 /**
@@ -75,6 +101,8 @@ export async function releaseHeld(chat: {
     const tab = chat.read();
     const next = tab?.queue.find(isUnsent);
     if (tab === undefined || next?.unsent === undefined || tab.status !== "live") return;
+    // It goes on from here once the edit is saved or dropped.
+    if (next.unsent.editing) return;
     const nonce = Date.now();
     if (tab.ended || tab.sessionId === undefined) {
       chat.amend((current) => handBackHeld(current, nonce));
@@ -94,7 +122,8 @@ export async function releaseHeld(chat: {
 
 /** What a chat's pane holds with the messages that haven't left yet: closed or quit now, they are still its draft. */
 export function withUnsent(snapshot: PaneSnapshot | undefined, tab: Tab): PaneSnapshot | undefined {
-  const { prefill } = handBackHeld(tab, 0);
+  const queue = tab.queue.map((entry) => (entry.unsent !== undefined ? { ...entry, unsent: { input: entry.unsent.input } } : entry));
+  const { prefill } = handBackHeld({ ...tab, queue }, 0);
   if (snapshot === undefined || prefill === undefined) return snapshot;
   const references = prefill.references ?? [];
   let context: ComposerContextItem[] = [];

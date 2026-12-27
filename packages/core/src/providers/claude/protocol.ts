@@ -451,8 +451,9 @@ export class ClaudeSession extends BaseSession {
   protected override async steerNative(input: UserInput, turnId: string, { join = false }: SteerOptions = {}): Promise<void> {
     const uuid = randomUUID();
     this.#steers.set(uuid, turnId);
-    // One the CLI gave back before can be steered again.
+    // Given back earlier, by a Stop or to be edited: this is a new start for it.
     this.#steerSettled.delete(turnId);
+    this.#withdrawn.delete(turnId);
     try {
       this.#write({
         type: "user",

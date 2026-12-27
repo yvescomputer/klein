@@ -548,14 +548,37 @@ export class RemoteAgentSession implements AgentSession {
     return true;
   }
 
-  /** False when the turn isn't queued here, the server had already started it, or `join` left it queued. */
+  /** False when the turn isn't queued here, or the server had already started it. */
   async steer(turnId: string, { join = false }: SteerOptions = {}): Promise<boolean> {
-    if (this.#closed || this.#activeTurnId === turnId) return false;
     // An older server would pass over `join` and might stop the turn.
-    if (join && !this.joinsTurns) return false;
+    if ((join && !this.joinsTurns) || !(await this.#stillQueued(turnId))) return false;
+    const { steered } = await this.#rpc.request("steer", { sessionId: this.id, turnId, ...(join ? { join } : {}) });
+    return steered;
+  }
+
+  async holdQueued(turnId: string, held: boolean): Promise<boolean> {
+    if (!(await this.#stillQueued(turnId))) return false;
+    return (await this.#rpc.request("holdQueued", { sessionId: this.id, turnId, held })).queued;
+  }
+
+  async replaceQueued(turnId: string, input: UserInput): Promise<boolean> {
+    if (!(await this.#stillQueued(turnId))) return false;
+    const { replaced } = await this.#rpc.request("replaceQueued", { sessionId: this.id, turnId, input });
+    if (replaced) {
+      this.#history.replace(turnId, input);
+      this.#queued = this.#queued.map((queued) => (queued.turnId === turnId ? { ...queued, input } : queued));
+      const pending = this.#pendingTurns.get(turnId);
+      if (pending !== undefined) pending.input = input;
+    }
+    return replaced;
+  }
+
+  /** Whether the server has the turn waiting, as far as is known here. */
+  async #stillQueued(turnId: string): Promise<boolean> {
+    if (this.#closed || this.#activeTurnId === turnId) return false;
     if (!this.#queued.some((queued) => queued.turnId === turnId)) {
       // A prompt just queued may still be on the wire ahead of its turn.queued
-      // frame: wait for the server to accept it before sending steer.
+      // frame: wait for the server to accept it before asking about it.
       const pending = this.#pendingTurns.get(turnId);
       if (pending === undefined) return false;
       await pending.sent;
@@ -567,8 +590,7 @@ export class RemoteAgentSession implements AgentSession {
         return false;
       }
     }
-    const { steered } = await this.#rpc.request("steer", { sessionId: this.id, turnId, ...(join ? { join } : {}) });
-    return steered;
+    return true;
   }
 
   async respond(requestId: string, response: PermissionResponse): Promise<void> {

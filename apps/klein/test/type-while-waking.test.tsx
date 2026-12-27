@@ -39,7 +39,7 @@ function show(tab: Tab, extra: Partial<Props> = {}) {
   const props: Props = {
     active: true, builtins: [], connection: undefined, cwd: "/repo", providers: null, tab, vimMode: false,
     onBuiltin: () => true, onCancelQueued: noop, onCheckAgents: noop, onComputerControl: noop, onEdit: noop,
-    onEditQueued: noop, onEffortChange: noop, onFastModeChange: noop, onFork: noop, onInterrupt: noop,
+    onHoldQueued: async () => true, onEditQueued: async () => true, onQueuedEditMissed: noop, onEffortChange: noop, onFastModeChange: noop, onFork: noop, onInterrupt: noop,
     onModeChange: noop, onModelChange: noop, onPickProvider: noop, onOpenFile: noop, onPrefillApplied: noop,
     onProjectSettings: noop, onReplySummary: noop, onRespondComputer: noop, onRespondPermission: noop,
     onRestart: noop, onRestoreTurn: noop, onRetry: noop, onRetryModels: noop, onReview: noop,

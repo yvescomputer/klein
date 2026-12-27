@@ -253,6 +253,20 @@ export interface AgentSession extends AsyncIterable<AgentEvent> {
   cancelQueued(turnId: string): boolean;
 
   /**
+   * Keep a queued turn from starting, and the ones behind it, e.g. while its
+   * words are being changed; `false` lets it go again. Steering or canceling
+   * it lets go too. Returns false when the turn is not in the queue.
+   */
+  holdQueued(turnId: string, held: boolean): Promise<boolean>;
+
+  /**
+   * Give a queued turn other input at its place in the queue, and let go of
+   * it if it was held. A `turn.queued` event says so again. Returns false,
+   * changing nothing, when the turn is not in the queue.
+   */
+  replaceQueued(turnId: string, input: UserInput): Promise<boolean>;
+
+  /**
    * Send a queued turn's input now instead of after the running turn. Where
    * the agent takes input mid-turn (capabilities.steering "native") it reads
    * it at its next step: a `turn.steered` event says so, and the steered
