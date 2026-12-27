@@ -57,6 +57,7 @@ export async function machineTool(
       current: chat.connectionId, preferred,
       machines: view.machines.map(({ connection, health, providers, latencyMs, throughputMBs, error }) => ({
         id: connection.id, name: connection.label, status: connection.status, ...health, providers,
+        ...(health?.slots === Number.MAX_SAFE_INTEGER && { slots: "unlimited" }),
         latencyMs, throughputMBs, error, unavailable_reason: choices.find((c) => c.id === connection.id)?.blocked,
       })),
       eligible: choices.filter((c) => !c.blocked).map((c) => c.id),

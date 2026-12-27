@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Bot, Check, Cpu, Loader2, MemoryStick, RefreshCw, Terminal, Zap } from "./icons/index.js";
 import type { ChatSummary, Project } from "../shared/ipc.js";
-import type { MachineCalls, MachineSettings, MachineView } from "../shared/machines.js";
+import { taskSlotLabel, type MachineCalls, type MachineSettings, type MachineView } from "../shared/machines.js";
 import { Facts } from "./facts.js";
 import { Button, Disclosure, IconButton, ItemButton, Row, SelectField } from "./controls.js";
 import { useMediaQuery } from "./hooks.js";
@@ -148,7 +148,7 @@ function Overview({ view, go, run, agent, chat, reconnect, wake, suggestion, has
         <section className="mc-activity">
           <div className="mc-row">
             <h3 className="mc-grow">Activity</h3>
-            {h && (local || h.compute) && <small>{h.slots} task {h.slots === 1 ? "slot" : "slots"} free</small>}
+            {h && (local || h.compute) && <small>{taskSlotLabel(h.slots)}</small>}
           </div>
           {hasTerminal && (
             <ItemButton kind="row" className="mc-row mc-expand" onClick={() => go({ section: "Terminal" })}>

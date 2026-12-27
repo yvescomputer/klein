@@ -2,6 +2,11 @@ import type { CommandResult, CommandSummary, IsolatedWorkspace, MachineBudget, M
 import type { ProviderId, ProviderStatus } from "@klein-kit/core";
 import type { ConnectionInfo, DirTarget, StartSessionResult } from "./ipc.js";
 
+export function taskSlotLabel(slots: number) {
+  if (slots === Number.MAX_SAFE_INTEGER) return "No task limit";
+  return slots + (slots === 1 ? " task slot free" : " task slots free");
+}
+
 /** "local" or a saved connection id. Work without one stays on the computer it started on. */
 export type ExecutionTarget = string;
 /** Klein once placed work by load under these names. Saved ones now mean no pick. */
