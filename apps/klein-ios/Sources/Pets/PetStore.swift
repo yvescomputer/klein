@@ -98,20 +98,6 @@ struct Pet: Identifiable, Hashable {
 final class PetStore {
     static let shared = PetStore()
 
-    enum Size: String, CaseIterable, Identifiable {
-        case small, medium, large
-        var id: String { rawValue }
-        var label: String { rawValue.capitalized }
-        /// Points tall on the composer; a cell is 192 by 208.
-        var height: CGFloat {
-            switch self {
-            case .small: return 40
-            case .medium: return 54
-            case .large: return 72
-            }
-        }
-    }
-
     enum Visibility: String, CaseIterable, Identifiable {
         case always, busy
         var id: String { rawValue }
@@ -135,9 +121,6 @@ final class PetStore {
     private(set) var fetching = 0
     /// Bumped whenever an off-main-thread sprite sheet decode finishes.
     private(set) var sheetLoadVersion = 0
-    var size: Size {
-        didSet { defaults.set(size.rawValue, forKey: "pet-size") }
-    }
     var visibility: Visibility {
         didSet { defaults.set(visibility.rawValue, forKey: "pet-visibility") }
     }
@@ -180,8 +163,7 @@ final class PetStore {
         // The pet that was built in before.
         selectedId = picked == nil || picked == "builtin:blot" ? Pet.minou.id : picked!
         followsDesktop = defaults.object(forKey: "pet-follows-desktop") as? Bool ?? true
-        size = Size(rawValue: defaults.string(forKey: "pet-size") ?? "") ?? .medium
-        visibility = Visibility(rawValue: defaults.string(forKey: "pet-visibility") ?? "") ?? .always
+        visibility = Visibility(rawValue: defaults.string(forKey: "pet-visibility") ?? "") ?? .busy
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         folder = support.appendingPathComponent("Pets", isDirectory: true)
         desktopFolder = support.appendingPathComponent("DesktopPets", isDirectory: true)

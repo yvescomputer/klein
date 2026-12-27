@@ -27,6 +27,7 @@ import { PROVIDER_LABELS } from "../shared/ipc.js";
 import type { Attachment, CustomCommand, FileMatch } from "../shared/ipc.js";
 import { referenceText } from "../shared/references.js";
 export { activeToken, expandCommand, findCustomCommand, mentionFor } from "../shared/composer-tokens.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { formatAge, type QueuedPrompt } from "./state.js";
 import type { ThreadOption } from "./thread-mentions.js";
 import type { MachineOption, ModelMention } from "./mention-catalog.js";
@@ -62,7 +63,7 @@ export function useMenuPlacement(
     const measure = () => {
       const wrap = wrapRef.current;
       const menu = menuRef.current;
-      if (!wrap || !menu) return;
+      if (!wrap || !menu || inHiddenPane(wrap)) return;
       const box = wrap.getBoundingClientRect();
       const pane = wrap.closest(".panes, .workspace-scroll")?.getBoundingClientRect();
       const above = box.top - (pane?.top ?? 0) - MENU_MARGIN;
@@ -227,8 +228,11 @@ export function QueueList({
   onCancel,
   onEdit,
   onSteer,
+  waitingFor,
 }: {
   queue: readonly QueuedPrompt[];
+  /** The agent the messages wait for while it starts: they were just sent and show nowhere else, so the list opens. */
+  waitingFor?: string | undefined;
   /** How the agent takes a steered prompt: mid-turn, or by stopping the turn for it. */
   steering?: "native" | "emulated";
   onCancel: (turnId: string) => void;
@@ -240,7 +244,11 @@ export function QueueList({
   if (queue.length === 0) return null;
   return (
     <div className="queue-tray">
-      <DockSection label="Queued" title={`${queue.length} queued ${queue.length === 1 ? "message" : "messages"}`}>
+      <DockSection
+        label={waitingFor === undefined ? "Queued" : `Queued until ${waitingFor} starts`}
+        startOpen={waitingFor !== undefined}
+        title={`${queue.length} queued ${queue.length === 1 ? "message" : "messages"}`}
+      >
         <div className="queue-tray-list" role="list" aria-label="Queued messages">
           {queue.map((entry, index) => (
             <div className="queue-row" role="listitem" key={entry.turnId}>

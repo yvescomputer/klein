@@ -2,8 +2,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { PermissionRequest, PermissionResponse } from "@klein-kit/core";
+import type { AgentEvent, PermissionRequest, PermissionResponse } from "@klein-kit/core";
 import type { WorkflowDefinition, WorkflowEvent } from "@klein-kit/orchestrate";
+import type { WorkflowUpdate } from "../src/shared/ipc.js";
 
 vi.mock("electron", () => ({ shell: {} }));
 vi.mock("../src/main/git.js", () => ({
@@ -94,6 +95,23 @@ describe("workflow approvals", () => {
     run.emit(asked("implement-1", again));
     run.emit({ type: "step.started", stepId: "implement-1", provider: "codex", attempt: 2 });
     expect(await stale).toMatchObject({ behavior: "deny" });
+    run.finish();
+  });
+
+  it("leaves out what an agent reports that the user has been told already", async () => {
+    const servers = [{ name: "acme-docs", url: "https://mcp.example.test" }];
+    const tells = vi.fn((event: AgentEvent) => event.type !== "notice");
+    const updates: WorkflowUpdate[] = [];
+    const workflows = new Workflows("/tmp/wt", records, (update) => updates.push(update), undefined, undefined, undefined, undefined, tells);
+    await workflows.start({
+      projectId: "p", projectPath: "/tmp/p", projectName: "p", plan, mode: "ask", worktree: false, mcpServers: servers,
+    });
+    const run = await started();
+    const base = { provider: "codex" as const, sessionId: "s", timestamp: 0 };
+    run.emit({ type: "agent", stepId: "implement-1", event: { ...base, type: "notice", level: "warning", message: "Sign in" } });
+    run.emit({ type: "agent", stepId: "implement-1", event: { ...base, type: "message.delta", text: "Hello" } });
+    expect(tells).toHaveBeenCalledWith(expect.objectContaining({ type: "notice" }), servers);
+    expect(updates.flatMap((update) => ((update.event as WorkflowEvent | undefined)?.type === "agent" ? [(update.event as Extract<WorkflowEvent, { type: "agent" }>).event.type] : []))).toEqual(["message.delta"]);
     run.finish();
   });
 

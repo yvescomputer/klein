@@ -192,8 +192,9 @@ export function useShelves({
 
   // Quiet chats leave by themselves, a whole conversation at a time, and only
   // while someone is there to see it and take it back.
+  const listed = new Set(ordered.map((tab) => tab.chatId));
   const due = busy ? [] : ordered.filter((tab) => {
-    if (tab.chatId === undefined || (tab.startedBy !== undefined && ordered.some((other) => other.chatId === tab.startedBy))) return false;
+    if (tab.chatId === undefined || (tab.startedBy !== undefined && listed.has(tab.startedBy))) return false;
     return family(tab).every((member) => member.id !== activeTabId && !saved.has(member.id)
       && shelfById.get(member.id) === "Active"
       && readyToSettle(member, chats.get(member.chatId!), visits.get(member.chatId!), now));

@@ -1,11 +1,13 @@
 import { useContext } from "react";
 import type { ChatLayoutProps } from "../layout-props.js";
 import { AsideHost, PaneAside } from "../aside-host.js";
+import { useParkedPane } from "../../parked-pane.js";
 import { ThreadScrim } from "./scrim.js";
 
 /** One chat: the thread, and what floats over it. */
 export function ChatLayout({ rootRef, active, hasHistory, announce, thread, findBar, sideChat, jump, footer }: ChatLayoutProps) {
   const { host, docked } = useContext(AsideHost);
+  useParkedPane(rootRef, active);
   return (
     <PaneAside.Provider value={active && docked ? host : null}>
       <div

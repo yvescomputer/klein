@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { McpServerConfig, PermissionMode, PermissionRequest, PermissionResponse, TaskState } from "@klein-kit/core";
+import type { AgentEvent, McpServerConfig, PermissionMode, PermissionRequest, PermissionResponse, TaskState } from "@klein-kit/core";
 import type { AutoPermissionDecision, AutoPermissionEvaluationInput } from "./auto-permission/index.js";
 import { PROVIDER_IDS } from "@klein-kit/core";
 import type { ProviderId } from "@klein-kit/core";
@@ -172,6 +172,8 @@ export class Workflows {
     folders?: (projectId: string) => Promise<string[]>,
     autoPermission?: WorkflowAutoPermission,
     private readonly fleet?: () => Machines,
+    /** Whether an agent's event is worth showing (see mcp-problems.ts). */
+    private readonly tells: (event: AgentEvent, mcpServers: readonly McpServerConfig[]) => boolean = () => true,
   ) {
     this.#worktreeRoot = worktreeRoot;
     this.#recordDir = recordDir;
@@ -472,6 +474,7 @@ export class Workflows {
       try {
         const additionalDirectories = record.execution ? [] : await this.#folders(record.projectId).catch(() => []);
         const onEvent = (event: WorkflowEvent) => {
+          if (event.type === "agent" && !this.tells(event.event, mcpServers)) return;
           if (event.type === "handoff") run.taskState = event.taskState;
           // A step's session is new on start and gone once it ends (retry
           // or not), so what it asked before then has nobody to answer.
