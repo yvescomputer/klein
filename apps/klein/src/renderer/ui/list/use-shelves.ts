@@ -5,20 +5,23 @@
 import { useEffect, useRef, useState } from "react";
 import { attentionOf, attentionQueue, isWaiting, lastTurnEnd, ATTENTION_LABELS, type Attention } from "../../attention.js";
 import { holdOrder, shownTab, sortSidebarTabs } from "../../chat-sort.js";
-import { noteVisits, readyToSettle, useVisits } from "../../chat-visits.js";
-import { focusAfterTriage, SETTLE_CHAT_EVENT } from "../../sidebar-navigation.js";
+import { hasOwnCopy, noteVisits, readyToSettle, useVisits } from "../../chat-visits.js";
+import { focusAfterTriage, REOPEN_SETTLED_EVENT, SETTLE_CHAT_EVENT } from "../../sidebar-navigation.js";
 import { groupOf } from "../../project-groups.js";
 import { REMOTE_TAB_PREFIX } from "../../remote-workspace.js";
 import { deferChat, familyShelf, loadDeferred, PUT_AWAY_SHELVES, SHELF_KEY, shelfOf, type DeferredChat, type Shelf } from "../../sidebar-shelves.js";
+import { branchKey } from "../../tab-sidebar.js";
 import { awaitingApproval, isCold, subthreadGroups, withSubthreads, type Tab } from "../../state.js";
-import type { ChatFilter, ChatSummary } from "../../../shared/ipc.js";
+import { NO_PROJECT, type ChatFilter, type ChatSummary } from "../../../shared/ipc.js";
 
 export type Destination = "Pinned" | "Active" | "Snoozed" | "Settled";
+/** How long what git said about a chat's own copy of the files holds. */
+const LOOKED_FOR = 3_600_000;
 export type Undo = { label: string; run: () => void; unasked?: boolean };
 
 export function useShelves({
   tabs, saved, chats, scope, activeTabId, openThreads, filter, hold, busy, now, visibleOrder,
-  onActivate, onResume, onPin, onToggleSubthreads,
+  onActivate, onNew, onResume, onPin, onToggleSubthreads,
 }: {
   tabs: readonly Tab[];
   /** Closed chats, by the id of the row that stands for them. */
@@ -36,6 +39,7 @@ export function useShelves({
   /** The rows on screen, top to bottom, to pick what to open after putting one away. */
   visibleOrder: () => string[];
   onActivate: (id: string) => void;
+  onNew: (projectId: string | undefined) => void;
   onResume: (chat: ChatSummary) => void;
   onPin: (tab: Tab, saved: ChatSummary | undefined, pinned: boolean) => void;
   onToggleSubthreads: (id: string) => void;
@@ -43,7 +47,12 @@ export function useShelves({
   const [deferred, setDeferred] = useState(loadDeferred);
   const [woken, setWoken] = useState<ReadonlySet<string>>(new Set());
   const [undo, setUndo] = useState<Undo | null>(null);
+  /** Chats settled by hand, the latest last, for Ctrl+Shift+T. */
+  const settledByHand = useRef<{ chatId: string; at: number; run: () => void }[]>([]);
   const visits = useVisits();
+  /** Whether a chat's own copy of the files had uncommitted changes, and when git was asked, by folder. */
+  const [copies, setCopies] = useState<ReadonlyMap<string, { at: number; uncommitted: boolean }>>(new Map());
+  const asking = useRef(false);
   const byId = new Map(tabs.map((tab) => [tab.id, tab]));
 
   // Opening a chat reads it, which would pull its row out from under the
@@ -186,12 +195,37 @@ export function useShelves({
 
   // Quiet chats leave by themselves, a whole conversation at a time, and only
   // while someone is there to see it and take it back.
-  const quiet = busy ? [] : ordered.filter((tab) => {
-    if (tab.chatId === undefined || (tab.startedBy !== undefined && ordered.some((other) => other.chatId === tab.startedBy))) return false;
+  const listed = new Set(ordered.map((tab) => tab.chatId));
+  const due = busy ? [] : ordered.filter((tab) => {
+    if (tab.chatId === undefined || (tab.startedBy !== undefined && listed.has(tab.startedBy))) return false;
     return family(tab).every((member) => member.id !== activeTabId && !saved.has(member.id)
       && shelfById.get(member.id) === "Active"
       && readyToSettle(member, chats.get(member.chatId!), visits.get(member.chatId!), now));
   });
+  // Uncommitted changes in a chat's own copy are easily forgotten with the
+  // chat, so it stays. All of them are asked about before any chat leaves:
+  // one note has to take the whole lot back.
+  const ownCopies = new Map(due.flatMap(family).filter((tab) => tab.local && hasOwnCopy(tab)).map((tab) => [branchKey(tab), tab]));
+  const unasked = [...ownCopies].filter(([folder]) => now - (copies.get(folder)?.at ?? 0) >= LOOKED_FOR);
+  const unaskedKey = unasked.map(([folder]) => folder).join("\n");
+  useEffect(() => {
+    if (unaskedKey === "" || asking.current || !document.hasFocus()) return;
+    asking.current = true;
+    void (async () => {
+      const answers = new Map<string, { at: number; uncommitted: boolean }>();
+      for (const [folder, tab] of unasked) {
+        let uncommitted = true;
+        try {
+          uncommitted = await window.klein.gitUncommitted({ projectId: tab.projectId, chatId: tab.chatId! });
+        } catch { /* It can't be told, so the chat stays. */ }
+        answers.set(folder, { at: Date.now(), uncommitted });
+      }
+      asking.current = false;
+      setCopies((current) => new Map([...current, ...answers]));
+    })();
+  }, [unaskedKey, now]);
+  const quiet = unasked.length > 0 ? [] : due.filter((tab) =>
+    !family(tab).some((member) => ownCopies.has(branchKey(member)) && copies.get(branchKey(member))!.uncommitted));
   const quietKey = quiet.map((tab) => tab.id).join();
   useEffect(() => {
     if (quietKey === "" || !document.hasFocus()) return;
@@ -219,11 +253,30 @@ export function useShelves({
     return tab.chatId !== undefined && !family(tab).some(awaitingApproval);
   }
 
-  function move(tab: Tab, target: Destination, until?: number) {
+  /** From a chat that was put away to the next one worth opening, if there is any. */
+  function goOn(tab: Tab, target: Destination): boolean {
+    const members = family(tab);
+    const rows = visibleOrder().map((id) => byId.get(id));
+    const index = rows.indexOf(tab);
+    const after = rows.slice(index + 1);
+    const before = rows.slice(0, Math.max(0, index));
+    const available = (item: Tab | undefined): item is Tab =>
+      !!item && !members.includes(item) && !PUT_AWAY_SHELVES.includes(shelfById.get(item.id)!);
+    // Only deliberately settling the open chat reads the next reply. Follow
+    // the visible order and wrap, skipping requests and agents' own replies.
+    const reply = target === "Settled" && [...after, ...before].find((item) =>
+      available(item) && item.unread && !item.running && !nested(item));
+    const other = reply || [...after, ...before.reverse()].find((item) => available(item) && !attentionOf(item));
+    if (other) onActivate(other.id);
+    return !!other;
+  }
+  const leave = (tab: Tab) => { if (!goOn(tab, "Settled")) onNew(tab.projectId === NO_PROJECT ? undefined : tab.projectId); };
+
+  function move(tab: Tab, target: Destination, until?: number, leaving = false) {
     if (!canGo(tab, target)) return;
-    // The keyboard snooze menu restores focus to the opener before committing.
+    // A menu from the keyboard restores focus to the opener before committing.
     const focused = document.activeElement;
-    if (target === "Snoozed" && focused instanceof HTMLElement && focused.dataset["shelfId"] === tab.id) {
+    if ((target === "Snoozed" || target === "Settled") && focused instanceof HTMLElement && focused.dataset["shelfId"] === tab.id) {
       focusAfterTriage(focused, true);
     }
     const closed = saved.get(tab.id);
@@ -253,22 +306,18 @@ export function useShelves({
         else if (!unpinning) onActivate(tab.id);
       }
     } else if (selected) {
-      const rows = visibleOrder().map((id) => byId.get(id));
-      const index = rows.indexOf(tab);
-      const after = rows.slice(index + 1);
-      const before = rows.slice(0, Math.max(0, index));
-      const available = (item: Tab | undefined): item is Tab =>
-        !!item && !members.includes(item) && !PUT_AWAY_SHELVES.includes(shelfById.get(item.id)!);
-      // Only deliberately settling the open chat reads the next reply. Follow
-      // the visible order and wrap, skipping requests and agents' own replies.
-      const reply = target === "Settled" && [...after, ...before].find((item) =>
-        available(item) && item.unread && !item.running && !nested(item));
-      const other = reply || [...after, ...before.reverse()].find((item) => available(item) && !attentionOf(item));
-      if (other) onActivate(other.id);
+      if (leaving) leave(tab);
+      else goOn(tab, target);
     }
-    setUndo({
-      label: target !== "Active" ? `Chat ${target.toLowerCase()}` : unpinning ? "Unpinned" : from === "Snoozed" ? "Awake" : "Reopened",
+    const forget = () => {
+      settledByHand.current = settledByHand.current.filter((entry) => !members.some((member) => member.chatId === entry.chatId));
+    };
+    forget();
+    const note: Undo = {
+      label: target === "Settled" && members.some((member) => member.running) ? "Settled, still working"
+        : target !== "Active" ? `Chat ${target.toLowerCase()}` : unpinning ? "Unpinned" : from === "Snoozed" ? "Awake" : "Reopened",
       run: () => {
+        forget();
         setDeferred((current) => {
           const restored = new Map(current);
           for (const [id, old] of before) {
@@ -280,20 +329,52 @@ export function useShelves({
         for (const item of pins) onPin(item, saved.get(item.id), !!item.pinned);
         if (selected && puttingAway) onActivate(selected.id);
       },
-    });
+    };
+    setUndo(note);
+    if (target === "Settled") settledByHand.current.push({ chatId: tab.chatId!, at: Date.now(), run: note.run });
+  }
+
+  /** Settle a chat, or say that this one can't be: one not sent yet, a subthread, one that waits for an answer. `leaving` also goes on from one that is away already. */
+  function settle(id: string | undefined, leaving = false): boolean {
+    const tab = id === undefined ? undefined : byId.get(id);
+    if (!tab || nested(tab)) return false;
+    if (PUT_AWAY_SHELVES.includes(shelfById.get(tab.id)!)) {
+      if (leaving) leave(tab);
+      return leaving;
+    }
+    if (!canGo(tab, "Settled")) return false;
+    move(tab, "Settled", undefined, leaving);
+    return true;
   }
 
   // The list stays mounted when hidden. Keep the command on the same family,
   // permissions and Undo path as a click, even when the composer has focus.
   useEffect(() => {
-    const settle = () => {
-      const tab = activeTabId && byId.get(activeTabId);
-      if (!tab || busy || PUT_AWAY_SHELVES.includes(shelfById.get(tab.id)!)) return;
-      if (nested(tab)) return;
-      move(tab, "Settled");
+    const settleOpen = (event: Event) => {
+      // Mid-drag or with the snooze times open nothing moves, and nothing closes instead.
+      if (busy || settle(activeTabId, event instanceof CustomEvent)) event.preventDefault();
     };
-    window.addEventListener(SETTLE_CHAT_EVENT, settle);
-    return () => window.removeEventListener(SETTLE_CHAT_EVENT, settle);
+    const reopen = (event: Event) => {
+      for (let last = settledByHand.current.at(-1); last && last.at > (event as CustomEvent<number>).detail; last = settledByHand.current.at(-1)) {
+        settledByHand.current.pop();
+        const tab = tabs.find((item) => item.chatId === last!.chatId);
+        // Back by itself since, archived or deleted: on to the one before it.
+        if (!tab || shelfById.get(tab.id) !== "Settled") continue;
+        event.preventDefault();
+        last.run();
+        setUndo(null);
+        const closed = saved.get(tab.id);
+        if (closed) onResume(closed);
+        else onActivate(tab.id);
+        return;
+      }
+    };
+    window.addEventListener(SETTLE_CHAT_EVENT, settleOpen);
+    window.addEventListener(REOPEN_SETTLED_EVENT, reopen);
+    return () => {
+      window.removeEventListener(SETTLE_CHAT_EVENT, settleOpen);
+      window.removeEventListener(REOPEN_SETTLED_EVENT, reopen);
+    };
   });
 
   /** What a parent's slot says for its subthreads, and which one it opens. */
@@ -312,7 +393,7 @@ export function useShelves({
   return {
     byId, shelfById, deferred, fresh, children, family, agents, visiting,
     on: (shelf: Shelf): readonly Tab[] => shelves.get(shelf) ?? [],
-    canGo, move, jump,
+    canGo, move, settle, nested, jump,
     undo, dismissUndo: () => setUndo(null),
   };
 }

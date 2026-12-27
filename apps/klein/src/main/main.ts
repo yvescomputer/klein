@@ -90,6 +90,8 @@ import { countsAsUse, holdsSomething, IDLE_AGENT_MS, IdleAgents, nothingToLose, 
 import { Island, islandSupported } from "./island.js";
 import { rememberableCheck } from "../shared/checks.js";
 import { DraftStore } from "./drafts.js";
+import { McpProblems } from "./mcp-problems.js";
+import { placeFolders } from "./dropped-folders.js";
 import { islandToast, notifyKind } from "../shared/island.js";
 import type { IslandActionId } from "../shared/island.js";
 import { ThemeLibrary } from "./themes.js";
@@ -191,6 +193,7 @@ import type {
   ChatSummary,
   ConnectionInfo,
   DirTarget,
+  EarlierPrompt,
   FileDiff,
   FileLinkAction,
   ForkRequest,
@@ -366,7 +369,7 @@ interface Live {
   /** Remote prompts currently uploading attachments before reaching the server. */
   preparing: Map<string, { done: Promise<void>; canceled: boolean }>;
   /** Queued prompts whose words are being changed in the window: they wait for that. */
-  held?: Set<string>;
+  editing?: Set<string>;
   /** Snapshot taken as each turn started, numbered in the order the turns started. */
   before: Map<string, { seq: number; snapshot: Promise<string | undefined> }>;
   /** Turns started so far, numbering `before`. */
@@ -387,6 +390,8 @@ interface Live {
   checklistMcp: boolean;
   /** The agent has the klein-threads tools. */
   threadMcp: boolean;
+  /** The MCP servers a local session was given. */
+  mcpServers?: readonly McpServerConfig[];
   /** When the agent last did, or was asked, anything (see idle-agents.ts). */
   usedAt: number;
   /** It holds something that ends with its process, so it isn't ended for being idle. */
@@ -411,6 +416,7 @@ let analytics: Analytics;
 let waitingForOnboarding = true;
 let timelines: TimelineStore;
 let workflows: Workflows;
+let mcpProblems: McpProblems;
 let autoPermission: AutoPermissionService;
 /** What the user themselves said in each chat, which is what can allow a step without asking them again. */
 const userWords = new UserWords((chatId) => store.chat(chatId));
@@ -1235,6 +1241,7 @@ async function startIn(
     chain: Promise.resolve(),
     checklistMcp: checklistServer !== undefined,
     threadMcp: threadServer !== undefined,
+    ...(local ? { mcpServers } : {}),
     usedAt: Date.now(),
   };
   live.set(session.id, entry);
@@ -1298,12 +1305,15 @@ async function startedSessionResult(
     attachmentsSupported: acceptsAttachments(session),
     effortSupported: session.capabilities.reasoningControls !== "none",
     steering: session.capabilities.steering === "native" ? "native" : "emulated",
+    joinsTurns: session.capabilities.steering === "native"
+      && (local || (session as AgentSession & { joinsTurns?: boolean }).joinsTurns === true),
     local,
     ...(worktree !== undefined ? { worktree } : {}),
-    running: entry.turns.size > 0 || entry.pending.size > 0 || busy(session),
+    running: working(entry),
     ...(entry.approvals.size ? { pendingApprovals: [...entry.approvals.values()] } : {}),
-    ...(entry.pending.size ? { queued: [...entry.pending].map(([turnId, message]) => ({
+    ...(entry.pending.size ? { queued: inQueueOrder(entry).map(([turnId, message, held]) => ({
       turnId, text: message.text, attachments: message.attachments ?? [],
+      ...(held ? { held } : {}),
       ...(message.references ? { references: message.references } : {}),
       ...(message.from ? { from: message.from } : {}),
     })) } : {}),
@@ -1334,6 +1344,21 @@ function caughtUp(session: AgentSession): "cursor" | "snapshot" | undefined {
 function busy(session: AgentSession): boolean {
   const remote = session as AgentSession & { activeTurnId?: string };
   return remote.activeTurnId !== undefined || session.queuedTurns.length > 0;
+}
+
+/** Prompts that haven't started, in the order they will, and whether a Stop left them waiting. */
+function inQueueOrder({ session, pending }: Live): [turnId: string, message: TranscriptMessage, held: boolean][] {
+  const queue = new Map(session.queuedTurns.map(({ turnId, held }, index) => [turnId, { index, held: held === true }]));
+  return [...pending]
+    .map(([turnId, message]): [string, TranscriptMessage, boolean] => [turnId, message, queue.get(turnId)?.held === true])
+    .sort(([a], [b]) => (queue.get(a)?.index ?? queue.size) - (queue.get(b)?.index ?? queue.size));
+}
+
+/** Whether its agent is at work or about to be. Prompts a Stop left waiting need the user, not time. */
+function working(entry: Live): boolean {
+  const { activeTurnId, queuedTurns } = entry.session as AgentSession & { activeTurnId?: string };
+  return entry.turns.size > 0 || activeTurnId !== undefined || queuedTurns.some((turn) => !turn.held)
+    || inQueueOrder(entry).some(([, , held]) => !held);
 }
 
 function slug(name: string): string {
@@ -1460,6 +1485,7 @@ function pump(owner: Live, resumed = true): void {
       for await (const event of replyMedia.follow(session, chatId, cwd)) {
         if (owner.replaced) break;
         measure?.(event);
+        if (!mcpProblems.tells(event, owner.mcpServers)) continue;
         if (event.type === "notice" && event.handoff && owner.connectionId !== LOCAL_CONNECTION_ID) {
           // Historical notices in the replay don't change the current agent.
           if (event.handoff.to === session.provider) await followHostedSwitch(owner);
@@ -1595,7 +1621,7 @@ function pump(owner: Live, resumed = true): void {
         if (event.type === "turn.completed" || event.type === "turn.failed") {
           sendWorkspace();
           const checkout = store.chat(chatId)?.execution;
-          if (checkout && event.type === "turn.completed" && !owner.pending.size) void machines.checkpoint(checkout.id);
+          if (checkout && event.type === "turn.completed" && !working(owner)) void machines.checkpoint(checkout.id);
           if (machines.state.data.pending.length) setImmediate(checkPendingTransfers);
         }
       }
@@ -1919,6 +1945,7 @@ async function reattach(connectionId: string): Promise<void> {
           running: mirror.activeTurnId !== undefined,
           ...(mirror.activeTurnId !== undefined ? { activeTurnId: mirror.activeTurnId } : {}),
           queuedTurnIds: session.queuedTurns.map((queued) => queued.turnId),
+          heldTurnIds: session.queuedTurns.filter((queued) => queued.held).map((queued) => queued.turnId),
           settledTurnIds: [...(mirror.settledTurnIds ?? [])],
           ...(mirror.steeredTurnIds !== undefined && mirror.steeredTurnIds.length > 0
             ? { steeredTurnIds: [...mirror.steeredTurnIds] }
@@ -2338,13 +2365,13 @@ function enabledMcpServers(): McpServerConfig[] {
     .map(({ enabled: _enabled, ...server }) => server);
 }
 
-/** Whether a chat has a session here, whether its agent has work it hasn't finished (queued prompts included), and how it takes a steer. */
+/** Whether a chat has a session here, whether its agent has work it hasn't finished (prompts up next included), and how it takes a steer. */
 function chatActivity(chatId: string): { live: boolean; running: boolean; steering?: "native" | "emulated" } {
   for (const entry of live.values()) {
     if (entry.chatId !== chatId) continue;
     return {
       live: true,
-      running: entry.turns.size > 0 || entry.pending.size > 0 || busy(entry.session),
+      running: working(entry),
       steering: entry.session.capabilities.steering === "native" ? "native" : "emulated",
     };
   }
@@ -3291,7 +3318,7 @@ async function promptFromPhone(host: SessionHost, params: MobilePrompt) {
     }
     const accepted = await promptSession(sessionId, {
       text, attachments: files, turnId: params.turnId, effort: params.options?.reasoningEffort, fastMode: params.options?.fastMode,
-    }, host);
+    }, host, params.options?.keepQueueHeld === true);
     // A workspace snapshot updates search, but only tabs appear in the sidebar.
     // Reveal accepted prompts, including follow-ups to previously closed chats.
     const chat = store.chatSummary(host.id);
@@ -3409,8 +3436,8 @@ async function holdQueued(sessionId: string, turnId: string, held: boolean): Pro
   // Its files may still be on their way to the server; it is queued after them.
   if (held) await entry.preparing.get(turnId)?.done;
   const queued = await entry.session.holdQueued(turnId, held);
-  if (held && queued) (entry.held ??= new Set()).add(turnId);
-  else entry.held?.delete(turnId);
+  if (held && queued) (entry.editing ??= new Set()).add(turnId);
+  else entry.editing?.delete(turnId);
   return queued;
 }
 
@@ -3437,7 +3464,7 @@ async function replaceQueued(entry: Live, turnId: string, input: unknown): Promi
     const replaced = await (host?.session === session
       ? host.replaceQueued(turnId, native, transcriptInput(message))
       : session.replaceQueued(turnId, native));
-    if (replaced) entry.held?.delete(turnId);
+    if (replaced) entry.editing?.delete(turnId);
     else restore();
     return replaced;
   } catch (error) {
@@ -3446,7 +3473,7 @@ async function replaceQueued(entry: Live, turnId: string, input: unknown): Promi
   }
 }
 
-async function promptSession(sessionId: string, input: unknown, host?: SessionHost) {
+async function promptSession(sessionId: string, input: unknown, host?: SessionHost, keepQueueHeld = false) {
   const entry = requireLive(sessionId);
   const { session, chatId } = entry;
   const prompt = await attachments.validatePrompt(chatId, input);
@@ -3514,6 +3541,8 @@ async function promptSession(sessionId: string, input: unknown, host?: SessionHo
     turnId,
     ...(effort !== undefined ? { reasoningEffort: effort } : {}),
     ...speed,
+    // Another chat's message isn't the user saying to go on with what they stopped.
+    ...(keepQueueHeld || pendingMessage.from !== undefined ? { keepQueueHeld: true } : {}),
   };
   try {
     const accepted = host?.prompt(turnId, nativeInput, turnOptions, transcriptInput(pendingMessage));
@@ -3945,6 +3974,11 @@ function registerIpc(): void {
     "chats:search",
     (_event, { query }: { query: string }): ChatSearchHit[] => store.searchChats(query),
   );
+  ipcMain.handle(
+    "chats:earlier-prompts",
+    (_event, { projectId, chatId }: { projectId: string; chatId: string }): EarlierPrompt[] =>
+      store.earlierPrompts(projectId, chatId),
+  );
   ipcMain.handle("chats:importable", (): Promise<ImportList> => imports.list());
   ipcMain.handle("chats:import", async (_event, { requests }: { requests: unknown }): Promise<ImportResult> => {
     const valid = Array.isArray(requests)
@@ -4228,10 +4262,16 @@ function registerIpc(): void {
   ipcMain.handle("git:status", async (_event, { target }: { target: DirTarget }) =>
     gitOps.status(await dirFor(target)),
   );
+  ipcMain.handle("git:uncommitted", async (_event, { target }: { target: DirTarget }) => {
+    // A worktree deleted by hand has nothing left in it to commit.
+    const chat = target.chatId !== undefined ? store.chat(target.chatId) : undefined;
+    if (chat?.worktree !== undefined && chat.execution === undefined && !existsSync(chat.worktree.path)) return false;
+    return gitOps.worktreeDirty(await dirFor(target));
+  });
   ipcMain.handle("git:branch", async (_event, { target }: { target: DirTarget }) => {
     const dir = await dirFor(target).catch(() => undefined);
     if (dir === undefined) return null;
-    // The sidebar asks for every open chat; each `gh pr view` is a GitHub API
+    // The sidebar asks often; each `gh pr view` is a GitHub API
     // call, so only that is cached — a branch switched by the agent shows at once.
     const branch = await gitOps.currentBranch(dir);
     if (branch === undefined) return null;
@@ -4316,6 +4356,14 @@ function registerIpc(): void {
   ipcMain.handle("files:list", async (_event, { target, query }: { target: DirTarget; query: string }) =>
     tools.findFiles(await dirFor(target), String(query)),
   );
+  ipcMain.handle("files:place-folders", async (_event, { target, paths }: { target: DirTarget | null; paths: unknown }) => {
+    if (!Array.isArray(paths) || !paths.every((path) => typeof path === "string" && isAbsolute(path))) {
+      throw new TypeError("Couldn't tell where that folder is.");
+    }
+    return target === null
+      ? placeFolders(paths)
+      : placeFolders(paths, await dirFor(target), store.project(target.projectId)?.path);
+  });
   ipcMain.handle("files:all", async (_event, { target }: { target: DirTarget }) => listFolderFiles(await dirFor(target)));
   ipcMain.handle("files:read", async (_event, { target, path }: { target: DirTarget; path: string }) =>
     readPanelFile(await dirFor(target), String(path)),
@@ -4806,7 +4854,7 @@ function registerIpc(): void {
       { sessionId, turnId, effort, fastMode }: { sessionId: string; turnId: string; effort?: ReasoningEffort | null; fastMode?: boolean },
     ) => {
       const { session, chatId } = requireLive(sessionId);
-      if (session.queuedTurns.length > 0) {
+      if (session.queuedTurns.some((turn) => !turn.held)) {
         throw new Error("Another turn is already waiting to run.");
       }
       const speed = chatSpeed(store.chat(chatId), fastMode);
@@ -4851,13 +4899,13 @@ function registerIpc(): void {
 
   ipcMain.handle(
     "session:steer-queued",
-    async (_event, { sessionId, turnId }: { sessionId: string; turnId: string }): Promise<boolean> => {
+    async (_event, { sessionId, turnId, join }: { sessionId: string; turnId: string; join?: boolean }): Promise<boolean> => {
       const entry = requireLive(sessionId);
       analytics.feature("steer");
       const prep = entry.preparing.get(turnId);
       if (prep !== undefined) await prep.done;
       try {
-        return await entry.session.steer(turnId);
+        return await entry.session.steer(turnId, { join: join === true });
       } catch (error) {
         if (error instanceof RemoteError && /unknown op/i.test(error.message)) {
           const label = connections.get(entry.connectionId).info.label;
@@ -4916,6 +4964,7 @@ function registerIpc(): void {
           clearTimeout(timer);
           offFailed();
           offStarted();
+          offSteered();
           resolve(value);
         };
         const offFailed = entry.session.on("turn.failed", (event) => {
@@ -4924,6 +4973,10 @@ function registerIpc(): void {
           done(event.error.code === "QUEUE_CANCELED");
         });
         const offStarted = entry.session.on("turn.started", (event) => {
+          if (event.turnId === turnId) done(false);
+        });
+        // The running turn read it before the agent could let go of it.
+        const offSteered = entry.session.on("turn.steered", (event) => {
           if (event.turnId === turnId) done(false);
         });
         const timer = setTimeout(() => done(false), 10_000);
@@ -4949,7 +5002,8 @@ function registerIpc(): void {
     computer.interrupt(entry.chatId);
     // And the threads still working for it: Stop stops what the chat set going.
     void threads.parentStopped(entry.chatId);
-    return entry.session.interrupt();
+    // The user's own Stop: what they had queued waits for them, too.
+    return entry.session.interrupt({ holdQueue: true });
   });
 
   ipcMain.handle("session:release", (_event, { sessionId, agreed }: { sessionId: string; agreed: boolean }) => {
@@ -5115,7 +5169,11 @@ function registerIpc(): void {
   ipcMain.handle("accounts:list", () => listProviderAccounts());
   ipcMain.handle("accounts:add", (_event, input) => addProviderAccount(input));
   ipcMain.handle("accounts:update", (_event, { id, enabled }: { id: string; enabled: boolean }) => updateProviderAccount(id, enabled));
-  ipcMain.handle("accounts:remove", (_event, { id }: { id: string }) => removeProviderAccount(id));
+  ipcMain.handle("accounts:remove", async (_event, { id }: { id: string }) => {
+    await removeProviderAccount(id);
+    mcpProblems.forgetAccount(id);
+  });
+  ipcMain.handle("mcp:standing", () => mcpProblems.standing());
   ipcMain.handle("usage:fetch", () => {
     analytics.feature("usage");
     // A second ask while one is out (a refresh, a reopened page) joins it.
@@ -5166,8 +5224,8 @@ function buildMenu(): void {
       label: "File",
       submenu: [
         tabItem("New Chat", "new-tab"),
-        tabItem("Close Chat", "close-tab"),
-        tabItem("Reopen Closed Chat", "reopen-tab"),
+        tabItem("Settle or Close Chat", "close-tab"),
+        tabItem("Reopen Last Chat", "reopen-tab"),
         { type: "separator" },
         tabItem("Search Chats…", "search"),
         tabItem("Open Folder…", "open-project"),
@@ -5214,6 +5272,7 @@ function buildMenu(): void {
           : [{ role: "delete" as const }, { type: "separator" as const }, { role: "selectAll" as const }]),
         { type: "separator" },
         tabItem("Find in Chat…", "find"),
+        tabItem("Dictate Message", "dictate"),
       ],
     },
     {
@@ -5244,8 +5303,8 @@ function buildMenu(): void {
             ]
           : []),
         { type: "separator" },
-        tabItem("Next Chat", "next-tab"),
-        tabItem("Previous Chat", "prev-tab"),
+        tabItem("Back to the Previous Chat", "next-tab"),
+        tabItem("Forward Through Recent Chats", "prev-tab"),
         tabItem("Next Chat That Needs You", "next-attention"),
         { type: "separator" },
         { label: "Reload Window", accelerator: "CmdOrCtrl+R", click: () => void refreshWindow("reload") },
@@ -5809,6 +5868,7 @@ async function startUp(): Promise<void> {
       return impliedByRequest(connections.get(LOCAL_CONNECTION_ID), { provider: settings.textProvider, model: settings.textModel }, request, cwd, said);
     },
   });
+  mcpProblems = new McpProblems(join(userDataDir, "mcp-problems.json"), () => store.settings().mcpServers);
   workflows = new Workflows(
     worktreeRoot(),
     join(userDataDir, "workflows"),
@@ -5828,6 +5888,7 @@ async function startUp(): Promise<void> {
       computerAllowed: () => currentSettings().computer.enabled,
     },
     () => machines,
+    (event, servers) => mcpProblems.tells(event, servers),
   );
   attachments = new AttachmentStore(userDataDir);
   drafts = new DraftStore(join(userDataDir, "drafts.json"));
@@ -6492,14 +6553,17 @@ async function restartToUpdate(): Promise<void> {
 }
 
 /**
- * What quitting would stop mid-run, as "2 agents and 1 command are"; empty
- * when nothing is. Remote sessions only detach and carry on on their server.
+ * What quitting would stop mid-run, as "2 agents and 1 command are still
+ * running", or else the messages it would lose; empty when there is neither.
+ * Remote sessions only detach and carry on on their server.
  */
 function activeWork(): string {
   let agents = 0;
+  let waiting = 0;
   for (const entry of live.values()) {
     if (connections.get(entry.connectionId).info.kind !== "local") continue;
-    if (entry.turns.size > 0 || entry.pending.size > 0 || entry.session.queuedTurns.length > 0) agents += 1;
+    if (working(entry)) agents += 1;
+    else waiting += entry.session.queuedTurns.length;
   }
   const counts = (
     [
@@ -6510,9 +6574,9 @@ function activeWork(): string {
   ).filter(([count]) => count > 0);
   const parts = counts.map(([count, noun]) => `${count} ${noun}${count === 1 ? "" : "s"}`);
   const last = parts.pop();
-  if (last === undefined) return "";
+  if (last === undefined) return waiting === 0 ? "" : `${waiting} queued ${waiting === 1 ? "message is" : "messages are"} still waiting`;
   const one = counts.length === 1 && counts[0]?.[0] === 1;
-  return `${parts.length > 0 ? `${parts.join(", ")} and ${last}` : last} ${one ? "is" : "are"}`;
+  return `${parts.length > 0 ? `${parts.join(", ")} and ${last}` : last} ${one ? "is" : "are"} still running`;
 }
 
 /**
@@ -6525,8 +6589,8 @@ async function confirmStop(work: string, verb: "Quit" | "Restart" = "Quit"): Pro
   try {
     const options = {
       type: "warning" as const,
-      message: `${verb === "Quit" ? "Quit" : "Restart to update"} while ${work} still running?`,
-      detail: `${verb === "Quit" ? "Quitting" : "Restarting"} stops agents mid-turn, cancels workflows and ends running commands.`,
+      message: `${verb === "Quit" ? "Quit" : "Restart to update"} while ${work}?`,
+      detail: `${verb === "Quit" ? "Quitting" : "Restarting"} stops agents mid-turn, cancels workflows, ends running commands and drops queued messages.`,
       buttons: [verb, "Cancel"],
       defaultId: 1,
       cancelId: 1,
@@ -6688,7 +6752,7 @@ function pauseWindow(): void {
   handoff.pause();
   // What was being edited went with the page: those prompts take their turn as they were.
   for (const [sessionId, entry] of live) {
-    for (const turnId of entry.held ?? []) void holdQueued(sessionId, turnId, false).catch(() => undefined);
+    for (const turnId of entry.editing ?? []) void holdQueued(sessionId, turnId, false).catch(() => undefined);
   }
 }
 

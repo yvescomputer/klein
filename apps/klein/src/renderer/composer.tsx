@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Pin,
   Plus,
+  RotateCcw,
   Server,
   X,
 } from "./icons/index.js";
@@ -27,6 +28,7 @@ import type {
   ConnectionInfo,
   CustomCommand,
   DirTarget,
+  EarlierPrompt,
   FileMatch,
   Project,
   PromptInput,
@@ -64,11 +66,13 @@ import { findMentions, mentionsIn } from "../shared/mentions.js";
 import { findPassages, isPassage, passageReference, referencesAfterEdit, replacePassages } from "../shared/passages.js";
 import { isThreadReference, type InlineReference, type PassageReference, type Reference } from "../shared/references.js";
 import type { SelectedPassage } from "./annotate.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { PassageEditor } from "./passage-editor.js";
 import {
   droppedFiles,
   errorText,
-  foldersNotice,
+  foldersElsewhere,
+  folderText,
   pasteIntent,
   planAdoption,
   sameAttachment,
@@ -77,11 +81,11 @@ import {
 } from "./composer-attachments.js";
 import { ComposerInput, type ComposerInputHandle } from "./composer-input.js";
 import { DictationGlyph } from "./dictation-glyph.js";
-import { useDictation } from "./dictation.js";
+import { spaced, useDictation } from "./dictation.js";
 import { useDismiss, useMenuKeys } from "./hooks.js";
 import { findModel, modelName, organizeModels } from "./model-list.js";
 import { adoptStash, discardStash, StashMenu, useMessageStash, type StashedMessage } from "./message-stash.js";
-import { recallStep } from "./prompt-history.js";
+import { recallStep, withEarlier } from "./prompt-history.js";
 import {
   matchScore,
   PROVIDER_LABELS,
@@ -96,8 +100,8 @@ import { censorSwearWords as filterSwearWords } from "../shared/profanity.js";
 
 import { machineBrief, useMachines } from "./machine-status.js";
 import { Network as MachinesIcon } from "./icons/index.js";
-import { Button, IconButton, ItemButton, SendButton } from "./controls.js";
-import { shortcutLabel } from "./shortcuts.js";
+import { Button, IconButton, ItemButton, SendButton, TextField } from "./controls.js";
+import { keysFor, shortcutLabel } from "./shortcuts.js";
 import { ComposerLayout } from "./ui/composer.js";
 import { ModeMenu } from "./ui/mode-menu.js";
 import { ModelMenu } from "./ui/model-menu.js";
@@ -110,6 +114,8 @@ export interface ComposerSetup {
   connections: readonly ConnectionInfo[];
   connectionId: string;
   homeDir: string;
+  /** The projects, the one last used first; asked when their list opens. */
+  recentProjectIds: () => readonly string[];
   onPickProject: (projectId: string) => void;
   onAddProject: () => void;
   /** On a server: folders it offers (projects, recent folders), listed after the ones added here. */
@@ -161,6 +167,23 @@ function focusIsFree(): boolean {
   return !field;
 }
 
+interface TrayOption {
+  id: string;
+  label: string;
+  sub?: string | undefined;
+  status?: string;
+  failed?: boolean;
+  pinned?: boolean;
+}
+
+/** The options with `query` in their name, or when none has, in the line below: folders share most of their path. */
+function matchingOptions(options: readonly TrayOption[], query: string): readonly TrayOption[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return options;
+  const named = options.filter((option) => option.label.toLowerCase().includes(needle));
+  return named.length > 0 ? named : options.filter((option) => option.sub?.toLowerCase().includes(needle));
+}
+
 /** One tray button and the list it opens. */
 function TrayPicker({
   icon,
@@ -170,28 +193,80 @@ function TrayPicker({
   options,
   selectedId,
   emptyLabel,
+  search,
   footer,
+  onOpen,
   onSelect,
 }: {
   icon: React.ReactNode;
   purpose: string;
   label: string;
   title?: string | undefined;
-  options: readonly { id: string; label: string; sub?: string | undefined; status?: string; failed?: boolean; pinned?: boolean }[];
+  options: readonly TrayOption[];
   selectedId: string;
   /** Says why the list is empty, in place of a divider with nothing above it. */
   emptyLabel?: string;
+  /** Shows a field that filters the list; typing on a row goes there too. */
+  search?: { placeholder: string; empty: string };
   footer: { label: string; icon: React.ReactNode; onSelect: () => void };
+  onOpen?: () => void;
   onSelect: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [listHeight, setListHeight] = useState<number>();
+  const id = useId();
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const shown = matchingOptions(options, query);
+  const first = query.trim() !== "" ? shown[0] : undefined;
+  const pick = (option: TrayOption) => {
+    setOpen(false);
+    onSelect(option.id);
+  };
+  const filter = (next: string) => {
+    // The field stays where it is while rows come and go.
+    if (query === "") setListHeight(listRef.current?.offsetHeight);
+    if (next === "") setListHeight(undefined);
+    setQuery(next);
+    listRef.current?.scrollTo({ top: 0 });
+  };
+  const toggle = () => {
+    if (!open) {
+      filter("");
+      onOpen?.();
+    }
+    setOpen(!open);
+  };
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, wrapRef, close);
+  // Chosen some other way, as Ctrl+T does: the list has nothing left to answer.
+  useEffect(close, [selectedId, close]);
   const placement = useMenuPlacement(open, wrapRef, menuRef);
-  const onMenuKeyDown = useMenuKeys(menuRef, open, { returnFocus: triggerRef, onClose: close });
+  const onMenuKeyDown = useMenuKeys(menuRef, open, { returnFocus: triggerRef, onClose: close, focusItem: search === undefined });
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const field = fieldRef.current;
+    if (field !== null && !event.nativeEvent.isComposing) {
+      if (event.target !== field) {
+        // The key itself then lands in the field.
+        if ((event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) || event.key === "Backspace") field.focus();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        if (first !== undefined) pick(first);
+        return;
+      } else if (event.key === "Escape" && query !== "") {
+        event.preventDefault();
+        filter("");
+        return;
+      } else if (event.key === "Home" || event.key === "End") {
+        return;
+      }
+    }
+    onMenuKeyDown(event);
+  };
   return (
     <div className="mode-wrap tray-picker" ref={wrapRef}>
       <ItemButton
@@ -200,7 +275,7 @@ function TrayPicker({
         aria-haspopup="dialog"
         aria-label={`${purpose}: ${label}`}
         className="composer-tray-item"
-        onClick={() => setOpen((current) => !current)}
+        onClick={toggle}
         ref={triggerRef}
         title={title}
       >
@@ -212,15 +287,34 @@ function TrayPicker({
         <div
           className="mode-menu tray-menu"
           data-side={placement?.side ?? "above"}
-          onKeyDown={onMenuKeyDown}
+          onKeyDown={onKeyDown}
           onPointerMove={followPointer}
           ref={menuRef}
           role="dialog"
           aria-label={purpose}
           style={placement?.style}
         >
-          <div className="model-options" role={options.length ? "listbox" : undefined} aria-label={options.length ? purpose : undefined}>
-            {options.map((option) => {
+          {search !== undefined && (
+            <TextField
+              inline
+              aria-activedescendant={first !== undefined ? `${id}-${first.id}` : undefined}
+              aria-autocomplete="list"
+              aria-controls={shown.length > 0 ? id : undefined}
+              aria-expanded={shown.length > 0}
+              aria-label={search.placeholder}
+              autoFocus
+              className="tray-menu-search"
+              placeholder={search.placeholder}
+              ref={fieldRef}
+              role="combobox"
+              value={query}
+              onChange={(event) => filter(event.target.value)}
+            />
+          )}
+          <div className="model-options" id={id} ref={listRef} role={shown.length ? "listbox" : undefined} aria-label={shown.length ? purpose : undefined}
+            style={listHeight !== undefined ? { height: listHeight } : undefined}>
+            {search !== undefined && options.length > 0 && shown.length === 0 && <div className="tray-menu-empty" role="status">{search.empty}</div>}
+            {shown.map((option) => {
               const selected = option.id === selectedId;
               return (
                 <ItemButton
@@ -228,13 +322,12 @@ function TrayPicker({
                   aria-selected={selected}
                   aria-description={option.status}
                   className="mode-option"
+                  data-active={option === first}
                   data-selected={selected ? "true" : "false"}
+                  id={`${id}-${option.id}`}
                   key={option.id}
                   role="option"
-                  onClick={() => {
-                    setOpen(false);
-                    onSelect(option.id);
-                  }}
+                  onClick={() => pick(option)}
                 >
                   {option.status !== undefined && (
                     <span
@@ -303,6 +396,12 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
   // Only folders on the machine the chat will run on.
   const here = setup.projects.filter((entry) => entry.connectionId === (remote ? setup.connectionId : undefined));
   const project = here.find((entry) => entry.id === setup.projectId);
+  // As it was when the list opened: a row never moves under the pointer.
+  const [recent, setRecent] = useState<readonly string[]>([]);
+  const rank = new Map(recent.map((id, index) => [id, index]));
+  const place = (entry: Project) => rank.get(entry.id) ?? rank.size;
+  // Pinned projects stay on top here, as in the sidebar.
+  const listed = [...here].sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || place(a) - place(b));
   const local = setup.connectionId === LOCAL_CONNECTION_ID;
   const projectless = local && setup.projectId === NO_PROJECT;
   const offered = remote
@@ -318,17 +417,19 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
           onSelect: setup.onAddProject,
         }}
         emptyLabel={remote ? "No folders on this server yet" : "No folders yet"}
+        {...(listed.length + offered.length > 0 ? { search: { placeholder: "Search projects", empty: "No project matches" } } : {})}
+        onOpen={() => setRecent(setup.recentProjectIds())}
         icon={projectless ? <MessageSquare size={14} /> : <Folder size={14} />}
         label={projectless ? "No project" : project?.name ?? "Choose a folder"}
         options={[
-          ...(local ? [{ id: NO_PROJECT, label: "No project", sub: "Use a separate folder for this chat" }] : []),
-          ...here.map((entry) => ({
+          ...listed.map((entry) => ({
             id: entry.id,
             label: entry.name,
             sub: remote ? entry.path : shortenPath(entry.path, setup.homeDir),
             ...(entry.pinned === true ? { pinned: true } : {}),
           })),
           ...offered.map((folder) => ({ id: `${SERVER_FOLDER}${folder.path}`, label: folder.name, sub: folder.path })),
+          ...(local ? [{ id: NO_PROJECT, label: "No project", sub: "Use a separate folder for this chat" }] : []),
         ]}
         selectedId={setup.projectId}
         title={project !== undefined ? (remote ? project.path : shortenPath(project.path, setup.homeDir)) : undefined}
@@ -377,24 +478,30 @@ export function ComposerError({
   role,
   tone = "error",
   onDismiss,
+  onRetry,
 }: {
   message: string;
   role: "alert" | "status";
   tone?: ComposerNotice["tone"];
-  onDismiss: () => void;
+  onDismiss?: () => void;
+  /** Offered in place of Dismiss where the error stands until it's put right. */
+  onRetry?: () => void;
 }) {
   return (
     <div className="composer-attachment-error" data-tone={tone} role={role}>
       <span>{message}</span>
-      <IconButton
-        size="xs"
-        aria-label="Dismiss"
-        className="composer-context-remove"
-        onClick={onDismiss}
-        title="Dismiss"
-      >
-        <X size={14} />
-      </IconButton>
+      {onRetry !== undefined && <Button size="sm" onClick={onRetry}><RotateCcw size={12} /> Try again</Button>}
+      {onDismiss !== undefined && (
+        <IconButton
+          size="xs"
+          aria-label="Dismiss"
+          className="composer-context-remove"
+          onClick={onDismiss}
+          title="Dismiss"
+        >
+          <X size={14} />
+        </IconButton>
+      )}
     </div>
   );
 }
@@ -441,6 +548,9 @@ export const Composer = memo(function Composer({
   maxAttachmentBytes,
   disabled,
   disabledReason,
+  waiting,
+  startError,
+  onStartAgain,
   focused,
   focusRequest,
   initialDraft = "",
@@ -452,6 +562,7 @@ export const Composer = memo(function Composer({
   fastMode,
   queue,
   steering,
+  joinsTurns = false,
   banner,
   prefill,
   fileTarget,
@@ -510,6 +621,14 @@ export const Composer = memo(function Composer({
   disabled: boolean;
   /** Why it's inert (the chat is waking, say), shown in place of the prompt. */
   disabledReason?: string | undefined;
+  /**
+   * The chat's agent isn't up: it is starting, or it failed to. Typing and
+   * sending work, and what is sent is held for it; what needs its session waits.
+   */
+  waiting?: "starting" | "failed" | undefined;
+  /** Why the agent didn't start, with the way to try again. */
+  startError?: string;
+  onStartAgain?: () => void;
   /** Take focus — set on the active tab only, so every pane doesn't fight for it. */
   focused: boolean;
   /** Incremented when an outside action, such as Reference, should return focus here. */
@@ -527,6 +646,8 @@ export const Composer = memo(function Composer({
   queue: readonly QueuedPrompt[];
   /** How the agent takes a steered prompt: mid-turn, or by stopping the turn for it. */
   steering?: "native" | "emulated";
+  /** A message can go into the running turn without any risk of stopping it, so Enter puts it there. */
+  joinsTurns?: boolean;
   /** Shown above the input, e.g. the chat's agent desktop strip. */
   banner?: React.ReactNode;
   /**
@@ -540,7 +661,7 @@ export const Composer = memo(function Composer({
   /** A new chat: the tray picks where it runs. */
   setup?: ComposerSetup;
   agents?: ComposerAgents;
-  /** The chat's earlier prompts, oldest first, for Up to bring back. */
+  /** The chat's earlier prompts, oldest first, for Up to bring back; it goes on to the project's other chats. */
   history?: readonly string[];
   /** The chat's server is out of reach; the input keeps working and says so above itself. */
   connectionNotice?: { status: ConnectionInfo["status"]; failed: boolean; text: string };
@@ -550,9 +671,10 @@ export const Composer = memo(function Composer({
   pet?: React.ReactNode;
   /**
    * False when nothing went out (a new chat that failed to start): the draft and its files stay.
-   * `steer` (Ctrl/Cmd+Enter): while a turn runs, it goes into that turn rather than the queue.
+   * While a turn runs, `join` (Enter) puts it into that turn where the agent can take it there and
+   * leaves it queued where not; `steer` (Ctrl/Cmd+Enter) stops the turn for it if it must.
    */
-  onSend: (input: PromptInput, options?: { steer?: boolean }) => Promise<void | false>;
+  onSend: (input: PromptInput, options?: { steer?: boolean; join?: boolean }) => Promise<void | false>;
   /** Ctrl/Cmd+Enter got its message out: on to the next chat that has something for the user. */
   onSentAway?: () => void;
   onAddContext: (draft: ComposerContextDraft) => void;
@@ -576,7 +698,7 @@ export const Composer = memo(function Composer({
   onEditQueued?: (turnId: string, input: PromptInput) => Promise<boolean>;
   /** A queued prompt left the queue before its edit was saved. */
   onQueuedEditMissed?: (text: string, references: readonly Reference[]) => void;
-  /** Sends a queued prompt now, into the running turn. */
+  /** Sends a queued prompt now, into the running turn if there is one. */
   onSteerQueued?: (turnId: string) => void;
   /**
    * Runs one of Klein's own slash commands: true once it ran and the draft is
@@ -635,8 +757,12 @@ export const Composer = memo(function Composer({
   const [vimLabel, setVimLabel] = useState<string | undefined>(undefined);
   const [compact, setCompact] = useState(false);
   const draftAttachmentsRef = useRef<Attachment[]>([]);
-  /** How far back Up has gone through `history`, from the newest; null when nothing is recalled. */
+  /** How far back Up has gone through the earlier prompts, from the newest; null when nothing is recalled. */
   const recall = useRef<number | null>(null);
+  /** Prompts from the project's other chats, asked for as Up starts; `then` is an Up that came before they did. */
+  const elsewhere = useRef<{ projectId: string; prompts?: readonly EarlierPrompt[]; then?: () => void } | null>(null);
+  const valueNow = useRef(value);
+  valueNow.current = value;
   draftAttachmentsRef.current = contextItems
     .filter((item) => item.kind === "attachment")
     .map((item) => item.attachment);
@@ -681,6 +807,7 @@ export const Composer = memo(function Composer({
     if (!shell) return;
     onHeightChange(Math.ceil(shell.getBoundingClientRect().height));
     const observer = new ResizeObserver((entries) => {
+      if (inHiddenPane(shell)) return;
       const entry = entries[0];
       const height = entry?.borderBoxSize?.[0]?.blockSize ?? shell.getBoundingClientRect().height;
       onHeightChange(Math.ceil(height));
@@ -717,6 +844,11 @@ export const Composer = memo(function Composer({
     for (const attachment of prefill.attachments ?? []) onAddContext({ kind: "attachment", attachment });
     onPrefillApplied?.();
     const textarea = textareaRef.current;
+    if (prefill.quiet) {
+      const end = Math.max(0, value.length - (textarea?.selectionEnd ?? value.length));
+      requestAnimationFrame(() => textareaRef.current?.setSelectionRange(next.length - end, next.length - end));
+      return;
+    }
     // A tab in the background gets it too, without taking focus from the one in front.
     if (!textarea || !focused) return;
     textarea.focus();
@@ -729,16 +861,17 @@ export const Composer = memo(function Composer({
   const hasDraft = hasText || contextItems.length > 0;
   // Main adds referenced chats only after validating the text and files.
   const hasMessage = hasText || contextItems.some((item) => item.kind !== "thread-reference");
-  const canDictate = focused && !disabled && !running && !hasDraft && !submitting && !attachmentBusy && !picking;
+  // Whenever the box takes text: beside a draft, and while the agent works. Not
+  // before the agent is up: going live would end the recording.
+  const canDictate = focused && !disabled && waiting === undefined && !submitting;
   const dictation = useDictation(canDictate, chatId, sessionId, text => {
-    recall.current = null;
-    setStashIndex(null);
-    setValue(text);
-    setCaret(text.length);
-    setSendError(undefined);
-    setAttachmentError(undefined);
-    textareaRef.current?.focus();
-    requestAnimationFrame(() => textareaRef.current?.setSelectionRange(text.length, text.length));
+    const input = textareaRef.current;
+    if (!input) return;
+    let [start, end] = hasText ? [input.selectionStart, input.selectionEnd] : [0, value.length];
+    if (start === end) start = end = insertionPoint(end);
+    // Focused first, so the edit goes into the field's own undo history.
+    input.focus();
+    input.replaceRange(start, end, spaced(text, value.slice(0, start), value.slice(end)));
   });
   const occupied = hasDraft || stash.length > 0;
   useEffect(() => onTypedChange?.(occupied), [occupied]);
@@ -928,28 +1061,37 @@ export const Composer = memo(function Composer({
   const [openPassage, setOpenPassage] = useState<{ start: number; reference: PassageReference; pill: DOMRect } | null>(null);
   const heldPassages = picked.filter(isPassage);
 
+  /** Where text put in at the cursor goes, for a cursor at `at`. */
+  const insertionPoint = (at: number) => {
+    // Vim's cursor is on a character, so at the end of a line the end is one further.
+    if (vimMode && !insertMode && at < value.length && value[at] !== "\n" && /^(?:\n|$)/.test(value.slice(at + 1))) at += 1;
+    return mentions.find((range) => at > range.start && at < range.end)?.end ?? at;
+  };
+
+  /** Puts words at the cursor, a space either side of them. With `focus` it's an edit Undo takes back. */
+  const insertAtCursor = (text: string, focus: boolean) => {
+    const input = textareaRef.current;
+    const at = insertionPoint(Math.min(input?.selectionEnd ?? value.length, value.length));
+    const inserted = `${at === 0 || /\s/.test(value[at - 1]!) ? "" : " "}${text} `;
+    const end = value[at] === " " ? at + 1 : at;
+    setStashIndex(null);
+    recall.current = null;
+    if (input && focus && !disabled && !submitting) {
+      // Focused first, so the edit goes into the field's own undo history.
+      input.focus();
+      input.replaceRange(at, end, inserted);
+      return;
+    }
+    setValue(value.slice(0, at) + inserted + value.slice(end));
+    setCaret(at + inserted.length);
+    requestAnimationFrame(() => textareaRef.current?.setSelectionRange(at + inserted.length, at + inserted.length));
+  };
+
   if (quotePassage !== undefined) {
     quotePassage.current = ({ text, note, focus }) => {
       const reference = passageReference(text, note, heldPassages);
-      const input = textareaRef.current;
-      let at = Math.min(input?.selectionEnd ?? value.length, value.length);
-      // Vim's cursor is on a character, so at the end of a line the end is one further.
-      if (vimMode && !insertMode && at < value.length && value[at] !== "\n" && /^(?:\n|$)/.test(value.slice(at + 1))) at += 1;
-      at = mentions.find((range) => at > range.start && at < range.end)?.end ?? at;
-      const inserted = `${at === 0 || /\s/.test(value[at - 1]!) ? "" : " "}${reference.label} `;
-      const end = value[at] === " " ? at + 1 : at;
       onAddContext(referenceItem(reference));
-      setStashIndex(null);
-      recall.current = null;
-      if (input && focus && !disabled && !submitting) {
-        // Focused first, so the edit goes into the field's own undo history.
-        input.focus();
-        input.replaceRange(at, end, inserted);
-        return;
-      }
-      setValue(value.slice(0, at) + inserted + value.slice(end));
-      setCaret(at + inserted.length);
-      requestAnimationFrame(() => textareaRef.current?.setSelectionRange(at + inserted.length, at + inserted.length));
+      insertAtCursor(reference.label, focus);
     };
   }
 
@@ -1044,6 +1186,43 @@ export const Composer = memo(function Composer({
     textareaRef.current?.setSelectionRange(selection.start, selection.end);
   }, [stash]);
 
+  const lookElsewhere = () => {
+    if (projectId === undefined || projectId === "") {
+      elsewhere.current = null;
+      return;
+    }
+    // A held key asks once.
+    if (elsewhere.current?.projectId === projectId && elsewhere.current.prompts === undefined) return;
+    const asked: NonNullable<typeof elsewhere.current> = { projectId };
+    elsewhere.current = asked;
+    void window.klein.earlierPrompts(projectId, chatId).catch(() => []).then((prompts) => {
+      asked.prompts = prompts;
+      if (elsewhere.current === asked) asked.then?.();
+    });
+  };
+
+  /** Up or Down through the earlier prompts from the one recalled, if there is one that way. */
+  const recallPrompt = (direction: "older" | "newer"): boolean => {
+    const earlier = elsewhere.current?.prompts ?? [];
+    const step = recallStep(withEarlier(history, earlier), recall.current, direction);
+    if (step === undefined) return false;
+    recall.current = step.at;
+    // A recalled prompt ending in an @mention or /command doesn't open
+    // the menu, or it would take over Up, Down and Enter.
+    const recalledToken = activeToken(step.text, step.text.length);
+    setDismissed(recalledToken ? `${recalledToken.kind}:${recalledToken.start}` : null);
+    const passages = step.at === null || step.at < history.length
+      ? sentPassages?.()
+      : earlier.find(({ text }) => text === step.text)?.passages;
+    for (const { reference } of findPassages(step.text, passages ?? [])) onAddContext(referenceItem(reference));
+    setValue(step.text);
+    setCaret(step.text.length);
+    requestAnimationFrame(() =>
+      textareaRef.current?.setSelectionRange(step.text.length, step.text.length),
+    );
+    return true;
+  };
+
   const applyStash = (next: StashedMessage[], text: string, start: number, end = start) => {
     recall.current = null;
     stashSelection.current = { start, end };
@@ -1059,6 +1238,10 @@ export const Composer = memo(function Composer({
     if (!focused || stashDisabled) return;
     let incoming = message.context;
     if (message.owner !== chatId && incoming.some((item) => item.kind === "attachment")) {
+      if (waiting !== undefined) {
+        setAttachmentError({ message: "Its files can be attached once the chat is running.", tone: "warning" });
+        return;
+      }
       const operation = ++attachmentOperation.current;
       setSubmitting(true);
       try {
@@ -1195,8 +1378,16 @@ export const Composer = memo(function Composer({
     return (await onEditQueued?.(entry.turnId, { ...input, ...(entry.from !== undefined ? { from: entry.from } : {}) })) ?? false;
   };
 
-  /** `away` (Ctrl/Cmd+Enter): send at once, into a running turn too, and leave for the next chat. */
-  const submit = async (away = false) => {
+  // An agent runs its own slash commands as turns of their own, so those wait for this one to end.
+  const joins = running && joinsTurns && !/^\/[^\s/]+(\s|$)/.test(value.trim());
+  const queueKeys = shortcutLabel("Alt+Enter");
+
+  /**
+   * `away` (Ctrl/Cmd+Enter): send at once, into a running turn too, and leave for the next chat.
+   * `queue` (Alt+Enter): after the running turn, also where Enter puts it into that turn.
+   */
+  const submit = async (how?: "away" | "queue") => {
+    const away = how === "away";
     // Klein's own commands never reach the agent; custom ones are expanded
     // unless the agent runs them itself (Claude Code reads its own commands and skills).
     const command = COMMAND.exec(value.trim());
@@ -1240,7 +1431,8 @@ export const Composer = memo(function Composer({
     const sent = heldItems;
     let out = false;
     try {
-      if ((await (away ? onSend(input, { steer: true }) : onSend(input))) === false) return;
+      const options = away ? { steer: true } : joins && how !== "queue" ? { join: true } : undefined;
+      if ((await (options ? onSend(input, options) : onSend(input))) === false) return;
       out = true;
       setValue("");
       setCaret(0);
@@ -1286,6 +1478,7 @@ export const Composer = memo(function Composer({
     if (provider !== undefined) agents?.onDismissSignIn?.(provider);
   };
 
+  const agentName = provider !== undefined ? PROVIDER_LABELS[provider] : "the agent";
   const askHint = `Ask anything. @ ${delegates ? "models, machines, files" : "files"}, / commands`;
 
   // After a pick from one of the card's menus, typing goes on in the prompt
@@ -1392,7 +1585,7 @@ export const Composer = memo(function Composer({
   // Most specific first: a chat that is still waking can't take files yet,
   // whatever its agent turns out to support.
   const attachmentBlockReason = (): string | undefined => {
-    if (disabled) {
+    if (disabled || waiting !== undefined) {
       if (setup === undefined) return "Files can be attached once the chat is running.";
       return noFolder ? "Choose a folder first." : provider === undefined ? "Pick an agent first." : "Wait for the chat to start.";
     }
@@ -1404,20 +1597,36 @@ export const Composer = memo(function Composer({
   };
   const dropBlockReason = draggingFiles === "blocked" ? attachmentBlockReason() : undefined;
 
-  const acceptDrop = (transfer: DataTransfer) => {
-    setDraggingFiles("false");
-    const blocked = attachmentBlockReason();
-    if (blocked !== undefined) {
-      failAttachment(blocked);
-      return;
+  /** Names dropped folders at the cursor, or says why it can't. */
+  const mentionFolders = async (folders: File[]): Promise<ComposerNotice | undefined> => {
+    const remote = setup !== undefined ? setup.connectionId !== LOCAL_CONNECTION_ID : fileTarget === null;
+    if (remote) return foldersElsewhere(folders);
+    try {
+      const named = (await window.klein.placeFolders(fileTarget, folders)).map(folderText);
+      for (const { mention } of named) if (mention !== undefined) onAddContext(referenceItem(mention));
+      // The text as it is now, not as it was at the drop.
+      dropRef.current.insert(named.map(({ text }) => text).join(" "), true);
+      return undefined;
+    } catch (error) {
+      return { message: errorText(error), tone: "error" };
     }
-    const { files, folders } = droppedFiles(transfer);
-    const staged = files.length > 0 ? stageDroppedFiles(files) : Promise.resolve();
-    // Said once the files are in, unless staging had something to say itself.
-    if (folders.length > 0) void staged.then(() => setAttachmentError((current) => current ?? foldersNotice(folders)));
   };
-  const dropRef = useRef({ blocked: attachmentBlockReason, accept: acceptDrop });
-  dropRef.current = { blocked: attachmentBlockReason, accept: acceptDrop };
+
+  const acceptDrop = async (transfer: DataTransfer) => {
+    setDraggingFiles("false");
+    const { files, folders } = droppedFiles(transfer);
+    const blocked = attachmentBlockReason();
+    // A folder is only words in the message, so it needs no more than a message box in use.
+    const mentionable = folders.length > 0 && !disabled && !submitting;
+    // First, as a change to the text clears what is said about the files.
+    const notice = mentionable ? await mentionFolders(folders) : undefined;
+    if (blocked !== undefined && (files.length > 0 || !mentionable)) failAttachment(blocked);
+    else if (files.length > 0) await stageDroppedFiles(files);
+    else setAttachmentError(undefined);
+    if (notice !== undefined) setAttachmentError((current) => current ?? notice);
+  };
+  const dropRef = useRef({ blocked: attachmentBlockReason, accept: acceptDrop, insert: insertAtCursor });
+  dropRef.current = { blocked: attachmentBlockReason, accept: acceptDrop, insert: insertAtCursor };
 
   // Files dropped anywhere on the chat, or on a new chat's page, land here: the
   // card is a small target, and a drop beside it would otherwise do nothing.
@@ -1451,7 +1660,7 @@ export const Composer = memo(function Composer({
     const onDrop = (event: DragEvent) => {
       if (!carriesFiles(event) || !event.dataTransfer) return;
       event.preventDefault();
-      dropRef.current.accept(event.dataTransfer);
+      void dropRef.current.accept(event.dataTransfer);
     };
     document.addEventListener("dragstart", onDragStart, true);
     document.addEventListener("dragend", onDragEnd, true);
@@ -1468,6 +1677,17 @@ export const Composer = memo(function Composer({
       zone.removeEventListener("drop", onDrop);
     };
   }, []);
+
+  const dictationButton = (
+    <SendButton
+      aria-label={dictation.label}
+      title={dictation.active ? "" : `Dictate in English with Whisper and "S1-mini" by "Superwhisper"  ${keysFor("dictate")}`}
+      disabled={!canDictate}
+      onClick={dictation.click}
+    >
+      <DictationGlyph phase={dictation.phase} stream={dictation.stream} />
+    </SendButton>
+  );
 
   const suggestionMenu = menuOpen && (
     <SuggestionMenu
@@ -1531,13 +1751,19 @@ export const Composer = memo(function Composer({
       banner={banner}
       queue={<QueueList
               queue={queue}
+              running={running}
               onCancel={onCancelQueued}
               {...(steering !== undefined ? { steering } : {})}
               {...(onEditQueued !== undefined ? { onEdit: saveQueued } : {})}
               {...(onHoldQueued !== undefined ? { onHold: onHoldQueued } : {})}
               onEditMissed={(entry, text) => onQueuedEditMissed?.(text, itemReferences(queuedItems(entry, text)))}
-              onEditDone={backToPrompt}
+              onEditDone={(entry, rejoin) => {
+                backToPrompt();
+                // It was on its way into this turn: there it goes again.
+                if (rejoin) onSteerQueued?.(entry.turnId);
+              }}
               {...(onSteerQueued !== undefined ? { onSteer: onSteerQueued } : {})}
+              waitingFor={waiting === "starting" ? agentName : undefined}
             />}
       tray={setup !== undefined && <ComposerTray setup={setup} onPicked={backToPrompt} />}
       stash={<StashMenu
@@ -1557,6 +1783,7 @@ export const Composer = memo(function Composer({
           />}
       errors={<>
           <span className="visually-hidden" role="status">{dictation.status}</span>
+          {startError !== undefined && <ComposerError message={startError} role="alert" onRetry={onStartAgain!} />}
           {dictation.error && (
             <ComposerError message={dictation.error} role="alert" onDismiss={dictation.cancel} />
           )}
@@ -1626,8 +1853,10 @@ export const Composer = memo(function Composer({
                   : disabled
                     ? (disabledReason ?? "No live session")
                     : running
-                      ? "Queue a follow-up…"
-                      : hasHistory
+                      ? joinsTurns ? "Add to this turn…" : "Queue a follow-up…"
+                      : waiting === "starting"
+                        ? `Ask a follow-up while ${agentName} starts…`
+                      : hasHistory || waiting !== undefined
                         ? "Ask a follow-up…"
                         : askHint
               }
@@ -1642,6 +1871,7 @@ export const Composer = memo(function Composer({
                 setCaret(caret);
                 setAttachmentError(undefined);
                 setSendError(undefined);
+                dictation.dismissError();
               }}
               onCaretChange={setCaret}
               onStash={stashDraft}
@@ -1733,6 +1963,7 @@ export const Composer = memo(function Composer({
                 const dismissable = picking
                   || attachmentError !== undefined
                   || sendError !== undefined
+                  || dictation.error !== ""
                   || showImageWarning
                   || showSignInNote;
                 if (event.key === "Escape" && dismissable) {
@@ -1740,14 +1971,9 @@ export const Composer = memo(function Composer({
                   if (picking) abandonPick();
                   setAttachmentError(undefined);
                   setSendError(undefined);
+                  dictation.dismissError();
                   setHiddenImageWarning(imageWarningKey);
                   if (showSignInNote) dismissSignIn();
-                  return;
-                }
-                // As in the agents' own CLIs: Escape stops the turn.
-                if (event.key === "Escape" && running) {
-                  event.preventDefault();
-                  onInterrupt();
                   return;
                 }
                 if (
@@ -1761,32 +1987,40 @@ export const Composer = memo(function Composer({
                   const edge = older
                     ? !value.slice(0, selectionStart).includes("\n")
                     : !value.slice(selectionEnd).includes("\n");
-                  const recalled =
-                    recall.current !== null && value === history[history.length - 1 - recall.current];
-                  const step =
-                    edge && (recalled || (older && value === ""))
-                      ? recallStep(history, recalled ? recall.current : null, older ? "older" : "newer")
-                      : undefined;
-                  if (step !== undefined) {
-                    event.preventDefault();
-                    recall.current = step.at;
-                    // A recalled prompt ending in an @mention or /command doesn't open
-                    // the menu, or it would take over Up, Down and Enter.
-                    const recalledToken = activeToken(step.text, step.text.length);
-                    setDismissed(recalledToken ? `${recalledToken.kind}:${recalledToken.start}` : null);
-                    for (const { reference } of findPassages(step.text, sentPassages?.() ?? [])) onAddContext(referenceItem(reference));
-                    setValue(step.text);
-                    setCaret(step.text.length);
-                    requestAnimationFrame(() =>
-                      textareaRef.current?.setSelectionRange(step.text.length, step.text.length),
-                    );
-                    return;
+                  const at = recall.current;
+                  const trail = withEarlier(history, elsewhere.current?.prompts ?? []);
+                  const recalled = at !== null && value === trail[trail.length - 1 - at];
+                  if (edge && (recalled || (older && value === ""))) {
+                    if (!recalled) {
+                      recall.current = null;
+                      lookElsewhere();
+                    }
+                    if (recallPrompt(older ? "older" : "newer")) {
+                      event.preventDefault();
+                      return;
+                    }
+                    // The other chats' prompts are on their way: this Up goes on once they're here.
+                    const asked = elsewhere.current;
+                    if (older && asked !== null && asked.prompts === undefined) {
+                      event.preventDefault();
+                      const from = recall.current;
+                      asked.then = () => {
+                        if (valueNow.current === value && recall.current === from) recallPrompt("older");
+                      };
+                      return;
+                    }
                   }
                 }
-                // Ctrl/Cmd+Enter steers the running turn, and leaves; plain Enter queues behind it.
+                // Enter goes into the running turn where the agent takes it there, else behind it; Alt+Enter
+                // always behind it. Ctrl/Cmd+Enter steers the running turn, and leaves.
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
-                  void submit(event.ctrlKey || event.metaKey);
+                  // While dictating it says "done speaking", so half a message never goes out.
+                  if (dictation.active) {
+                    if (!event.repeat) dictation.finish();
+                    return;
+                  }
+                  void submit(event.ctrlKey || event.metaKey ? "away" : event.altKey ? "queue" : undefined);
                 }
               }}
             />}
@@ -1809,7 +2043,7 @@ export const Composer = memo(function Composer({
       model={(agents !== undefined || modelChangeSupported || effortSupported || provider === "codex") && (
                 <ModelMenu
                   compact={compact}
-                  disabled={agents?.handoff === true && submitting}
+                  disabled={waiting !== undefined || (agents?.handoff === true && submitting)}
                   agents={
                     agents !== undefined
                       ? {
@@ -1841,7 +2075,7 @@ export const Composer = memo(function Composer({
                 />
               )}
       permission={<ModeMenu
-                disabled={disabled && setup === undefined}
+                disabled={(disabled || waiting !== undefined) && setup === undefined}
                 mode={mode}
                 modes={modes}
                 provider={provider}
@@ -1850,31 +2084,27 @@ export const Composer = memo(function Composer({
                   backToPrompt();
                 }}
               />}
-      queueButton={running && hasMessage && (
+      // A running agent keeps Stop where it is: what is being dictated shows in Queue's place.
+      queueButton={running && dictation.active ? dictationButton : running && hasMessage && (
                 <Button
                   size="sm"
                   variant="ghost"
                   aria-label="Queue message"
                   className="queue-button"
                   disabled={disabled || attachmentBusy || submitting}
-                  onClick={() => void submit()}
-                  title="Queue for after this turn (Enter)"
+                  onClick={() => void submit("queue")}
+                  title={joins
+                    ? `Queue for after this turn  ${queueKeys}\nAdd to this turn  Enter`
+                    : "Queue for after this turn  Enter"}
                 >
-                  {!compact && "Queue"}<CornerDownLeft size={compact ? 14 : 12} />
+                  {!compact && "Queue"}
+                  {/* The keys: the modifier in the platform's writing, then Enter's sign. */}
+                  <span className="queue-keys">{joins && queueKeys.replace(/\+?Enter$/, "")}<CornerDownLeft size={compact ? 14 : 12} /></span>
                 </Button>
               )}
       send={running ? (
-                <SendButton stop onClick={onInterrupt} title="Stop  Esc" />
-              ) : !hasDraft && !submitting ? (
-                <SendButton
-                  aria-label={dictation.label}
-                  title={dictation.active ? "" : 'Dictate in English with Whisper and "S1-mini" by "Superwhisper"'}
-                  disabled={!canDictate}
-                  onClick={dictation.click}
-                >
-                  <DictationGlyph phase={dictation.phase} stream={dictation.stream} />
-                </SendButton>
-              ) : (
+                <SendButton stop onClick={onInterrupt} />
+              ) : dictation.active || (!hasDraft && !submitting) ? dictationButton : (
                 <SendButton
                   disabled={disabled || attachmentBusy || submitting || !hasMessage}
                   onClick={() => void submit()}

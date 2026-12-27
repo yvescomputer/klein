@@ -122,6 +122,10 @@ export function drawsWork(row: TimelineRow): boolean {
   return true;
 }
 
+function tellsMcp(row: TimelineRow): boolean {
+  return row.kind === "notice" && row.mcp !== undefined;
+}
+
 export interface TurnBlock {
   /**
    * The prompt heading the block: the turn's own, or one steered into it,
@@ -147,7 +151,9 @@ export interface TurnBlock {
  * subagents, background shells, plans — is work that collapses behind the
  * turn's duration head. Subagents and background commands NEVER appear after
  * the final reply and its action icons: anything still running after the turn
- * ends surfaces in the composer's background dock instead.
+ * ends surfaces in the composer's background dock instead. An MCP server's
+ * notice is told in one chat and no other, so once the turn is over it goes
+ * under the reply rather than behind the head.
  */
 export function splitTurns(rows: TimelineRow[], running: boolean): TurnBlock[] {
   const segments: {
@@ -192,8 +198,12 @@ export function splitTurns(rows: TimelineRow[], running: boolean): TurnBlock[] {
         split -= 1;
       }
     }
-    const before = segment.rows.slice(0, split);
-    const after = segment.rows.slice(split);
+    let before = segment.rows.slice(0, split);
+    let after = segment.rows.slice(split);
+    if (!turnRunning && before.some(tellsMcp)) {
+      after = [...after, ...before.filter(tellsMcp)];
+      before = before.filter((row) => !tellsMcp(row));
+    }
     // Background reports and checklist updates can arrive after the last
     // answer delta. Fold that work without hiding the completed answer.
     const lateWork = after.filter((row) => row.kind === "subagent" || row.kind === "plan");

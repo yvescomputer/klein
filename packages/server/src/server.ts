@@ -118,6 +118,7 @@ const SERVER_CAPABILITIES: readonly WireCapability[] = [
   "push-sync",
   "create-with-prompt",
   "warm-session",
+  "steer-join",
 ];
 const SERVER_CAPABILITY_SET: ReadonlySet<string> = new Set<string>(SERVER_CAPABILITIES);
 /** How long a models.list probe may take before its CLI is given up on. */
@@ -1723,10 +1724,10 @@ export async function startServer(options: KleinServerOptions = {}): Promise<Kle
       if (typeof params?.turnId !== "string") {
         throw new OpError("BAD_REQUEST", "steer requires turnId");
       }
-      return { steered: await getHost(params.sessionId).session.steer(params.turnId) };
+      return { steered: await getHost(params.sessionId).session.steer(params.turnId, { join: params.join === true }) };
     },
     interrupt: async (_conn, params) => {
-      await getHost(params?.sessionId).session.interrupt();
+      await getHost(params?.sessionId).session.interrupt({ holdQueue: params.holdQueue === true });
       return {};
     },
     respond: async (_conn, params) => {

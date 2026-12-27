@@ -56,6 +56,37 @@ exports.run = async ({ web, js, visible, session, start }) => {
   assert.equal(history.transcript.filter(m => m.text === "echo: continue").length, 1);
   assert.equal((await snapshot()).sessionId, session.sessionId);
 
+  // Stop leaves what is queued waiting, and it goes on in order once the user sends something.
+  const replies = async () => (await js(`klein.chatHistory(${JSON.stringify(session.chatId)})`)).transcript
+    .filter((m) => m.role === "assistant" && m.text.startsWith("echo: ")).map((m) => m.text.slice(6));
+  const stopWithQueued = async (...texts) => {
+    await send("slow:30000");
+    for (const text of texts) {
+      await until(() => js(`!document.querySelector(".pearl textarea").value && !document.querySelector(".pearl textarea").disabled`), "an empty box");
+      await send(text, "Queue message");
+      await until(async () => (await snapshot()).queued?.at(-1)?.text === text, "queued message");
+    }
+    await until(() => js(`!document.querySelector(".pearl textarea").value`), "an empty box");
+    await click('.send-button[aria-label="Stop"]');
+    await until(async () => !(await snapshot()).running, "the turn to stop");
+    await visible("Queued for after your next message");
+    await wait(500);
+    const { running, queued } = await snapshot();
+    assert.deepEqual([running, queued.map((m) => [m.text, m.held])], [false, texts.map((text) => [text, true])]);
+  };
+  await stopWithQueued("held one", "held two");
+  assert.deepEqual((await replies()).slice(-1), ["continue"]);
+  await send("my next message");
+  await until(async () => (await ready()) && (await replies()).length === 4, "held messages to follow");
+  assert.deepEqual((await replies()).slice(1), ["my next message", "held one", "held two"]);
+  await stopWithQueued("later", "sooner");
+  await click('.queue-tray button[aria-expanded="false"]', "Queued for after your next message");
+  await until(() => js(`document.querySelectorAll('[aria-label="Send this message now"]').length === 2`), "both held messages");
+  await js(`document.querySelectorAll('[aria-label="Send this message now"]')[1].click()`);
+  await until(async () => (await ready()) && (await replies()).length === 6, "the held message sent now");
+  assert.deepEqual((await replies()).slice(-2), ["sooner", "later"]);
+  assert.equal(await js('document.querySelectorAll(".queue-row").length'), 0);
+
   // A queued message is edited in its row, at its place, beside a draft. It waits when its turn comes.
   await send("ask: hold");
   await until(async () => (await snapshot()).pendingApprovals?.length === 1, "second approval");

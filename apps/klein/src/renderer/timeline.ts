@@ -146,6 +146,8 @@ export type TimelineItem =
       continuable?: boolean;
       /** One changing status (e.g. retry progress): a notice with the same key replaces it. */
       key?: string;
+      /** An MCP server that didn't connect, by name. Told in this chat only, so it isn't folded away with the turn's work. */
+      mcp?: string;
       /** The turn an error belongs to, so a retry's failure gets its own row. */
       turnId?: string;
       /** A new worktree's setup: what it did, and whether its command still runs. */
@@ -1147,6 +1149,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         level: event.level,
         message: event.message,
         ...(event.key !== undefined ? { key: event.key } : {}),
+        ...(event.mcp !== undefined ? { mcp: event.mcp.server } : {}),
       };
       // Only within this turn: an older turn's status stays where it was.
       for (let i = items.length - 1; i >= 0 && event.key !== undefined; i -= 1) {

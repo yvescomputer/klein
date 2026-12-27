@@ -35,7 +35,7 @@ export function ModeMenu({ mode, disabled, modes, onModeChange }: Props) {
         kind="trigger"
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={`Permissions: ${label}`}
+        aria-label={disabled ? "Permissions" : `Permissions: ${label}`}
         className="mode-trigger mode-trigger-icon-only permission-trigger"
         data-mode={mode}
         disabled={disabled || available.length === 0}

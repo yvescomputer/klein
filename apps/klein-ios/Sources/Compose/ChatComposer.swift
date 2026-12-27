@@ -55,7 +55,7 @@ struct ChatComposer: View {
                     .focused(writing)
                     .padding(.vertical, 13)
                     .padding(.leading, isOpen ? 18 : 2)
-                    .padding(.trailing, isOpen ? 18 : 6)
+                    .padding(.trailing, isOpen || !controller.busy ? 18 : 6)
                     .frame(minHeight: 50)
                     .contentShape(Rectangle())
                     .onTapGesture { writing.wrappedValue = true }
@@ -105,10 +105,11 @@ struct ChatComposer: View {
             Haptics.selection()
             showsOptions = true
         } label: {
-            OptionsLabel(model: modelName, effort: controller.composerEffort, mode: controller.permissionModesSupported ? controller.permissionMode : nil)
+            OptionsLabel(model: modelName, effort: controller.composerEffort)
         }
         .buttonStyle(.klein(.plain, size: .small))
         .disabled(!isConnected)
+        .accessibilityHint(controller.permissionModesSupported ? ComposerOptions.modeLabel(controller.permissionMode) : "")
         .accessibilityIdentifier("options")
     }
 
@@ -121,7 +122,8 @@ struct ChatComposer: View {
                     .keyboardShortcut(".", modifiers: .command)
                     .accessibilityIdentifier("stop")
             }
-            if !controller.busy || canSend {
+            // At rest there is nothing to send, so nothing says so.
+            if canSend || (isOpen && !controller.busy) {
                 Button("Send", systemImage: "arrow.up", action: onSend)
                     .buttonStyle(.klein(.primary, size: .icon))
                     .disabled(!canSend)
@@ -199,17 +201,13 @@ struct ChatComposer: View {
     }
 }
 
-/// "Opus 5.6 High", with what it may do in front.
+/// "Opus 5.6 High".
 struct OptionsLabel: View {
     let model: String
     let effort: String?
-    let mode: String?
 
     var body: some View {
         HStack(spacing: 6) {
-            if let mode {
-                Image(systemName: ComposerOptions.modeIcon(mode)).imageScale(.small).accessibilityLabel(ComposerOptions.modeLabel(mode))
-            }
             Text(model).lineLimit(1).truncationMode(.middle)
             if let effort { Text(effort.capitalized).foregroundStyle(Theme.secondary) }
         }

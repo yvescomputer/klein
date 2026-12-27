@@ -1,5 +1,9 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DICTATION_RATE, DICTATION_SECONDS } from "../shared/dictation.js";
+import { heldShortcut } from "./shortcuts.js";
+
+/** Starts or stops dictation in the chat in front: its shortcut. */
+export const DICTATE_EVENT = "klein:dictate";
 
 type State =
   | { phase: "idle" | "preparing" | "permission" | "transcribing"; stream?: undefined }
@@ -43,11 +47,32 @@ async function decodeRecording(blob: Blob): Promise<Float32Array> {
   return buffer.getChannelData(0).slice(0, DICTATION_RATE * DICTATION_SECONDS);
 }
 
+/** The words as they go between `before` and `after`: a space where two words would touch, none inside brackets or before a comma. */
+export function spaced(text: string, before: string, after: string): string {
+  const lead = before === "" || /[\s([{“‘«¿¡]$|(?:^|\s)["'`]$/.test(before) ? "" : " ";
+  const trail = after === "" || /^[\s.,;:!?)\]}”’»"'`…]/.test(after) ? "" : " ";
+  return lead + text + trail;
+}
+
+/** Holding Esc a moment too long must not go on to stop the agent. */
+function ignoreHeldEscape() {
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && event.repeat) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else window.removeEventListener("keydown", onKeyDown, true);
+  };
+  window.addEventListener("keydown", onKeyDown, true);
+}
+
 export function useDictation(enabled: boolean, chatId: string, sessionId: string, onText: (text: string) => void) {
   const [{ phase, stream }, setState] = useState<State>({ phase: "idle" });
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
   const finish = useRef<(() => void) | null>(null);
+  // The draft may be edited while it records: the words go into the one there is when they arrive.
+  const insert = useRef(onText);
+  insert.current = onText;
 
   function cancel() {
     if (active.current) {
@@ -60,7 +85,7 @@ export function useDictation(enabled: boolean, chatId: string, sessionId: string
     setError("");
   }
 
-  // Never insert a late result into another chat or over newly typed content.
+  // Never insert a late result into another chat.
   useLayoutEffect(() => cancel, [enabled, chatId, sessionId]);
 
   // Only duck during capture. Permissions, model preparation and local
@@ -82,10 +107,11 @@ export function useDictation(enabled: boolean, chatId: string, sessionId: string
       if (document.hidden) cancel();
     }, { signal });
     window.addEventListener("keydown", event => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
       cancel();
+      ignoreHeldEscape();
     }, { capture: true, signal });
     let problem = "Couldn't prepare dictation. Check your connection and available disk space.";
     try {
@@ -114,7 +140,7 @@ export function useDictation(enabled: boolean, chatId: string, sessionId: string
       if (signal.aborted) return;
       const text = (await window.klein.transcribe(samples)).trim();
       if (signal.aborted) return;
-      if (text) onText(text);
+      if (text) insert.current(text);
       else setError("No speech detected. Try again.");
     } catch {
       if (!signal.aborted) setError(problem);
@@ -128,9 +154,33 @@ export function useDictation(enabled: boolean, chatId: string, sessionId: string
     }
   }
 
+  // The shortcut only starts and stops. Pressed again while it gets ready or
+  // transcribes, it would throw the words away; Esc and the button do that.
+  const shortcut = useRef(() => {});
+  shortcut.current = () => {
+    if (phase === "idle") void start();
+    else finish.current?.();
+  };
+  useEffect(() => {
+    if (!enabled) return;
+    const onShortcut = () => shortcut.current();
+    // Held down, it would stop the recording it just started.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (heldShortcut(event, "dictate")) event.preventDefault();
+    };
+    window.addEventListener(DICTATE_EVENT, onShortcut);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener(DICTATE_EVENT, onShortcut);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [enabled]);
+
   return {
-    phase, stream, active: phase !== "idle", error, cancel, status: status[phase],
+    phase, stream, active: phase !== "idle", error, cancel, dismissError: () => setError(""), status: status[phase],
     label: phase === "recording" ? "Stop dictation" : phase === "idle" ? "Dictate message" : "Cancel dictation",
+    /** Ends the recording and keeps it; nothing before or after one. */
+    finish: () => finish.current?.(),
     click: phase === "idle" ? start : finish.current ?? cancel,
   };
 }

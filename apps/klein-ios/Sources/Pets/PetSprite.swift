@@ -77,8 +77,8 @@ struct PetSprite: View {
 /// iPhone Duo opens under it.
 struct PetPerch: View {
     let activity: PetActivity
-    /// Overrides the size from Settings.
-    var height: CGFloat?
+    /// Points tall; a cell is 192 by 208.
+    var height: CGFloat = 54
 
     @Environment(\.fold) private var fold
     @State private var oneShot: PetState?
@@ -94,7 +94,7 @@ struct PetPerch: View {
                     PetSprite(
                         pet: pet,
                         state: oneShot ?? activity.state,
-                        height: height ?? store.size.height,
+                        height: height,
                         once: oneShot != nil
                     ) {
                         oneShot = nil

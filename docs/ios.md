@@ -1,20 +1,27 @@
 # Klein for iOS
 
-`apps/klein-ios` is a native SwiftUI companion app. Open **Settings → Machines → Pair a Computer** on iOS and scan the QR code
+`apps/klein-ios` is a native SwiftUI companion app. Open **… → Settings → Pair a Computer** on iOS and scan the QR code
 from `klein serve` in a terminal or **Settings → Machines → Connections → Remote Access** on
 desktop. Klein stores the server URL and token in the Keychain and
-reconnects automatically. In Machines, tap a name to switch computers or
-its settings button to manage that computer without switching chats.
+reconnects automatically.
 
-Use **Settings → Report Issue** to open a GitHub draft with the Klein
+The thread list covers every paired computer. Threads that need you come
+first, then recent ones. **Working** and **Earlier** open the rest. Tap the
+title to show one computer or project. Each row carries its agent's icon. Hold
+a row for the time it was last active, its computer and its actions. In a new
+thread, tap the title to change the computer or project, and the model to
+change the agent, model, effort or permissions.
+
+**Settings** holds the paired computers, the app's appearance and Face ID for
+screens. Change the desktop app's own settings on the computer.
+
+Use **Settings → Report an Issue** to open a GitHub draft with the Klein
 version and iOS filled in. For private feedback or if you lack repository
-access, use the email link below the action.
+access, choose the email there.
 
 Sessions stream live over klein-remote/1: rendered markdown (headings, lists,
 tables, highlighted code), a compact tool log, approvals, interrupt, and
-transcript history restored from the server on reattach. The thread list shows
-each thread's first prompt and whether it is working or waiting on an
-approval. The connection looks after itself: a keepalive closes sockets that
+transcript history restored from the server on reattach. The connection looks after itself: a keepalive closes sockets that
 went silent, the app reconnects when it returns to the foreground or the
 network changes, missed events are replayed, and a message typed while
 offline is sent once the link is back (the server dedupes on the turn id).

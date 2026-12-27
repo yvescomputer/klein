@@ -24,6 +24,12 @@ function runningTab(): Tab {
 }
 
 describe("steering a queued prompt", () => {
+  it("stops offering to join turns once the agent turns out to stop for a message", () => {
+    const tab: Tab = { ...runningTab(), steering: "native", joinsTurns: true };
+    expect(applyToTab(tab, event({ type: "session.started" }), true)).toMatchObject({ steering: "native", joinsTurns: true });
+    expect(applyToTab(tab, event({ type: "session.started", steering: "emulated" }), true)).toMatchObject({ steering: "emulated", joinsTurns: false });
+  });
+
   it("moves it from the queue into the running turn where the agent took it", () => {
     const tab = applyToTab(runningTab(), event({ type: "turn.steered", turnId: "t2", intoTurnId: "t1", timestamp: 2_000 }), true);
     expect(tab.queue.map((entry) => entry.turnId)).toEqual(["t3"]);

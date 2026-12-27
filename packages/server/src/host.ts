@@ -307,9 +307,9 @@ export class SessionHost {
     void this.session.close().catch(() => undefined);
   }
 
-  /** True while a turn runs or waits in the queue. */
+  /** True while a turn runs or is up next. Turns a Stop left waiting are neither. */
   get busy(): boolean {
-    return this.#activeTurnId !== undefined || this.session.queuedTurns.length > 0;
+    return this.#activeTurnId !== undefined || this.session.queuedTurns.some((turn) => !turn.held);
   }
 
   get hasBackgroundWork(): boolean {
@@ -318,7 +318,7 @@ export class SessionHost {
 
   /** Includes the gap between accepting a prompt and pumping its turn.started. */
   get handoffReady(): boolean {
-    return this.live && !this.busy && !this.hasBackgroundWork && this.#pendingPermissions.size === 0 && this.#turnInputs.size === 0;
+    return this.live && !this.busy && this.session.queuedTurns.length === 0 && !this.hasBackgroundWork && this.#pendingPermissions.size === 0 && this.#turnInputs.size === 0;
   }
 
   get subscriberCount(): number {
@@ -631,6 +631,7 @@ export class SessionHost {
         : {}),
       queuedTurns: this.session.queuedTurns.map((turn) => ({
         turnId: turn.turnId, input: this.#turnInputs.get(turn.turnId) ?? turn.input,
+        ...(turn.held ? { held: turn.held } : {}),
       })),
       pendingPermissions: [...this.#pendingPermissions.values()],
       settledTurns,
