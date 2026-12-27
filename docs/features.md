@@ -61,7 +61,8 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   agent's sign-in.
 - **Settings** (⌘, / Ctrl+,): a page of its own, saved as you change it:
   theme, notifications, defaults for new chats, editor and terminal commands,
-  Klein Computer, MCP servers for Claude Code and Codex chats, your servers,
+  Klein Computer, MCP servers for Claude Code and Codex chats (one that needs
+  you to sign in says so in one chat, then under its row here), your servers,
   and Klein MCP.
 - **Pets** (Settings → Appearance → Pet): a small animated character on the
   composer that acts out the chat — working while a turn runs, asking while an

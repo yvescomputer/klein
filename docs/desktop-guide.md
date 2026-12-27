@@ -73,6 +73,10 @@ Check the selected computer and agent. Open **Show welcome** and verify the agen
 
 Check for a question or approval using **Next chat that needs you**. Check **Settings → Usage** for account limits. Some agents expose only part of their usage, so verify any billing or reset time with the provider. For a disconnected session, check **Settings → Machines → Connections** and wait for reconnection. The server may still be working. Check its status before submitting the task again.
 
+### Why are an MCP server’s tools missing?
+
+The server may need you to sign in, or may have failed to start. Klein says so in one chat, not in every chat after it. **Settings → Tools and MCP** keeps a note under the server, for each agent that couldn’t connect, until that agent connects to it. Klein tells you again if the server worked in between, has a different problem, or you changed its settings.
+
 ### Does Stop undo a task?
 
 No. Stop interrupts the current turn. Review any edits or external actions that already happened. For a Git project with checkpoints enabled, review the saved diff before choosing **Undo**. A file restore cannot reverse actions like sending a message.

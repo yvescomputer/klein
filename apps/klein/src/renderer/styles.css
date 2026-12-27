@@ -9627,10 +9627,16 @@ body[data-easing] .side-panel {
   font-weight: 500;
 }
 
-.mcp-error {
+.mcp-error,
+.mcp-standing {
   color: var(--p-rose);
   font-size: var(--text-meta);
+  overflow-wrap: anywhere;
   padding: 0 2px;
+}
+
+.mcp-standing {
+  color: var(--p-amber);
 }
 
 .dialog-body {

@@ -181,6 +181,16 @@ export interface McpServerSetting extends McpServerConfig {
   enabled: boolean;
 }
 
+/** An MCP server that didn't connect when an agent last started it. */
+export interface McpStanding {
+  server: string;
+  provider: ProviderId;
+  /** The added account it ran on, by name. */
+  account?: string;
+  /** What is wrong, after the server's name: "needs you to sign in". */
+  message: string;
+}
+
 
 /** Render the original image or convert it to characters. */
 export type BackdropRendering = "ascii" | "image";
@@ -2360,6 +2370,8 @@ export interface KleinApi {
   fetchUsage(): Promise<ProviderUsage[]>;
   /** The same without reading any logs: only how much of each plan is used. */
   fetchPlans(): Promise<ProviderUsage[]>;
+  /** The MCP servers in Settings that don't connect, per agent. */
+  mcpStanding(): Promise<McpStanding[]>;
   listProviderAccounts(): Promise<ProviderAccount[]>;
   addProviderAccount(input: AddProviderAccount): Promise<ProviderAccount>;
   updateProviderAccount(id: string, enabled: boolean): Promise<void>;
