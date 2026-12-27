@@ -143,6 +143,14 @@ or an offer to help (the user asked for that gone). Behind it a
 curve of light crosses the whole window, in focus at one point and blurred away from it.
 `start-line-draw.ts` has its motion and shader, `start-line.tsx` when it runs.
 
+- It opens on the project last used (`recent-projects.ts`): where the user last was, not where an agent
+  last wrote. Ctrl+T on the page moves the page to the project before that, with everything on it. The
+  New chat button never steps, so a double click can't. "No project" comes last, and first only when
+  there are no folders.
+- The project list has a field to filter it; its rows are the ones it always had.
+
+The curve of light:
+
 - It enters quickly, lingers in the middle and leaves again (`travel`), then rests in the dark; each
   crossing takes another curve. Never let it move at one speed.
 - It is WebGL at a capped size. Without WebGL, or with a wallpaper, the page is simply without it.

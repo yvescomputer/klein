@@ -51,7 +51,7 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | --- | --- | --- |
 | Open Settings | Ctrl+, | ⌘, |
 | Open a project folder | Ctrl+O | ⌘O |
-| New chat | Ctrl+T | ⌘T |
+| New chat in the project you last used (press again for the one before) | Ctrl+T | ⌘T |
 | New chat in this project | Ctrl+N | ⌘N |
 | Next chat that needs you | Ctrl+Shift+A | ⇧⌘A |
 | Find in the chat or document | Ctrl+F | ⌘F |

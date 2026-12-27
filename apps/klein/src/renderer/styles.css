@@ -4986,6 +4986,21 @@ button.image-board-more:hover {
   margin: 4px -4px;
 }
 
+.tray-menu-search {
+  flex: none;
+  font-size: var(--text-ui);
+  height: var(--item-height);
+  margin-bottom: 4px;
+  /* The caret says where typing goes. */
+  outline: none;
+  padding: 0 10px;
+}
+
+/* The one Enter picks while typing. */
+.tray-menu .mode-option[data-active="true"] {
+  background: var(--row-highlight);
+}
+
 .tray-menu-empty {
   color: var(--muted);
   font-size: var(--text-meta);

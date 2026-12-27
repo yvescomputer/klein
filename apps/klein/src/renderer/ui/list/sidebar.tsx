@@ -88,6 +88,7 @@ export interface SidebarProps {
   onActivate: (tabId: string) => void;
   onResume: (chat: ChatSummary) => void;
   onClose: (tabId: string) => void;
+  /** Without a project named: the one last used. */
   onNewTab: (projectId?: string) => void;
   /** Move a project-less thread (open tab or saved chat from Recents) into a local project. */
   onMoveToProject?: ((target: { tabId?: string; chatId?: string }, projectId: string) => void) | undefined;
@@ -499,7 +500,7 @@ export const Sidebar = memo(function Sidebar({
             aria-expanded={group.tabs.length > 0 ? !isFolded : undefined}
             aria-label={group.tabs.length === 0 ? `New chat in ${name}` : undefined}
             title={group.tabs.length === 0 ? `New chat in ${project?.path}` : groupTitle(project, projects, serverLabel)}
-            onClick={() => (group.tabs.length === 0 ? onNewTab(project?.id) : onToggleCollapse(group.projectId))}
+            onClick={() => (group.tabs.length === 0 ? onNewTab(group.projectId) : onToggleCollapse(group.projectId))}
             onContextMenu={(event) => {
               if (!project) return;
               event.preventDefault();
@@ -516,7 +517,7 @@ export const Sidebar = memo(function Sidebar({
             {attention ? <span className="row-state" data-kind={attention}>{ATTENTION_LABELS[attention]}</span>
               : group.tabs.length > 0 && <span className="list-count">{isFolded && running > 0 ? `${running} working` : group.tabs.length}</span>}
           </ItemButton>
-          <IconButton size="xs" className="list-new" aria-label={`New chat in ${name}`} title={`New chat in ${name}`} onClick={() => onNewTab(project?.id)}>
+          <IconButton size="xs" className="list-new" aria-label={`New chat in ${name}`} title={`New chat in ${name}`} onClick={() => onNewTab(group.projectId)}>
             <Plus size={14} />
           </IconButton>
         </div>
@@ -775,7 +776,7 @@ export const Sidebar = memo(function Sidebar({
       {newAt && (
         <ContextMenu {...newAt} onClose={() => setNewAt(null)} items={[
           { heading: "New chat in" },
-          ...(remoteWorkspace ? [] : [{ label: "No project", onSelect: () => onNewTab() }]),
+          ...(remoteWorkspace ? [] : [{ label: "No project", onSelect: () => onNewTab(NO_PROJECT) }]),
           ...heads.map((project) => ({
             label: project.name, ...(names.filter((name) => name === project.name).length > 1 ? { hint: project.path } : {}),
             onSelect: () => onNewTab(project.id),

@@ -7,6 +7,7 @@ import {
   canSleep,
   draftTab,
   dropDuplicateDrafts,
+  emptyNewChatPage,
   freshDraft,
   initialTimeline,
   isBusy,
@@ -152,6 +153,26 @@ describe("blank drafts", () => {
       { ...draftTab("b", "local"), id: "d3" },
     ];
     expect(ids(dropDuplicateDrafts(tabs))).toEqual(["d1", "a1", "d3"]);
+  });
+
+  it("restores every draft with something on it, though a new chat's page can move into another's project", () => {
+    const file = { id: "f", kind: "message-reference" as const, text: "quoted" };
+    const tabs = [
+      { ...draftTab("a", "local"), id: "d1", typed: true },
+      { ...draftTab("a", "local"), id: "d2" },
+      { ...draftTab("a", "local"), id: "d3", typed: true },
+      { ...draftTab("a", "local"), id: "d4", draftContext: [file] },
+    ];
+    expect(ids(dropDuplicateDrafts(tabs))).toEqual(["d1", "d3", "d4"]);
+  });
+
+  it("knows a page with nothing on it to lose", () => {
+    const page = draftTab("a", "local");
+    expect(emptyNewChatPage(page)).toBe(true);
+    for (const kept of [
+      { typed: true }, { pinned: true }, { error: "spawn claude ENOENT" }, { prefill: { text: "x", nonce: 1 } }, { petStudio: "/pets/cat" },
+      { draftContext: [{ id: "f", kind: "message-reference", text: "quoted" }] }, { chatId: "c" },
+    ] as Partial<Tab>[]) expect(emptyNewChatPage({ ...page, ...kept })).toBe(false);
   });
 });
 
