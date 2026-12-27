@@ -51,7 +51,7 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | --- | --- | --- |
 | Open Settings | Ctrl+, | ⌘, |
 | Open a project folder | Ctrl+O | ⌘O |
-| New chat | Ctrl+T | ⌘T |
+| New chat in the project you last used (press again for the one before) | Ctrl+T | ⌘T |
 | New chat in this project | Ctrl+N | ⌘N |
 | Back to the chat you were in before; hold Ctrl and press Tab again to go further | Ctrl+Tab | ⌃Tab |
 | Next or previous chat in the list | Ctrl+PageDown / PageUp | ⌃PageDown / PageUp |

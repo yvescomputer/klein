@@ -39,7 +39,9 @@ After a package upgrade, `klein --restart` alone starts the new desktop. Use `kl
 
 Press `Ctrl+N` (`⌘N` on macOS) to start a chat in the current project. From a project-less chat, it starts another chat without a project. You can also use the **+** beside a project's name in the list to start a chat there.
 
-On this computer, **New chat** (`⌘T` or `Ctrl+T`) starts with **No project**. You can send a message immediately or choose a folder above the composer. Remote chats still need a folder on the server.
+**New chat** (`⌘T` or `Ctrl+T`) opens on the project you last used: the one of the chat you were last in. Press the shortcut again on that page to go to the project you used before it, and so on. What you typed, attached and chose stays. After the last project comes **No project**, then the first one again.
+
+The project list above the composer has pinned projects first, then the most recently used, and **No project** last. Type to filter it. Before you open a folder, a new chat on this computer starts with **No project**, and you can send a message immediately. Remote chats still need a folder on the server.
 
 Klein creates a working folder for each independent chat without a project on first send. Forks and subthreads share that folder. Hover over the title in the toolbar to see its path, or use **… → Open in editor**. Deleting the last chat that uses a folder removes it only if it is empty.
 

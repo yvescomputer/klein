@@ -96,7 +96,7 @@ import { censorSwearWords as filterSwearWords } from "../shared/profanity.js";
 
 import { machineBrief, useMachines } from "./machine-status.js";
 import { Network as MachinesIcon } from "./icons/index.js";
-import { Button, IconButton, ItemButton, SendButton } from "./controls.js";
+import { Button, IconButton, ItemButton, SendButton, TextField } from "./controls.js";
 import { shortcutLabel } from "./shortcuts.js";
 import { ComposerLayout } from "./ui/composer.js";
 import { ModeMenu } from "./ui/mode-menu.js";
@@ -110,6 +110,8 @@ export interface ComposerSetup {
   connections: readonly ConnectionInfo[];
   connectionId: string;
   homeDir: string;
+  /** The projects, the one last used first; asked when their list opens. */
+  recentProjectIds: () => readonly string[];
   onPickProject: (projectId: string) => void;
   onAddProject: () => void;
   /** On a server: folders it offers (projects, recent folders), listed after the ones added here. */
@@ -161,6 +163,23 @@ function focusIsFree(): boolean {
   return !field;
 }
 
+interface TrayOption {
+  id: string;
+  label: string;
+  sub?: string | undefined;
+  status?: string;
+  failed?: boolean;
+  pinned?: boolean;
+}
+
+/** The options with `query` in their name, or when none has, in the line below: folders share most of their path. */
+function matchingOptions(options: readonly TrayOption[], query: string): readonly TrayOption[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return options;
+  const named = options.filter((option) => option.label.toLowerCase().includes(needle));
+  return named.length > 0 ? named : options.filter((option) => option.sub?.toLowerCase().includes(needle));
+}
+
 /** One tray button and the list it opens. */
 function TrayPicker({
   icon,
@@ -170,28 +189,80 @@ function TrayPicker({
   options,
   selectedId,
   emptyLabel,
+  search,
   footer,
+  onOpen,
   onSelect,
 }: {
   icon: React.ReactNode;
   purpose: string;
   label: string;
   title?: string | undefined;
-  options: readonly { id: string; label: string; sub?: string | undefined; status?: string; failed?: boolean; pinned?: boolean }[];
+  options: readonly TrayOption[];
   selectedId: string;
   /** Says why the list is empty, in place of a divider with nothing above it. */
   emptyLabel?: string;
+  /** Shows a field that filters the list; typing on a row goes there too. */
+  search?: { placeholder: string; empty: string };
   footer: { label: string; icon: React.ReactNode; onSelect: () => void };
+  onOpen?: () => void;
   onSelect: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [listHeight, setListHeight] = useState<number>();
+  const id = useId();
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const shown = matchingOptions(options, query);
+  const first = query.trim() !== "" ? shown[0] : undefined;
+  const pick = (option: TrayOption) => {
+    setOpen(false);
+    onSelect(option.id);
+  };
+  const filter = (next: string) => {
+    // The field stays where it is while rows come and go.
+    if (query === "") setListHeight(listRef.current?.offsetHeight);
+    if (next === "") setListHeight(undefined);
+    setQuery(next);
+    listRef.current?.scrollTo({ top: 0 });
+  };
+  const toggle = () => {
+    if (!open) {
+      filter("");
+      onOpen?.();
+    }
+    setOpen(!open);
+  };
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, wrapRef, close);
+  // Chosen some other way, as Ctrl+T does: the list has nothing left to answer.
+  useEffect(close, [selectedId, close]);
   const placement = useMenuPlacement(open, wrapRef, menuRef);
-  const onMenuKeyDown = useMenuKeys(menuRef, open, { returnFocus: triggerRef, onClose: close });
+  const onMenuKeyDown = useMenuKeys(menuRef, open, { returnFocus: triggerRef, onClose: close, focusItem: search === undefined });
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const field = fieldRef.current;
+    if (field !== null && !event.nativeEvent.isComposing) {
+      if (event.target !== field) {
+        // The key itself then lands in the field.
+        if ((event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) || event.key === "Backspace") field.focus();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        if (first !== undefined) pick(first);
+        return;
+      } else if (event.key === "Escape" && query !== "") {
+        event.preventDefault();
+        filter("");
+        return;
+      } else if (event.key === "Home" || event.key === "End") {
+        return;
+      }
+    }
+    onMenuKeyDown(event);
+  };
   return (
     <div className="mode-wrap tray-picker" ref={wrapRef}>
       <ItemButton
@@ -200,7 +271,7 @@ function TrayPicker({
         aria-haspopup="dialog"
         aria-label={`${purpose}: ${label}`}
         className="composer-tray-item"
-        onClick={() => setOpen((current) => !current)}
+        onClick={toggle}
         ref={triggerRef}
         title={title}
       >
@@ -212,15 +283,34 @@ function TrayPicker({
         <div
           className="mode-menu tray-menu"
           data-side={placement?.side ?? "above"}
-          onKeyDown={onMenuKeyDown}
+          onKeyDown={onKeyDown}
           onPointerMove={followPointer}
           ref={menuRef}
           role="dialog"
           aria-label={purpose}
           style={placement?.style}
         >
-          <div className="model-options" role={options.length ? "listbox" : undefined} aria-label={options.length ? purpose : undefined}>
-            {options.map((option) => {
+          {search !== undefined && (
+            <TextField
+              inline
+              aria-activedescendant={first !== undefined ? `${id}-${first.id}` : undefined}
+              aria-autocomplete="list"
+              aria-controls={shown.length > 0 ? id : undefined}
+              aria-expanded={shown.length > 0}
+              aria-label={search.placeholder}
+              autoFocus
+              className="tray-menu-search"
+              placeholder={search.placeholder}
+              ref={fieldRef}
+              role="combobox"
+              value={query}
+              onChange={(event) => filter(event.target.value)}
+            />
+          )}
+          <div className="model-options" id={id} ref={listRef} role={shown.length ? "listbox" : undefined} aria-label={shown.length ? purpose : undefined}
+            style={listHeight !== undefined ? { height: listHeight } : undefined}>
+            {search !== undefined && options.length > 0 && shown.length === 0 && <div className="tray-menu-empty" role="status">{search.empty}</div>}
+            {shown.map((option) => {
               const selected = option.id === selectedId;
               return (
                 <ItemButton
@@ -228,13 +318,12 @@ function TrayPicker({
                   aria-selected={selected}
                   aria-description={option.status}
                   className="mode-option"
+                  data-active={option === first}
                   data-selected={selected ? "true" : "false"}
+                  id={`${id}-${option.id}`}
                   key={option.id}
                   role="option"
-                  onClick={() => {
-                    setOpen(false);
-                    onSelect(option.id);
-                  }}
+                  onClick={() => pick(option)}
                 >
                   {option.status !== undefined && (
                     <span
@@ -303,6 +392,12 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
   // Only folders on the machine the chat will run on.
   const here = setup.projects.filter((entry) => entry.connectionId === (remote ? setup.connectionId : undefined));
   const project = here.find((entry) => entry.id === setup.projectId);
+  // As it was when the list opened: a row never moves under the pointer.
+  const [recent, setRecent] = useState<readonly string[]>([]);
+  const rank = new Map(recent.map((id, index) => [id, index]));
+  const place = (entry: Project) => rank.get(entry.id) ?? rank.size;
+  // Pinned projects stay on top here, as in the sidebar.
+  const listed = [...here].sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || place(a) - place(b));
   const local = setup.connectionId === LOCAL_CONNECTION_ID;
   const projectless = local && setup.projectId === NO_PROJECT;
   const offered = remote
@@ -318,17 +413,19 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
           onSelect: setup.onAddProject,
         }}
         emptyLabel={remote ? "No folders on this server yet" : "No folders yet"}
+        {...(listed.length + offered.length > 0 ? { search: { placeholder: "Search projects", empty: "No project matches" } } : {})}
+        onOpen={() => setRecent(setup.recentProjectIds())}
         icon={projectless ? <MessageSquare size={14} /> : <Folder size={14} />}
         label={projectless ? "No project" : project?.name ?? "Choose a folder"}
         options={[
-          ...(local ? [{ id: NO_PROJECT, label: "No project", sub: "Use a separate folder for this chat" }] : []),
-          ...here.map((entry) => ({
+          ...listed.map((entry) => ({
             id: entry.id,
             label: entry.name,
             sub: remote ? entry.path : shortenPath(entry.path, setup.homeDir),
             ...(entry.pinned === true ? { pinned: true } : {}),
           })),
           ...offered.map((folder) => ({ id: `${SERVER_FOLDER}${folder.path}`, label: folder.name, sub: folder.path })),
+          ...(local ? [{ id: NO_PROJECT, label: "No project", sub: "Use a separate folder for this chat" }] : []),
         ]}
         selectedId={setup.projectId}
         title={project !== undefined ? (remote ? project.path : shortenPath(project.path, setup.homeDir)) : undefined}

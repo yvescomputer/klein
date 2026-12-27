@@ -149,12 +149,13 @@ import { focusMachines, showMachines, type MachineLocation } from "./machine-sta
 import { RemoteAccess } from "./remote-settings.js";
 import { FolderBrowser } from "./folder-browser.js";
 import { StartPage } from "./start.js";
-import { modalOpen, useMediaQuery, useWindowWidth } from "./hooks.js";
+import { focusComposer, modalOpen, useMediaQuery, useWindowWidth } from "./hooks.js";
 import { PaneResizer } from "./pane-resizer.js";
 import { CHAT_MIN, documentPanelDefault, paneLayout, restoredWidth, SIDE_PANEL_MIN, SIDEBAR_MAX, SIDEBAR_MIN } from "./pane-widths.js";
 import { easePanes } from "./pane-drag.js";
 import { firstChatShown, listedProjectIds, listedTabIds } from "./tab-sidebar.js";
 import { moveProject, projectOrder as orderProjects, restoredFilter } from "./chat-sort.js";
+import { newChatOrder, nextInOrder, recentProjects } from "./recent-projects.js";
 import { goToNextChat, settleActiveChat, type TabMenuTarget } from "./sidebar-navigation.js";
 import { keysFor, shortcutLabel, tabShortcut } from "./shortcuts.js";
 import {
@@ -185,6 +186,7 @@ import {
   draftAttachmentsId,
   draftTab,
   dropDuplicateDrafts,
+  emptyNewChatPage,
   freshDraft,
   initialTimeline,
   formatAge,
@@ -201,6 +203,7 @@ import {
   handoffBlocker,
   handoffNotice,
   isBusy,
+  isNewChatPage,
   pickProvider,
   type AgentChoice,
   onStartPage,
@@ -4424,8 +4427,27 @@ export function App() {
     [closeTab, remoteSessionByTabId],
   );
 
+  /** The projects of the machine in view, the one last used first. Read on demand: chats change while agents write. */
+  const recentProjectIds = useCallback((): string[] => {
+    const remote = remoteViewRef.current;
+    const recent = remote !== null
+      ? recentProjects(remote.projects, remote.sidebarTabs, remote.chats, activeRef.current)
+      : recentProjects(projectsRef.current, tabsRef.current, chatsRef.current, activeRef.current);
+    return recent.map((project) => project.id);
+  }, []);
+
+  /** Where New chat goes: the project last used, then the ones before it, and on this computer no project last. */
+  const newChatTargets = useCallback((): string[] => {
+    const ids = recentProjectIds();
+    if (remoteViewRef.current !== null) return ids;
+    const byId = new Map(projectsRef.current.map((project) => [project.id, project]));
+    return newChatOrder(ids.map((id) => byId.get(id)!), connectionsRef.current);
+  }, [recentProjectIds]);
+
+  /** A new chat in this project, or without one named, in the one last used. */
   const handleScopedNewTab = useCallback(
-    (projectId?: string) => {
+    (wanted?: string) => {
+      const projectId = wanted ?? newChatTargets()[0];
       if (!isRemoteWorkspace) {
         newTab(projectId);
         return;
@@ -4436,7 +4458,7 @@ export function App() {
         ?? activeProject?.path;
       void startRemoteChat(workspaceScope, path);
     },
-    [activeProject?.path, isRemoteWorkspace, newTab, remotePathByProjectId, startRemoteChat, workspaceScope],
+    [activeProject?.path, isRemoteWorkspace, newChatTargets, newTab, remotePathByProjectId, startRemoteChat, workspaceScope],
   );
 
   const handleScopedResume = useCallback(
@@ -4464,6 +4486,35 @@ export function App() {
     },
     [addServerFolder, isRemoteWorkspace, pickProject, remotePathByProjectId, reportLaunch, workspaceScope],
   );
+
+  /**
+   * ⌘T: a new chat in the project last used. On a new chat's page already, that
+   * page moves on to the project used before the one it shows, with everything on it.
+   */
+  const newChatOrStep = useCallback(() => {
+    const front = tabsRef.current.find((tab) => tab.id === activeRef.current);
+    const remote = remoteViewRef.current !== null;
+    // One whose first message failed keeps its project, beside what went wrong.
+    const onPage = front !== undefined && isNewChatPage(front) && (!remote || front.connectionId === workspaceScopeRef.current);
+    const next = onPage ? nextInOrder(newChatTargets(), front.projectId) : undefined;
+    if (!onPage || next === undefined) {
+      handleScopedNewTab();
+      return;
+    }
+    if (next !== front.projectId) {
+      // An empty page already there would only be left over.
+      const connectionId = remote ? front.connectionId : projectsRef.current.find((project) => project.id === next)?.connectionId ?? LOCAL_CONNECTION_ID;
+      const spare = blankDraft(tabsRef.current, next, connectionId);
+      if (spare !== undefined && emptyNewChatPage(spare)) commitTabs(tabsRef.current.filter((tab) => tab !== spare));
+      ensureProviders(connectionId);
+      handleScopedPickProject(next);
+    }
+    // The page may have moved in the window, which drops the focus.
+    requestAnimationFrame(focusComposer);
+  }, [commitTabs, ensureProviders, handleScopedNewTab, handleScopedPickProject, newChatTargets]);
+  // The menu's listener outlives the workspace shown, which changes as agents write.
+  const newChatRef = useRef(newChatOrStep);
+  newChatRef.current = newChatOrStep;
 
   const chooseFolder = useCallback(
     async (path: string) => {
@@ -5521,11 +5572,7 @@ export function App() {
         }
         switch (command) {
           case "new-tab":
-            if (workspaceScopeRef.current !== LOCAL_CONNECTION_ID) {
-              void startRemoteChat(workspaceScopeRef.current);
-            } else {
-              newTab();
-            }
+            newChatRef.current();
             break;
           case "close-tab":
             if (activeRef.current !== undefined) closeTab(activeRef.current);
@@ -5589,7 +5636,7 @@ export function App() {
             break;
         }
       }),
-    [addProject, applyLiveUi, closeTab, newTab, nextNeedingYou, openPalette, reopenClosed, reportLaunch, startRemoteChat, step, togglePinTab, toggleSidebar],
+    [addProject, applyLiveUi, closeTab, nextNeedingYou, openPalette, reopenClosed, reportLaunch, step, togglePinTab, toggleSidebar],
   );
 
   // Live checklist updates from main (MCP tool calls, native plan/todo events, Cursor fenced blocks, user edits).
@@ -5611,7 +5658,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      // ⌘N follows the active chat's project. ⌘T is the global New chat action.
+      // ⌘N stays in the active chat's project, or outside one. ⌘T goes to the project last used.
       const shortcut = tabShortcut(event);
       if (shortcut === undefined || modalOpen()) return;
       event.preventDefault();
@@ -6955,6 +7002,7 @@ export function App() {
           machineIsolate={tab.isolate === true}
           onModeChange={(mode) => changeMode(tab.id, mode)}
           onPickConnection={pickConnection}
+          recentProjectIds={recentProjectIds}
           onPickProject={handleScopedPickProject}
           cached={(() => {
             const provider = draftProvider(tab);

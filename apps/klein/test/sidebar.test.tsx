@@ -164,6 +164,19 @@ describe("Sidebar", () => {
     });
   }
 
+  it("names no project where that is meant, since New chat alone goes to the project last used", () => {
+    const onNewTab = vi.fn();
+    renderSidebar({ projects: [makeProject("p1", "Alpha")], order: ["p1"], tabs: [makeTab("loose", NO_PROJECT)], onNewTab });
+    openDrawer("Projects");
+    click(".list-new", "New chat in No project");
+    expect(onNewTab).toHaveBeenLastCalledWith(NO_PROJECT);
+    act(() => { newChat().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    click(".menu-item", "No project");
+    expect(onNewTab).toHaveBeenLastCalledWith(NO_PROJECT);
+    act(() => newChat().click());
+    expect(onNewTab).toHaveBeenLastCalledWith(undefined);
+  });
+
   it("identifies a nightly in the existing drag area without adding a control", () => {
     const empty = { projects: [], order: [], tabs: [] };
     renderSidebar(empty);

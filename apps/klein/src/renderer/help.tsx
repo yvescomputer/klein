@@ -9,7 +9,7 @@ const MENU_LABELS: Record<MenuCommand, string> = {
   search: "Search chats and commands",
   find: "Find in chat or document",
   "open-project": "Open a project folder",
-  "new-tab": "Start a new chat",
+  "new-tab": "Start a new chat (press again for another project)",
   "close-tab": "Close this chat",
   "reopen-tab": "Reopen the last closed chat",
   "next-tab": "Back to the chat you were in before, and further with each Tab",

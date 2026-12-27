@@ -512,18 +512,25 @@ export function pinProjectTabs(
   return [...rest.filter(isPinned), ...projectTabs, ...rest.filter((tab) => !isPinned(tab))];
 }
 
+/** A new chat's page, with or without a message begun on it. */
+export function isNewChatPage(tab: Tab): boolean {
+  return (
+    tab.status === "draft"
+    && tab.chatId === undefined
+    // A first send that failed still shows its error; that page isn't blank.
+    && tab.error === undefined
+    && tab.workflow === undefined
+  );
+}
+
 /** An untouched new-chat page for this project and machine, if one is open. */
 export function blankDraft(tabs: Tab[], projectId: string, connectionId: string): Tab | undefined {
-  return tabs.find(
-    (tab) =>
-      tab.status === "draft"
-      && tab.chatId === undefined
-      // A first send that failed still shows its error; that page isn't blank.
-      && tab.error === undefined
-      && tab.workflow === undefined
-      && tab.projectId === projectId
-      && tab.connectionId === connectionId,
-  );
+  return tabs.find((tab) => isNewChatPage(tab) && tab.projectId === projectId && tab.connectionId === connectionId);
+}
+
+/** A new-chat page with nothing on it to lose. */
+export function emptyNewChatPage(tab: Tab): boolean {
+  return isNewChatPage(tab) && replaceableDraft(tab) && !tab.draftContext?.length && tab.prefill === undefined && tab.petStudio === undefined;
 }
 
 /**
@@ -540,11 +547,11 @@ export function replaceableDraft(tab: Tab | undefined): boolean {
   );
 }
 
-/** Restored tabs keep one blank draft per project and machine; the rest were stray clicks. */
+/** Restored tabs keep one blank draft per project and machine; the rest were stray clicks, unless something is typed there. */
 export function dropDuplicateDrafts(tabs: Tab[]): Tab[] {
   const unpinned = tabs.filter((tab) => tab.pinned !== true);
   return tabs.filter(
-    (tab) => tab.status !== "draft" || tab.pinned === true || blankDraft(unpinned, tab.projectId, tab.connectionId) === tab,
+    (tab) => tab.status !== "draft" || tab.pinned === true || tab.typed === true || !!tab.draftContext?.length || blankDraft(unpinned, tab.projectId, tab.connectionId) === tab,
   );
 }
 
