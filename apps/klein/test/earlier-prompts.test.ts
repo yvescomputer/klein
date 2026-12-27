@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ChatDatabase } from "../src/main/chat-database.js";
 import { WorkspaceStore } from "../src/main/store.js";
 import { handoffChecklistPrompt, planChecklistPrompt } from "../src/shared/checklists.js";
 import { NO_PROJECT, type TranscriptMessage } from "../src/shared/ipc.js";
@@ -105,6 +106,25 @@ it("brings the passages a prompt quotes, not what else it carried", () => {
   const passage = passageReference("held until 18:00", "make it noon");
   say(chat(), 2_000, `Change ${passage.label}`, { references: ["a whole reply", passage] });
   expect(store.earlierPrompts(projectId, "")).toEqual([{ text: `Change ${passage.label}`, passages: [passage] }]);
+});
+
+it("finds them after a restart, without keeping those chats in memory or reading more of them than it needs", () => {
+  const ids = Array.from({ length: 30 }, (_, i) => {
+    const id = chat();
+    say(id, 2_000 + i * 10, `prompt ${i}`);
+    store.appendMessage(id, { role: "assistant", text: `reply ${i}` });
+    return id;
+  });
+  store.flush();
+  store.close();
+  store = new WorkspaceStore(dir);
+  const whole = vi.spyOn(ChatDatabase.prototype, "transcript");
+  const typed = vi.spyOn(ChatDatabase.prototype, "userMessages");
+  expect(store.earlierPrompts(projectId, ids[29]!, 3).map((prompt) => prompt.text)).toEqual(["prompt 28", "prompt 27", "prompt 26"]);
+  expect(typed).toHaveBeenCalledTimes(3);
+  expect(whole).not.toHaveBeenCalled();
+  say(ids[3]!, 9_000, "just now");
+  expect(texts()).toEqual(["just now", ...Array.from({ length: 30 }, (_, i) => `prompt ${29 - i}`)]);
 });
 
 it("stops at the limit", () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,8 +12,7 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { WorkspaceStore } = await import("../src/main/store.js");
-const { TimelineStore } = await import("../src/main/timelines.js");
+const { TimelineStore, WorkspaceStore, removeProfile } = await import("./stores.js");
 const { AttachmentStore } = await import("../src/main/attachments.js");
 const { ChatImports, foldHistory } = await import("../src/main/imports.js");
 
@@ -72,7 +71,7 @@ describe("importing chats", () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "klein-imports-"));
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => removeProfile(dir));
 
   it("brings a Claude Code session in as a chat that resumes it, once", async () => {
     const id = "11111111-2222-3333-4444-555555555555";

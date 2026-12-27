@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -18,8 +18,8 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { WorkspaceStore } = await import("../src/main/store.js");
-const { TimelineStore, trimForDisk } = await import("../src/main/timelines.js");
+const { TimelineStore, WorkspaceStore, removeProfile } = await import("./stores.js");
+const { trimForDisk } = await import("../src/main/timelines.js");
 
 let dir: string;
 
@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeProfile(dir);
 });
 
 function buildLargeTimeline(turns: number, perTurn: number): unknown[] {
@@ -143,65 +143,27 @@ describe("WorkspaceStore O(1) indexing, view caching & no-op write suppression",
   });
 });
 
-describe("TimelineStore write coalescing, zero-copy trim & LRU read cache", () => {
+describe("TimelineStore row saves & zero-copy trim", () => {
   const CHAT = "11111111-2222-4333-8444-555555555555";
 
-  it("coalesces burst writes (latest-wins), skips identical rewrites, and accelerates reads via LRU cache", async () => {
+  it("adds a turn to a long chat much faster than it saves the chat", async () => {
     const timelines = new TimelineStore(dir);
     const large = buildLargeTimeline(250, 6); // 1,500 items (~600KB JSON)
-
-    // Baseline: 20 sequential disk writes on a separate chat id
-    const BASE_CHAT = "22222222-2222-4333-8444-555555555555";
-    const tSeq = performance.now();
-    for (let i = 0; i < 20; i += 1) {
-      await timelines.write(BASE_CHAT, [...large, { kind: "user", id: `seq-${i}`, text: `Turn seq ${i}` }]);
-    }
-    const seqMs = performance.now() - tSeq;
-
-    // Burst of 20 back-to-back saves while disk write is in flight -> coalesces to at most 2 disk writes!
-    const tBurst = performance.now();
-    const saves: Promise<void>[] = [];
-    let last: unknown;
-    for (let i = 0; i < 20; i += 1) {
-      const next = [...large, { kind: "user", id: `burst-${i}`, text: `Turn burst ${i}` }];
-      last = next.at(-1);
-      saves.push(timelines.write(CHAT, next));
-    }
-    await Promise.all(saves);
-    const burstMs = performance.now() - tBurst;
-
-    // Verify latest state landed accurately.
-    const tCachedRead = performance.now();
-    const cached = await timelines.read(CHAT);
-    const cachedReadMs = performance.now() - tCachedRead;
-    expect(cached?.items.at(-1)).toMatchObject({ id: "burst-19" });
-    // From memory it is the very object that was saved; parsed from disk it would be a new one.
-    // The times below are only printed: a single read of 0.2 ms can take 9 ms on a busy machine.
-    expect(cached?.items.at(-1)).toBe(last);
-
-    // Cold read on a fresh TimelineStore instance (forces full disk read + JSON.parse).
-    const coldStore = new TimelineStore(dir);
-    const tColdRead = performance.now();
-    const fromDisk = await coldStore.read(CHAT);
-    const coldReadMs = performance.now() - tColdRead;
-    expect(fromDisk?.items.at(-1)).toMatchObject({ id: "burst-19" });
-
-    // An identical save leaves the file as it is.
-    const { ino } = statSync(join(dir, "timelines", `${CHAT}.json`), { bigint: true });
-    const samePayload = [...large, { kind: "user", id: "burst-19", text: "Turn burst 19" }];
-    const tNoop = performance.now();
-    for (let i = 0; i < 20; i += 1) await timelines.write(CHAT, samePayload);
-    const noopMs = performance.now() - tNoop;
-    expect(statSync(join(dir, "timelines", `${CHAT}.json`), { bigint: true }).ino).toBe(ino);
-
-    // External overwrite on disk still invalidates LRU cache via (ino, size, mtimeNs).
-    writeFileSync(join(dir, "timelines", `${CHAT}.json`), JSON.stringify({ version: 2, userOffset: 0, items: [{ kind: "user", id: "ext", text: "external" }] }));
-    const afterExternal = await timelines.read(CHAT);
-    expect(afterExternal?.items).toEqual([{ kind: "user", id: "ext", text: "external" }]);
-
-    console.log(
-      `[bench] TimelineStore (1,500 items): 20 uncoalesced=${seqMs.toFixed(2)}ms vs 20 coalesced=${burstMs.toFixed(2)}ms (${(seqMs / Math.max(burstMs, 0.01)).toFixed(1)}x) | 20x deduped no-op=${noopMs.toFixed(2)}ms | cold read=${coldReadMs.toFixed(2)}ms vs LRU read=${cachedReadMs.toFixed(2)}ms (${(coldReadMs / Math.max(cachedReadMs, 0.01)).toFixed(1)}x)`,
-    );
+    let last = (await timelines.write(CHAT, large)).at(-1)!;
+    const time = async (work: (i: number) => Promise<unknown>) => {
+      const start = performance.now();
+      for (let i = 0; i < 20; i += 1) await work(i);
+      return (performance.now() - start) / 20;
+    };
+    const wholeMs = await time((i) => timelines.write("22222222-2222-4333-8444-555555555555", [...large, { kind: "user", id: `w-${i}`, text: `Turn ${i}` }]));
+    const rowMs = await time(async (i) => {
+      [last] = (await timelines.change(CHAT, { after: last, rows: [{ item: { kind: "user", id: `r-${i}`, text: `Turn ${i}` } }] })) as [number];
+    });
+    expect((await timelines.read(CHAT))?.items).toHaveLength(1_520);
+    console.log(`[bench] TimelineStore (1,500 items): whole save=${wholeMs.toFixed(2)}ms vs one row=${rowMs.toFixed(3)}ms (${(wholeMs / Math.max(rowMs, 0.001)).toFixed(0)}x)`);
+    expect(wholeMs / Math.max(rowMs, 0.001)).toBeGreaterThan(5);
+    await timelines.settled();
+    timelines.close();
   });
 
   it("zero-copy trims settled items without allocating clones", () => {

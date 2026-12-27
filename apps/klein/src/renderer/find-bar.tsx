@@ -147,6 +147,8 @@ export interface FindBarProps {
   active: boolean;
   turns: readonly TurnBlock[];
   pathBase: PathBase;
+  /** Whether `turns` have all their text yet; the first match waits for it. */
+  ready: boolean;
   threadRef: RefObject<HTMLDivElement | null>;
   /** The thread's content, watched for the rows a match lives in changing. */
   inner: HTMLDivElement | null;
@@ -181,6 +183,7 @@ export const FindBar = memo(function FindBar({
   active,
   turns,
   pathBase,
+  ready,
   threadRef,
   inner,
   bus,
@@ -202,7 +205,11 @@ export const FindBar = memo(function FindBar({
   // streaming reply doesn't search again on every token. While closed, pass a
   // stable empty list so streaming tokens never schedule deferred re-renders.
   const search = useDeferredValue(open ? query : "");
-  const searchedTurns = useDeferredValue(open ? turns : NO_TURNS);
+  // Whether the turns are whole goes with them: the query must not be used up on ones that are not.
+  const { turns: searchedTurns, ready: whole } = useDeferredValue(useMemo(
+    () => ({ turns: open ? turns : NO_TURNS, ready: open && ready }),
+    [open, ready, turns],
+  ));
   const inputRef = useRef<HTMLInputElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   /** The match on show, by place rather than index, so new output doesn't move it. `seq` asks for it to be shown. */
@@ -246,13 +253,13 @@ export const FindBar = memo(function FindBar({
   }, [active, target]);
   // Only a new query moves the view; the matches changing under it (new output) don't.
   useEffect(() => {
-    if (!freshQuery(open, query, search, searched.current)) return;
+    if (!whole || !freshQuery(open, query, search, searched.current)) return;
     if (awaited.current !== undefined && !positions.has(awaited.current)) return;
     awaited.current = undefined;
     searched.current = search;
     const first = place(matches[matchFrom(matches, segments, origin.current)]);
     setCurrent(first === null ? null : { ...first, seq: (requests.current += 1) });
-  }, [open, query, search, matches, target]);
+  }, [open, query, search, matches, whole, target]);
 
   const step = useCallback(
     (direction: 1 | -1) => {
