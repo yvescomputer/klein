@@ -118,6 +118,20 @@ describe("moving a workspace's chats into their database", () => {
     expect(again.chat("empty")).toBeUndefined();
   });
 
+  it.each([false, true])("leaves an older process's newer workspace intact (converted %s)", (converted) => {
+    const old = before();
+    const store = open();
+    if (converted) store.flush();
+    const changed = { ...old, chats: [...old.chats, record("added")] };
+    writeFileSync(at("workspace.json"), JSON.stringify(changed));
+    store.saveWindowBounds({ width: 900, height: 600 });
+    store.flush();
+    expect(readJson(at("workspace.json"))).toEqual(changed);
+    expect(store.writeError).toBeDefined();
+    store.close();
+    expect(open().chat("added")!.transcript).toEqual(record("added").transcript);
+  });
+
   it("takes the newer of each chat after an older Klein was used again", () => {
     const old = before();
     const store = open();

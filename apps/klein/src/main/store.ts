@@ -290,6 +290,7 @@ export class WorkspaceStore {
   #saved: Pieces | undefined;
   /** The workspace.json this process wrote, to notice if anything else touches it. */
   #baseStamp: string | undefined;
+  #oldJournalStamp: string | undefined;
   #journal: Journal | undefined;
   /** The journal on disk adds to the current workspace.json; true at launch for one an earlier run left. */
   #journalInUse = true;
@@ -474,6 +475,13 @@ export class WorkspaceStore {
    * an empty workspace without first being moved aside for recovery.
    */
   #load(): Persisted {
+    // Before reading: an older Klein might save again while a large file parses.
+    try {
+      this.#baseStamp = stamp(this.#file);
+      this.#oldJournalStamp = stamp(this.#journalFile);
+    } catch {
+      return this.#readOnly(this.#file, "the workspace file couldn't be read");
+    }
     const primary = readWorkspace(this.#file, this.#journalFile);
     if (primary.ok) {
       this.#loadState = "loaded";
@@ -1881,6 +1889,17 @@ export class WorkspaceStore {
     return pieces;
   }
 
+  /** An older process can still be saving chats in the file we are about to replace. */
+  #canReplace(): boolean {
+    const changed = this.#data.version !== FILE_VERSION && this.#loadState === "loaded" && stamp(this.#journalFile) !== this.#oldJournalStamp;
+    if (!changed && stamp(this.#file) === this.#baseStamp) return true;
+    const current = readWorkspace(this.#file, this.#journalFile);
+    if (changed || (current.ok ? current.data.version !== FILE_VERSION : current.protected)) {
+      throw new Error("Another version of Klein changed the workspace. Quit both versions and reopen Klein.");
+    }
+    return true;
+  }
+
   /** What this save has to write: a journal line, the whole file, or nothing. */
   #change(next: Pieces): Buffer | "full" | undefined {
     const line = this.#saved === undefined ? "full" : changeLine(this.#saved, next);
@@ -1988,7 +2007,7 @@ export class WorkspaceStore {
           const change = next && this.#change(next);
           if (next === undefined) this.#writeCliDefaultsAsync();
           else if (change === "full") {
-            await writeAtomicAsync(this.#file, this.#backupFile, JSON.stringify(this.#fileData()), () => this.#writeGen === gen);
+            await writeAtomicAsync(this.#file, this.#backupFile, JSON.stringify(this.#fileData()), () => this.#writeGen === gen && this.#canReplace());
             if (this.#writeGen === gen) {
               this.#replaced(next);
               this.#writeCliDefaultsAsync();
@@ -2038,6 +2057,7 @@ export class WorkspaceStore {
       const next = this.#pieces();
       // Written in full whatever changed; this also notes a deletion, for the write after it.
       if (this.#change(next) !== undefined || overtakes || this.#fullWrites > 0 || this.#journal !== undefined) {
+        this.#canReplace();
         writeAtomic(this.#file, this.#backupFile, JSON.stringify(this.#fileData()));
         this.#replaced(next);
       }
