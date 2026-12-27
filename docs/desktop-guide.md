@@ -90,7 +90,7 @@ Use **Settings → General → Chat history → Export…**. Store the unencrypt
 
 ### What does usage sharing include?
 
-Klein’s product analytics include a random installation ID, app version, platform, feature use, crash counts, agent outcomes, token counts and reported costs. Prompts and replies are excluded. Turn off **Share usage data and check feature flags** under **Settings → General → Privacy and data** to stop both reporting and feature flag requests. Opting out leaves local chat history and your provider’s own data practices unchanged. Features like generated titles and composer suggestions can use a separately configured text model. Review these in **Settings → New chats**.
+Klein’s product analytics include random installation and session IDs, the operating system’s country or region, app version, platform, prompt submissions, feature use, crash counts, agent outcomes, token counts and reported costs. Prompts and replies are excluded. Turn off **Share usage data and check feature flags** under **Settings → General → Privacy and data** to stop both reporting and feature flag requests. To count your computers together, open **Link analytics across computers**, choose **Create and copy code** on one computer, then paste it and choose **Link** on your other computers. Use only your own code. Pairing a device for remote access does not link analytics. Choose **Unlink this computer** to stop sharing that identifier. Opting out clears the local analytics identity and pending retries and leaves local chat history and your provider’s own data practices unchanged. Features like generated titles and composer suggestions can use a separately configured text model. Review these in **Settings → New chats**.
 
 ### How do I check for updates?
 
