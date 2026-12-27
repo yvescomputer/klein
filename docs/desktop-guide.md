@@ -105,6 +105,10 @@ No. Stop interrupts the current turn. Review any edits or external actions that 
 
 Yes. You can type as soon as a chat opens, while its agent is still starting. A message you send then waits above the message box and goes out when the agent is ready. You can edit or remove it until then. If the agent can’t start, your text is back in the box next to the error and **Try again**. Files, the model and permissions can be changed once the agent is running.
 
+### What happens to queued messages when I press Stop?
+
+They wait above the message box, under **Queued for after your next message**. Select that heading to see them. Send another message and they follow it in order, or use **Send now** on one of them to start it and let the others follow. You can also edit or remove them. A chat on a server that runs an older Klein goes on with the next queued message instead. Klein asks before closing a chat with messages still waiting, because closing it drops them.
+
 ### Where did my chat go?
 
 Closing a chat keeps its history. Search by title or by words from its messages in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.

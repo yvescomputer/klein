@@ -143,6 +143,49 @@ describe("klein-remote/1 integration", () => {
     expect(r2.text).toBe("echo: second");
   });
 
+  it("holds the queue on a client's Stop for every client, until the next message", async () => {
+    const server = await makeServer();
+    const client = await makeClient(server);
+    const session = await client.createAgent({ provider: "pi" });
+
+    const first = session.prompt("slow:5000");
+    const queued = eventPromise(session, "turn.queued");
+    const second = session.prompt("second");
+    await queued;
+    await session.interrupt({ holdQueue: true });
+    expect((await first).stopReason).toBe("interrupted");
+    expect(session.queuedTurns).toEqual([{ turnId: second.turnId, input: "second", held: true }]);
+    expect(session.lastInput).toBe("slow:5000");
+
+    const other = await (await makeClient(server)).attach(session.id);
+    expect(other.queuedTurns).toEqual([{ turnId: second.turnId, input: "second", held: true }]);
+    expect((await client.listSessions()).find((info) => info.sessionId === session.id)?.busy).toBe(false);
+
+    const started: string[] = [];
+    session.on("turn.started", (event) => started.push(event.turnId ?? ""));
+    const report = session.prompt("report", { keepQueueHeld: true });
+    expect((await report).text).toBe("echo: report");
+    expect(session.queuedTurns).toHaveLength(1);
+    const third = session.prompt("third");
+    expect((await second).text).toBe("echo: second");
+    expect(started).toEqual([report.turnId, third.turnId, second.turnId]);
+    expect(session.lastInput).toBe("second");
+  });
+
+  it("starts the next queued prompt for a client that doesn't ask to hold them", async () => {
+    const server = await makeServer();
+    const client = await makeClient(server);
+    const session = await client.createAgent({ provider: "pi" });
+
+    const first = session.prompt("slow:5000");
+    const queued = eventPromise(session, "turn.queued");
+    const second = session.prompt("second");
+    await queued;
+    await session.interrupt();
+    expect((await first).stopReason).toBe("interrupted");
+    expect((await second).text).toBe("echo: second");
+  });
+
   it("routes permission requests through a client-side handler", async () => {
     const server = await makeServer();
     const client = await makeClient(server);

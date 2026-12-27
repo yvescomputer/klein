@@ -13,13 +13,13 @@ export function awaitsAgent(tab: Tab): boolean {
   return tab.status === "cold" || tab.status === "error" || (tab.status === "starting" && tab.handoff === undefined);
 }
 
-export function isHeld(prompt: QueuedPrompt): boolean {
-  return prompt.held !== undefined;
+export function isUnsent(prompt: QueuedPrompt): boolean {
+  return prompt.unsent !== undefined;
 }
 
 /** Whether a message sent now waits: there is no agent yet, or earlier ones are still on their way to it. */
 export function mustHold(tab: Tab): boolean {
-  return awaitsAgent(tab) || tab.queue.some(isHeld);
+  return awaitsAgent(tab) || tab.queue.some(isUnsent);
 }
 
 export function holdPrompt(tab: Tab, turnId: string, input: PromptInput, steer = false): Tab {
@@ -31,7 +31,7 @@ export function holdPrompt(tab: Tab, turnId: string, input: PromptInput, steer =
       attachments: input.attachments,
       ...(input.references !== undefined && input.references.length > 0 ? { references: input.references } : {}),
       ...(input.from !== undefined ? { from: input.from } : {}),
-      held: { input, ...(steer ? { steer } : {}) },
+      unsent: { input, ...(steer ? { steer } : {}) },
     }],
   };
 }
@@ -57,7 +57,7 @@ export function handBack(tab: Tab, unsent: readonly Unsent[], nonce: number): Ta
 }
 
 export function handBackHeld(tab: Tab, nonce: number): Tab {
-  return handBack({ ...tab, queue: tab.queue.filter((entry) => !isHeld(entry)) }, tab.queue.filter(isHeld), nonce);
+  return handBack({ ...tab, queue: tab.queue.filter((entry) => !isUnsent(entry)) }, tab.queue.filter(isUnsent), nonce);
 }
 
 /**
@@ -73,8 +73,8 @@ export async function releaseHeld(chat: {
 }): Promise<void> {
   for (let first = true; ; first = false) {
     const tab = chat.read();
-    const next = tab?.queue.find(isHeld);
-    if (tab === undefined || next?.held === undefined || tab.status !== "live") return;
+    const next = tab?.queue.find(isUnsent);
+    if (tab === undefined || next?.unsent === undefined || tab.status !== "live") return;
     const nonce = Date.now();
     if (tab.ended || tab.sessionId === undefined) {
       chat.amend((current) => handBackHeld(current, nonce));
@@ -83,7 +83,7 @@ export async function releaseHeld(chat: {
     chat.amend((current) => ({ ...current, queue: current.queue.filter((entry) => entry.turnId !== next.turnId) }));
     try {
       // The ones after the first wait behind its turn, whether or not it has been heard of yet.
-      await chat.send(next.held.input, { started: first ? tab : { ...tab, running: true }, steer: next.held.steer === true });
+      await chat.send(next.unsent.input, { started: first ? tab : { ...tab, running: true }, steer: next.unsent.steer === true });
     } catch (error) {
       chat.amend((current) => handBackHeld({ ...current, queue: [next, ...current.queue] }, nonce));
       chat.failed(error);

@@ -1956,6 +1956,8 @@ export interface SessionRestored {
   activeTurnId?: string;
   /** Prompts the server still holds in its queue. */
   queuedTurnIds: string[];
+  /** Those of them a Stop left waiting for the user. */
+  heldTurnIds?: string[];
   /** Turns the server finished recently, some perhaps while detached. */
   settledTurnIds: string[];
   /** Prompts the server steered into a running or settled turn while detached. */
@@ -2204,10 +2206,12 @@ export interface KleinApi {
    * Sends a queued prompt now: into the running turn where the agent can
    * take it mid-turn, otherwise by stopping that turn so this one runs next.
    * With `join` it never stops the turn: the prompt stays queued instead.
+   * With nothing running it starts, and the others a Stop left waiting follow.
    * Returns false when the turn was no longer queued (e.g. already started),
    * or stays there.
    */
   steerQueued(sessionId: string, turnId: string, join?: boolean): Promise<boolean>;
+  /** The user's Stop. What is queued stays there until they send something. */
   interrupt(sessionId: string): Promise<void>;
   closeSession(sessionId: string): Promise<void>;
   /** Answers onAgentIdle. True once an idle agent whose chat the window let go of has ended; false while it still runs. */

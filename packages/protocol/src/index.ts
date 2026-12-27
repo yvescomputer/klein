@@ -795,7 +795,8 @@ export interface Ops extends PairedComputerOps, MachineOps, RemoteOps {
     result: { steered: boolean };
   };
   interrupt: {
-    params: { sessionId: string };
+    /** `holdQueue` leaves queued turns waiting; servers from before it start the next one. */
+    params: { sessionId: string; holdQueue?: boolean };
     result: Record<string, never>;
   };
   respond: {

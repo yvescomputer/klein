@@ -427,6 +427,31 @@ describe("Queued messages", () => {
     expect(rows[1]!.querySelector('[aria-label="Steer with this message now"]')).not.toBeNull();
   });
 
+  it("say after Stop that they wait for the next message, without closing the list", () => {
+    const onSteerQueued = vi.fn();
+    const show = (running: boolean, held: boolean) => composer({
+      running, onSteerQueued, steering: "native",
+      queue: ["a", "b"].map((turnId) => ({ turnId, text: turnId, attachments: [], ...(held ? { held } : {}) })),
+    });
+    const names = () => [...container.querySelectorAll(".queue-row")].map((row) => row.querySelector("button")!.getAttribute("aria-label"));
+    show(true, false);
+    const heading = container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!;
+    act(() => heading.click());
+    expect(names()).toEqual(["Steer with this message now", "Steer with this message now"]);
+    show(false, true);
+    expect(container.querySelectorAll(".queue-tray")).toHaveLength(1);
+    expect(heading.textContent).toBe("Queued for after your next message");
+    expect(names()).toEqual(["Send this message now", "Send this message now"]);
+    act(() => container.querySelectorAll<HTMLButtonElement>('[aria-label="Send this message now"]')[1]!.click());
+    expect(onSteerQueued).toHaveBeenCalledExactlyOnceWith("b");
+    show(true, false);
+    expect(heading.textContent).toBe("Queued");
+    expect(names()).toHaveLength(2);
+    composer({ running: true, queue: [{ turnId: "a", text: "a", attachments: [] }, { turnId: "b", text: "b", attachments: [], held: true }] });
+    expect([...container.querySelectorAll(".queue-tray .tab-head")].map((head) => head.textContent))
+      .toEqual(["Queued", "Queued for after your next message"]);
+  });
+
   it("name their files where nothing was typed", () => {
     composer({ running: true, queue: [{ turnId: "a", text: "", attachments: [file] }] });
     act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());

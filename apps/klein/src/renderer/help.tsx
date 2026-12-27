@@ -53,7 +53,7 @@ const TROUBLESHOOTING = [
   ["My agent is missing", "Choose Show welcome, install or sign in, then select Check again. For remote chats, check the host."],
   ["My chat is waiting", "Check for pending questions or approvals. Deny unexpected requests. If disconnected, check Machines → Connections before retrying."],
   ["The agent is still starting", "Type and send anyway. The message waits above the composer until the agent is ready, and comes back to the composer if it can't start."],
-  ["I need to interrupt a task", "Choose Stop in the composer. Earlier edits remain, so review them before retrying."],
+  ["I need to interrupt a task", "Choose Stop in the composer. Earlier edits remain, so review them before retrying. Queued messages wait for your next one."],
   ["I closed a chat", "On the same computer or server, search by title or by words said in it, or reopen the last settled or closed chat."],
   ["My account hit a limit", "Check Usage or your provider’s account page for the reset time."],
 ] as const;

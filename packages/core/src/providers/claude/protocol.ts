@@ -451,6 +451,8 @@ export class ClaudeSession extends BaseSession {
   protected override async steerNative(input: UserInput, turnId: string, { join = false }: SteerOptions = {}): Promise<void> {
     const uuid = randomUUID();
     this.#steers.set(uuid, turnId);
+    // One the CLI gave back before can be steered again.
+    this.#steerSettled.delete(turnId);
     try {
       this.#write({
         type: "user",
@@ -581,6 +583,30 @@ export class ClaudeSession extends BaseSession {
   /** A turn send_now stopped has ended; the message it made way for starts now. */
   #finishStoppedSteers(): void {
     for (const turnId of [...this.#runAfter]) this.#takeSteered(turnId);
+  }
+
+  /** The CLI let go of it: back on the queue to be sent again. A late send_now answer must not adopt it. */
+  #returnSteered(uuid: string, turnId: string): void {
+    // One the user took back is theirs again, also when a Stop asked for it too.
+    if (this.#withdrawn.has(turnId)) return this.#finishWithdrawal(uuid, turnId);
+    if (!this.#steers.delete(uuid) || this.#steerSettled.has(turnId)) return;
+    this.#steerSettled.add(turnId);
+    this.#runAfter.delete(turnId);
+    this.#earlyStart.delete(turnId);
+    this.#sendNowInFlight.delete(turnId);
+    this.steerDropped(turnId);
+  }
+
+  protected override recallSteer(turnId: string): void {
+    const uuid = [...this.#steers].find(([, steered]) => steered === turnId)?.[0];
+    if (uuid === undefined) return;
+    void this.sendControlRequest({ subtype: "cancel_async_message", message_uuid: uuid }).then(
+      (response) => {
+        if (isRecord(response) && response["cancelled"] === true) this.#returnSteered(uuid, turnId);
+      },
+      // A CLI that can't be asked runs the message as its next turn.
+      () => undefined,
+    );
   }
 
   protected async interruptNative(): Promise<void> {
@@ -733,17 +759,7 @@ export class ClaudeSession extends BaseSession {
         this.#takeSteered(turnId);
         break;
       case "cancelled":
-        if (this.#withdrawn.has(turnId)) {
-          this.#finishWithdrawal(uuid, turnId);
-          break;
-        }
-        this.#steers.delete(uuid);
-        this.#runAfter.delete(turnId);
-        this.#earlyStart.delete(turnId);
-        this.#sendNowInFlight.delete(turnId);
-        // Back on the queue to be sent again; a late send_now answer must not adopt it.
-        this.steerDropped(turnId);
-        this.#steerSettled.add(turnId);
+        this.#returnSteered(uuid, turnId);
         break;
       case "completed":
         this.#steers.delete(uuid);

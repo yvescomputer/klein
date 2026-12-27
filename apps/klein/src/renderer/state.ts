@@ -250,9 +250,22 @@ export interface QueuedPrompt {
   references?: Reference[];
   from?: MessageOrigin;
   /** Sent before the chat's agent was up, and still here: what goes to it once it is (held-prompts.ts). */
-  held?: { input: PromptInput; steer?: boolean };
+  unsent?: { input: PromptInput; steer?: boolean };
   /** The agent has it, and reads it at the running turn's next step. */
   joining?: boolean;
+  /** Stop left it waiting: it goes after the user's next message, or when they send it. */
+  held?: true;
+}
+
+/** Add a prompt to the queue: ahead of what a Stop left waiting, unless another chat's agent sent it. */
+export function enqueue(queue: readonly QueuedPrompt[], prompt: QueuedPrompt): QueuedPrompt[] {
+  const held = prompt.from === undefined ? queue.findIndex((entry) => entry.held) : -1;
+  return held < 0 ? [...queue, prompt] : queue.toSpliced(held, 0, prompt);
+}
+
+/** Its agent has stopped, and only the user can send on what is queued. */
+export function isHeld(tab: Tab): boolean {
+  return !tab.running && tab.queue.length > 0 && tab.queue.every((entry) => entry.held);
 }
 
 let tabCounter = 0;
@@ -598,11 +611,11 @@ export function openFolderChats(
   return { tabs: next, activeId: active };
 }
 
-/** Closing the tab would stop work in progress: a turn, queued prompts or a workflow. A held prompt hasn't left, and is kept like a draft. */
+/** Closing the tab would stop work in progress: a turn, queued prompts or a workflow. One still waiting for its agent to start hasn't left, and is kept like a draft. */
 export function isBusy(tab: Tab): boolean {
   return (
     tab.running
-    || tab.queue.some((entry) => entry.held === undefined)
+    || tab.queue.some((entry) => entry.unsent === undefined)
     || tab.workflow?.phase === "running"
   );
 }
@@ -631,6 +644,7 @@ export function handoffBlocker(tab: Tab): string | undefined {
     return "Resume this chat before switching agents.";
   }
   if (tab.restoring) return "Wait for the restore to finish before switching agents.";
+  if (isHeld(tab)) return "Send or remove the queued messages before switching agents.";
   if (isBusy(tab) || pendingPermission(tab.items)) {
     return "Wait for this chat to finish or stop it before switching agents.";
   }
@@ -843,11 +857,11 @@ export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?:
       (event.type === "turn.queued" || event.type === "turn.started" || event.type === "turn.steered") &&
       !tab.queue.some((entry) => entry.turnId === event.turnId) &&
       !tab.items.some((item) => item.kind === "user" && item.turnId === event.turnId)) {
-    tab = { ...tab, queue: [...tab.queue, {
+    tab = { ...tab, queue: enqueue(tab.queue, {
       turnId: event.turnId, text: input.text, attachments: input.attachments ?? [],
       ...(input.references !== undefined ? { references: input.references } : {}),
       ...(input.from !== undefined ? { from: input.from } : {}),
-    }] };
+    }) };
   }
   const next: Tab = { ...tab, items: applyEvent(tab.items, event) };
   switch (event.type) {
@@ -867,6 +881,16 @@ export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?:
     case "mode.changed":
       // Also the agent's own changes, e.g. Claude leaving plan mode.
       if (isPermissionMode(event.mode)) next.mode = event.mode;
+      break;
+    case "turn.queued":
+      // Said again when Stop leaves it waiting, when it no longer is, and when the agent gives it back unread.
+      if (tab.queue.some((entry) => entry.turnId === event.turnId && (entry.held !== event.held || (event.returned && entry.joining)))) {
+        next.queue = tab.queue.map((entry) => {
+          if (entry.turnId !== event.turnId) return entry;
+          const { held: _held, joining, ...rest } = entry;
+          return { ...rest, ...(event.held ? { held: event.held } : {}), ...(joining && !event.returned ? { joining } : {}) };
+        });
+      }
       break;
     case "turn.started": {
       delete next.completedTurnId;
@@ -1159,6 +1183,7 @@ export function restoreTab(
 ): { tab: Tab; dropped: QueuedPrompt[] } {
   const { lost: _cleared, ...rest } = tab;
   const queued = new Set(restored.queuedTurnIds);
+  const held = new Set(restored.heldTurnIds);
   const settled = new Set(restored.settledTurnIds);
   const steered = new Set(restored.steeredTurnIds ?? []);
   const steeredEntries = rest.queue.filter((entry) => steered.has(entry.turnId));
@@ -1203,7 +1228,9 @@ export function restoreTab(
       ...rest,
       ended: false,
       running: restored.running,
-      queue: rest.queue.filter((entry) => queued.has(entry.turnId)),
+      queue: rest.queue.filter((entry) => queued.has(entry.turnId)).map(({ held: _held, ...entry }) => ({
+        ...entry, ...(held.has(entry.turnId) ? { held: true as const } : {}),
+      })),
       items,
     },
     dropped: rest.queue.filter(

@@ -198,6 +198,8 @@ notice, the checklist, what is running, the queue. "Running" and "Queued" start 
 is a muted word followed by a caret and opens its own list. Counts stay in the tooltip. A queued
 message has its files at the end of its line. One the agent already has says "At the next step"
 there, in place of the arrow that would send it.
+After Stop the queue waits for the user, and its word says so ("Queued for after your next message"); the
+rows stay as they are, with Send now in the place of Steer. An open list stays open through it.
 
 A chat has its composer from the first frame, before its agent is up, and it doesn't move when the agent is.
 The placeholder says who is starting; a row over the box would move the conversation as it left. What is sent

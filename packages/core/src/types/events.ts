@@ -137,7 +137,12 @@ export type AgentEvent =
   | (EventBase & { type: "session.ended"; reason: "closed" | "exit" | "error" })
   | (EventBase & { type: "session.error"; error: ErrorInfo })
   | (EventBase & { type: "turn.started" })
-  | (EventBase & { type: "turn.queued"; position: number })
+  /**
+   * The turn waits in the queue. Repeated for a turn already there when a Stop
+   * leaves it waiting (`held`), when it is no longer held, and when the agent
+   * had it for the running turn and let go of it unread (`returned`).
+   */
+  | (EventBase & { type: "turn.queued"; position: number; held?: true; returned?: true })
   | (EventBase & { type: "turn.completed"; result: TurnResult })
   | (EventBase & { type: "turn.failed"; error: ErrorInfo })
   /**

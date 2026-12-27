@@ -1708,7 +1708,7 @@ export async function startServer(options: KleinServerOptions = {}): Promise<Kle
       return { steered: await getHost(params.sessionId).session.steer(params.turnId, { join: params.join === true }) };
     },
     interrupt: async (_conn, params) => {
-      await getHost(params?.sessionId).session.interrupt();
+      await getHost(params?.sessionId).session.interrupt({ holdQueue: params.holdQueue === true });
       return {};
     },
     respond: async (_conn, params) => {

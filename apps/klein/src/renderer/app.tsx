@@ -204,8 +204,10 @@ import {
   regroupTabs,
   handoffBlocker,
   handoffNotice,
+  enqueue,
   isBusy,
   isNewChatPage,
+  isHeld,
   pickProvider,
   type AgentChoice,
   onStartPage,
@@ -233,7 +235,7 @@ import { groupOf, projectGroups, setGroupedProjects } from "./project-groups.js"
 import { familyMemberOn } from "../shared/project-families.js";
 import { setThreadSource } from "./thread-mentions.js";
 import { answerSiteQuestion, useSiteEvents } from "./sites.js";
-import { awaitsAgent, handBack, handBackHeld, holdPrompt, isHeld, mustHold, releaseHeld, withUnsent } from "./held-prompts.js";
+import { awaitsAgent, handBack, handBackHeld, holdPrompt, isUnsent, mustHold, releaseHeld, withUnsent } from "./held-prompts.js";
 import { promptTitle } from "../shared/title.js";
 import { unseen } from "../shared/unseen-events.js";
 import { backdropActive, capturePreset, PRESET_LIMIT, presetLook, presetName, sameAppearance, suggestPresetName } from "../shared/presets.js";
@@ -1649,7 +1651,7 @@ export function App() {
         }
         // Prompts queued for a session that has since gone never ran; a
         // resumed one starts with none, so say so and hand their text back.
-        const unsent = (tabsRef.current.find((tab) => tab.id === tabId)?.queue ?? []).filter((entry) => !isHeld(entry));
+        const unsent = (tabsRef.current.find((tab) => tab.id === tabId)?.queue ?? []).filter((entry) => !isUnsent(entry));
         // Klein Computer cards still waiting for this chat go back into its rebuilt timeline.
         const waiting = [...computerPrompts.current.values()].filter((prompt) => prompt.chatId === result.chatId);
         const dividerId = request.handoff ? nextId() : undefined;
@@ -1742,7 +1744,7 @@ export function App() {
           status: tab.chatId === undefined ? "draft" : "error",
           error: describeError(error),
           // Sent and left: the list says it didn't go out.
-          ...(activeRef.current !== tabId && tab.queue.some(isHeld) ? { unread: true } : {}),
+          ...(activeRef.current !== tabId && tab.queue.some(isUnsent) ? { unread: true } : {}),
         }, nonce));
         return undefined;
       }
@@ -1882,7 +1884,7 @@ export function App() {
   useEffect(() => {
     if (!booted || fixture.current) return;
     for (const tab of tabsRef.current) {
-      if (tab.status === "cold" && tab.chatId && tab.provider && (reconnectChats.current.has(tab.chatId) || tab.queue.some(isHeld))) {
+      if (tab.status === "cold" && tab.chatId && tab.provider && (reconnectChats.current.has(tab.chatId) || tab.queue.some(isUnsent))) {
         void start(tab.id, { provider: tab.provider, projectId: tab.projectId, connectionId: tab.connectionId, chatId: tab.chatId });
       }
     }
@@ -2010,7 +2012,7 @@ export function App() {
               );
         if (entry !== undefined) remembered.push(entry);
         // Like those in its composer, files that never went out go with the tab.
-        for (const file of tab.queue.flatMap((queued) => (isHeld(queued) ? queued.attachments : []))) {
+        for (const file of tab.queue.flatMap((queued) => (isUnsent(queued) ? queued.attachments : []))) {
           void window.klein.discardAttachment(tab.chatId ?? "", file).catch(() => undefined);
         }
         // Its last turn may have settled too recently for the regular save;
@@ -2083,13 +2085,14 @@ export function App() {
     (ids: string[], proceed?: () => void, wording?: (busy: number) => CloseWording, record?: CloseRecord) => {
       const closing = tabsRef.current.filter((tab) => ids.includes(tab.id));
       const busy = closing.filter(isBusy);
+      const working = busy.filter((tab) => !isHeld(tab)).length;
       const go = () => {
         proceed?.();
         removeTabs(new Set(ids), record);
       };
       // Cancel holds focus, so a reflexive Enter after a stray ⌘W stops nothing.
       if (wording !== undefined) {
-        setConfirm({ ...wording(busy.length), danger: true, cancelDefault: true, run: go });
+        setConfirm({ ...wording(working), danger: true, cancelDefault: true, run: go });
         return;
       }
       const [only] = busy;
@@ -2101,7 +2104,9 @@ export function App() {
         closing.length > 1
           ? {
               title: `Close ${closing.length} chats?`,
-              body: `${busy.length === 1 ? "One of them is" : `${busy.length} of them are`} still working. Closing stops ${busy.length === 1 ? "it" : "them"} mid-run.`,
+              body: working === 0
+                ? "Queued messages haven't been sent. Closing drops them."
+                : `${working === 1 ? "One of them is" : `${working} of them are`} still working. Closing stops ${working === 1 ? "it" : "them"} mid-run.`,
               confirmLabel: "Close chats",
             }
           : only.workflow !== undefined
@@ -2109,6 +2114,12 @@ export function App() {
                 title: "Stop this workflow?",
                 body: "Closing this chat stops the workflow. Resume it by reopening the chat or selecting the run in its project.",
                 confirmLabel: "Stop and close",
+              }
+            : isHeld(only)
+            ? {
+                title: "Close this chat?",
+                body: `${only.queue.length === 1 ? "A queued message hasn't" : `${only.queue.length} queued messages haven't`} been sent. Closing this chat drops ${only.queue.length === 1 ? "it" : "them"}.`,
+                confirmLabel: "Close chat",
               }
             : {
                 title: "Stop this chat?",
@@ -2392,8 +2403,8 @@ export function App() {
         tab !== undefined && isBusy(tab)
           ? () => ({
               title: "Archive this chat?",
-              body: "Archiving stops the agent. You can reopen this chat from Archived on the new chat page.",
-              confirmLabel: "Stop and archive",
+              body: `${isHeld(tab) ? "Archiving drops its queued messages." : "Archiving stops the agent."} You can reopen this chat from Archived on the new chat page.`,
+              confirmLabel: isHeld(tab) ? "Archive chat" : "Stop and archive",
             })
           : undefined,
         "forget",
@@ -2554,7 +2565,7 @@ export function App() {
       void window.klein.steerQueued(sessionId, queuedTurnId, join).then(
         (taken) => {
           if (!taken || !join) return;
-          updateTab(tabId, (current) => current.queue.some((entry) => entry.turnId === queuedTurnId)
+          updateTab(tabId, (current) => current.running && current.queue.some((entry) => entry.turnId === queuedTurnId)
             ? { ...current, queue: current.queue.map((entry) => entry.turnId === queuedTurnId ? { ...entry, joining: true } : entry) }
             : current);
         },
@@ -2592,16 +2603,13 @@ export function App() {
         queued
           ? {
               ...current,
-              queue: [
-                ...current.queue,
-                {
-                  turnId: id,
-                  text: shown,
-                  attachments: input.attachments,
-                  ...(references.length > 0 ? { references } : {}),
-                  ...(input.from !== undefined ? { from: input.from } : {}),
-                },
-              ],
+              queue: enqueue(current.queue, {
+                turnId: id,
+                text: shown,
+                attachments: input.attachments,
+                ...(references.length > 0 ? { references } : {}),
+                ...(input.from !== undefined ? { from: input.from } : {}),
+              }),
             }
           : {
               ...current,
@@ -3069,7 +3077,7 @@ export function App() {
   const cancelQueued = useCallback(
     (tabId: string, queuedTurnId: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
-      const held = tab?.queue.find((entry) => entry.turnId === queuedTurnId && isHeld(entry));
+      const held = tab?.queue.find((entry) => entry.turnId === queuedTurnId && isUnsent(entry));
       if (held !== undefined) {
         amendTab(tabId, (current) => ({ ...current, queue: current.queue.filter((entry) => entry.turnId !== queuedTurnId) }));
         for (const file of held.attachments) void window.klein.discardAttachment(tab?.chatId ?? "", file).catch(() => undefined);
@@ -3317,6 +3325,10 @@ export function App() {
     [addNotice],
   );
 
+  /**
+   * Its turn.steered event moves it from the queue into the running turn; a turn that started first keeps it.
+   * One a Stop left waiting starts a turn of its own.
+   */
   const steerQueued = useCallback(
     (tabId: string, queuedTurnId: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
@@ -3330,7 +3342,7 @@ export function App() {
     (tabId: string, queuedTurnId: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
       const entry = tab?.queue.find((queued) => queued.turnId === queuedTurnId);
-      if (entry !== undefined && isHeld(entry)) {
+      if (entry !== undefined && isUnsent(entry)) {
         const { text, attachments, references } = entry;
         const prefill: Prefill = { text, attachments, ...(references !== undefined ? { references } : {}), nonce: Date.now() };
         amendTab(tabId, (current) => ({ ...current, queue: current.queue.filter((queued) => queued.turnId !== queuedTurnId), prefill }));
@@ -5552,7 +5564,7 @@ export function App() {
   /** Not if the user has gone elsewhere since, or the agent didn't take the message. */
   const leaveSent = useCallback((tabId: string) => {
     const tab = tabsRef.current.find((entry) => entry.id === tabId);
-    if (activeRef.current === tabId && (tab?.running || tab?.queue.some(isHeld))) goToNextChat();
+    if (activeRef.current === tabId && (tab?.running || tab?.queue.some(isUnsent))) goToNextChat();
   }, []);
 
   const openPalette = useCallback(() => {
@@ -7848,7 +7860,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     joinsTurns: result.joinsTurns,
     local: result.local,
     running: result.running,
-    queue: [...(result.queued ?? []), ...tab.queue.filter(isHeld)],
+    queue: [...(result.queued ?? []), ...tab.queue.filter(isUnsent)],
     ...(result.worktree !== undefined ? { worktree: result.worktree } : {}),
     items: result.setup !== undefined
       ? withSetupNotice(shown ?? initialTimeline(result), result.setup)

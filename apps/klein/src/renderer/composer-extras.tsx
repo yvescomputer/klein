@@ -222,15 +222,10 @@ function QueuedFiles({ files }: { files: readonly Attachment[] }) {
   );
 }
 
-export function QueueList({
-  queue,
-  steering,
-  onCancel,
-  onEdit,
-  onSteer,
-  waitingFor,
-}: {
+interface QueueListProps {
   queue: readonly QueuedPrompt[];
+  /** A turn is running, which a message can be sent into. */
+  running?: boolean;
   /** The agent the messages wait for while it starts: they were just sent and show nowhere else, so the list opens. */
   waitingFor?: string | undefined;
   /** How the agent takes a steered prompt: mid-turn, or by stopping the turn for it. */
@@ -238,18 +233,44 @@ export function QueueList({
   onCancel: (turnId: string) => void;
   /** Takes the prompt back into the composer, off the queue. */
   onEdit?: (turnId: string) => void;
-  /** Sends the prompt now, into the running turn, instead of after it. */
+  /** Sends the prompt now, into the running turn if there is one. */
   onSteer?: (turnId: string) => void;
-}) {
-  if (queue.length === 0) return null;
+}
+
+/** What is up next, and apart from it what a Stop left waiting for the user. */
+export function QueueList({ queue, ...actions }: QueueListProps) {
+  const lists = [
+    { label: actions.waitingFor === undefined ? "Queued" : `Queued until ${actions.waitingFor} starts`, name: "Queued messages", rows: queue.filter((entry) => !entry.held) },
+    { label: "Queued for after your next message", name: "Messages queued for after your next one", rows: queue.filter((entry) => entry.held) },
+  ].filter(({ rows }) => rows.length > 0);
+  // Keyed by place: a list the user opened stays open when Stop, or their next message, changes what it waits for.
+  return lists.map(({ rows, ...names }, index) => <QueueRows {...actions} {...names} key={index} queue={rows} />);
+}
+
+function QueueRows({
+  queue,
+  label,
+  name,
+  running,
+  steering,
+  onCancel,
+  onEdit,
+  onSteer,
+  waitingFor,
+}: QueueListProps & { label: string; name: string }) {
+  const steer = running === false
+    ? { label: "Send this message now", hint: queue.length > 1 ? "Send now — the others follow" : "Send now", effect: queue.length > 1 ? "The others follow it." : "" }
+    : steering === "native"
+      ? { label: "Steer with this message now", hint: "Steer — the agent reads it at its next step", effect: "The agent reads it at its next step." }
+      : { label: "Steer with this message now", hint: "Steer — stops the current reply and sends this now", effect: "Stops the current reply and sends this now." };
   return (
     <div className="queue-tray">
       <DockSection
-        label={waitingFor === undefined ? "Queued" : `Queued until ${waitingFor} starts`}
+        label={label}
         startOpen={waitingFor !== undefined}
         title={`${queue.length} queued ${queue.length === 1 ? "message" : "messages"}`}
       >
-        <div className="queue-tray-list" role="list" aria-label="Queued messages">
+        <div className="queue-tray-list" role="list" aria-label={name}>
           {queue.map((entry, index) => (
             <div className="queue-row" role="listitem" key={entry.turnId}>
               <span className="queue-text">
@@ -262,12 +283,10 @@ export function QueueList({
               {onSteer !== undefined && !entry.joining && (
                 <IconButton
                   size="xs"
-                  aria-label="Steer with this message now"
-                  aria-description={`Message ${index + 1}. ${steering === "native" ? "The agent reads it at its next step." : "Stops the current reply and sends this now."}`}
+                  aria-label={steer.label}
+                  aria-description={`Message ${index + 1}. ${steer.effect}`.trim()}
                   onClick={() => onSteer(entry.turnId)}
-                  title={steering === "native"
-                    ? "Steer — the agent reads it at its next step"
-                    : "Steer — stops the current reply and sends this now"}
+                  title={steer.hint}
                 >
                   <CornerDownRight size={12} />
                 </IconButton>

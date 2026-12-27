@@ -678,7 +678,7 @@ export const Composer = memo(function Composer({
   onCancelQueued: (turnId: string) => void;
   /** Takes a queued prompt back into the composer to change it. */
   onEditQueued?: (turnId: string) => void;
-  /** Sends a queued prompt now, into the running turn. */
+  /** Sends a queued prompt now, into the running turn if there is one. */
   onSteerQueued?: (turnId: string) => void;
   /**
    * Runs one of Klein's own slash commands: true once it ran and the draft is
@@ -1705,6 +1705,7 @@ export const Composer = memo(function Composer({
       banner={banner}
       queue={<QueueList
               queue={queue}
+              running={running}
               onCancel={onCancelQueued}
               {...(steering !== undefined ? { steering } : {})}
               {...(onEditQueued !== undefined ? { onEdit: onEditQueued } : {})}

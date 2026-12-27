@@ -1326,10 +1326,11 @@ async function startedSessionResult(
       && (local || (session as AgentSession & { joinsTurns?: boolean }).joinsTurns === true),
     local,
     ...(worktree !== undefined ? { worktree } : {}),
-    running: entry.turns.size > 0 || entry.pending.size > 0 || busy(session),
+    running: working(entry),
     ...(entry.approvals.size ? { pendingApprovals: [...entry.approvals.values()] } : {}),
-    ...(entry.pending.size ? { queued: [...entry.pending].map(([turnId, message]) => ({
+    ...(entry.pending.size ? { queued: inQueueOrder(entry).map(([turnId, message, held]) => ({
       turnId, text: message.text, attachments: message.attachments ?? [],
+      ...(held ? { held } : {}),
       ...(message.references ? { references: message.references } : {}),
       ...(message.from ? { from: message.from } : {}),
     })) } : {}),
@@ -1360,6 +1361,21 @@ function caughtUp(session: AgentSession): "cursor" | "snapshot" | undefined {
 function busy(session: AgentSession): boolean {
   const remote = session as AgentSession & { activeTurnId?: string };
   return remote.activeTurnId !== undefined || session.queuedTurns.length > 0;
+}
+
+/** Prompts that haven't started, in the order they will, and whether a Stop left them waiting. */
+function inQueueOrder({ session, pending }: Live): [turnId: string, message: TranscriptMessage, held: boolean][] {
+  const queue = new Map(session.queuedTurns.map(({ turnId, held }, index) => [turnId, { index, held: held === true }]));
+  return [...pending]
+    .map(([turnId, message]): [string, TranscriptMessage, boolean] => [turnId, message, queue.get(turnId)?.held === true])
+    .sort(([a], [b]) => (queue.get(a)?.index ?? queue.size) - (queue.get(b)?.index ?? queue.size));
+}
+
+/** Whether its agent is at work or about to be. Prompts a Stop left waiting need the user, not time. */
+function working(entry: Live): boolean {
+  const { activeTurnId, queuedTurns } = entry.session as AgentSession & { activeTurnId?: string };
+  return entry.turns.size > 0 || activeTurnId !== undefined || queuedTurns.some((turn) => !turn.held)
+    || inQueueOrder(entry).some(([, , held]) => !held);
 }
 
 function slug(name: string): string {
@@ -1622,7 +1638,7 @@ function pump(owner: Live, resumed = true): void {
         if (event.type === "turn.completed" || event.type === "turn.failed") {
           sendWorkspace();
           const checkout = store.chat(chatId)?.execution;
-          if (checkout && event.type === "turn.completed" && !owner.pending.size) void machines.checkpoint(checkout.id);
+          if (checkout && event.type === "turn.completed" && !working(owner)) void machines.checkpoint(checkout.id);
           if (machines.state.data.pending.length) setImmediate(checkPendingTransfers);
         }
       }
@@ -1946,6 +1962,7 @@ async function reattach(connectionId: string): Promise<void> {
           running: mirror.activeTurnId !== undefined,
           ...(mirror.activeTurnId !== undefined ? { activeTurnId: mirror.activeTurnId } : {}),
           queuedTurnIds: session.queuedTurns.map((queued) => queued.turnId),
+          heldTurnIds: session.queuedTurns.filter((queued) => queued.held).map((queued) => queued.turnId),
           settledTurnIds: [...(mirror.settledTurnIds ?? [])],
           ...(mirror.steeredTurnIds !== undefined && mirror.steeredTurnIds.length > 0
             ? { steeredTurnIds: [...mirror.steeredTurnIds] }
@@ -2365,13 +2382,13 @@ function enabledMcpServers(): McpServerConfig[] {
     .map(({ enabled: _enabled, ...server }) => server);
 }
 
-/** Whether a chat has a session here, whether its agent has work it hasn't finished (queued prompts included), and how it takes a steer. */
+/** Whether a chat has a session here, whether its agent has work it hasn't finished (prompts up next included), and how it takes a steer. */
 function chatActivity(chatId: string): { live: boolean; running: boolean; steering?: "native" | "emulated" } {
   for (const entry of live.values()) {
     if (entry.chatId !== chatId) continue;
     return {
       live: true,
-      running: entry.turns.size > 0 || entry.pending.size > 0 || busy(entry.session),
+      running: working(entry),
       steering: entry.session.capabilities.steering === "native" ? "native" : "emulated",
     };
   }
@@ -3318,7 +3335,7 @@ async function promptFromPhone(host: SessionHost, params: MobilePrompt) {
     }
     const accepted = await promptSession(sessionId, {
       text, attachments: files, turnId: params.turnId, effort: params.options?.reasoningEffort, fastMode: params.options?.fastMode,
-    }, "mobile", host);
+    }, "mobile", host, params.options?.keepQueueHeld === true);
     // A workspace snapshot updates search, but only tabs appear in the sidebar.
     // Reveal accepted prompts, including follow-ups to previously closed chats.
     const chat = store.chatSummary(host.id);
@@ -3388,7 +3405,9 @@ const idleAgents = new IdleAgents<Live>({
   idleMs: idleAgentMs,
 });
 
-async function promptSession(sessionId: string, input: unknown, source?: "desktop" | "mobile", host?: SessionHost) {
+async function promptSession(
+  sessionId: string, input: unknown, source?: "desktop" | "mobile", host?: SessionHost, keepQueueHeld = false,
+) {
   const entry = requireLive(sessionId);
   const { session, chatId } = entry;
   const prompt = await attachments.validatePrompt(chatId, input);
@@ -3475,6 +3494,8 @@ async function promptSession(sessionId: string, input: unknown, source?: "deskto
     turnId,
     ...(effort !== undefined ? { reasoningEffort: effort } : {}),
     ...speed,
+    // Another chat's message isn't the user saying to go on with what they stopped.
+    ...(keepQueueHeld || pendingMessage.from !== undefined ? { keepQueueHeld: true } : {}),
   };
   try {
     const accepted = host?.prompt(turnId, nativeInput, turnOptions, transcriptInput(pendingMessage));
@@ -4799,7 +4820,7 @@ function registerIpc(): void {
       { sessionId, turnId, effort, fastMode }: { sessionId: string; turnId: string; effort?: ReasoningEffort | null; fastMode?: boolean },
     ) => {
       const { session, chatId } = requireLive(sessionId);
-      if (session.queuedTurns.length > 0) {
+      if (session.queuedTurns.some((turn) => !turn.held)) {
         throw new Error("Another turn is already waiting to run.");
       }
       const speed = chatSpeed(store.chat(chatId), fastMode);
@@ -4934,7 +4955,8 @@ function registerIpc(): void {
     computer.interrupt(entry.chatId);
     // And the threads still working for it: Stop stops what the chat set going.
     void threads.parentStopped(entry.chatId);
-    return entry.session.interrupt();
+    // The user's own Stop: what they had queued waits for them, too.
+    return entry.session.interrupt({ holdQueue: true });
   });
 
   ipcMain.handle("session:release", (_event, { sessionId, agreed }: { sessionId: string; agreed: boolean }) => {
@@ -6492,14 +6514,17 @@ async function restartToUpdate(): Promise<void> {
 }
 
 /**
- * What quitting would stop mid-run, as "2 agents and 1 command are"; empty
- * when nothing is. Remote sessions only detach and carry on on their server.
+ * What quitting would stop mid-run, as "2 agents and 1 command are still
+ * running", or else the messages it would lose; empty when there is neither.
+ * Remote sessions only detach and carry on on their server.
  */
 function activeWork(): string {
   let agents = 0;
+  let waiting = 0;
   for (const entry of live.values()) {
     if (connections.get(entry.connectionId).info.kind !== "local") continue;
-    if (entry.turns.size > 0 || entry.pending.size > 0 || entry.session.queuedTurns.length > 0) agents += 1;
+    if (working(entry)) agents += 1;
+    else waiting += entry.session.queuedTurns.length;
   }
   const counts = (
     [
@@ -6510,9 +6535,9 @@ function activeWork(): string {
   ).filter(([count]) => count > 0);
   const parts = counts.map(([count, noun]) => `${count} ${noun}${count === 1 ? "" : "s"}`);
   const last = parts.pop();
-  if (last === undefined) return "";
+  if (last === undefined) return waiting === 0 ? "" : `${waiting} queued ${waiting === 1 ? "message is" : "messages are"} still waiting`;
   const one = counts.length === 1 && counts[0]?.[0] === 1;
-  return `${parts.length > 0 ? `${parts.join(", ")} and ${last}` : last} ${one ? "is" : "are"}`;
+  return `${parts.length > 0 ? `${parts.join(", ")} and ${last}` : last} ${one ? "is" : "are"} still running`;
 }
 
 /**
@@ -6525,8 +6550,8 @@ async function confirmStop(work: string, verb: "Quit" | "Restart" = "Quit"): Pro
   try {
     const options = {
       type: "warning" as const,
-      message: `${verb === "Quit" ? "Quit" : "Restart to update"} while ${work} still running?`,
-      detail: `${verb === "Quit" ? "Quitting" : "Restarting"} stops agents mid-turn, cancels workflows and ends running commands.`,
+      message: `${verb === "Quit" ? "Quit" : "Restart to update"} while ${work}?`,
+      detail: `${verb === "Quit" ? "Quitting" : "Restarting"} stops agents mid-turn, cancels workflows, ends running commands and drops queued messages.`,
       buttons: [verb, "Cancel"],
       defaultId: 1,
       cancelId: 1,

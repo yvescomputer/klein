@@ -81,7 +81,7 @@ search, settings, sidebar keyboard navigation, hiding and restoring the sidebar,
 
 Run `pnpm build && bash test/ui/restart.sh`. The test runs a disposable copy of the build with the server test suite's Pi adapter and a synthetic workspace. It exercises a window reload, an upgraded desktop reconnecting while approval is pending, a renderer crash, a queued prompt, and replacement of the background process after work finishes. It uses the same isolation and display tools as `run.sh`.
 
-Run `bash test/ui/restart.sh retry` to cancel a follow-up, deny an approval, retry the original message, stop at the fresh approval and recover after a simulated failure. The final reply must remain visible across a late checklist update.
+Run `bash test/ui/restart.sh retry` to cancel a follow-up, deny an approval, retry the original message, stop at the fresh approval and recover after a simulated failure. The final reply must remain visible across a late checklist update. It then stops a turn with messages queued and checks that they wait, follow the next message in order, and can be sent from their row.
 
 Run `bash test/ui/restart.sh handoff` after the build to test switching from Pi to Codex and back. Both providers are simulated. The test covers a busy chat, cancellation, launch failure, and a permission change. It compares the inputs Codex received with the saved transcript and timeline to verify that the new agent gets the conversation once.
 
