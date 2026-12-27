@@ -201,7 +201,7 @@ export function agentMenu(filter: ChatFilter, providers: ProviderId[], onChange:
 
 /**
  * The chats the sidebar lists, top to bottom, leaving out those in collapsed
- * groups (as the keyboard does): ⌘1–9 and ⌃Tab go by what is shown.
+ * groups (as the keyboard does): ⌘1–9 and ⌃PageDown go by what is shown.
  */
 export function listedTabIds(): string[] {
   const rows = document.querySelectorAll<HTMLElement>('#chats-sidebar [data-tab-list] [role="tab"]');

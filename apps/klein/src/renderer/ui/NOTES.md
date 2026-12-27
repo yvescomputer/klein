@@ -92,6 +92,10 @@ Ctrl/Cmd+Enter in the message box sends and goes on to the next row under Needs 
 and stays put when there is none or the message didn't go out. On an approval the same keys allow it once, so
 they do nothing in the first moment a chat is on screen: a double press must not allow what nobody read.
 
+Ctrl+Tab goes by when a chat was last on screen, not by the list, whose rows move: one press is the chat before,
+each further Tab one older until Ctrl is let go (`chat-walk.ts`). Chats passed on the way don't count as opened, and
+one settled or snoozed since isn't gone back to. Ctrl+PageDown and PageUp still go down and up the list.
+
 Unread is said by weight, not by a word or a dot. What runs is as quiet as what was read. A title fades where
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
 are Snooze and Settle, nothing else, Settle always at the row's edge; pin, close and the rest are in the

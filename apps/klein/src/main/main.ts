@@ -5205,8 +5205,8 @@ function buildMenu(): void {
             ]
           : []),
         { type: "separator" },
-        tabItem("Next Chat", "next-tab"),
-        tabItem("Previous Chat", "prev-tab"),
+        tabItem("Back to the Previous Chat", "next-tab"),
+        tabItem("Forward Through Recent Chats", "prev-tab"),
         tabItem("Next Chat That Needs You", "next-attention"),
         { type: "separator" },
         { label: "Reload Window", accelerator: "CmdOrCtrl+R", click: () => void refreshWindow("reload") },

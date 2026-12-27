@@ -82,6 +82,7 @@ import { ThreadChatsContext, type ThreadChats } from "./items.js";
 import { findNamedModel } from "../shared/model-names.js";
 import { CHOOSE_MODEL_EVENT, EFFORT_LEVELS, type BuiltinCommand } from "./composer-extras.js";
 import { markUnread, noteTabs, noteVisits, useReturn } from "./chat-visits.js";
+import { useChatWalk } from "./chat-walk.js";
 import { useWatchedChats, watchChat, watchedChats } from "./chat-watch.js";
 import { MessageStashProvider, stashOf, type StashedMessage } from "./message-stash.js";
 import { SUMMARY_MIN_CHARS } from "./summary.js";
@@ -5418,41 +5419,22 @@ export function App() {
    * The chats in the order they are shown: the sidebar's sorted, filtered
    * list. Collapsed groups don't count.
    */
-  const shownTabs = useCallback((order?: readonly string[]): Tab[] => {
+  const shownTabs = useCallback((): Tab[] => {
     const all = visibleTabs(tabsRef.current, collapsedRef.current);
     const byId = new Map(tabsRef.current.map((tab) => [tab.id, tab]));
-    const listed = (order ?? listedTabIds()).flatMap((id) => byId.get(id) ?? []);
+    const listed = listedTabIds().flatMap((id) => byId.get(id) ?? []);
     return listed.length > 0 ? listed : all;
   }, []);
-
-  // ⌃Tab walks the list as it was when the walk began, and the sidebar holds
-  // still meanwhile: each chat stayed on becomes the last opened, and would
-  // otherwise jump to the top and send the next step back where it came from.
-  const walk = useRef<{ order: string[]; at: string } | null>(null);
-  const [walking, setWalking] = useState(false);
-  useEffect(() => {
-    if (walk.current === null || walk.current.at === activeTabId) return;
-    walk.current = null;
-    setWalking(false);
-  }, [activeTabId]);
-
-  const step = useCallback(
-    (direction: 1 | -1) => {
-      const list = shownTabs(walk.current?.order);
-      if (list.length === 0) return;
-      const index = list.findIndex((tab) => tab.id === activeRef.current);
-      // A filter or folded project can hide the current chat. Start at
-      // the nearest end instead of skipping the last row when going back.
-      const next = index < 0
-        ? list[direction === 1 ? 0 : list.length - 1]
-        : list[(index + direction + list.length) % list.length];
-      if (!next) return;
-      walk.current = { order: list.map((tab) => tab.id), at: next.id };
-      setWalking(true);
-      activate(next.id, "later");
-    },
-    [activate, shownTabs],
-  );
+  /** Those of the computer on screen, when only one computer's chats are shown. */
+  const openTabs = useCallback(() => (workspaceScopeRef.current === LOCAL_CONNECTION_ID
+    ? tabsRef.current : tabsRef.current.filter((tab) => tab.connectionId === workspaceScopeRef.current)), []);
+  const { walking, step } = useChatWalk({
+    activeTabId,
+    activeId: useCallback(() => activeRef.current, []),
+    open: openTabs,
+    listed: shownTabs,
+    activate: useCallback((tabId) => activate(tabId, "later"), [activate]),
+  });
 
   // The chat the user stays on is the one opened last, and still is when
   // they leave it; one passed through on the way (⌃Tab) doesn't count.
@@ -5571,10 +5553,10 @@ export function App() {
             }
             break;
           case "next-tab":
-            step(1);
+            step("recent", 1);
             break;
           case "prev-tab":
-            step(-1);
+            step("recent", -1);
             break;
           case "next-attention":
             nextNeedingYou();
@@ -5639,7 +5621,7 @@ export function App() {
         return;
       }
       if (shortcut.kind === "step") {
-        step(shortcut.direction);
+        step("list", shortcut.direction);
         return;
       }
       // Numbered as they're shown: tabs in collapsed groups don't count.

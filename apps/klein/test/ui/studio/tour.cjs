@@ -75,7 +75,7 @@ module.exports = async ({ js, ready, click, key, type, menu, wait, shot, web }) 
     for (let i = 0; i < 9; i++) await key("Backspace"); await key("Backspace");
     await step("search", () => menu("search"));
     await step("find", () => menu("find"));
-    for (const n of [2, 3, 4]) await step("chat " + n, async () => { await menu("next-tab"); await wait(500); await expandAll(); }, { esc: 0 });
+    for (const n of [2, 3, 4]) await step("chat " + n, async () => { await key("PageDown", ["control"]); await wait(500); await expandAll(); }, { esc: 0 });
     await step("rename", async () => { await openNav(); await js(`[...document.querySelectorAll("#chats-sidebar [data-tab-id]")].find(e=>e.checkVisibility())?.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:60,clientY:200}))`); await wait(250); return press(/^Rename/); });
   }
   if (part === "start") {
