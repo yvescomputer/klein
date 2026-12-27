@@ -131,7 +131,9 @@ import { GroupReaper } from "./reaper.js";
 import { ChatImports } from "./imports.js";
 import { WorkspaceStore, type ChatRecord } from "./store.js";
 import { recoverCodexMessages } from "./recover-codex.js";
-import { TimelineStore, type SavedTimeline } from "./timelines.js";
+import type { TimelineChange } from "../shared/timeline-rows.js";
+import { StorageUpkeep } from "./storage.js";
+import { TimelineStore, type LightTimeline, type SavedTimeline } from "./timelines.js";
 import { readToolImage } from "./tool-images.js";
 import { ReplyMediaStore } from "./reply-media.js";
 import * as tools from "./tools.js";
@@ -412,6 +414,7 @@ let store: WorkspaceStore;
 let analytics: Analytics;
 let waitingForOnboarding = true;
 let timelines: TimelineStore;
+let storage: StorageUpkeep | undefined;
 let workflows: Workflows;
 let mcpProblems: McpProblems;
 let autoPermission: AutoPermissionService;
@@ -614,7 +617,7 @@ function startSession(
   const existingProject = existingChat !== undefined ? store.chatProject(existingChat) : undefined;
   if (request.handoff === undefined && existingLive !== undefined && existingChat !== undefined && existingProject !== undefined) {
     existingLive.usedAt = Date.now();
-    return startedSessionResult(existingLive, existingChat, existingProject);
+    return startedSessionResult(existingLive, existingChat, existingProject, { timelineAs: request.timeline });
   }
   const before = ending.get(chatId);
   const opening = (before ? before.then(() => openSession(request, initialPrompt)) : openSession(request, initialPrompt))
@@ -1251,6 +1254,7 @@ async function startIn(
 
   return startedSessionResult(entry, chat, project, {
     keepTimeline: source !== undefined,
+    timelineAs: request.timeline,
     isNew: existing === undefined,
     missedOutput: hosted !== undefined && (existing?.hostedLastSeq === undefined || caughtUp(hosted) === "snapshot"),
   });
@@ -1268,11 +1272,22 @@ async function readTimeline(chat: ChatRecord): Promise<SavedTimeline | undefined
   return timeline;
 }
 
+/** `readTimeline` for a window, long texts cut. Repairs are saved: the window only saves what it changes. */
+async function readLightTimeline(chat: ChatRecord): Promise<LightTimeline | undefined> {
+  const saved = await timelines.readLight(chat.id, chat.transcript);
+  if (!saved) return undefined;
+  const timeline = await recoverCodexMessages(chat, saved);
+  const recovered = await visualizations.recover(chat.id, timeline.items).catch(() => false);
+  if (timeline === saved && !recovered) return saved;
+  await timelines.repair(chat.id, saved, timeline);
+  return timelines.readLight(chat.id, chat.transcript);
+}
+
 async function startedSessionResult(
   entry: Live,
   chat: ChatRecord,
   project: Project,
-  { keepTimeline, isNew, missedOutput }: { keepTimeline?: boolean; isNew?: boolean; missedOutput?: boolean } = {},
+  { keepTimeline, isNew, missedOutput, timelineAs }: { keepTimeline?: boolean; isNew?: boolean; missedOutput?: boolean; timelineAs?: StartSessionRequest["timeline"] } = {},
 ): Promise<StartSessionResult> {
   const { session, connectionId } = entry;
   const local = connections.get(connectionId).info.kind === "local";
@@ -1283,7 +1298,9 @@ async function startedSessionResult(
   // Replay can reach pump while the timeline is loading. The start result
   // must describe the conversation before those buffered events.
   const transcript = chat.transcript.map((message) => attachments.withPreviewUrls(message));
-  const timeline = keepTimeline || isNew ? undefined : await readTimeline(chat);
+  const timelineRead = !keepTimeline && !isNew && timelineAs === "read" && local;
+  const timeline: SavedTimeline & Partial<LightTimeline> | undefined = keepTimeline || isNew || timelineRead ? undefined
+    : await (timelineAs !== undefined ? readLightTimeline(chat) : readTimeline(chat));
   return {
     sessionId: session.id,
     chatId: chat.id,
@@ -1295,6 +1312,8 @@ async function startedSessionResult(
     title: chat.title,
     transcript,
     ...(timeline !== undefined ? { timeline: timeline.items } : {}),
+    ...(timeline?.rows !== undefined ? { timelineRows: timeline.rows, timelineSaves: timeline.saves } : {}),
+    ...(timelineRead ? { timelineRead } : {}),
     ...(timeline !== undefined && timeline.userOffset > 0 ? { timelineOffset: timeline.userOffset } : {}),
     ...(chat.model !== undefined ? { model: chat.model } : {}),
     modelChangeSupported: session.capabilities.midSessionModelChange !== "none",
@@ -2099,7 +2118,7 @@ async function forkChat(source: ChatRecord, transcript: TranscriptMessage[], tim
 async function forkWholeChat(source: ChatRecord): Promise<ChatRecord> {
   // The saved timeline may lag a turn the window hasn't saved yet; the fork's
   // first open tops it up from the transcript, which has every turn.
-  const summary = await forkChat(source, [...source.transcript], await readTimeline(source));
+  const summary = await forkChat(source, [...source.transcript], await readLightTimeline(source));
   return store.chat(summary.id)!;
 }
 
@@ -4089,11 +4108,11 @@ function registerIpc(): void {
     return suggestFollowUp(connections.get(LOCAL_CONNECTION_ID), { provider: settings.textProvider, model: settings.textModel }, prompt, reply);
   });
 
-  ipcMain.handle("timeline:save", async (_event, { chatId, timeline }: { chatId: string; timeline: unknown }) => {
+  const saveTimeline = async (chatId: string, write: () => Promise<number[]>): Promise<number[]> => {
     // Past shutdown the process exits mid-write; what the renderer flushed while quitting is already saved.
     const chat = store.chat(chatId);
-    if (quitPhase === "done" || !chat) return;
-    await timelines.write(chatId, timeline);
+    if (quitPhase === "done" || !chat) return [];
+    const rows = await write();
     // The timeline is saved between turns, so it holds everything the remote
     // mirror has seen: the next launch replays from here.
     const hosted = chat.hostedSessionId !== undefined ? live.get(chat.hostedSessionId)?.session : undefined;
@@ -4101,15 +4120,23 @@ function registerIpc(): void {
     if (typeof lastSeq === "number" && lastSeq !== chat.hostedLastSeq) {
       store.updateChat(chatId, { hostedLastSeq: lastSeq });
     }
+    return rows;
+  };
+  ipcMain.handle("timeline:save", async (_event, { chatId, timeline }: { chatId: string; timeline: unknown }) => {
+    await saveTimeline(chatId, () => timelines.write(chatId, timeline));
   });
+  ipcMain.handle("timeline:change", (_event, { chatId, change }: { chatId: string; change: TimelineChange }) =>
+    saveTimeline(chatId, () => timelines.change(chatId, change)));
+  ipcMain.handle("timeline:bodies", (_event, { ids }: { ids: number[] }) => timelines.bodies(ids));
 
-  ipcMain.handle("chats:history", async (_event, { chatId }: { chatId: string }): Promise<ChatHistory | null> => {
+  ipcMain.handle("chats:history", async (_event, { chatId, light }: { chatId: string; light?: boolean }): Promise<ChatHistory | null> => {
     const chat = store.chat(chatId);
     if (!chat) return null;
-    const timeline = await readTimeline(chat);
+    const timeline: SavedTimeline & Partial<LightTimeline> | undefined = await (light ? readLightTimeline(chat) : readTimeline(chat));
     return {
       transcript: chat.transcript.map((message) => attachments.withPreviewUrls(message)),
       ...(timeline !== undefined ? { timeline: timeline.items } : {}),
+      ...(timeline?.rows !== undefined ? { timelineRows: timeline.rows, timelineSaves: timeline.saves } : {}),
       ...(timeline !== undefined && timeline.userOffset > 0 ? { timelineOffset: timeline.userOffset } : {}),
     };
   });
@@ -5496,19 +5523,21 @@ function lockDownWebContents(): void {
 }
 
 /**
- * workspace.json didn't read back as it was left: say so, and where the
- * damaged file went. Restored from its backup, only the last changes before
- * the previous quit can be missing; with neither readable, it started empty.
+ * workspace.json or chats.db didn't read back as it was left: say so, and
+ * where the damaged file went. Restored from its backup, only the last changes
+ * before the previous quit can be missing, or a day of chats, as those are
+ * copied daily; with neither readable, it started empty.
  */
 function reportStoreLoad(): void {
   if (store.loadState !== "corrupt" && store.loadState !== "recovered") return;
   const where = store.corruptPath;
   const movedAside = where !== undefined && where.includes(".corrupt-");
   const recovered = store.loadState === "recovered";
+  const missing = store.chatsRecovered ? "Messages from the last day" : "The last few changes before Klein last quit";
   const detail = !store.writable
     ? `Klein won't save changes this session because ${store.writeError}. The file is still in place.\n${where ?? "workspace.json"}`
     : recovered
-      ? `The last few changes before Klein last quit may be missing.${movedAside ? `\n\nThe damaged file was kept at:\n${where}` : ""}`
+      ? `${missing} may be missing.${movedAside ? `\n\nThe damaged file was kept at:\n${where}` : ""}`
       : movedAside
         ? `The damaged file was kept at:\n${where}\n\nKlein started with an empty workspace. Your chats may be recoverable from that file.`
         : "Klein started with an empty workspace.";
@@ -5593,7 +5622,14 @@ async function startUp(): Promise<void> {
   onProcessGroup((pgid) => reaper.track(pgid));
   lockDownWebContents();
   const userDataDir = profile;
-  store = new WorkspaceStore(userDataDir, dataDir);
+  store = new WorkspaceStore(userDataDir, dataDir, { worker: true });
+  const upkeep = new StorageUpkeep(userDataDir, join(here, "storage-worker.mjs"));
+  storage = upkeep;
+  store.onLongLog = () => upkeep.run({ kind: "chats" });
+  store.onChatsDeleted = () => upkeep.run({ kind: "deleted" });
+  timelines = new TimelineStore(userDataDir, { worker: true });
+  timelines.onLongLog = () => upkeep.run({ kind: "timelines" });
+  timelines.readAgain(store.continuedElsewhere);
   analytics = new Analytics({
     profile, version: app.getVersion(), packaged: app.isPackaged,
   });
@@ -5733,7 +5769,6 @@ async function startUp(): Promise<void> {
     handoff: promptFromPhone,
   });
   store.onWriteError = (message) => send("klein:store-error", message ?? null);
-  timelines = new TimelineStore(userDataDir);
   autoPermission = new AutoPermissionService({
     userDataDir,
     defaultModelDirs: [
@@ -6225,7 +6260,7 @@ async function startUp(): Promise<void> {
     if (deferredStarted || quitPhase !== "running") return;
     deferredStarted = true;
     if (!hosting) updates.start();
-    void timelines.sweep();
+    if (store.writable) storage?.run({ kind: "start" });
     void claimWorktrees([...store.chatWorktrees(), ...workflows.folders()], userDataDir, worktreeRoot()).catch(
       () => undefined,
     );
@@ -6554,7 +6589,7 @@ async function shutdown(): Promise<void> {
         autoPermission?.dispose(),
         (core as unknown as { disposeWarmPools?: () => Promise<void> }).disposeWarmPools?.(),
       ]);
-      await Promise.allSettled([timelines?.settled(), workflows?.settled(), store?.settled()]);
+      await Promise.allSettled([timelines?.settled(), workflows?.settled(), store?.settled(), storage?.stop()]);
     })(),
   );
   store?.flush();

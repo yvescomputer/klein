@@ -654,7 +654,10 @@ export function App() {
   /** Saves the open chats' timelines. The fixture's chats aren't in the store. */
   const [timelineSaves] = useState(() => new TimelineSaves(
     () => (fixture.current ? [] : tabsRef.current),
-    (chatId, items) => window.klein.saveTimeline(chatId, items),
+    {
+      change: (chatId, change) => window.klein.changeTimeline(chatId, change),
+      whole: (chatId, items) => window.klein.saveTimeline(chatId, items),
+    },
   ));
   /** The next round of workflow view saves, while one is waiting. */
   const workflowSaveTimer = useRef<number | undefined>(undefined);
@@ -1611,21 +1614,26 @@ export function App() {
       // readable if the agent can't. A remote start can return a newer history.
       let history: TimelineItem[] | undefined;
       const empty = tabsRef.current.find((tab) => tab.id === tabId)?.items.length === 0;
-      if (!request.handoff && request.chatId !== undefined && empty) {
-        void window.klein.chatHistory(request.chatId).then(
-          (stored) => {
-            if (stored === null) return;
-            const items = initialTimeline(stored);
-            history = items;
-            updateTab(tabId, (tab) =>
-              tab.items.length === 0 && tab.status !== "live" ? { ...tab, items } : tab,
-            );
-          },
-          () => undefined,
+      const readsHistory = !request.handoff && request.chatId !== undefined && empty;
+      const readHistory = async (chatId: string) => {
+        const stored = await window.klein.chatHistory(chatId);
+        if (stored === null) return;
+        const items = initialTimeline(stored);
+        history = items;
+        updateTab(tabId, (tab) =>
+          tab.items.length === 0 && tab.status !== "live" ? { ...tab, items } : tab,
         );
-      }
+      };
+      const reading = readsHistory ? readHistory(request.chatId!).catch(() => undefined) : undefined;
       try {
-        const result = await window.klein.startSession(request);
+        let result = await window.klein.startSession({ ...request, timeline: readsHistory ? "read" : "rows" });
+        if (result.timelineRead) {
+          // Without it the chat would show, and then save, only its text.
+          await reading;
+          if (history === undefined) await readHistory(result.chatId);
+          const { timelineRead: _read, ...rest } = result;
+          result = rest;
+        }
         // A newly updated window can still be connected to an older workspace
         // process that treats this request as a normal resume.
         if (request.handoff && (result.provider !== request.provider || result.sessionId === request.handoff.sessionId)) {
@@ -1644,10 +1652,12 @@ export function App() {
         // Klein Computer cards still waiting for this chat go back into its rebuilt timeline.
         const waiting = [...computerPrompts.current.values()].filter((prompt) => prompt.chatId === result.chatId);
         const dividerId = request.handoff ? nextId() : undefined;
+        // The result left the timeline to the history read above.
+        const ownHistory = result.timeline === undefined ? history : undefined;
         const rebind = (tab: Tab): Tab => {
           // Nothing was said while it slept, so what the tab shows and has set still holds.
           const rested = tab.asleep !== undefined && tab.asleep.messages === result.transcript.length;
-          let fresh = bind(tab, result, request.handoff || rested || (result.local && tab.items === history) ? tab.items : undefined);
+          let fresh = bind(tab, result, request.handoff || rested || (result.local && tab.items === history) ? tab.items : ownHistory);
           if (rested) {
             const { usage, limits, models, effort, fastMode } = tab;
             fresh = { ...fresh, models, effort, fastMode, ...(usage && { usage }), ...(limits && { limits }) };
