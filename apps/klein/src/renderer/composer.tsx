@@ -75,7 +75,7 @@ import {
 } from "./composer-attachments.js";
 import { ComposerInput, type ComposerInputHandle } from "./composer-input.js";
 import { DictationGlyph } from "./dictation-glyph.js";
-import { useDictation } from "./dictation.js";
+import { spaced, useDictation } from "./dictation.js";
 import { useDismiss, useMenuKeys } from "./hooks.js";
 import { findModel, modelName, organizeModels } from "./model-list.js";
 import { adoptStash, discardStash, StashMenu, useMessageStash, type StashedMessage } from "./message-stash.js";
@@ -95,7 +95,7 @@ import { censorSwearWords as filterSwearWords } from "../shared/profanity.js";
 import { machineBrief, useMachines } from "./machine-status.js";
 import { Network as MachinesIcon } from "./icons/index.js";
 import { Button, IconButton, ItemButton, SendButton } from "./controls.js";
-import { shortcutLabel } from "./shortcuts.js";
+import { keysFor, shortcutLabel } from "./shortcuts.js";
 import { ComposerLayout } from "./ui/composer.js";
 import { ModeMenu } from "./ui/mode-menu.js";
 import { ModelMenu } from "./ui/model-menu.js";
@@ -709,16 +709,16 @@ export const Composer = memo(function Composer({
   const hasDraft = hasText || contextItems.length > 0;
   // Main adds referenced chats only after validating the text and files.
   const hasMessage = hasText || contextItems.some((item) => item.kind !== "thread-reference");
-  const canDictate = focused && !disabled && !running && !hasDraft && !submitting && !attachmentBusy && !picking;
+  // Whenever the box takes text: beside a draft, and while the agent works.
+  const canDictate = focused && !disabled && !submitting;
   const dictation = useDictation(canDictate, chatId, sessionId, text => {
-    recall.current = null;
-    setStashIndex(null);
-    setValue(text);
-    setCaret(text.length);
-    setSendError(undefined);
-    setAttachmentError(undefined);
-    textareaRef.current?.focus();
-    requestAnimationFrame(() => textareaRef.current?.setSelectionRange(text.length, text.length));
+    const input = textareaRef.current;
+    if (!input) return;
+    let [start, end] = hasText ? [input.selectionStart, input.selectionEnd] : [0, value.length];
+    if (start === end) start = end = insertionPoint(end);
+    // Focused first, so the edit goes into the field's own undo history.
+    input.focus();
+    input.replaceRange(start, end, spaced(text, value.slice(0, start), value.slice(end)));
   });
   const occupied = hasDraft || stash.length > 0;
   useEffect(() => onTypedChange?.(occupied), [occupied]);
@@ -908,14 +908,18 @@ export const Composer = memo(function Composer({
   const [openPassage, setOpenPassage] = useState<{ start: number; reference: PassageReference; pill: DOMRect } | null>(null);
   const heldPassages = picked.filter(isPassage);
 
+  /** Where text put in at the cursor goes, for a cursor at `at`. */
+  const insertionPoint = (at: number) => {
+    // Vim's cursor is on a character, so at the end of a line the end is one further.
+    if (vimMode && !insertMode && at < value.length && value[at] !== "\n" && /^(?:\n|$)/.test(value.slice(at + 1))) at += 1;
+    return mentions.find((range) => at > range.start && at < range.end)?.end ?? at;
+  };
+
   if (quotePassage !== undefined) {
     quotePassage.current = ({ text, note, focus }) => {
       const reference = passageReference(text, note, heldPassages);
       const input = textareaRef.current;
-      let at = Math.min(input?.selectionEnd ?? value.length, value.length);
-      // Vim's cursor is on a character, so at the end of a line the end is one further.
-      if (vimMode && !insertMode && at < value.length && value[at] !== "\n" && /^(?:\n|$)/.test(value.slice(at + 1))) at += 1;
-      at = mentions.find((range) => at > range.start && at < range.end)?.end ?? at;
+      const at = insertionPoint(Math.min(input?.selectionEnd ?? value.length, value.length));
       const inserted = `${at === 0 || /\s/.test(value[at - 1]!) ? "" : " "}${reference.label} `;
       const end = value[at] === " " ? at + 1 : at;
       onAddContext(referenceItem(reference));
@@ -1423,6 +1427,17 @@ export const Composer = memo(function Composer({
     };
   }, []);
 
+  const dictationButton = (
+    <SendButton
+      aria-label={dictation.label}
+      title={dictation.active ? "" : `Dictate in English with Whisper and "S1-mini" by "Superwhisper"  ${keysFor("dictate")}`}
+      disabled={!canDictate}
+      onClick={dictation.click}
+    >
+      <DictationGlyph phase={dictation.phase} stream={dictation.stream} />
+    </SendButton>
+  );
+
   const suggestionMenu = menuOpen && (
     <SuggestionMenu
       empty={
@@ -1593,6 +1608,7 @@ export const Composer = memo(function Composer({
                 setCaret(caret);
                 setAttachmentError(undefined);
                 setSendError(undefined);
+                dictation.dismissError();
               }}
               onCaretChange={setCaret}
               onStash={stashDraft}
@@ -1684,6 +1700,7 @@ export const Composer = memo(function Composer({
                 const dismissable = picking
                   || attachmentError !== undefined
                   || sendError !== undefined
+                  || dictation.error !== ""
                   || showImageWarning
                   || showSignInNote;
                 if (event.key === "Escape" && dismissable) {
@@ -1691,6 +1708,7 @@ export const Composer = memo(function Composer({
                   if (picking) abandonPick();
                   setAttachmentError(undefined);
                   setSendError(undefined);
+                  dictation.dismissError();
                   setHiddenImageWarning(imageWarningKey);
                   if (showSignInNote) dismissSignIn();
                   return;
@@ -1737,6 +1755,11 @@ export const Composer = memo(function Composer({
                 // Ctrl/Cmd+Enter steers the running turn, and leaves; plain Enter queues behind it.
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
+                  // While dictating it says "done speaking", so half a message never goes out.
+                  if (dictation.active) {
+                    if (!event.repeat) dictation.finish();
+                    return;
+                  }
                   void submit(event.ctrlKey || event.metaKey);
                 }
               }}
@@ -1801,7 +1824,8 @@ export const Composer = memo(function Composer({
                   backToPrompt();
                 }}
               />}
-      queueButton={running && hasMessage && (
+      // A running agent keeps Stop where it is: what is being dictated shows in Queue's place.
+      queueButton={running && dictation.active ? dictationButton : running && hasMessage && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -1816,16 +1840,7 @@ export const Composer = memo(function Composer({
               )}
       send={running ? (
                 <SendButton stop onClick={onInterrupt} title="Stop  Esc" />
-              ) : !hasDraft && !submitting ? (
-                <SendButton
-                  aria-label={dictation.label}
-                  title={dictation.active ? "" : 'Dictate in English with Whisper and "S1-mini" by "Superwhisper"'}
-                  disabled={!canDictate}
-                  onClick={dictation.click}
-                >
-                  <DictationGlyph phase={dictation.phase} stream={dictation.stream} />
-                </SendButton>
-              ) : (
+              ) : dictation.active || (!hasDraft && !submitting) ? dictationButton : (
                 <SendButton
                   disabled={disabled || attachmentBusy || submitting || !hasMessage}
                   onClick={() => void submit()}

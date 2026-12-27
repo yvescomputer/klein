@@ -5133,6 +5133,7 @@ function buildMenu(): void {
           : [{ role: "delete" as const }, { type: "separator" as const }, { role: "selectAll" as const }]),
         { type: "separator" },
         tabItem("Find in Chat…", "find"),
+        tabItem("Dictate Message", "dictate"),
       ],
     },
     {
