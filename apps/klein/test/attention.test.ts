@@ -12,6 +12,14 @@ import {
 import { markUnread, noteTabs, resetVisits } from "../src/renderer/chat-visits.js";
 import { coldTab, draftTab, readOnActivation, toPersisted, type Tab } from "../src/renderer/state.js";
 
+it("says a chat failed when its agent didn't start for a message sent and left", () => {
+  const items = [{ kind: "user" as const, id: "u", text: "hi", at: 1, turnId: "t", turnEndedAt: 2 }];
+  const tab: Tab = { ...draftTab("p", "local"), chatId: "c", status: "error", items, unread: true };
+  expect(attentionOf(tab)).toBe("failed");
+  expect(attentionOf({ ...tab, status: "live" })).toBe("done");
+  expect(attentionOf({ ...tab, unread: false })).toBeUndefined();
+});
+
 describe("notificationExcerpt", () => {
   it("strips Markdown down to its words", () => {
     const reply = [

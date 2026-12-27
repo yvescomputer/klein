@@ -18,6 +18,7 @@ import type {
   PersistedTab,
   SavedWorkflowRun,
   Project,
+  PromptInput,
   SessionRestored,
   StartSessionResult,
   TranscriptMessage,
@@ -230,6 +231,8 @@ export interface Prefill {
   /** Staged for this tab's chat, ready to send again. */
   attachments?: Attachment[];
   references?: Reference[];
+  /** It comes back by itself, while the user may be typing: the focus and the caret stay where they are. */
+  quiet?: boolean;
   nonce: number;
 }
 
@@ -240,6 +243,8 @@ export interface QueuedPrompt {
   attachments: Attachment[];
   references?: Reference[];
   from?: MessageOrigin;
+  /** Sent before the chat's agent was up, and still here: what goes to it once it is (held-prompts.ts). */
+  held?: { input: PromptInput; steer?: boolean };
 }
 
 let tabCounter = 0;
@@ -578,11 +583,11 @@ export function openFolderChats(
   return { tabs: next, activeId: active };
 }
 
-/** Closing the tab would stop work in progress: a turn, queued prompts or a workflow. */
+/** Closing the tab would stop work in progress: a turn, queued prompts or a workflow. A held prompt hasn't left, and is kept like a draft. */
 export function isBusy(tab: Tab): boolean {
   return (
     tab.running
-    || tab.queue.length > 0
+    || tab.queue.some((entry) => entry.held === undefined)
     || tab.workflow?.phase === "running"
   );
 }
