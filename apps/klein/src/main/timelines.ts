@@ -250,7 +250,7 @@ export class TimelineStore {
     const copies: Array<{ from: number; at: number }> = [];
     // Numbered from -1 down until their ids are known.
     const store = (body: Body): number => -fresh.push(encode(body));
-    const trimmed = trimItems(items as unknown[]).map((item) => lighten(item, store, (id) => this.#body(id)));
+    const trimmed = trimItems(items as unknown[]).map((item) => lighten(item, store, (id) => this.#body(id), trimItem));
     const kept = new Set<number>();
     const settle = (value: unknown, first: number): unknown => {
       if (value === null || typeof value !== "object") return value;

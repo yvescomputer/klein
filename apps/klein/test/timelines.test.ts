@@ -282,6 +282,31 @@ describe("rows and bodies", () => {
     expect(bodies.get(changes.cut.id)).toEqual({ files: busy()[5].files });
   });
 
+  it("keeps a folded edit's input when the result adds its changes", async () => {
+    const store = open();
+    const input = { content: "x".repeat(1_000) };
+    const changes = [{ path: "a", patch: "y".repeat(1_000) }];
+    const edit = { kind: "tool", id: "edit", toolKind: "file_edit", input };
+    await store.write(CHAT, [edit]);
+    const { items, rows } = (await store.readLight(CHAT))!;
+    const light = items[0] as typeof edit;
+    await store.change(CHAT, { rows: [{ row: rows[0]!, item: { ...light, input: { ...light.input, changes } } }] });
+    expect((await store.read(CHAT))!.items).toEqual([{ ...edit, input: { ...input, changes } }]);
+  });
+
+  it("applies the output limit to the whole text when a folded row grows", async () => {
+    const store = open();
+    const output = "a".repeat(15_000);
+    const more = "b".repeat(10_000);
+    await store.write(CHAT, [{ kind: "tool", id: "edit", output }]);
+    const { items, rows } = (await store.readLight(CHAT))!;
+    const light = items[0] as { output: string };
+    await store.change(CHAT, { rows: [{ row: rows[0]!, item: { ...light, output: light.output + more } }] });
+    const saved = (await store.read(CHAT))!.items[0] as { output: string };
+    expect(saved.output.length).toBeLessThan(17_000);
+    expect(saved.output.endsWith(more)).toBe(true);
+  });
+
   it("keeps every text through saves of rows that came without them", async () => {
     const store = open();
     await store.write(CHAT, busy());

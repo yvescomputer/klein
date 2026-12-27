@@ -73,14 +73,14 @@ function commandOf(input: unknown): string | undefined {
  * its id; `load` gives back an earlier body, for a cut item that has grown
  * since. A subagent's steps are cut one by one.
  */
-export function lighten(value: unknown, store: (body: Body) => number, load: (id: number) => Body | undefined, was?: number): unknown {
+export function lighten(value: unknown, store: (body: Body) => number, load: (id: number) => Body | undefined, trim?: (item: unknown) => unknown, was?: number): unknown {
   if (!isObject(value)) return value;
   const item = value as Item;
   if (item.kind === "subagent" && Array.isArray(item.items)) {
     const items = item.items;
     let next: unknown[] | undefined;
     for (let i = 0; i < items.length; i += 1) {
-      const light = lighten(items[i], store, load);
+      const light = lighten(items[i], store, load, trim);
       if (light !== items[i]) (next ??= items.slice())[i] = light;
     }
     return next === undefined ? item : { ...item, items: next };
@@ -92,7 +92,10 @@ export function lighten(value: unknown, store: (body: Body) => number, load: (id
     for (const field of fields) clip(item[field], grown);
     if (grown.chars === 0) return item;
     const body = load(item.cut.id);
-    if (body !== undefined) return lighten(whole(item, body), store, load, item.cut.id);
+    if (body !== undefined) {
+      const full = whole(item, body);
+      return lighten(trim ? trim(full) : full, store, load, trim, item.cut.id);
+    }
     const { cut: _gone, ...rest } = item;
     return lighten(rest, store, load);
   }
@@ -134,7 +137,14 @@ export function whole<T>(light: T, body: Body): T {
     const now = item[field];
     const clipped = clip(full, { chars: 0 });
     if (same(now, clipped)) item[field] = full;
-    else if (typeof now === "string" && typeof clipped === "string" && now.startsWith(clipped)) {
+    else if (field === "input" && isObject(now) && !Array.isArray(now) && isObject(full) && isObject(clipped)) {
+      // A completed edit adds changes to the input it started with.
+      const input = { ...now };
+      for (const key of Object.keys(now)) {
+        if (Object.hasOwn(full, key) && same(now[key], clipped[key])) input[key] = full[key];
+      }
+      item[field] = input;
+    } else if (typeof now === "string" && typeof clipped === "string" && now.startsWith(clipped)) {
       item[field] = (full as string) + now.slice(clipped.length);
     }
   }
