@@ -2024,8 +2024,6 @@ const TurnSection = memo(function TurnSection({
     // The changes card under the reply counts the files.
     ? [resultLabel({ ...turnResult(turn.work), files: 0 }), turnAgentSummary(turn.work)].filter(Boolean).join(" · ") || undefined
     : undefined), [turn.running, turn.work]);
-  const failedHere = retryableId !== undefined && turn.tail.some((row) => row.id === retryableId);
-  const before = useMemo(() => (failedHere ? workBefore([...turn.work, ...turn.tail]) : undefined), [failedHere, turn.work, turn.tail]);
   const awaitingWork = useMemo(
     () => turn.work.some((row) => row.kind === "permission" && row.resolved === undefined),
     [turn.work],
@@ -2047,6 +2045,10 @@ const TurnSection = memo(function TurnSection({
     }
     return last;
   }, [allowContinue, turn.tail]);
+
+  // What the turn did before the failure that can be retried now.
+  const failedHere = retryableId !== undefined && turn.tail.some((row) => row.id === retryableId);
+  const before = useMemo(() => (failedHere ? workBefore([...turn.work, ...turn.tail]) : undefined), [failedHere, turn.work, turn.tail]);
 
   // Keep `workPrefixCtx` stable while `stickyGroupId` or `turn.tail` changes so
   // `WorkRowPrefix` skips earlier rows in a mega-turn in O(1); only the trailing
@@ -2121,10 +2123,10 @@ const TurnSection = memo(function TurnSection({
 
   const tailCtx: RowRenderContext = {
     ...workLastCtx,
+    before,
     retryReplyId,
     retryableId,
     tailLastNoticeIndex,
-    before,
   };
 
   const workChildren = useMemo(
