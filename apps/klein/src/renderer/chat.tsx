@@ -421,9 +421,17 @@ function ChatPane({
     if (active) {
       thread.scrollTop = pinnedToBottom.current ? thread.scrollHeight : scrollTop.current;
       lastScrollTop.current = thread.scrollTop;
-      return;
+      // The turns are laid out in steps from here, and scroll anchoring can take the text along from one
+      // to the next. An observer is told once they are, before anything is painted.
+      const observer = new ResizeObserver(() => {
+        observer.disconnect();
+        if (!pinnedToBottom.current) thread.scrollTop = scrollTop.current;
+      });
+      observer.observe(thread);
+      return () => observer.disconnect();
     }
     scrollTop.current = lastScrollTop.current;
+    return;
   }, [active]);
 
   // Until its history is long enough to get back there, a reopened chat sits as far down as it can.

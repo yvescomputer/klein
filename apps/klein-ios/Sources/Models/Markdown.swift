@@ -742,7 +742,8 @@ enum SyntaxTokens {
                     continue
                 }
             }
-            if character.isASCII, character.isNumber, !isWord(previous) {
+            // Not the 0 of "$0", which is a name.
+            if character.isASCII, character.isNumber, !isWord(previous), previous != "$" {
                 var end = code.index(after: index)
                 while end < code.endIndex {
                     if isWord(code[end]) {
@@ -762,7 +763,9 @@ enum SyntaxTokens {
             if character.isLetter || character == "_" {
                 var end = code.index(after: index)
                 while end < code.endIndex, isWord(code[end]) { end = code.index(after: end) }
-                if !isWord(previous) {
+                // "for:" is an argument's label or a key, ".default" a member.
+                let isName = previous == "." || (end < code.endIndex && code[end] == ":" && code[index..<end] != "default" && code[index..<end] != "else")
+                if !isWord(previous), !isName {
                     let byteLen = code.utf8.distance(from: index, to: end)
                     if byteLen >= grammar.minKeywordLength && byteLen <= grammar.maxKeywordLength {
                         let word = String(code[index..<end])
