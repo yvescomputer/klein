@@ -21,6 +21,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   store.flush();
+  // Windows deletes no open database.
+  store.close();
   rmSync(dir, { recursive: true, force: true });
   vi.useRealTimers();
 });
