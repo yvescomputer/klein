@@ -1064,7 +1064,11 @@ export class WorkspaceStore {
   restoreHistory(copies: readonly Pick<ChatRecord, "title" | "provider" | "createdAt" | "updatedAt" | "transcript">[]): void {
     if (!this.#writable) throw new Error("This workspace is read-only.");
     if (!copies.length) return;
-    const original = this.#data.chats;
+    // Finish pending workspace writes first. A failed file rotation after a
+    // committed restore would report failure and import duplicates on retry.
+    const failure = "Klein couldn't save the restored chats. Check the available disk space and folder permissions.";
+    this.flush();
+    if (this.#writeError) throw new Error(failure);
     const restored = copies.map(({ title, provider, createdAt, updatedAt, transcript }): ChatRecord => {
       const chat = {
         id: randomUUID(), projectId: NO_PROJECT, connectionId: LOCAL_CONNECTION_ID, archived: true, mode: "ask",
@@ -1073,19 +1077,27 @@ export class WorkspaceStore {
       const list = transcript.map(({ role, text }) => ({ role, text }));
       return this.#attach(chat, { count: list.length, list, unsaved: { from: 0, replace: true } });
     });
+    const original = this.#data.chats;
     this.#data.chats = original.concat(restored);
     for (const chat of restored) {
       this.#chatsById.set(chat.id, chat);
       this.#changedChats.add(chat.id);
     }
-    this.flush();
-    if (this.#writeError) {
+    try {
+      this.#saveChats();
+    } catch (error) {
       this.#data.chats = original;
       for (const chat of restored) {
         this.#chatsById.delete(chat.id);
         this.#changedChats.delete(chat.id);
       }
-      throw new Error("Klein couldn't save the restored chats. Check the available disk space and folder permissions.");
+      this.#reportWriteResult(writeFailure(error, this.#dataDir));
+      throw new Error(failure);
+    }
+    try {
+      this.#chatDb!.db.syncNow();
+    } catch (error) {
+      this.#reportWriteResult(writeFailure(error, this.#dataDir));
     }
     this.#invalidateChats();
   }

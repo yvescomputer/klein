@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmdirSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +66,8 @@ describe("local chat history archive", () => {
     }])).toThrow("couldn't save");
     expect(store.chatRecords()).toEqual([]);
     expect(store.chats()).toEqual([]);
+    rmdirSync(join(dir, "workspace.json"));
+    expect(new WorkspaceStore(dir).chatRecords()).toEqual([]);
   });
 
   it("refuses damaged, oversized and unrecognized exports without returning any message text in errors", async () => {
