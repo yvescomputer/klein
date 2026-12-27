@@ -289,6 +289,8 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
           undoHistory.current.of(history()),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           EditorView.lineWrapping,
+          // The composer attaches dropped files; CodeMirror would type their contents out as well.
+          EditorView.domEventHandlers({ drop: (event) => event.dataTransfer?.types.includes("Files") === true }),
           EditorState.changeFilter.of(() => !latest.current.disabled && !latest.current.readOnly),
           options.current.of(configuration(engine)),
           EditorView.updateListener.of((update) => {

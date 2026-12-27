@@ -894,6 +894,12 @@ export interface FileMatch {
   directory: boolean;
 }
 
+/** A folder dropped on a message box: its path in the chat's folder, as `@` has it, or its full path. */
+export interface DroppedFolder {
+  path: string;
+  inside: boolean;
+}
+
 /** A custom slash command found on disk (Claude commands/skills, Codex prompts). */
 export interface CustomCommand {
   name: string;
@@ -2257,6 +2263,8 @@ export interface KleinApi {
   mergePreview(target: DirTarget): Promise<MergePreview>;
 
   listFiles(target: DirTarget, query: string): Promise<FileMatch[]>;
+  /** How a message names folders dropped on it; without a target, the chat has no folder of its own. */
+  placeFolders(target: DirTarget | null, folders: File[]): Promise<DroppedFolder[]>;
   /** Every file of the target's folder, for the side panel's Files tree. */
   listAllFiles(target: DirTarget): Promise<PanelFileList>;
   /** A file inside the target's folder, as text for the side panel's viewer. */

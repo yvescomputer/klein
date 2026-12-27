@@ -3,7 +3,8 @@ import {
   MAX_ATTACHMENTS_PER_TURN,
   MAX_ATTACHMENTS_TOTAL_BYTES,
 } from "../shared/ipc.js";
-import type { Attachment, AttachmentOwner } from "../shared/ipc.js";
+import type { Attachment, AttachmentOwner, DroppedFolder } from "../shared/ipc.js";
+import type { Mention } from "../shared/references.js";
 import { fileUriPaths } from "../shared/file-uris.js";
 
 /** A line above the prompt: something failed, needs fixing, or is just so you know. */
@@ -76,30 +77,36 @@ export function validateDraftAttachments(
 type Dropped = { items: ArrayLike<Pick<DataTransferItem, "kind" | "getAsFile" | "webkitGetAsEntry">> };
 
 /**
- * A drop's files, with any folders named apart: a folder has no bytes to
- * attach. Read while the drop event runs; its items are gone after.
+ * A drop's files, with any folders apart: a folder has no bytes to attach.
+ * Read while the drop event runs; its items are gone after.
  */
-export function droppedFiles(transfer: Dropped): { files: File[]; folders: string[] } {
+export function droppedFiles(transfer: Dropped): { files: File[]; folders: File[] } {
   const files: File[] = [];
-  const folders: string[] = [];
+  const folders: File[] = [];
   for (const item of Array.from(transfer.items)) {
     if (item.kind !== "file") continue;
-    const entry = item.webkitGetAsEntry();
-    if (entry?.isDirectory === true) {
-      folders.push(entry.name);
-      continue;
-    }
     const file = item.getAsFile();
-    if (file !== null) files.push(file);
+    if (file !== null) (item.webkitGetAsEntry()?.isDirectory === true ? folders : files).push(file);
   }
   return { files, folders };
 }
 
-/** Why dropped folders weren't attached; `@` mentions them instead. */
-export function foldersNotice(folders: readonly string[]): ComposerNotice {
+/**
+ * A dropped folder in the text of a message: the mention `@` makes of one in
+ * the chat's folder, or the full path of one elsewhere. That is always quoted,
+ * as a message that starts with a bare "/" reads as a command.
+ */
+export function folderText({ path, inside }: DroppedFolder): { text: string; mention?: Mention } {
+  if (!inside) return { text: `"${path}"` };
+  const label = /\s/.test(path) ? `"${path}"` : path;
+  return { text: `@${label}`, mention: { mention: "file", label, path, directory: true } };
+}
+
+/** Why folders dropped on a chat that runs on another machine aren't in its message. */
+export function foldersElsewhere(folders: readonly { name: string }[]): ComposerNotice {
   const message = folders.length === 1
-    ? `${folders[0]} is a folder. Mention it with @ instead.`
-    : "Folders can't be attached. Mention them with @ instead.";
+    ? `${folders[0]!.name} is a folder on this computer, and this chat runs on another machine. Drop its files instead.`
+    : "Those folders are on this computer, and this chat runs on another machine. Drop their files instead.";
   return { message, tone: "note" };
 }
 

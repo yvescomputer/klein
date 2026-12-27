@@ -265,6 +265,8 @@ turned down: a wide panel of all agents, a scale for reasoning, options unfoldin
   in a narrow box. It has a fill in every mode but Insert, where keys are text.
 - A mention in the text is a small button: it lights up and takes the press without moving the caret.
   A press does nothing yet. The plain field does it by position (`chipPointer`), Vim's by the chip.
+- A folder dropped on the chat becomes its `@` mention at the cursor, or its full path in quotes when it is outside the
+  chat's folder. Only a chat on another machine says no, and why.
 - Models (`model-menu.tsx`): the pinned ones, whichever agent runs them, each with its agent's logo; under
   them only the agents, always in one order, whose models open beside their names, older ones apart. Nothing
   else goes above the agents: the model in use is on the composer already. With one agent and nothing pinned

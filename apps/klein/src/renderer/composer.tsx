@@ -68,7 +68,8 @@ import { PassageEditor } from "./passage-editor.js";
 import {
   droppedFiles,
   errorText,
-  foldersNotice,
+  foldersElsewhere,
+  folderText,
   pasteIntent,
   planAdoption,
   sameAttachment,
@@ -1030,28 +1031,33 @@ export const Composer = memo(function Composer({
   const [openPassage, setOpenPassage] = useState<{ start: number; reference: PassageReference; pill: DOMRect } | null>(null);
   const heldPassages = picked.filter(isPassage);
 
+  /** Puts words at the cursor, a space either side of them. With `focus` it's an edit Undo takes back. */
+  const insertAtCursor = (text: string, focus: boolean) => {
+    const input = textareaRef.current;
+    let at = Math.min(input?.selectionEnd ?? value.length, value.length);
+    // Vim's cursor is on a character, so at the end of a line the end is one further.
+    if (vimMode && !insertMode && at < value.length && value[at] !== "\n" && /^(?:\n|$)/.test(value.slice(at + 1))) at += 1;
+    at = mentions.find((range) => at > range.start && at < range.end)?.end ?? at;
+    const inserted = `${at === 0 || /\s/.test(value[at - 1]!) ? "" : " "}${text} `;
+    const end = value[at] === " " ? at + 1 : at;
+    setStashIndex(null);
+    recall.current = null;
+    if (input && focus && !disabled && !submitting) {
+      // Focused first, so the edit goes into the field's own undo history.
+      input.focus();
+      input.replaceRange(at, end, inserted);
+      return;
+    }
+    setValue(value.slice(0, at) + inserted + value.slice(end));
+    setCaret(at + inserted.length);
+    requestAnimationFrame(() => textareaRef.current?.setSelectionRange(at + inserted.length, at + inserted.length));
+  };
+
   if (quotePassage !== undefined) {
     quotePassage.current = ({ text, note, focus }) => {
       const reference = passageReference(text, note, heldPassages);
-      const input = textareaRef.current;
-      let at = Math.min(input?.selectionEnd ?? value.length, value.length);
-      // Vim's cursor is on a character, so at the end of a line the end is one further.
-      if (vimMode && !insertMode && at < value.length && value[at] !== "\n" && /^(?:\n|$)/.test(value.slice(at + 1))) at += 1;
-      at = mentions.find((range) => at > range.start && at < range.end)?.end ?? at;
-      const inserted = `${at === 0 || /\s/.test(value[at - 1]!) ? "" : " "}${reference.label} `;
-      const end = value[at] === " " ? at + 1 : at;
       onAddContext(referenceItem(reference));
-      setStashIndex(null);
-      recall.current = null;
-      if (input && focus && !disabled && !submitting) {
-        // Focused first, so the edit goes into the field's own undo history.
-        input.focus();
-        input.replaceRange(at, end, inserted);
-        return;
-      }
-      setValue(value.slice(0, at) + inserted + value.slice(end));
-      setCaret(at + inserted.length);
-      requestAnimationFrame(() => textareaRef.current?.setSelectionRange(at + inserted.length, at + inserted.length));
+      insertAtCursor(reference.label, focus);
     };
   }
 
@@ -1485,20 +1491,36 @@ export const Composer = memo(function Composer({
   };
   const dropBlockReason = draggingFiles === "blocked" ? attachmentBlockReason() : undefined;
 
-  const acceptDrop = (transfer: DataTransfer) => {
-    setDraggingFiles("false");
-    const blocked = attachmentBlockReason();
-    if (blocked !== undefined) {
-      failAttachment(blocked);
-      return;
+  /** Names dropped folders at the cursor, or says why it can't. */
+  const mentionFolders = async (folders: File[]): Promise<ComposerNotice | undefined> => {
+    const remote = setup !== undefined ? setup.connectionId !== LOCAL_CONNECTION_ID : fileTarget === null;
+    if (remote) return foldersElsewhere(folders);
+    try {
+      const named = (await window.klein.placeFolders(fileTarget, folders)).map(folderText);
+      for (const { mention } of named) if (mention !== undefined) onAddContext(referenceItem(mention));
+      // The text as it is now, not as it was at the drop.
+      dropRef.current.insert(named.map(({ text }) => text).join(" "), true);
+      return undefined;
+    } catch (error) {
+      return { message: errorText(error), tone: "error" };
     }
-    const { files, folders } = droppedFiles(transfer);
-    const staged = files.length > 0 ? stageDroppedFiles(files) : Promise.resolve();
-    // Said once the files are in, unless staging had something to say itself.
-    if (folders.length > 0) void staged.then(() => setAttachmentError((current) => current ?? foldersNotice(folders)));
   };
-  const dropRef = useRef({ blocked: attachmentBlockReason, accept: acceptDrop });
-  dropRef.current = { blocked: attachmentBlockReason, accept: acceptDrop };
+
+  const acceptDrop = async (transfer: DataTransfer) => {
+    setDraggingFiles("false");
+    const { files, folders } = droppedFiles(transfer);
+    const blocked = attachmentBlockReason();
+    // A folder is only words in the message, so it needs no more than a message box in use.
+    const mentionable = folders.length > 0 && !disabled && !submitting;
+    // First, as a change to the text clears what is said about the files.
+    const notice = mentionable ? await mentionFolders(folders) : undefined;
+    if (blocked !== undefined && (files.length > 0 || !mentionable)) failAttachment(blocked);
+    else if (files.length > 0) await stageDroppedFiles(files);
+    else setAttachmentError(undefined);
+    if (notice !== undefined) setAttachmentError((current) => current ?? notice);
+  };
+  const dropRef = useRef({ blocked: attachmentBlockReason, accept: acceptDrop, insert: insertAtCursor });
+  dropRef.current = { blocked: attachmentBlockReason, accept: acceptDrop, insert: insertAtCursor };
 
   // Files dropped anywhere on the chat, or on a new chat's page, land here: the
   // card is a small target, and a drop beside it would otherwise do nothing.
@@ -1532,7 +1554,7 @@ export const Composer = memo(function Composer({
     const onDrop = (event: DragEvent) => {
       if (!carriesFiles(event) || !event.dataTransfer) return;
       event.preventDefault();
-      dropRef.current.accept(event.dataTransfer);
+      void dropRef.current.accept(event.dataTransfer);
     };
     document.addEventListener("dragstart", onDragStart, true);
     document.addEventListener("dragend", onDragEnd, true);

@@ -1,5 +1,5 @@
 import { ipcValue } from "./shared/ipc-result.js";
-import { contextBridge, ipcRenderer, webFrame } from "electron";
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import type { PermissionMode, PermissionResponse, ProviderId, ProviderUsageUpdate, ReasoningEffort } from "@klein-kit/core";
 import type {
   AddServerRequest,
@@ -262,6 +262,8 @@ const api: KleinApi = {
   mergePreview: (target: DirTarget) => invoke("git:merge-preview", { target }),
 
   listFiles: (target: DirTarget, query: string) => invoke("files:list", { target, query }),
+  placeFolders: (target: DirTarget | null, folders: File[]) =>
+    invoke("files:place-folders", { target, paths: folders.map((folder) => webUtils.getPathForFile(folder)) }),
   listAllFiles: (target: DirTarget) => invoke("files:all", { target }),
   readPanelFile: (target: DirTarget, path: string) => invoke("files:read", { target, path }),
   panelBrowser: {
