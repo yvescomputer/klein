@@ -143,8 +143,8 @@ export class ChatDatabase {
     return found;
   }
 
-  message(id: number): { role: TranscriptMessage["role"]; text: string } | undefined {
-    const row = this.db.get("SELECT role, text, more FROM messages WHERE id = ?", id);
+  message(chatId: string, id: number): { role: TranscriptMessage["role"]; text: string } | undefined {
+    const row = this.db.get("SELECT role, text, more FROM messages WHERE id = ? AND chat = (SELECT id FROM chats WHERE chat = ?)", id, chatId);
     return row && readMessage(row);
   }
 

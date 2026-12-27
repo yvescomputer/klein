@@ -1189,7 +1189,7 @@ export class WorkspaceStore {
       return;
     }
     for (const id of candidates.get(chat.id) ?? []) {
-      const message = this.#chatDb!.message(id);
+      const message = this.#chatDb!.message(chat.id, id);
       if (message !== undefined) yield message;
     }
   }

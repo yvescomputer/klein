@@ -388,6 +388,25 @@ describe("chats in the database", () => {
     expect(remaining).toEqual([]);
   });
 
+  it("does not show a search hit from another chat if the message id was reused", () => {
+    before({ chats: [record("a", { transcript: [said("sample one")] })] });
+    const store = open();
+    store.flush();
+    const other = new ChatDatabase(at("chats.db"));
+    const original = ChatDatabase.prototype.candidates;
+    const spy = vi.spyOn(ChatDatabase.prototype, "candidates").mockImplementationOnce(function (this: ChatDatabase, needle) {
+      const found = original.call(this, needle);
+      other.save([{ id: "b", record: "{}", messages: { from: 0, replace: true, list: [said("sample two")] } }], ["a"]);
+      return found;
+    });
+    try {
+      expect(store.searchChats("sample")).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      other.close();
+    }
+  });
+
   it("are gone from every file once deleted", () => {
     before({ chats: [record("a", { transcript: [said("SECRETWORDS")], title: "SECRETWORDS" }), record("b")] });
     const store = open();
