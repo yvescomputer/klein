@@ -6,7 +6,7 @@ const main = readFileSync(new URL("../src/main/main.ts", import.meta.url), "utf8
 // Electron names the safeStorage key after the app at `ready`. A rename before
 // that gives nightlies an empty key, and every saved token and certificate is lost.
 it("renames nightly builds only once Electron has picked the keyring entry", () => {
-  const renames = main.split("\n").filter((line) => line.includes("app.setName("));
+  const renames = main.split(/\r?\n/).filter((line) => line.includes("app.setName("));
   expect(renames).toEqual([
     'if (nightly) void app.whenReady().then(() => app.setName("Klein (Nightly)"));',
   ]);
