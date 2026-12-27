@@ -39,6 +39,10 @@ const server = createServer(tls, async (req, res) => {
   if (req.url === "/flags/?v=2") received.push("flags");
   else {
     assert.ok(req.url === "/i/v0/e/" && body.event === "app_opened");
+    assert.equal(body.properties.$geoip_disable, true);
+    assert.equal(body.properties.$ip, null);
+    assert.equal(body.properties.analytics_user_id, body.distinct_id);
+    if (body.properties.device_country !== undefined) assert.match(body.properties.device_country, /^[A-Z]{2}$/);
     received.push("opened");
   }
   res.end(JSON.stringify({ flags: {} }));
@@ -46,6 +50,7 @@ const server = createServer(tls, async (req, res) => {
 server.on("connection", () => connections++);
 server.listen(443, "127.0.0.1", async () => {
   const env = { ...process.env };
+  if (scenario === "internal") env.KLEIN_INTERNAL = "1";
   if (scenario === "override") env.DO_NOT_TRACK = "1";
   const child = spawn("/app/klein", [
     "--no-sandbox", "--disable-gpu", "--log-level=3", "--user-data-dir=" + profile,
