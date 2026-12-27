@@ -1,6 +1,6 @@
 import type { AgentEvent } from "@klein-kit/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyToTab, draftTab, type Tab } from "../src/renderer/state.js";
+import { applyToTab, draftTab, initialTimeline, type Tab } from "../src/renderer/state.js";
 import { onlyAgentProgress, TimelineSaves } from "../src/renderer/timeline-saves.js";
 import type { TimelineItem } from "../src/renderer/timeline.js";
 import type { TimelineChange } from "../src/shared/timeline-rows.js";
@@ -284,6 +284,20 @@ describe("what a save sends", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(app.last()).toEqual(app.tab().items);
     expect(JSON.stringify(app.writes[0]!.change).length).toBeLessThan(1_500);
+  });
+
+  it("tracks saves from the first turn, including a chat reopened with no rows", async () => {
+    const app = setup();
+    await app.saves.save(app.tab());
+    app.edit((tab) => ({ ...tab, items: [prompt("a")] }));
+    await app.saves.save(app.tab());
+    expect(app.writes.map(({ change }) => change.saves)).toEqual([0, 1]);
+
+    app.saves.forget("chat");
+    const items = initialTimeline({ timeline: [], timelineRows: [], timelineSaves: 3, transcript: [{ role: "user", text: "back" }] });
+    app.edit((tab) => ({ ...tab, items }));
+    await app.saves.save(app.tab());
+    expect(app.writes.at(-1)!.change.saves).toBe(3);
   });
 
   it("carries the save number forward and never overwrites another window on conflict", async () => {

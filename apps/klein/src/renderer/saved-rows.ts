@@ -13,7 +13,9 @@ const places = new WeakMap<object, Place>();
 
 /** A timeline was read from its rows. */
 export function noteRows(items: readonly unknown[], rows: readonly number[], saves?: number): void {
-  if (items.length !== rows.length) return;
+  // An empty timeline can reopen with items seeded from its transcript.
+  if (rows.length === 0) places.set(items, { rows, at: 0, saves });
+  else if (items.length !== rows.length) return;
   items.forEach((item, at) => {
     if (item !== null && typeof item === "object") places.set(item, { rows, at, saves });
   });
@@ -40,12 +42,12 @@ export interface KnownRows {
 /** What is known of a timeline that was loaded and not saved since. */
 export function loadedRows(items: readonly TimelineItem[]): KnownRows {
   const found = items.map((item) => places.get(item));
-  const loaded = found.find((place) => place !== undefined);
+  const loaded = found.find((place) => place !== undefined) ?? places.get(items);
   const from = loaded?.rows;
   const rows = found.map((place) => (place !== undefined && place.rows === from ? place.rows[place.at] : undefined));
   let solid = 0;
   while (solid < items.length && rows[solid] !== undefined && found[solid]!.at === solid) solid += 1;
-  return { items, rows, solid, saves: loaded?.saves, complete: from !== undefined && solid === items.length && solid === from.length };
+  return { items, rows, solid, saves: loaded === undefined ? 0 : loaded.saves, complete: from !== undefined && solid === items.length && solid === from.length };
 }
 
 /** Whether `items` were loaded again since `known`: their ids are new, so nothing in it names them. */

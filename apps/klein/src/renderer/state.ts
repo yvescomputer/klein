@@ -1221,7 +1221,9 @@ export function initialTimeline(
       missing.push(message);
     }
   }
-  return [...seedTimeline(earlier), ...items, ...seedTimeline(missing)];
+  const restored = [...seedTimeline(earlier), ...items, ...seedTimeline(missing)];
+  if (result.timelineRows?.length === 0) noteRows(restored, result.timelineRows, result.timelineSaves);
+  return restored;
 }
 
 export function handoffNotice(from: ProviderId, to: ProviderId, id = nextId()): TimelineItem {
