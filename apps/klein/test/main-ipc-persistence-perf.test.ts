@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -18,8 +18,8 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { WorkspaceStore } = await import("../src/main/store.js");
-const { TimelineStore, trimForDisk } = await import("../src/main/timelines.js");
+const { TimelineStore, WorkspaceStore, removeProfile } = await import("./stores.js");
+const { trimForDisk } = await import("../src/main/timelines.js");
 
 let dir: string;
 
@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeProfile(dir);
 });
 
 function buildLargeTimeline(turns: number, perTurn: number): unknown[] {

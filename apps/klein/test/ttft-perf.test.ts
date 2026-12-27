@@ -13,7 +13,7 @@ import { LiveUiHost } from "../src/main/live-ui.js";
 import { ChecklistHost } from "../src/main/checklists.js";
 import { ThreadHost } from "../src/main/threads.js";
 import { Checkpoints, clearGitCaches } from "../src/main/git.js";
-import { WorkspaceStore } from "../src/main/store.js";
+import { WorkspaceStore, closeStores } from "./stores.js";
 import { readDesktopDefaults } from "../src/chat/defaults.js";
 import { ChatController, type ChatBackend } from "../src/chat/controller.js";
 import { AttachmentStore } from "../src/main/attachments.js";
@@ -37,7 +37,10 @@ afterEach(async () => {
 
 async function tempDir(prefix: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix));
-  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  cleanups.push(() => {
+    closeStores();
+    return rm(dir, { recursive: true, force: true });
+  });
   return dir;
 }
 

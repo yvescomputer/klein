@@ -25,7 +25,8 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { WorkspaceStore, writeAtomic } = await import("../src/main/store.js");
+const { writeAtomic } = await import("../src/main/store.js");
+const { WorkspaceStore, removeProfile } = await import("./stores.js");
 
 let dir: string;
 const file = () => join(dir, "workspace.json");
@@ -39,9 +40,7 @@ beforeEach(() => {
   keyring.asked = 0;
 });
 
-afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
+afterEach(() => removeProfile(dir));
 
 /** A store with one project, flushed twice so both the file and its backup exist. */
 function seeded(): void {

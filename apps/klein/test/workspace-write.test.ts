@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { WorkspaceStore } from "../src/main/store.js";
+import { WorkspaceStore, removeProfile } from "./stores.js";
 
 vi.mock("electron", () => ({ safeStorage: { isEncryptionAvailable: () => false } }));
 
@@ -40,7 +40,7 @@ it.runIf(process.env.KLEIN_BENCH)("saves a large workspace after one change", ()
     }
     expect(new WorkspaceStore(dir).chatRecords()).toEqual(store.chatRecords());
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeProfile(dir);
   }
 }, 30_000);
 
@@ -75,6 +75,6 @@ it("saves added messages, a replaced transcript and a deletion", () => {
     store.flush();
     expect(new WorkspaceStore(dir).chatRecords()).toEqual([]);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeProfile(dir);
   }
 });
