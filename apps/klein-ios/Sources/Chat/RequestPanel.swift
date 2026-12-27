@@ -18,40 +18,69 @@ struct RequestPanel: View {
                 Haptics.impact()
                 Task { await controller.respond(request, with: response) }
             }
-            VStack(alignment: .leading, spacing: 14) {
-                if requests.count > 1 { queue(requests, at: index) }
+            let queue = Queue(at: index, of: requests.count) { chosen = requests[(index + 1) % requests.count].id }
+            Group {
                 if request.isQuestion {
-                    QuestionForm(request: request, canAnswer: canAnswer, problem: controller.permissionErrors[request.id], onStop: onStop, answer: answer)
+                    QuestionForm(
+                        request: request, queue: queue, canAnswer: canAnswer, problem: controller.permissionErrors[request.id], onStop: onStop, answer: answer
+                    )
                 } else {
-                    ApprovalForm(controller: controller, request: request, canAnswer: canAnswer, onStop: onStop, answer: answer)
+                    ApprovalForm(controller: controller, request: request, queue: queue, canAnswer: canAnswer, onStop: onStop, answer: answer)
                 }
             }
             .id(request.id)
+            .environment(\.projectFolder, controller.folder)
             .padding(20)
             .glassPanel()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("request")
         }
     }
+}
 
-    private func queue(_ requests: [PermissionRequest], at index: Int) -> some View {
-        HStack(spacing: 0) {
-            Text("\(index + 1) of \(requests.count)").font(.klein(.subheadline)).foregroundStyle(Theme.secondary).monospacedDigit()
-            Spacer()
-            step("Previous", "chevron.left") { requests[(index + requests.count - 1) % requests.count].id }
-            step("Next", "chevron.right") { requests[(index + 1) % requests.count].id }
-        }
-        .padding(.vertical, -10)
-        .padding(.trailing, -10)
+/// Which of several requests this is, and the way to the next.
+private struct Queue {
+    let index: Int
+    let count: Int
+    let next: () -> Void
+
+    init(at index: Int, of count: Int, next: @escaping () -> Void) {
+        self.index = index
+        self.count = count
+        self.next = next
     }
+}
 
-    private func step(_ title: String, _ symbol: String, _ id: @escaping () -> String) -> some View {
-        Button(title, systemImage: symbol) {
-            Haptics.selection()
-            chosen = id()
+/// The corner of a panel: how many wait, a tap from the next, and the rest of
+/// what can be done.
+private struct PanelCorner<Actions: View>: View {
+    let queue: Queue
+    var hasMenu = true
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if queue.count > 1 {
+                Button("\(queue.index + 1) of \(queue.count)") {
+                    Haptics.selection()
+                    queue.next()
+                }
+                .buttonStyle(.klein(.plain, size: .small))
+                .foregroundStyle(Theme.secondary)
+                .monospacedDigit()
+                .accessibilityHint("Shows the next one")
+                .accessibilityIdentifier("next-request")
+            }
+            if hasMenu {
+                Menu("More", systemImage: "ellipsis", content: actions)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.klein(.plain, size: .icon))
+                    .accessibilityIdentifier("request-more")
+            }
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.klein(.plain, size: .icon))
+        .fixedSize()
+        .padding(.top, -11)
+        .padding(.trailing, -10)
     }
 }
 
@@ -91,6 +120,7 @@ private struct FittedScroll<Content: View>: View {
 private struct ApprovalForm: View {
     let controller: SessionController
     let request: PermissionRequest
+    let queue: Queue
     let canAnswer: Bool
     let onStop: (() -> Void)?
     let answer: (PermissionResponse) -> Void
@@ -111,7 +141,7 @@ private struct ApprovalForm: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                menu
+                PanelCorner(queue: queue) { menu }
             }
             if RequestContent.isNeeded(request) { FittedScroll(limit: 280) { RequestContent(request: request) } }
             if let problem = controller.permissionErrors[request.id] { ProblemText(message: problem) }
@@ -145,43 +175,38 @@ private struct ApprovalForm: View {
     }
 
     /// The rest of the answers, and the ways out.
+    @ViewBuilder
     private var menu: some View {
-        Menu("More", systemImage: "ellipsis") {
-            Section {
-                if request.requiresUserInteraction != true {
-                    Button("Allow for This Chat", systemImage: "checkmark.shield") {
-                        answer(PermissionResponse(behavior: "allow", scope: "session"))
-                    }
+        Section {
+            if request.requiresUserInteraction != true {
+                Button("Allow for This Chat", systemImage: "checkmark.shield") {
+                    answer(PermissionResponse(behavior: "allow", scope: "session"))
                 }
-                Button("Deny With a Note…", systemImage: "text.bubble") { asksForNote = true }
             }
-            .disabled(!canAnswer)
-            if controller.permissionModesSupported, controller.allowedPermissionModes.count > 1, controller.connectionStatus == .connected {
-                Picker("Permissions", systemImage: "hand.raised", selection: Binding(
-                    get: { controller.permissionMode },
-                    set: { mode in
-                        guard let mode else { return }
-                        Haptics.selection()
-                        Task { await controller.setPermissionMode(mode) }
-                    }
-                )) {
-                    ForEach(controller.allowedPermissionModes) { Label($0.label, systemImage: $0.icon).tag(Optional($0.id)) }
-                }
-                .pickerStyle(.menu)
-            }
-            if let onStop {
-                Button("Stop the Turn", systemImage: "stop.fill", role: .destructive, action: onStop)
-            }
+            Button("Deny With a Note…", systemImage: "text.bubble") { asksForNote = true }
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.klein(.plain, size: .icon))
-        .padding(.top, -11)
-        .padding(.trailing, -10)
-        .accessibilityIdentifier("request-more")
+        .disabled(!canAnswer)
+        if controller.permissionModesSupported, controller.allowedPermissionModes.count > 1, controller.connectionStatus == .connected {
+            Picker("Permissions", systemImage: "hand.raised", selection: Binding(
+                get: { controller.permissionMode },
+                set: { mode in
+                    guard let mode else { return }
+                    Haptics.selection()
+                    Task { await controller.setPermissionMode(mode) }
+                }
+            )) {
+                ForEach(controller.allowedPermissionModes) { Label($0.label, systemImage: $0.icon).tag(Optional($0.id)) }
+            }
+            .pickerStyle(.menu)
+        }
+        if let onStop {
+            Button("Stop the Turn", systemImage: "stop.fill", role: .destructive, action: onStop)
+        }
     }
 
+    /// Only where it isn't the thread's own folder, which the page names.
     private var place: String? {
-        guard let cwd = request.cwd, !cwd.isEmpty else { return nil }
+        guard let cwd = request.cwd, !cwd.isEmpty, cwd != controller.folder else { return nil }
         return "In \((cwd as NSString).lastPathComponent)"
     }
 }
@@ -191,6 +216,7 @@ private struct RequestContent: View {
     let request: PermissionRequest
     @State private var preview: UIImage?
     @State private var showsPreview = false
+    @Environment(\.projectFolder) private var folder
     @State private var showsChanges = false
     @State private var showsCommand = false
 
@@ -247,7 +273,7 @@ private struct RequestContent: View {
             if !Task.isCancelled { preview = image }
         }
         .sheet(isPresented: $showsPreview) { if let preview { PictureSheet(image: preview, title: request.title) } }
-        .sheet(isPresented: $showsChanges) { ChangesSheet(changes: request.changes ?? []) }
+        .sheet(isPresented: $showsChanges) { ChangesSheet(changes: request.changes ?? [], folder: folder) }
         .sheet(isPresented: $showsCommand) { SelectTextSheet(text: request.command ?? "") }
     }
 
@@ -326,6 +352,7 @@ private struct PictureSheet: View {
 
 private struct QuestionForm: View {
     let request: PermissionRequest
+    let queue: Queue
     let canAnswer: Bool
     let problem: String?
     let onStop: (() -> Void)?
@@ -356,14 +383,8 @@ private struct QuestionForm: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                if let onStop {
-                    Menu("More", systemImage: "ellipsis") {
-                        Button("Stop the Turn", systemImage: "stop.fill", role: .destructive, action: onStop)
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.klein(.plain, size: .icon))
-                    .padding(.top, -11)
-                    .padding(.trailing, -10)
+                PanelCorner(queue: queue, hasMenu: onStop != nil) {
+                    if let onStop { Button("Stop the Turn", systemImage: "stop.fill", role: .destructive, action: onStop) }
                 }
             }
             FittedScroll {
@@ -395,19 +416,23 @@ private struct QuestionForm: View {
         .background { Shortcut(key: ".", modifiers: .command, action: onStop) }
     }
 
-    /// Who asks, and where in the questions this is: "Codex has some questions, 1 of 2".
+    /// Where in the questions this is, and who asks if it isn't the agent.
     private var line: String? {
-        let place = questions.count > 1 ? "\(step + 1) of \(questions.count)" : nil
-        if request.title.isEmpty || request.title == question.question { return place.map { "Question \($0)" } }
-        return [request.title, place].compactMap(\.self).joined(separator: ", ")
+        let place = questions.count > 1 ? "Question \(step + 1) of \(questions.count)" : nil
+        // "Codex has some questions" says no more than the questions do.
+        let isPlain = request.title.isEmpty || request.title == question.question
+            || request.title.hasSuffix(" has a question") || request.title.hasSuffix(" has some questions")
+        return isPlain ? place : [request.title, place].compactMap(\.self).joined(separator: ", ")
     }
 
-    /// What the question is about, and what the reader may leave out.
+    /// What the reader may do that the choices don't show.
     private var hint: String? {
-        let header = question.header.flatMap { $0.isEmpty || $0 == question.question || $0 == request.title ? nil : $0 }
-        let parts = [header, question.optional == true ? "optional" : nil, question.multiSelect == true ? "choose any" : nil]
-        let said = parts.compactMap(\.self).joined(separator: ", ")
-        return said.isEmpty ? nil : said.prefix(1).uppercased() + said.dropFirst()
+        switch (question.multiSelect == true, question.optional == true) {
+        case (true, true): "Choose any, or none"
+        case (true, false): "Choose any"
+        case (false, true): "You can leave this out"
+        case (false, false): nil
+        }
     }
 
     private func choices(_ options: [PermissionQuestion.Option]) -> some View {

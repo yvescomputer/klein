@@ -45,7 +45,7 @@ for permissions and keyboard shortcuts.
 
 ## Keyboard reference
 
-Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **⌘K** to search chats, projects and commands. Move with the arrow keys, press Enter to select and Escape to dismiss.
+Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **⌘K** to search chats, projects and commands. Move with the arrow keys, press Enter to select and Escape to dismiss. A result under **Found in chats** opens the chat at the matching message, with find in chat ready to step through the other matches: **F3** for the next, **Shift+F3** for the previous.
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
@@ -59,7 +59,6 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Stash or restore a draft | Ctrl+S | ⌘S |
 | Review changes | Ctrl+Shift+D | ⇧⌘D |
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
-| Stop the current turn from the message box | Esc | Esc |
 
 Close open menus or dialogs before using workspace shortcuts. When you take control of a remote desktop, keyboard input can go to that desktop. Return focus to Klein first.
 
@@ -73,6 +72,10 @@ Check the selected computer and agent. Open **Show welcome** and verify the agen
 
 Check for a question or approval using **Next chat that needs you**. Check **Settings → Usage** for account limits. Some agents expose only part of their usage, so verify any billing or reset time with the provider. For a disconnected session, check **Settings → Machines → Connections** and wait for reconnection. The server may still be working. Check its status before submitting the task again.
 
+### Why are an MCP server’s tools missing?
+
+The server may need you to sign in, or may have failed to start. Klein says so in one chat, not in every chat after it. **Settings → Tools and MCP** keeps a note under the server, for each agent that couldn’t connect, until that agent connects to it. Klein tells you again if the server worked in between, has a different problem, or you changed its settings.
+
 ### Does Stop undo a task?
 
 No. Stop interrupts the current turn. Review any edits or external actions that already happened. For a Git project with checkpoints enabled, review the saved diff before choosing **Undo**. A file restore cannot reverse actions like sending a message.
@@ -83,7 +86,7 @@ Yes. You can type as soon as a chat opens, while its agent is still starting. A 
 
 ### Where did my chat go?
 
-Closing a chat keeps its history. Search by title in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
+Closing a chat keeps its history. Search by title or by words from its messages in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
 
 ### Can I back up conversations?
 

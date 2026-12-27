@@ -351,6 +351,7 @@ const api: KleinApi = {
   openFeedbackDraft: () => invoke("app:feedback"),
   fetchUsage: () => invoke("usage:fetch"),
   fetchPlans: () => invoke("usage:plans"),
+  mcpStanding: () => invoke("mcp:standing"),
   listProviderAccounts: () => invoke("accounts:list"),
   addProviderAccount: (input) => invoke("accounts:add", input),
   updateProviderAccount: (id, enabled) => invoke("accounts:update", { id, enabled }),

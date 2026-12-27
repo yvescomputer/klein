@@ -981,6 +981,34 @@ describe("Claude stream-json translation", () => {
     await session.close();
   });
 
+  it("reports an MCP server that doesn't connect once, until it works or has another problem", async () => {
+    const { child, session, events } = await startSession({
+      mcpServers: [{ name: "acme-docs", url: "https://mcp.example.test" }],
+    });
+    const init = async (status: string) => {
+      child.send({ type: "system", subtype: "init", session_id: "s-1", mcp_servers: [
+        { name: "acme-docs", status },
+        // From the user's own Claude Code settings, which Claude Code reports itself.
+        { name: "someone-elses", status },
+      ] });
+      await nextTick();
+    };
+    for (const status of ["pending", "needs-auth", "needs-auth", "failed", "connected", "connected", "needs-auth"]) await init(status);
+
+    const seen: unknown[] = [];
+    for (const event of events) {
+      if (event.type === "notice") seen.push([event.message, event.mcp]);
+      if (event.type === "mcp.connected") seen.push(event.server);
+    }
+    expect(seen).toEqual([
+      ['MCP server "acme-docs" needs you to sign in', { server: "acme-docs", problem: "sign-in" }],
+      ['MCP server "acme-docs" failed to start', { server: "acme-docs", problem: "failed" }],
+      "acme-docs",
+      ['MCP server "acme-docs" needs you to sign in', { server: "acme-docs", problem: "sign-in" }],
+    ]);
+    await session.close();
+  });
+
   it("words a refusal fallback from the fields the CLI sends", async () => {
     const { child, session, events } = await startSession();
     const refusal = {

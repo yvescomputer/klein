@@ -355,11 +355,11 @@ final class ServerConnection: Identifiable {
 
     /// The computer's themes and pets. An older server doesn't know the op
     /// and the appearance stays nil.
-    func refreshAppearance(force: Bool = false) async {
+    func refreshAppearance() async {
         guard let client else { return }
         let supportsETag = clientCapabilities.contains(.etag)
         let minInterval: TimeInterval = supportsETag ? 30 : 60
-        if !force, let asked = appearanceAskedAt, Date().timeIntervalSince(asked) < minInterval { return }
+        if let asked = appearanceAskedAt, Date().timeIntervalSince(asked) < minInterval { return }
         appearanceAskedAt = Date()
         struct Params: Encodable {
             var ifNoneMatch: String?
@@ -812,9 +812,6 @@ final class ServerConnection: Identifiable {
             let updated = try await client.request("settings.update", patch, as: ServerSettings.self)
             permissionModes = updated.permissionModes
             if let maxUpload = updated.maxUploadBytes { uploadLimit = maxUpload }
-            if updated.desktop != nil {
-                Task { await refreshAppearance(force: true) }
-            }
             return updated
         } catch let error as WireError {
             throw olderServer(error)

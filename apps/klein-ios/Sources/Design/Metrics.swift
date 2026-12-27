@@ -10,8 +10,6 @@ enum Metrics {
     static let target: CGFloat = 44
     /// The page margin.
     static let margin: CGFloat = 20
-    /// Where a list row's text starts: the column before it holds its state.
-    static let gutter: CGFloat = 26
     /// Lists, threads and the composer never run wider than this.
     static let readableWidth: CGFloat = 700
 

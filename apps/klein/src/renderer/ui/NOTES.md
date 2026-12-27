@@ -62,6 +62,9 @@ start something in Settings are neutral, even when Klein marks them primary. The
 takes focus so the arrow keys scroll it; a line along the page's top shows it. Settings
 is an overlay: a click beside it, the X and Escape close it.
 
+A standing problem is told once, in the chat that met it, and then stays where it is set
+right: an MCP server that needs a sign-in is an amber line under its own row, no badge.
+
 Klein joins facts with " · ". `Facts` (`src/renderer/facts.tsx`) wraps that dot, and
 the look hides it and leaves space. Its parent must not be a flex row, or the row's gap adds to the space; put it in a span there.
 
@@ -222,6 +225,8 @@ moves rows. Reduced motion turns all of it off.
 - A `:has()` rule whose last part names no element or class (`> :first-child`, `> *`)
   doubles the style work while a reply streams. Run `perf.cjs` after adding a `:has()`.
 - Never put `container-type` above the panes: it crashes the renderer.
+- A chat behind the open one has no layout (`parked-pane.ts`): everything in it measures 0. What measures
+  in a pane from an observer or a timer asks `inHiddenPane` first, and keeps what it had.
 
 ## The composer's menus (`choice-menu.tsx`)
 

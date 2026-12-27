@@ -49,7 +49,7 @@ struct ChatFeed: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .modifier(OpensAtEnd())
-            .softEdges()
+            .softEdges(solidTop: true)
             .modifier(ScrollWatch { moves in
                 place.isScrolling = moves && !place.isJumping
                 if !moves { place.isJumping = false }
@@ -170,7 +170,7 @@ private struct ChatRows: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             if !controller.hasContent && !controller.busy { empty }
             ForEach(turns) { turn in
-                ForEach(turn.rows) { row($0, in: turn, isLatest: turn.id == turns.last?.id) }
+                ForEach(turn.rows) { row($0, in: turn) }
             }
             if let streaming = controller.streamingAssistant {
                 StreamingReply(buffer: streaming) { selecting = SelectableText(text: $0) }
@@ -186,7 +186,7 @@ private struct ChatRows: View {
         // Colours are read as rows are drawn; another theme draws them anew.
         .id(ThemeStore.shared.palette.id)
         .sheet(item: $openWork) { open in WorkSheet(controller: controller, turn: open.id) }
-        .sheet(item: $openChanges) { ChangesSheet(changes: $0.changes) }
+        .sheet(item: $openChanges) { ChangesSheet(changes: $0.changes, folder: controller.folder) }
         .sheet(item: $selecting) { SelectTextSheet(text: $0.text) }
     }
 
@@ -202,15 +202,13 @@ private struct ChatRows: View {
     }
 
     @ViewBuilder
-    private func row(_ row: Turn.Row, in turn: Turn, isLatest: Bool) -> some View {
+    private func row(_ row: Turn.Row, in turn: Turn) -> some View {
         switch row {
         case .message(let item):
             message(item)
         case .reply(_, let text, let isLast):
-            ReplyRow(text: text, footnote: isLast ? turn.footnote : nil, showsCopy: isLast && isLatest && !controller.busy) {
-                selecting = SelectableText(text: text)
-            }
-            .equatable()
+            ReplyRow(text: text, footnote: isLast ? turn.footnote : nil) { selecting = SelectableText(text: text) }
+                .equatable()
         case .work(let turn):
             WorkLine(title: turn.title, failures: turn.failures) { openWork = OpenTurn(id: turn.id) }
         case .media(_, let media):
