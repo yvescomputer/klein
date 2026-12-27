@@ -511,6 +511,25 @@ describe("timelines from before the database", () => {
     expect(JSON.parse(readFileSync(file(), "utf8")).items).toEqual(busy());
   });
 
+  it("does not replace a working timeline with a damaged file on the way back from an older version", async () => {
+    const store = open();
+    await store.write(CHAT, timeline(2, 1));
+    leave(file(), '{"version":2,"items":[');
+    leave(`${file()}.bak`, { version: 2, items: timeline(1, 1) });
+    store.readAgain([CHAT]);
+    expect((await store.read(CHAT))!.items).toEqual(timeline(2, 1));
+  });
+
+  it("does not take another chat's body number from a legacy file", async () => {
+    const store = open();
+    const other = CHAT.replace("0b", "1b");
+    await store.write(other, [{ kind: "tool", output: "x".repeat(800) }]);
+    const copied = (await store.readLight(other))!.items;
+    leave(file(), { version: 2, items: copied });
+    leave(`${file()}.bak`, { version: 2, items: timeline(1, 1) });
+    expect((await store.read(CHAT))!.items).toEqual(timeline(1, 1));
+  });
+
   it("reads one again that an older Klein went on with", async () => {
     leave(file(), { version: 2, userOffset: 0, items: timeline(1, 1) });
     const store = open();

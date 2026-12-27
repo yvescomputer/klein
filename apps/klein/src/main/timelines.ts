@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { zstdCompressSync, zstdDecompressSync, constants } from "node:zlib";
@@ -424,9 +424,12 @@ export class TimelineStore {
    */
   readAgain(chatIds: readonly string[]): void {
     for (const chatId of chatIds) {
-      if (!isChatId(chatId) || !this.#hasFile(chatId)) continue;
+      if (!isChatId(chatId)) continue;
+      const file = join(this.#files, `${chatId}.json`);
+      if (!existsSync(file)) continue;
       try {
-        this.#remove(chatId);
+        // A half-written file's backup can be older than the rows we have.
+        if (parseTimeline(readFileSync(file, "utf8")) !== undefined) this.#remove(chatId);
       } catch (error) {
         console.warn("klein: a saved timeline couldn't be read again.", error);
       }
@@ -502,9 +505,17 @@ function decode(row: Row): Body {
 
 /** The file's timeline, or undefined when it is missing or doesn't parse as one. */
 async function parseFile(path: string): Promise<SavedTimeline | unknown[] | undefined> {
+  try {
+    return parseTimeline(await readFile(path, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+function parseTimeline(contents: string): SavedTimeline | unknown[] | undefined {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(path, "utf8"));
+    parsed = JSON.parse(contents);
   } catch {
     return undefined;
   }
@@ -512,7 +523,8 @@ async function parseFile(path: string): Promise<SavedTimeline | unknown[] | unde
   const { version, userOffset } = parsed as Partial<SavedTimeline> & { version?: number };
   if (typeof version === "number" && version > 2) return undefined;
   const items = Array.isArray(parsed) ? parsed : (parsed as Partial<SavedTimeline>).items;
-  if (!Array.isArray(items) || !items.every((item) => typeof item?.kind === "string")) return undefined;
+  // Old files never named bodies in this database, even in a subagent's steps.
+  if (!Array.isArray(items) || !items.every((item) => typeof item?.kind === "string" && cutIds(item).length === 0)) return undefined;
   if (Array.isArray(parsed)) return items;
   return {
     items,
