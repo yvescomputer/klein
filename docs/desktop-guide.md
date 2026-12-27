@@ -5,10 +5,28 @@ Klein brings your coding agents into a single desktop window. You need one suppo
 ## Install and sign in
 
 1. Use the Klein installer you received for your operating system. On macOS, open the disk image and drag Klein to Applications. On Windows, run the installer. On Linux, make the AppImage executable in its file properties and open it, or install the Arch package with your package manager.
-2. Open Klein. Choose a theme and review the usage sharing checkbox. It starts checked. Clear it to opt out of product analytics and remote feature flag checks. You can change this in **Settings → General → Privacy and data** later.
-3. Choose **Get started**. Under **Agents**, expand the agent you use. Run the steps shown in a terminal on this computer, finish sign-in, then choose **Check again**. If Klein already lists an available agent, you can continue.
-4. Under **Workspace**, choose a folder you trust. A small example project works well. You can also import past chats from Claude Code or Codex, or start without a project. Adding the terminal command to PATH is optional.
-5. Choose **Open Klein**. From the main window, press **F1** and choose **Show welcome** to revisit setup at any time.
+2. Open Klein. Review the usage sharing checkbox. It starts checked. Clear it to opt out of product analytics and remote feature flag checks. You can change this in **Settings → General → Privacy and data** later. Pick a theme if you like.
+3. If Klein finds an account that is already signed in, choose **Chat with ChatGPT** (or the account it names) and start typing. Otherwise choose **Get started**.
+4. Under **Account**, find the account you have and choose **Set up** or **Sign in**. Follow the steps below, then choose **Chat with …**. If several accounts are signed in, the round button beside each picks the one your first chat uses.
+
+| Your account | Klein uses | Install | Sign in |
+| --- | --- | --- | --- |
+| ChatGPT | Codex | In Klein | In Klein, on OpenAI’s page |
+| Claude | Claude Code | In Klein | In Klein, on Anthropic’s page |
+| Cursor | Cursor | In Klein | In Klein, on Cursor’s page |
+| Google | Antigravity | In Klein | In a terminal |
+| OpenCode | OpenCode | In Klein, needs Node.js | In a terminal |
+| Pi | Pi | In Klein, needs Node.js | In a terminal |
+
+**Installing.** Klein shows the exact command and where it downloads from. Nothing runs until you choose **Install**. The command is the provider’s own installer, runs as you, and may add a folder to your shell’s PATH. **Show output** has what it prints. **Stop** ends it.
+
+**Signing in.** This is a separate choice. Klein runs the sign-in command it shows, and the provider’s page opens in your browser. If it doesn’t, choose **Open sign-in page**. Enter your password only on that page: Klein never asks for it. When you finish, Klein checks the account by itself.
+
+**Using a terminal.** Open **Use a terminal instead** to copy the same commands. Some agents always sign in this way because they ask questions. Klein looks again when you come back to its window, or when you choose **Check again**.
+
+Klein can’t always confirm a sign-in in advance. An account marked **sign-in not confirmed** may still work, and your first message will tell.
+
+**Extras** has things you can do now or never: open a folder, import past chats from Claude Code or Codex, pick a code editor, or add the `klein` command to PATH. Chats work without any of them. To see setup again, press **Ctrl+K** (**⌘K** on macOS) and choose **Show welcome**.
 
 In **Settings → Models**, choose a default model and reasoning effort for new chats. **Automatic** follows the last available provider you used. Expand a provider to show or hide individual models. Hiding your default switches it to **Automatic**. Existing chats keep their model.
 
@@ -89,7 +107,7 @@ Close open menus or dialogs before using workspace shortcuts. When you take cont
 
 ### Why can’t I send a message?
 
-Check the selected computer and agent. Open **Show welcome** and verify the agent is available. If it works in a terminal but Klein cannot find it after installation, let current tasks finish and relaunch Klein. For a remote chat, the agent must be installed and signed in on the remote computer. Remote chats need a folder there.
+Check the selected computer and agent. Open **Show welcome**, go to **Account** and check that yours says **Signed in**. If it works in a terminal but Klein cannot find it after installation, let current tasks finish and relaunch Klein. For a remote chat, the agent must be installed and signed in on the remote computer. Remote chats need a folder there.
 
 ### Why did my chat stop progressing?
 

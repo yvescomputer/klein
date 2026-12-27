@@ -2020,6 +2020,7 @@ export interface PanelBrowserState {
 
 export interface KleinApi {
   machines: import("./machines.js").MachinesApi;
+  agentSetup: import("./agent-setup.js").AgentSetupApi;
   bootstrap(): Promise<Bootstrap>;
   detectProviders(connectionId: string): Promise<ProviderStatus[]>;
   /** An agent's models before any chat with it exists, from a short-lived probe session. */

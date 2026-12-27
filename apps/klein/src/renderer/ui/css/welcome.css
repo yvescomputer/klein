@@ -239,6 +239,7 @@
 }
 
 .onb-command,
+.onb-output pre,
 .onb-code {
   background: var(--well);
   border: 0;
@@ -279,8 +280,8 @@
   display: none;
 }
 
-.onb-foot-start {
-  flex: none;
+.onb-foot > .btn {
+  white-space: nowrap;
 }
 
 .onb-foot-start > .btn {

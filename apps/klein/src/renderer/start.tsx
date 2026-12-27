@@ -42,6 +42,7 @@ export const StartPage = memo(
   onRetryModels,
   hiddenModels = [],
   onRecheckProviders,
+  onSetUpAccount,
   signInDismissed,
   onDismissSignIn,
   model,
@@ -109,6 +110,8 @@ export const StartPage = memo(
   hiddenModels?: readonly string[];
   /** Look for agents again, after installing or signing into one. */
   onRecheckProviders: () => Promise<void>;
+  /** Opens the welcome at its accounts; left out for another computer's. */
+  onSetUpAccount?: (() => void) | undefined;
   /** Agents whose sign-in note was dismissed on this connection. */
   signInDismissed: ReadonlySet<ProviderId> | undefined;
   onDismissSignIn: (provider: ProviderId) => void;
@@ -268,7 +271,7 @@ export const StartPage = memo(
       // Nothing to start a chat with: say how to get an agent going, not just that one is missing.
       agentHelp={providers !== null && provider === undefined && (
           <div className="start-agents">
-            <AgentHelp providers={providers} onRecheck={onRecheckProviders} />
+            <AgentHelp providers={providers} onRecheck={onRecheckProviders} onSetUp={onSetUpAccount} />
           </div>
         )}
       status={starting ? (

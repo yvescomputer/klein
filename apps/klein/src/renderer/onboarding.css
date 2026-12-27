@@ -424,7 +424,7 @@
   display: grid;
   gap: 16px;
   list-style: none;
-  margin: 0 0 16px 32px;
+  margin: 0;
   padding: 4px 0 0;
 }
 
@@ -514,6 +514,92 @@
   font-family: var(--mono);
   font-size: var(--text-meta);
   padding: 1px 6px;
+}
+
+/* What Klein may run, the button that runs it, and how it goes. */
+.onb-setup {
+  margin: 0 0 16px 32px;
+}
+
+.onb-step[data-state="todo"] {
+  color: var(--muted);
+}
+
+.onb-step-text {
+  text-wrap: pretty;
+}
+
+.onb-command:not([data-copy]) {
+  padding-block: 8px;
+  padding-right: 12px;
+}
+
+.onb-run {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  min-height: 26px;
+}
+
+.onb-run-status {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  gap: 8px;
+}
+
+.onb-run-error {
+  color: var(--p-rose);
+  flex: 1 1 200px;
+}
+
+.onb-manual,
+.onb-output {
+  border-top: 0;
+  max-width: 552px;
+}
+
+.onb-manual > summary,
+.onb-output > summary {
+  gap: 4px;
+  justify-content: flex-start;
+  min-height: 32px;
+  padding-block: 4px;
+  width: fit-content;
+}
+
+:is(.onb-manual, .onb-output) .disclosure-title {
+  color: var(--muted);
+  flex: none;
+}
+
+.onb-manual {
+  margin-top: 8px;
+}
+
+.onb-output pre {
+  background: color-mix(in oklab, var(--foreground) 4%, var(--background));
+  border-radius: var(--radius-md);
+  font-family: var(--mono);
+  font-size: var(--text-meta);
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 8px 12px;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+.onb-found {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+  min-height: 20px;
 }
 
 /* ---- look: choice cards ---- */
@@ -666,11 +752,15 @@
 .onb-foot {
   align-items: center;
   display: flex;
-  justify-content: space-between;
+  gap: 4px;
   margin: 0 auto;
   max-width: 640px;
   padding: 16px 24px 36px;
   width: 100%;
+}
+
+.onb-foot-start {
+  flex: 1;
 }
 
 @media (max-height: 730px) {
@@ -688,7 +778,7 @@
   .onb-progress-label { font-size: 10px; }
   .onb-card-label > svg { display: none; }
   .onb-card-label { gap: 4px; padding: 0; }
-  .onb-steps { margin-left: 0; }
+  .onb-setup { margin-left: 0; }
 }
 
 @media (max-width: 400px) {
