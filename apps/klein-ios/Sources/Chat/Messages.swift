@@ -78,25 +78,16 @@ struct MessageBubble: View, Equatable {
 struct ReplyRow: View, Equatable {
     let text: String
     let footnote: String?
-    let showsCopy: Bool
     let onSelect: () -> Void
 
-    static func == (lhs: ReplyRow, rhs: ReplyRow) -> Bool {
-        lhs.text == rhs.text && lhs.footnote == rhs.footnote && lhs.showsCopy == rhs.showsCopy
-    }
+    static func == (lhs: ReplyRow, rhs: ReplyRow) -> Bool { lhs.text == rhs.text && lhs.footnote == rhs.footnote }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            MarkdownView(text: text)
-                .contextMenu {
-                    Section(footnote ?? "") { ReplyActions(text: text, onSelect: onSelect) }
-                }
-            if showsCopy {
-                CopyButton(title: "Copy Reply", value: text)
-                    .padding(.leading, -12)
+        MarkdownView(text: text)
+            .contextMenu {
+                Section(footnote ?? "") { ReplyActions(text: text, onSelect: onSelect) }
             }
-        }
-        .padding(.bottom, showsCopy ? 6 : 20)
+            .padding(.bottom, 20)
     }
 }
 
@@ -124,7 +115,8 @@ struct StreamingReply: View {
     }
 }
 
-/// A turn at work: the step it is on and how long it has been.
+/// A turn at work: the step it is on and how long it has been. While it waits
+/// for the reader nothing moves, and the panel below says why.
 struct LiveLine: View {
     let controller: SessionController
     let waits: Bool
@@ -132,6 +124,14 @@ struct LiveLine: View {
     let onOpen: () -> Void
 
     var body: some View {
+        if !waits {
+            line
+        } else if step != nil {
+            WorkLine(title: "Steps so far", failures: 0, onOpen: onOpen)
+        }
+    }
+
+    private var line: some View {
         Button(action: onOpen) {
             HStack(spacing: 10) {
                 ThinkingOrb(state: .working, size: .px20)
@@ -144,7 +144,7 @@ struct LiveLine: View {
                     .contentTransition(.opacity)
                     .animation(.easeOut(duration: 0.2), value: phrase)
                 TimelineView(.periodic(from: controller.busySince ?? .now, by: 1)) { context in
-                    Text(elapsedLabel(context.date.timeIntervalSince(controller.busySince ?? context.date)))
+                    Text(Self.age(context.date.timeIntervalSince(controller.busySince ?? context.date)))
                         .monospacedDigit()
                         .foregroundStyle(Theme.secondary)
                 }
@@ -163,9 +163,13 @@ struct LiveLine: View {
     }
 
     private var phrase: String {
-        if waits { return "Waiting for you" }
         if controller.isCreating { return "Starting" }
         return controller.streamingAssistant == nil ? step ?? "Working" : "Writing"
+    }
+
+    /// Seconds matter for the first minutes only.
+    private static func age(_ seconds: Double) -> String {
+        elapsedLabel(seconds < 600 ? seconds : (seconds / 60).rounded(.down) * 60)
     }
 }
 
@@ -225,7 +229,7 @@ struct ChangesLine: View, Equatable {
             .background(Theme.quieter, in: RoundedRectangle(cornerRadius: Metrics.inner, style: .continuous))
         }
         .buttonStyle(.kleinContent)
-        .padding(.bottom, 24)
+        .padding(.bottom, 20)
         .accessibilityHint("Shows what changed")
         .accessibilityIdentifier("changes")
     }

@@ -1,13 +1,16 @@
 import SwiftUI
 
-/// The whole app: the threads of one computer and the thread that is open,
+/// The whole app: the list of threads and the thread that is open,
 /// one after the other on a phone, side by side where there is room.
 struct RootView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.fold) private var fold
     @Environment(AppModel.self) private var model
+    /// The computer used last: the app wears its look, and new threads go there.
     @AppStorage("selected-server") private var selectedId = ""
+    /// The one computer the list shows. Empty for all of them.
+    @AppStorage("listed-server") private var listedId = ""
     @State private var navigator = Navigator()
     @State private var showsSettings = false
     @State private var showsScreens = false
@@ -16,6 +19,12 @@ struct RootView: View {
 
     private var selected: ServerConnection? {
         model.connections.first { $0.server.id.uuidString == selectedId } ?? model.connections.first
+    }
+
+    /// The computers whose threads are listed.
+    private var shown: [ServerConnection] {
+        let one = model.connections.filter { $0.server.id.uuidString == listedId }
+        return one.isEmpty ? model.connections : one
     }
 
     var body: some View {
@@ -62,6 +71,7 @@ struct RootView: View {
         .sheet(item: $navigator.newThread) { request in
             NewThreadView(connection: request.connection, path: request.path) { controller in
                 navigator.newThread = nil
+                if let connection = controller.ownerConnection, connection !== selected { select(connection) }
                 navigator.cancelOpen()
                 navigator.chat = controller
             }
@@ -75,7 +85,7 @@ struct RootView: View {
             // The cover has a window of its own to read the crease from.
             .readsFold()
         }
-        .modifier(RootTasks(navigator: navigator, selected: selected, onSelect: select, onScreen: present))
+        .modifier(RootTasks(navigator: navigator, selected: selected, shown: shown, onSelect: select, onScreen: present))
     }
 
     // MARK: - pages
@@ -85,7 +95,7 @@ struct RootView: View {
             Group {
                 if let selected {
                     ThreadsView(
-                        connection: selected, navigator: navigator, onSelect: select,
+                        shown: shown, home: shown.count == 1 ? shown[0] : selected, navigator: navigator, onSelect: show,
                         onSettings: { showsSettings = true }, onScreens: openScreens, onPair: pair
                     )
                 }
@@ -123,10 +133,20 @@ struct RootView: View {
         model.scannerPresented = true
     }
 
+    /// The reader picks what the list shows.
+    private func show(_ connection: ServerConnection?) {
+        navigator.cancelOpen()
+        listedId = connection?.server.id.uuidString ?? ""
+        if let connection { selectedId = connection.server.id.uuidString }
+    }
+
+    /// A thread was started there, or a link leads there. A list of one other
+    /// computer turns to it; a list of all of them has it already.
     private func select(_ connection: ServerConnection) {
         // Not where the selection changes: a link picks the computer, then opens its thread.
         navigator.cancelOpen()
         selectedId = connection.server.id.uuidString
+        if !listedId.isEmpty { listedId = selectedId }
     }
 
     /// One computer opens at once; several, or one that can't, are a list.
@@ -157,8 +177,14 @@ private struct RootTasks: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     let navigator: Navigator
     let selected: ServerConnection?
+    let shown: [ServerConnection]
     let onSelect: (ServerConnection) -> Void
     let onScreen: (ScreenTarget) -> Void
+
+    private struct Following: Equatable {
+        let servers: [UUID]
+        let isActive: Bool
+    }
 
     private struct Look: Equatable {
         let server: UUID?
@@ -176,14 +202,10 @@ private struct RootTasks: ViewModifier {
             }
             // The computer says when something changes; this is for older ones
             // that don't, and in case a message was missed.
-            .task(id: "\(selected?.server.id.uuidString ?? "")-\(scenePhase == .active)") {
-                guard scenePhase == .active, let selected else { return }
-                if selected.status == .connected && !selected.recentlyConnected { await selected.refreshWorkspace() }
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(selected.hasPushSync ? 30 : 4))
-                    if Task.isCancelled { return }
-                    if selected.status == .connected { await selected.refreshWorkspace() }
-                    selected.releaseIdleControllers(keeping: navigator.chat)
+            .task(id: Following(servers: shown.map(\.server.id), isActive: scenePhase == .active)) {
+                guard scenePhase == .active else { return }
+                await withTaskGroup(of: Void.self) { group in
+                    for connection in shown { group.addTask { await follow(connection) } }
                 }
             }
             .task(id: model.lastPairing?.id) {
@@ -218,6 +240,16 @@ private struct RootTasks: ViewModifier {
                 let paired = model.connections.contains { $0 === chat.ownerConnection || $0.controller(for: chat.sessionId) === chat }
                 if !paired { navigator.chat = nil }
             }
+    }
+
+    private func follow(_ connection: ServerConnection) async {
+        if connection.status == .connected && !connection.recentlyConnected { await connection.refreshWorkspace() }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(connection.hasPushSync ? 30 : 4))
+            if Task.isCancelled { return }
+            if connection.status == .connected { await connection.refreshWorkspace() }
+            connection.releaseIdleControllers(keeping: navigator.chat)
+        }
     }
 
     /// Waits a while for one of them to answer.

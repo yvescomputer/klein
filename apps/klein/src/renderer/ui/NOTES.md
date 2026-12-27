@@ -62,6 +62,9 @@ start something in Settings are neutral, even when Klein marks them primary. The
 takes focus so the arrow keys scroll it; a line along the page's top shows it. Settings
 is an overlay: a click beside it, the X and Escape close it.
 
+A standing problem is told once, in the chat that met it, and then stays where it is set
+right: an MCP server that needs a sign-in is an amber line under its own row, no badge.
+
 Klein joins facts with " · ". `Facts` (`src/renderer/facts.tsx`) wraps that dot, and
 the look hides it and leaves space. Its parent must not be a flex row, or the row's gap adds to the space; put it in a span there.
 
@@ -171,6 +174,11 @@ notice, the checklist, what is running, the queue. "Running" and "Queued" start 
 is a muted word followed by a caret and opens its own list. Counts stay in the tooltip. A queued
 message has its files at the end of its line.
 
+A chat has its composer from the first frame, before its agent is up, and it doesn't move when the agent is.
+The placeholder says who is starting; a row over the box would move the conversation as it left. What is sent
+meanwhile waits in the queue, which then starts open and says what it waits for. If the agent doesn't start, the
+reason and Try again are in the box, over the text that came back. Only an ended chat has a bar instead.
+
 The checklist has no word: its line is the step at hand, behind a ring for how far along it is (a tick
 when all is done, amber when it is stuck). Opened, the line has the list's name and the steps stand under
 it on the same two edges; a long list opens at the step at hand. Hidden once finished, it stays away
@@ -221,6 +229,8 @@ moves rows. Reduced motion turns all of it off.
 - A `:has()` rule whose last part names no element or class (`> :first-child`, `> *`)
   doubles the style work while a reply streams. Run `perf.cjs` after adding a `:has()`.
 - Never put `container-type` above the panes: it crashes the renderer.
+- A chat behind the open one has no layout (`parked-pane.ts`): everything in it measures 0. What measures
+  in a pane from an observer or a timer asks `inHiddenPane` first, and keeps what it had.
 
 ## The composer's menus (`choice-menu.tsx`)
 

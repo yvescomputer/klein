@@ -41,7 +41,6 @@ function shortcuts(): [string, string][] {
     ["Previous chat in the list", shortcutLabel("Ctrl+PageUp")],
     ["Stash or restore a draft", shortcutLabel("CmdOrCtrl+S")],
     ["Send and jump to the next waiting or finished chat", shortcutLabel("CmdOrCtrl+Enter")],
-    ["Stop a turn from the composer", "Esc"],
     ["Reload the window", shortcutLabel("CmdOrCtrl+R")],
   ];
 }
@@ -49,8 +48,9 @@ function shortcuts(): [string, string][] {
 const TROUBLESHOOTING = [
   ["My agent is missing", "Choose Show welcome, install or sign in, then select Check again. For remote chats, check the host."],
   ["My chat is waiting", "Check for pending questions or approvals. Deny unexpected requests. If disconnected, check Machines → Connections before retrying."],
+  ["The agent is still starting", "Type and send anyway. The message waits above the composer until the agent is ready, and comes back to the composer if it can't start."],
   ["I need to interrupt a task", "Choose Stop in the composer. Earlier edits remain, so review them before retrying."],
-  ["I closed a chat", "On the same computer or server, search by title or reopen the last closed chat."],
+  ["I closed a chat", "On the same computer or server, search by title or by words said in it, or reopen the last closed chat."],
   ["My account hit a limit", "Check Usage or your provider’s account page for the reset time."],
 ] as const;
 

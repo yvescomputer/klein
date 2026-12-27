@@ -158,7 +158,6 @@ export const Sidebar = memo(function Sidebar({
   const [snoozeAt, setSnoozeAt] = useState<(At & { id: string }) | null>(null);
   const now = useMinuteClock();
   const pets = usePets();
-  const branches = useBranches(tabs, hidden);
   const byChat = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats]);
   const byProject = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const scoped = scope === undefined ? undefined : byProject.get(scope);
@@ -201,6 +200,7 @@ export const Sidebar = memo(function Sidebar({
     onPin: (tab, closed, pinned) => (closed ? onPinSaved(closed.id, pinned) : onTogglePin(tab.id)),
   });
   const { on, byId, visiting } = shelves;
+  const branches = useBranches({ tabs, hidden, activeTabId, list: nav, tabOf: (id) => byId.get(id) });
 
   // A chat opened from Search or a notification may be outside the filter.
   useLayoutEffect(() => {

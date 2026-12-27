@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   findMatches,
   findSegments,
+  foundMessage,
   freshQuery,
   locateInChunks,
   markdownSearchText,
@@ -15,6 +16,7 @@ import {
   type FindSegment,
   type TextChunk,
 } from "../src/renderer/find.js";
+import { searchSnippet } from "../src/shared/search-snippet.js";
 import { RevealBus } from "../src/renderer/find-reveal.js";
 import { parsePatch } from "../src/renderer/diff.js";
 import type { TimelineItem } from "../src/renderer/timeline.js";
@@ -430,5 +432,29 @@ describe("RevealBus", () => {
     stop();
     bus.reveal({ chain: ["tool:t1"], segment: "t1:output", start: 0, length: 1 });
     expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe("foundMessage", () => {
+  const found = (role: "user" | "assistant", query: string, text: string) => ({
+    role, query, snippet: searchSnippet(text, text.toLowerCase().indexOf(query.toLowerCase()), query.length),
+  });
+  const second = "Then the heron queue drained.";
+  const items = [user("u1", "Where is the heron?"), reply("a1", "The heron is in the pond."), user("u2", "Go on"), reply("a2", second)];
+
+  it("tells the message by its snippet, not by the first text that matches", () => {
+    expect(foundMessage(items, found("assistant", "Heron", second))).toBe("a2");
+    expect(foundMessage(items, found("user", "heron", "Where is the heron?"))).toBe("u1");
+  });
+
+  it("takes the first message of that side when the reply is kept in parts", () => {
+    expect(foundMessage(items, found("assistant", "heron", `Intro.\n\n${"x".repeat(90)} heron`))).toBe("a1");
+  });
+
+  it("finds nothing when the match isn't drawn or isn't there", () => {
+    const link = "See [the notes](https://example.com/heron) first.";
+    expect(foundMessage([reply("a0", link), ...items], found("assistant", "heron", link))).toBeUndefined();
+    expect(foundMessage(items, found("assistant", "egret", "An egret."))).toBeUndefined();
+    expect(foundMessage([], found("user", "heron", "heron"))).toBeUndefined();
   });
 });

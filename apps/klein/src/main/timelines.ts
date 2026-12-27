@@ -1,4 +1,4 @@
-import { readdir, readFile, rm, stat } from "node:fs/promises";
+import { open, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { TranscriptMessage } from "../shared/ipc.js";
 import { compactTimeline, MAX_ITEMS } from "../shared/timeline.js";
@@ -27,6 +27,8 @@ export interface SavedTimeline {
 /** Max cached chat timelines kept in memory (LRU) for instant tab/history reads. */
 const CACHE_MAX_ENTRIES = 24;
 const CACHE_MAX_BYTES = 16 * 1024 * 1024;
+/** A saved file is compared with what would replace it this much at a time. */
+const COMPARE_BYTES = 1024 * 1024;
 
 interface FileStamp {
   ino: bigint;
@@ -52,8 +54,8 @@ interface PendingWrite {
  * text transcript in the workspace stays the source for titles and search;
  * this only makes a reopened chat look the way it did.
  *
- * Writes coalesce per chat (latest-wins while a write is in flight) and skip
- * disk I/O when serialized contents are unchanged; reads use an mtime+inode-
+ * Writes coalesce per chat (latest-wins while a write is in flight) and leave
+ * a file that already holds the same bytes alone; reads use an mtime+inode-
  * validated LRU cache so reopening tabs avoids re-reading and parsing JSON.
  */
 export class TimelineStore {
@@ -62,8 +64,8 @@ export class TimelineStore {
   readonly #queues = new Map<string, Promise<void>>();
   /** Latest-wins pending write per chat waiting for the current disk operation to finish. */
   readonly #pending = new Map<string, PendingWrite>();
-  /** Last serialized JSON successfully written for each chat (skips identical rewrites). */
-  readonly #lastWritten = new Map<string, { contents: string; stamp: FileStamp }>();
+  /** Each chat's file as this process last left it: known to be sound while it looks the same. */
+  readonly #lastWritten = new Map<string, FileStamp>();
   /** Bounded LRU cache of parsed timelines, validated by file (ino, size, mtimeNs). */
   readonly #cache = new Map<string, CachedTimeline>();
   #cacheBytes = 0;
@@ -169,16 +171,21 @@ export class TimelineStore {
       const contents = JSON.stringify({ version: 2, userOffset, items: trimmed });
       const before = await fileStamp(file);
       const last = this.#lastWritten.get(chatId);
-      const unchanged = before && last && sameStamp(last.stamp, before);
-      if (unchanged && last.contents === contents) return;
+      const unchanged = before && last && sameStamp(last, before);
+      const bytes = Buffer.from(contents);
+      // Compared with the file itself: keeping every saved chat's text in memory adds up to hundreds of MB.
+      if (before?.size === BigInt(bytes.length) && (await holds(file, bytes))) {
+        this.#lastWritten.set(chatId, before);
+        return;
+      }
       // Check the file again if it changed outside this process. An interrupted
       // save must leave both the damaged version and the good backup in place.
       const sound = unchanged || (await parseFile(file, true)) !== undefined;
-      await writeAtomicAsync(file, sound ? `${file}.bak` : undefined, contents);
+      await writeAtomicAsync(file, sound ? `${file}.bak` : undefined, bytes);
       this.#lastWritten.delete(chatId);
       const stamp = await fileStamp(file);
       if (stamp !== undefined) {
-        this.#lastWritten.set(chatId, { contents, stamp });
+        this.#lastWritten.set(chatId, stamp);
         this.#cachePut(chatId, { stamp, saved: { items: trimmed, userOffset }, bytes: contents.length });
       }
     };
@@ -267,6 +274,26 @@ async function fileStamp(path: string): Promise<FileStamp | undefined> {
 
 function sameStamp(a: FileStamp, b: FileStamp): boolean {
   return a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs;
+}
+
+/** Whether the file is exactly these bytes, read piece by piece up to the first difference. One that can't be read isn't. */
+async function holds(path: string, bytes: Buffer): Promise<boolean> {
+  const handle = await open(path).catch(() => undefined);
+  if (handle === undefined) return false;
+  try {
+    const piece = Buffer.allocUnsafe(Math.min(COMPARE_BYTES, bytes.length + 1));
+    let at = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(piece, 0, piece.length, at);
+      if (bytesRead === 0) return at === bytes.length;
+      if (!piece.subarray(0, bytesRead).equals(bytes.subarray(at, at + bytesRead))) return false;
+      at += bytesRead;
+    }
+  } catch {
+    return false;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
 }
 
 /** The file's timeline, or undefined when it is missing or doesn't parse as one. */
