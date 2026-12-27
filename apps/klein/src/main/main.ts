@@ -1306,7 +1306,7 @@ async function startedSessionResult(
     title: chat.title,
     transcript,
     ...(timeline !== undefined ? { timeline: timeline.items } : {}),
-    ...(timeline?.rows !== undefined ? { timelineRows: timeline.rows } : {}),
+    ...(timeline?.rows !== undefined ? { timelineRows: timeline.rows, timelineSaves: timeline.saves } : {}),
     ...(timelineRead ? { timelineRead } : {}),
     ...(timeline !== undefined && timeline.userOffset > 0 ? { timelineOffset: timeline.userOffset } : {}),
     ...(chat.model !== undefined ? { model: chat.model } : {}),
@@ -4129,7 +4129,7 @@ function registerIpc(): void {
     return {
       transcript: chat.transcript.map((message) => attachments.withPreviewUrls(message)),
       ...(timeline !== undefined ? { timeline: timeline.items } : {}),
-      ...(timeline?.rows !== undefined ? { timelineRows: timeline.rows } : {}),
+      ...(timeline?.rows !== undefined ? { timelineRows: timeline.rows, timelineSaves: timeline.saves } : {}),
       ...(timeline !== undefined && timeline.userOffset > 0 ? { timelineOffset: timeline.userOffset } : {}),
     };
   });

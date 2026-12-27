@@ -286,6 +286,23 @@ describe("what a save sends", () => {
     expect(JSON.stringify(app.writes[0]!.change).length).toBeLessThan(1_500);
   });
 
+  it("carries the save number forward and never overwrites another window on conflict", async () => {
+    const app = setup();
+    const loaded = [prompt("a")];
+    noteRows(loaded, [1], 5);
+    app.edit((tab) => ({ ...tab, items: restoreTimeline(loaded) }));
+    const change = vi.fn(async (_id: string, change: TimelineChange) => {
+      if (change.saves === 6) throw new Error("The saved timeline changed.");
+      return [2];
+    });
+    const saves = new TimelineSaves(() => [app.tab()], { change, whole: async () => undefined });
+    for (const id of ["b", "c", "d"]) {
+      app.edit((tab) => ({ ...tab, items: [...tab.items, prompt(id)] }));
+      await saves.save(app.tab());
+    }
+    expect(change.mock.calls.map(([, change]) => change.saves)).toEqual([5, 6, 6]);
+  });
+
   it("is everything once the rows were changed by something else", async () => {
     const app = await reopened([prompt("a"), tool("b")]);
     const items = app.load();

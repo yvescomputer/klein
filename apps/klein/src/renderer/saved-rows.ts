@@ -6,15 +6,16 @@ import type { TimelineItem } from "./timeline.js";
 interface Place {
   rows: readonly number[];
   at: number;
+  saves: number | undefined;
 }
 
 const places = new WeakMap<object, Place>();
 
 /** A timeline was read from its rows. */
-export function noteRows(items: readonly unknown[], rows: readonly number[]): void {
+export function noteRows(items: readonly unknown[], rows: readonly number[], saves?: number): void {
   if (items.length !== rows.length) return;
   items.forEach((item, at) => {
-    if (item !== null && typeof item === "object") places.set(item, { rows, at });
+    if (item !== null && typeof item === "object") places.set(item, { rows, at, saves });
   });
 }
 
@@ -26,6 +27,7 @@ export function keepRow(loaded: object, item: object): void {
 
 /** A chat's timeline as the database has it, as far as the window knows. */
 export interface KnownRows {
+  saves: number | undefined;
   items: readonly TimelineItem[];
   /** The row of each item; undefined for one that isn't in a row yet. */
   rows: ReadonlyArray<number | undefined>;
@@ -38,11 +40,12 @@ export interface KnownRows {
 /** What is known of a timeline that was loaded and not saved since. */
 export function loadedRows(items: readonly TimelineItem[]): KnownRows {
   const found = items.map((item) => places.get(item));
-  const from = found.find((place) => place !== undefined)?.rows;
+  const loaded = found.find((place) => place !== undefined);
+  const from = loaded?.rows;
   const rows = found.map((place) => (place !== undefined && place.rows === from ? place.rows[place.at] : undefined));
   let solid = 0;
   while (solid < items.length && rows[solid] !== undefined && found[solid]!.at === solid) solid += 1;
-  return { items, rows, solid, complete: from !== undefined && solid === items.length && solid === from.length };
+  return { items, rows, solid, saves: loaded?.saves, complete: from !== undefined && solid === items.length && solid === from.length };
 }
 
 /** Whether `items` were loaded again since `known`: their ids are new, so nothing in it names them. */
@@ -70,5 +73,5 @@ export function rowsChange(known: KnownRows, items: readonly TimelineItem[]): { 
     return change !== undefined ? { row, change } : { row, item };
   });
   const after = start > 0 ? known.rows[start - 1] : undefined;
-  return { change: { ...(after !== undefined ? { after } : {}), rows }, start };
+  return { change: { ...(known.saves !== undefined ? { saves: known.saves } : {}), ...(after !== undefined ? { after } : {}), rows }, start };
 }

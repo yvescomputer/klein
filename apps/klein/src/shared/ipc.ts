@@ -1638,6 +1638,8 @@ export interface ChatHistory {
   timeline?: unknown[];
   /** The saved row each item of `timeline` is in; its items then have their long texts cut. */
   timelineRows?: number[];
+  /** Save count when these rows were read. */
+  timelineSaves?: number;
   /** Prompts trimmed off the front of `timeline`; those turns come from `transcript`, as text. */
   timelineOffset?: number;
 }
@@ -1656,6 +1658,8 @@ export interface StartSessionResult {
   timeline?: unknown[];
   /** As `ChatHistory.timelineRows`. */
   timelineRows?: number[];
+  /** Save count when these rows were read. */
+  timelineSaves?: number;
   /** There may be a timeline, left out as the request said. */
   timelineRead?: boolean;
   /** Prompts trimmed off the front of `timeline`; those turns come from `transcript`, as text. */

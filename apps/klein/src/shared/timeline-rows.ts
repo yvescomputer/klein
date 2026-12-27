@@ -198,6 +198,8 @@ export type RowChange = number | { row: number; item: unknown } | { row: number;
  * a change made against rows that were since replaced is noticed.
  */
 export interface TimelineChange {
+  /** Save count seen by the window. Another window can change a row in place. */
+  saves?: number;
   after?: number;
   rows: RowChange[];
 }

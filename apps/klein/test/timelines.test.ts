@@ -414,6 +414,38 @@ describe("rows and bodies", () => {
     db.close();
   });
 
+  it("never writes into another chat that took a deleted timeline's place", async () => {
+    const store = open();
+    const other = CHAT.replace("0b", "1b");
+    const [row] = await store.write(CHAT, timeline(1, 1));
+    const db = new Database(join(dir, "timelines.db"), 1, "");
+    // Another connection deletes this chat and creates another just before the write lock.
+    const original = Database.prototype.transaction;
+    const spy = vi.spyOn(Database.prototype, "transaction").mockImplementationOnce(function (this: InstanceType<typeof Database>, work) {
+      db.exec("DELETE FROM timelines; DELETE FROM rows");
+      db.run("INSERT INTO timelines VALUES (1, ?, 0, 2, 1, NULL)", other);
+      db.run("INSERT INTO rows VALUES (1, 1, ?)", JSON.stringify({ kind: "user", text: "other" }));
+      return original.call(this, work);
+    });
+    try {
+      await expect(store.change(CHAT, { after: row!, rows: [{ item: { kind: "user", text: "late" } }] })).rejects.toThrow("changed");
+      expect((await store.read(other))!.items).toEqual([{ kind: "user", text: "other" }]);
+    } finally {
+      spy.mockRestore();
+      db.close();
+    }
+  });
+
+  it("rejects a stale window's save even when its last row still exists", async () => {
+    const first = open(), second = open();
+    const [row] = await first.write(CHAT, timeline(1, 1));
+    const { saves } = (await second.readLight(CHAT))!;
+    const change = { after: row!, saves, rows: [{ item: { kind: "user", text: "newer" } }] };
+    await first.change(CHAT, change);
+    await expect(second.change(CHAT, { ...change, rows: [] })).rejects.toThrow("changed");
+    expect((await first.read(CHAT))!.items.at(-1)).toMatchObject({ text: "newer" });
+  });
+
   it("refuses a change made to rows that are no longer there, and leaves everything as it was", async () => {
     const store = open();
     const rows = await store.write(CHAT, busy());

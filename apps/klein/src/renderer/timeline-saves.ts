@@ -32,7 +32,7 @@ export function onlyAgentProgress(
 }
 
 interface Saved {
-  items: TimelineItem[];
+  items: TimelineItem[] | undefined;
   at: number;
 }
 
@@ -93,9 +93,8 @@ export class TimelineSaves {
         const next = entry.next;
         delete entry.next;
         await this.#writeRows(chatId, compactTimeline(next)).catch(() => {
-          // What is saved is unknown now: the next save sends everything.
-          this.#rows.set(chatId, { items: [], rows: [], solid: 0, complete: false });
-          if (this.#saved.get(chatId)?.items === next) this.#saved.delete(chatId);
+          // A failed transaction left the previous rows in place. Retry from those.
+          if (this.#saved.get(chatId)?.items === next) this.#saved.set(chatId, { items: undefined, at: 0 });
         });
       }
       this.#writing.delete(chatId);
@@ -109,25 +108,28 @@ export class TimelineSaves {
     if (this.#wholeOnly) return this.writer.whole(chatId, items);
     let known = this.#rows.get(chatId);
     if (known === undefined || loadedSince(known, items)) known = loadedRows(items);
+    this.#rows.set(chatId, known);
     const made = rowsChange(known, items);
+    let saves = known.saves;
     let rows: ReadonlyArray<number | undefined> = known.rows;
     if (made !== undefined) {
       try {
         rows = [...known.rows.slice(0, made.start), ...(await this.writer.change(chatId, made.change))];
+        if (saves !== undefined) saves += 1;
       } catch (error) {
         const message = String(error);
         if (UNKNOWN_REQUEST.test(message)) {
           this.#wholeOnly = true;
           return this.writer.whole(chatId, items);
         }
-        // Something else wrote the chat meanwhile. This window has it open, so what it shows is right.
-        if (!message.includes(STALE_TIMELINE)) throw error;
+        // Only older services lack a save count. Never overwrite a newer save.
+        if (saves !== undefined || !message.includes(STALE_TIMELINE)) throw error;
         rows = await this.writer.change(chatId, { rows: items.map((item) => ({ item })) });
       }
     }
     // A service on its way out answers without having saved.
     const complete = rows.length === items.length;
-    this.#rows.set(chatId, complete ? { items, rows, solid: items.length, complete } : { items: [], rows: [], solid: 0, complete });
+    this.#rows.set(chatId, complete ? { items, rows, saves, solid: items.length, complete } : { items: [], rows: [], saves, solid: 0, complete });
   }
 
   /** The chat closed or is gone: what was saved of it no longer counts. */
@@ -197,7 +199,7 @@ export class TimelineSaves {
   #agentWait(tab: Tab): number {
     if (tab.chatId === undefined || tab.status !== "live" || tab.ended) return 0;
     const last = this.#saved.get(tab.chatId);
-    if (last === undefined || last.items === tab.items || !onlyAgentProgress(last.items, tab.items)) return 0;
+    if (last?.items === undefined || last.items === tab.items || !onlyAgentProgress(last.items, tab.items)) return 0;
     return last.at + AGENTS_MS - performance.now();
   }
 }

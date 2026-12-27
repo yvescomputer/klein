@@ -222,6 +222,7 @@ export class TimelineStore {
     if (!Array.isArray(change?.rows)) throw new Error("a timeline is a list of items");
     return this.#queue(chatId, () => {
       const timeline = this.#timeline(chatId);
+      if (change.saves !== undefined && (timeline?.saves ?? 0) !== change.saves) throw new StaleTimeline();
       if (timeline === undefined) {
         if (change.after !== undefined) throw new StaleTimeline();
         const items = change.rows.map((row) => {
@@ -230,7 +231,7 @@ export class TimelineStore {
         });
         return this.#replace(chatId, items, 0);
       }
-      return this.#change(timeline, change);
+      return this.#change(chatId, timeline, change);
     });
   }
 
@@ -295,6 +296,12 @@ export class TimelineStore {
     return result;
   }
 
+  /** Check again under the write lock. A deleted timeline's id can now belong to another chat. */
+  #check(chatId: string, before: Timeline | undefined): void {
+    const now = this.#timeline(chatId);
+    if (now?.id !== before?.id || now?.saves !== before?.saves) throw new StaleTimeline();
+  }
+
   #replace(chatId: string, items: unknown[], offset: number, fromFile = false): number[] {
     const db = this.#db;
     const before = this.#timeline(chatId);
@@ -305,6 +312,7 @@ export class TimelineStore {
       // The maintenance worker can have read the same file in meanwhile.
       // Or the chat was deleted, and its file with it.
       if (fromFile && (this.#timeline(chatId) !== undefined || !this.#hasFile(chatId))) return [];
+      this.#check(chatId, before);
       const first = before?.nextRow ?? 1;
       const id = before?.id ?? db.run(
         "INSERT INTO timelines (chat, user_offset, next_row, from_file) VALUES (?, 0, 1, ?)", chatId, fromFile ? Date.now() : null);
@@ -317,7 +325,7 @@ export class TimelineStore {
     });
   }
 
-  #change(timeline: Timeline, { after, rows: changes }: TimelineChange): number[] {
+  #change(chatId: string, timeline: Timeline, { after, rows: changes }: TimelineChange): number[] {
     const db = this.#db;
     if (after !== undefined && db.get("SELECT 1 FROM rows WHERE timeline = ? AND row = ?", timeline.id, after) === undefined) throw new StaleTimeline();
     const saved = new Map(db.all("SELECT row, item FROM rows WHERE timeline = ? AND row > ? ORDER BY row", timeline.id, after ?? -1)
@@ -349,6 +357,7 @@ export class TimelineStore {
     const { rows, kept, insert } = this.#encode(written, loose);
 
     return this.#write(() => {
+      this.#check(chatId, timeline);
       insert(timeline.id);
       for (const row of gone.keys()) db.run("DELETE FROM rows WHERE timeline = ? AND row = ?", timeline.id, row);
       for (const body of loose) if (!kept.has(body)) db.run("DELETE FROM bodies WHERE id = ?", body);
