@@ -556,7 +556,17 @@ export class WorkspaceStore {
    * them: that file can be one an older Klein was started with again.
    */
   #importChats(stored: ReturnType<ChatDatabase["load"]>): void {
-    const { chats: inFile, removedProjects = [] } = this.#data;
+    const { removedProjects = [] } = this.#data;
+    if (this.#data.version !== FILE_VERSION || this.#data.chats.length > 0) {
+      // The database may have committed a deletion before the file was replaced.
+      const keep = (chat: ChatRecord) => !this.#chatDb!.deleted(chat.id);
+      this.#data.chats = this.#data.chats.filter(keep);
+      for (const entry of removedProjects) entry.chats = entry.chats.filter(keep);
+      this.#data.layout.tabs = this.#data.layout.tabs.filter((tab) => tab.chatId === undefined || !this.#chatDb!.deleted(tab.chatId));
+      this.#keepOldWorkspace();
+      this.save();
+    }
+    const inFile = this.#data.chats;
     const aside = new Map<string, RemovedProject>();
     const old = new Map<string, ChatRecord>(inFile.map((chat) => [chat.id, chat]));
     for (const entry of removedProjects) {
@@ -564,7 +574,6 @@ export class WorkspaceStore {
       for (const id of (entry as { chatIds?: string[] }).chatIds ?? []) aside.set(id, entry);
       delete (entry as { chatIds?: string[] }).chatIds;
     }
-    if (old.size > 0) this.#keepOldWorkspace();
 
     const kept: ChatRecord[] = [];
     for (const { record, messages } of stored) {
@@ -586,6 +595,8 @@ export class WorkspaceStore {
       } else (aside.get(chat.id)?.chats ?? kept).push(chat);
     }
     for (const chat of old.values()) {
+      // Its old copies need cleaning up even if deleted before the first save.
+      this.#storedChats.add(chat.id);
       const list = chat.transcript;
       this.#attach(chat, { count: list.length, list, unsaved: { from: 0, replace: true } });
       this.#changedChats.add(chat.id);
@@ -1917,6 +1928,12 @@ export class WorkspaceStore {
    */
   #replaced(saved: Pieces): void {
     this.#dropJournal();
+    if (this.#data.version !== FILE_VERSION) {
+      // Rotate once more so the backup and journal no longer carry old chats.
+      writeAtomic(this.#file, this.#backupFile, readFileSync(this.#file));
+      this.#journalInUse = false;
+      this.#data.version = FILE_VERSION;
+    }
     this.#saved = saved;
     this.#baseStamp = stamp(this.#file);
     if (this.#fullWrites > 0) this.#fullWrites -= 1;

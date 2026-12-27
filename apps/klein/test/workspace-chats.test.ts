@@ -280,6 +280,54 @@ describe("a chat database that can't be used", () => {
 });
 
 describe("chats in the database", () => {
+  it("forgets a chat deleted before the first save, including the old backup", () => {
+    before({ chats: [record("a", { transcript: [said("SECRETWORDS")] }), record("b")] });
+    const store = open();
+    store.deleteChat("a");
+    store.flush();
+    for (const name of everyFile()) expect(readFileSync(at(name), "latin1"), name).not.toContain("SECRETWORDS");
+    writeFileSync(at("workspace.json"), "{");
+    expect(open().chat("a")).toBeUndefined();
+  });
+
+  it("does not import a deletion again if the old workspace survived the database save", () => {
+    before();
+    const store = open();
+    store.attachmentPaths();
+    store.deleteChat("a");
+    store.attachmentPaths();
+    store.close();
+    expect(readJson(at("workspace.json")).version).toBe(2);
+    const again = open();
+    expect(again.chat("a")).toBeUndefined();
+    expect(again.layout().tabs).toEqual([]);
+    expect(again.chat("b")!.transcript).toEqual(record("b").transcript);
+    expect(readJson(at("workspace.json.before-sqlite")).chats.map((chat: ChatRecord) => chat.id)).not.toContain("a");
+  });
+
+  it("does not let a stale workspace write a deleted chat back", () => {
+    before();
+    const store = open();
+    store.flush();
+    const stale = open();
+    store.deleteChat("a");
+    store.flush();
+    stale.updateChat("a", { title: "late" });
+    stale.flush();
+    expect(open().chat("a")).toBeUndefined();
+  });
+
+  it("takes deleted chats out of the flat history too", () => {
+    before();
+    rmSync(at("workspace.json"));
+    writeFileSync(at("sessions.json"), JSON.stringify([record("a"), record("b")].map((chat) => ({ ...chat, cwd: "/work" }))));
+    const store = open();
+    store.flush();
+    store.deleteChat("a");
+    store.flush();
+    expect(readJson(at("sessions.json")).map((chat: ChatRecord) => chat.id)).toEqual(["b"]);
+  });
+
   it("are gone from every file once deleted", () => {
     before({ chats: [record("a", { transcript: [said("SECRETWORDS")], title: "SECRETWORDS" }), record("b")] });
     const store = open();

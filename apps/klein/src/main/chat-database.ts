@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TranscriptMessage } from "../shared/ipc.js";
 import { Database } from "./database.js";
 
 const VERSION = 1;
+const deletionKey = (id: string) => createHash("sha256").update(id).digest();
 /**
  * A chat's record is one JSON text, its transcript one row per message.
  * `found` indexes every three letters of the messages, as search matches
@@ -59,6 +61,12 @@ export class ChatDatabase {
 
   constructor(path: string, worker = false) {
     this.db = new Database(path, VERSION, SCHEMA, worker);
+    this.db.exec("CREATE TABLE IF NOT EXISTS deleted (key BLOB PRIMARY KEY) WITHOUT ROWID");
+  }
+
+  /** An old workspace or a late save can still have a chat long after its copies were cleaned up. */
+  deleted(id: string): boolean {
+    return this.db.get("SELECT 1 FROM deleted WHERE key = ?", deletionKey(id)) !== undefined;
   }
 
   /** Every chat's record, oldest first, and how many messages it has. */
@@ -84,8 +92,10 @@ export class ChatDatabase {
         this.db.run("DELETE FROM messages WHERE chat = (SELECT id FROM chats WHERE chat = ?)", id);
         this.db.run("DELETE FROM chats WHERE chat = ?", id);
         this.db.run("INSERT OR IGNORE INTO forgotten VALUES (?)", id);
+        this.db.run("INSERT OR IGNORE INTO deleted VALUES (?)", deletionKey(id));
       }
       for (const { id, record, messages } of chats) {
+        if (this.deleted(id)) continue;
         const chat = Number(this.db.get(
           "INSERT INTO chats (chat, record) VALUES (?, ?) ON CONFLICT (chat) DO UPDATE SET record = excluded.record RETURNING id", id, record)!["id"]);
         if (messages === undefined) continue;
@@ -188,6 +198,15 @@ export class ChatDatabase {
 
 /** Take chats out of the old workspace kept for going back: what the user deletes is gone everywhere. */
 export function forgetInOldWorkspace(userDataDir: string, chatIds: ReadonlySet<string>): void {
+  const legacy = join(userDataDir, "sessions.json");
+  if (existsSync(legacy)) {
+    const history = JSON.parse(readFileSync(legacy, "utf8")) as Array<{ id: string }>;
+    const kept = history.filter((chat) => !chatIds.has(chat.id));
+    if (kept.length !== history.length) {
+      writeFileSync(`${legacy}.tmp`, JSON.stringify(kept), { mode: 0o600 });
+      renameSync(`${legacy}.tmp`, legacy);
+    }
+  }
   const path = oldWorkspacePath(userDataDir);
   if (!existsSync(path)) return;
   let old: { chats: Array<{ id: string }>; layout?: { tabs?: Array<{ chatId?: string }> }; removedProjects?: Array<{ chats: Array<{ id: string }> }> };
