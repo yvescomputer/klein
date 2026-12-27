@@ -52,7 +52,8 @@ const SCHEMA = `
   CREATE TABLE bodies (id INTEGER PRIMARY KEY, timeline INTEGER NOT NULL, body BLOB NOT NULL);
   CREATE INDEX bodies_timeline ON bodies (timeline);
   CREATE TABLE next_body (id INTEGER NOT NULL);
-  INSERT INTO next_body VALUES (1)`;
+  -- Start in a fresh range after recovery. A window can still have the old ids.
+  INSERT INTO next_body VALUES (1 + abs(random() % (1 << 52)))`;
 
 interface Timeline {
   id: number;

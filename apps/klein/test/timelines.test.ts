@@ -589,6 +589,19 @@ describe("the database file", () => {
     }
   });
 
+  it("does not reuse body numbers still held by windows after database recovery", async () => {
+    const store = open();
+    await store.write(CHAT, busy());
+    const ids = (await store.readLight(CHAT))!.items.flatMap((item) => cutIds(item));
+    expect(ids.length).toBeGreaterThan(0);
+    await store.settled();
+    store.close();
+    writeFileSync(join(dir, "timelines.db"), "broken".repeat(500));
+    const next = open();
+    await next.write(CHAT.replace("0b", "1b"), busy());
+    expect(next.bodies(ids).size).toBe(0);
+  });
+
   it("is set aside when damaged, and saving goes on", async () => {
     const store = open();
     await store.write(CHAT, busy());
