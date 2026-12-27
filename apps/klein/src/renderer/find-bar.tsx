@@ -141,6 +141,8 @@ export interface FindBarProps {
   active: boolean;
   turns: readonly TurnBlock[];
   pathBase: PathBase;
+  /** Whether `turns` have all their text yet; the first match waits for it. */
+  ready: boolean;
   threadRef: RefObject<HTMLDivElement | null>;
   /** The thread's content, watched for the rows a match lives in changing. */
   inner: HTMLDivElement | null;
@@ -171,6 +173,7 @@ export const FindBar = memo(function FindBar({
   active,
   turns,
   pathBase,
+  ready,
   threadRef,
   inner,
   bus,
@@ -218,11 +221,11 @@ export const FindBar = memo(function FindBar({
   const searched = useRef("");
   // Only a new query moves the view; the matches changing under it (new output) don't.
   useEffect(() => {
-    if (!freshQuery(open, query, search, searched.current)) return;
+    if (!ready || !freshQuery(open, query, search, searched.current)) return;
     searched.current = search;
     const first = place(matches[matchFrom(matches, segments, origin.current)]);
     setCurrent(first === null ? null : { ...first, seq: (requests.current += 1) });
-  }, [open, query, search, matches]);
+  }, [open, query, search, matches, ready]);
 
   const step = useCallback(
     (direction: 1 | -1) => {

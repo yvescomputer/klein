@@ -16,6 +16,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import DOMPurify from "dompurify";
+import { useWhole } from "./bodies.js";
 import {
   ArrowRight,
   Blocks,
@@ -1590,9 +1591,12 @@ const WorkEntryBody = memo(function WorkEntryBody({
  * diff (under the error, when it failed); input shows only when it says more
  * than the row already does. A call with nothing more to show doesn't open.
  * `live` keeps a lone row that heads its group in motion between steps.
+ * A saved call comes without its long texts; pointing at the row reads them.
  */
-export const WorkEntry = memo(function WorkEntry({ item, live = false }: { item: ToolItem; live?: boolean }) {
+export const WorkEntry = memo(function WorkEntry({ item: row, live = false }: { item: ToolItem; live?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [near, setNear] = useState(false);
+  const { item, ready } = useWhole(row, open || near);
   const [full, setFull] = useState(false);
   const running = item.status === "running";
   const moving = running || live;
@@ -1639,6 +1643,8 @@ export const WorkEntry = memo(function WorkEntry({ item, live = false }: { item:
         aria-description={failed ? "Failed" : running ? "Running" : item.status === "canceled" ? "Stopped" : undefined}
         disabled={!expandable}
         onClick={() => setOpen((value) => !value)}
+        onFocus={() => setNear(true)}
+        onPointerEnter={() => setNear(true)}
       >
         <Icon className="work-entry-icon" size={14} />
         <span className={`work-entry-action${moving ? " shimmer-text" : ""}`}>
@@ -1668,7 +1674,7 @@ export const WorkEntry = memo(function WorkEntry({ item, live = false }: { item:
           }}
         />
       )}
-      <Collapse open={open && expandable}>
+      <Collapse open={open && expandable && ready}>
         <>
           {image !== null && (
             <ItemButton

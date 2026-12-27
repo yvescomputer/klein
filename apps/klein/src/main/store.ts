@@ -21,6 +21,8 @@ import { basename, dirname, join, posix } from "node:path";
 import { promisify } from "node:util";
 import { safeStorage } from "electron";
 import { legacyScratchId } from "./legacy-chat-folders.js";
+import { ChatDatabase, chatDatabasePath, forgetInOldWorkspace, oldWorkspacePath, type ChatSave } from "./chat-database.js";
+import { isDamaged, NewerDatabase, removeDatabase, setAside } from "./database.js";
 import { changeLine, digest, journalHeader, replay, type Pieces } from "./workspace-journal.js";
 import type { PermissionMode, ProviderId, ReasoningEffort, ReplyMedia } from "@klein-kit/core";
 import { DEFAULT_SETTINGS, LOCAL_CONNECTION_ID, NO_PROJECT, normalizeAutoPermissionSettings, normalizeModelSelection, normalizeHiddenModels, normalizePinnedModels, PROJECT_COLORS } from "../shared/ipc.js";
@@ -155,7 +157,12 @@ export interface WindowBounds {
 }
 
 interface Persisted {
-  version: 2;
+  /**
+   * 3: chats are in chats.db, and `chats` in the file only says which
+   * worktrees they work in, for another Klein to leave alone. 2: all of them
+   * are in the file.
+   */
+  version: 2 | 3;
   projects: Project[];
   chats: ChatRecord[];
   servers: ServerRecord[];
@@ -209,8 +216,10 @@ interface LegacyEntry {
 /** Enough to undo a few removals; older ones are forgotten. */
 const MAX_REMOVED_SERVERS = 20;
 
+const FILE_VERSION = 3;
+
 const EMPTY: Persisted = {
-  version: 2,
+  version: FILE_VERSION,
   projects: [],
   chats: [],
   servers: [],
@@ -222,11 +231,30 @@ const SAVE_QUIET_MS = 250;
 /** The longest a save can be put off by a steady stream of others. */
 const SAVE_MAX_WAIT_MS = 1_000;
 /** A journal past this is folded into workspace.json by the next save. */
-const MAX_JOURNAL_BYTES = 4 * 1024 * 1024;
+const MAX_JOURNAL_BYTES = 1024 * 1024;
+/** Transcripts kept in memory once read, besides ones with messages to save. */
+const MAX_TRANSCRIPTS = 24;
+
+/** A chat's messages: how many there are and, once something asks for them, which. */
+interface Transcript {
+  count: number;
+  list?: TranscriptMessage[];
+  /** Messages from here on aren't in the database yet; `replace` when others are there in their place. */
+  unsaved?: { from: number; replace: boolean };
+}
+
+const transcripts = new WeakMap<object, Transcript>();
+
+/** How many messages a chat has, without reading them. */
+export function messageCount(chat: ChatRecord): number {
+  return transcripts.get(chat)?.count ?? chat.transcript.length;
+}
 
 /**
- * JSON-file workspace store in Electron's userData dir: projects (tab groups),
- * chats, saved servers, and the open chats to restore on next launch.
+ * The workspace in Electron's userData dir. Projects (tab groups), settings,
+ * saved servers and the open chats to restore on next launch are in
+ * workspace.json; the chats and their transcripts in chats.db. A record's
+ * `transcript` is read from there when something first asks for it.
  */
 export class WorkspaceStore {
   readonly #file: string;
@@ -234,7 +262,19 @@ export class WorkspaceStore {
   /** What changed since `#file` was written (workspace-journal.ts). */
   readonly #journalFile: string;
   readonly #legacyFile: string;
+  readonly #dataDir: string;
+  readonly #hasWorker: boolean;
   readonly #scratchRoot: string;
+  #chatDb: ChatDatabase | undefined;
+  /** Chats in the database. */
+  readonly #storedChats = new Set<string>();
+  /** Chats whose record has changes the database doesn't. */
+  readonly #changedChats = new Set<string>();
+  /** Records whose transcript is in memory, the one asked for last at the end. */
+  readonly #readChats = new Set<ChatRecord>();
+  #chatsRecovered = false;
+  /** Something kept in workspace.json changed. */
+  #fileDirty = false;
   #data: Persisted;
   /** O(1) lookup indexes kept in sync with #data arrays. */
   #projectsById = new Map<string, Project>();
@@ -246,7 +286,6 @@ export class WorkspaceStore {
   #settingsCache: Settings | undefined;
   /** Monotonic revision bumped whenever projects or chat summaries change (for IPC dedupe). */
   #workspaceRevision = 1;
-  #encodedChats = new WeakMap<ChatRecord, { snapshot: unknown; bytes: Buffer }>();
   /** What is on disk, journal included; undefined when that isn't certain, so the next save writes it all. */
   #saved: Pieces | undefined;
   /** The workspace.json this process wrote, to notice if anything else touches it. */
@@ -276,14 +315,23 @@ export class WorkspaceStore {
   #writeError: string | undefined;
   /** Told when saving starts failing (with why), and again (with undefined) once it works. */
   onWriteError: ((message: string | undefined) => void) | undefined;
+  /** Chats an older Klein went on with after this profile was already converted. */
+  readonly continuedElsewhere: string[] = [];
+  /** Told once chats are gone from the database, for the copies of it to follow. */
+  onChatsDeleted: ((ids: string[]) => void) | undefined;
+  /** Told when the database's log has grown long enough to fold in. */
+  onLongLog: (() => void) | undefined;
 
-  constructor(userDataDir: string, dataDir = userDataDir) {
+  constructor(userDataDir: string, dataDir = userDataDir, { worker = false }: { worker?: boolean } = {}) {
+    this.#dataDir = userDataDir;
+    this.#hasWorker = worker;
     this.#scratchRoot = join(dataDir, "chats");
     this.#file = join(userDataDir, "workspace.json");
     this.#backupFile = `${this.#file}.bak`;
     this.#journalFile = join(userDataDir, "workspace.journal");
     this.#legacyFile = join(userDataDir, "sessions.json");
     this.#data = this.#load();
+    this.#openChats();
     let migrated = this.#adoptLegacyFolders();
     const settings = this.#data.settings;
     if (settings && typeof settings === "object" && "defaultModels" in settings) {
@@ -316,6 +364,7 @@ export class WorkspaceStore {
       if (!id) continue;
       chat.scratchId = id;
       chat.projectId = NO_PROJECT;
+      this.#changedChats.add(chat.id);
     }
     for (const tab of this.#data.layout.tabs) {
       if (folders.has(tab.projectId)) tab.projectId = NO_PROJECT;
@@ -395,6 +444,11 @@ export class WorkspaceStore {
     return this.#corruptPath;
   }
 
+  /** The chats came from their daily copy. */
+  get chatsRecovered(): boolean {
+    return this.#chatsRecovered;
+  }
+
   /** False when this session saves nothing, to keep a damaged file it couldn't move aside. */
   get writable(): boolean {
     return this.#writable;
@@ -437,6 +491,155 @@ export class WorkspaceStore {
     if (!backup.missing) this.#setAside(this.#backupFile);
     this.#loadState = "corrupt";
     return structuredClone(EMPTY);
+  }
+
+  /** The chats from their database, and into it when workspace.json still had them. */
+  #openChats(): void {
+    if (!this.#writable) return;
+    const path = chatDatabasePath(this.#dataDir);
+    const converted = this.#loadState === "loaded" && this.#data.chats.length === 0 && this.#data.version === FILE_VERSION;
+    let stored: ReturnType<ChatDatabase["load"]> | undefined;
+    if (!existsSync(path) && converted) this.#useCopy(path);
+    try {
+      stored = this.#openDatabase(path);
+    } catch (error) {
+      if (!isDamaged(error)) {
+        this.#data = this.#readOnly(path, error instanceof NewerDatabase ? "the saved chats need a newer version of Klein" : "the saved chats couldn't be opened");
+        return;
+      }
+      try {
+        this.#corruptPath ??= setAside(path);
+        this.#useCopy(path);
+        stored = this.#openDatabase(path);
+      } catch {
+        this.#data = this.#readOnly(path, "the saved chats are damaged");
+        return;
+      }
+    }
+    this.#importChats(stored);
+  }
+
+  #openDatabase(path: string): ReturnType<ChatDatabase["load"]> {
+    const database = new ChatDatabase(path, this.#hasWorker);
+    try {
+      const stored = database.load();
+      database.db.onLongLog = () => this.onLongLog?.();
+      this.#chatDb = database;
+      return stored;
+    } catch (error) {
+      database.close();
+      throw error;
+    }
+  }
+
+  /** The chats' database is missing or was set aside: take its last copy, when there is one. */
+  #useCopy(path: string): void {
+    removeDatabase(path);
+    this.#loadState = "corrupt";
+    if (!existsSync(`${path}.bak`)) return;
+    copyFileSync(`${path}.bak`, path, constants.COPYFILE_EXCL);
+    this.#chatsRecovered = true;
+    this.#loadState = "recovered";
+  }
+
+  /**
+   * Puts the database's chats in the workspace. Ones that came with an older
+   * workspace.json go into the database, unless it has a newer version of
+   * them: that file can be one an older Klein was started with again.
+   */
+  #importChats(stored: ReturnType<ChatDatabase["load"]>): void {
+    const { chats: inFile, removedProjects = [] } = this.#data;
+    const aside = new Map<string, RemovedProject>();
+    const old = new Map<string, ChatRecord>(inFile.map((chat) => [chat.id, chat]));
+    for (const entry of removedProjects) {
+      for (const chat of entry.chats) old.set(chat.id, chat);
+      for (const id of (entry as { chatIds?: string[] }).chatIds ?? []) aside.set(id, entry);
+      delete (entry as { chatIds?: string[] }).chatIds;
+    }
+    if (old.size > 0) this.#keepOldWorkspace();
+
+    const kept: ChatRecord[] = [];
+    for (const { record, messages } of stored) {
+      const chat = record as unknown as ChatRecord;
+      if (!validRecord(chat)) continue;
+      this.#storedChats.add(chat.id);
+      const other = old.get(chat.id);
+      if (other !== undefined && other.updatedAt > chat.updatedAt) {
+        this.continuedElsewhere.push(chat.id);
+        continue;
+      }
+      this.#attach(chat, { count: messages });
+      if (other !== undefined) {
+        for (const list of [inFile, ...removedProjects.map((entry) => entry.chats)]) {
+          const at = list.indexOf(other);
+          if (at >= 0) list[at] = chat;
+        }
+        old.delete(chat.id);
+      } else (aside.get(chat.id)?.chats ?? kept).push(chat);
+    }
+    for (const chat of old.values()) {
+      const list = chat.transcript;
+      this.#attach(chat, { count: list.length, list, unsaved: { from: 0, replace: true } });
+      this.#changedChats.add(chat.id);
+    }
+    this.#data.chats = [...inFile, ...kept];
+    if (this.#loadState !== "loaded") {
+      // Their project was lost with workspace.json; they can still be read, and moved into another.
+      const projects = new Set(this.#data.projects.map((project) => project.id));
+      for (const chat of this.#data.chats) {
+        if (chat.projectId === NO_PROJECT || projects.has(chat.projectId)) continue;
+        chat.projectId = NO_PROJECT;
+        this.#changedChats.add(chat.id);
+      }
+    }
+    if (this.#changedChats.size > 0) this.save();
+  }
+
+  /** What the older Klein saved stays beside the database, to go back to it with. Not the secrets: those have one home. */
+  #keepOldWorkspace(): void {
+    const { servers: _servers, removedServers: _removed, mobile: _mobile, mobileTls: _tls, ...rest } = this.#data;
+    try {
+      const temp = `${oldWorkspacePath(this.#dataDir)}.tmp`;
+      writeFileSync(temp, JSON.stringify({ ...rest, version: 2, servers: [] }), { mode: 0o600 });
+      renameSync(temp, oldWorkspacePath(this.#dataDir));
+    } catch (error) {
+      console.warn("klein: the previous workspace couldn't be kept.", error);
+    }
+  }
+
+  /** Give a record its `transcript`: not one of its own fields, so copying or encoding a record doesn't read it. */
+  #attach(chat: ChatRecord, transcript: Transcript): ChatRecord {
+    transcripts.set(chat, transcript);
+    Object.defineProperty(chat, "transcript", {
+      configurable: true,
+      enumerable: false,
+      get: () => this.#transcript(chat),
+      set: (list: TranscriptMessage[]) => {
+        transcripts.set(chat, { count: list.length, list, unsaved: { from: 0, replace: true } });
+        this.#changedChats.add(chat.id);
+      },
+    });
+    return chat;
+  }
+
+  #transcript(chat: ChatRecord): TranscriptMessage[] {
+    const transcript = transcripts.get(chat)!;
+    if (transcript.list === undefined) {
+      transcript.list = this.#chatDb!.transcript(chat.id);
+      transcript.count = transcript.list.length;
+    }
+    this.#readChats.delete(chat);
+    this.#readChats.add(chat);
+    if (this.#readChats.size > MAX_TRANSCRIPTS) {
+      for (const other of this.#readChats) {
+        const held = transcripts.get(other)!;
+        if (other === chat || held.unsaved !== undefined) continue;
+        delete held.list;
+        this.#readChats.delete(other);
+        break;
+      }
+    }
+    return transcript.list;
   }
 
   /** Move a damaged file to `<name>.corrupt-<timestamp>` so nothing overwrites it. */
@@ -638,9 +841,10 @@ export class WorkspaceStore {
     }
     for (const chat of removed.chats) {
       if (!this.#chatsById.has(chat.id)) {
-        const restored = { ...chat, projectId: project.id };
-        this.#data.chats.push(restored);
-        this.#chatsById.set(restored.id, restored);
+        chat.projectId = project.id;
+        this.#data.chats.push(chat);
+        this.#chatsById.set(chat.id, chat);
+        this.#changedChats.add(chat.id);
       }
     }
     this.#invalidateProjects();
@@ -803,7 +1007,7 @@ export class WorkspaceStore {
     if (pinned) chat.pinned = true;
     else delete chat.pinned;
     this.#invalidateChats();
-    this.save();
+    this.save(chat);
   }
 
   /** Archiving also closes its tabs: an archived chat is opened from the archive, never restored as a tab. */
@@ -818,6 +1022,7 @@ export class WorkspaceStore {
       this.#data.layout.tabs = this.#data.layout.tabs.filter((tab) => tab.chatId !== id);
     } else delete chat.archived;
     this.#invalidateChats();
+    this.save(chat);
     this.save();
   }
 
@@ -840,17 +1045,28 @@ export class WorkspaceStore {
     if (!this.#writable) throw new Error("This workspace is read-only.");
     if (!copies.length) return;
     const original = this.#data.chats;
-    const restored = copies.map(({ title, provider, createdAt, updatedAt, transcript }): ChatRecord => ({
-      id: randomUUID(), projectId: NO_PROJECT, connectionId: LOCAL_CONNECTION_ID, archived: true, mode: "ask",
-      title, provider, createdAt, updatedAt, transcript: transcript.map(({ role, text }) => ({ role, text })),
-    }));
+    const restored = copies.map(({ title, provider, createdAt, updatedAt, transcript }): ChatRecord => {
+      const chat = {
+        id: randomUUID(), projectId: NO_PROJECT, connectionId: LOCAL_CONNECTION_ID, archived: true, mode: "ask",
+        title, provider, createdAt, updatedAt,
+      } as ChatRecord;
+      const list = transcript.map(({ role, text }) => ({ role, text }));
+      return this.#attach(chat, { count: list.length, list, unsaved: { from: 0, replace: true } });
+    });
     this.#data.chats = original.concat(restored);
+    for (const chat of restored) {
+      this.#chatsById.set(chat.id, chat);
+      this.#changedChats.add(chat.id);
+    }
     this.flush();
     if (this.#writeError) {
       this.#data.chats = original;
+      for (const chat of restored) {
+        this.#chatsById.delete(chat.id);
+        this.#changedChats.delete(chat.id);
+      }
       throw new Error("Klein couldn't save the restored chats. Check the available disk space and folder permissions.");
     }
-    for (const chat of restored) this.#chatsById.set(chat.id, chat);
     this.#invalidateChats();
   }
 
@@ -887,19 +1103,27 @@ export class WorkspaceStore {
   }
 
   attachmentPaths(): Set<string> {
-    return new Set(
-      this.#data.chats.flatMap((chat) =>
-        chat.transcript.flatMap((message) =>
-          (message.attachments ?? []).map((attachment) => attachment.path),
-        ),
-      ),
-    );
+    if (!this.#saveChatsNow()) return this.#attachmentsInMemory();
+    return new Set(this.#chatDb!.attachments().flatMap(({ chatId, paths }) => (this.#chatsById.has(chatId) ? paths : [])));
   }
 
-  // A message that missed "repo" also misses "report". Remember only
-  // misses, since the first hit and the result limit can both stop a scan early.
-  #lastNeedle = "";
-  #searchMisses = new WeakMap<TranscriptMessage, string>();
+  /** While the database can't be written to, only the records have it all. */
+  #attachmentsInMemory(): Set<string> {
+    return new Set(this.#data.chats.flatMap((chat) =>
+      chat.transcript.flatMap((message) => (message.attachments ?? []).map((attachment) => attachment.path))));
+  }
+
+  /** Brings the database up to date for a question to it; false when it can't be. */
+  #saveChatsNow(): boolean {
+    if (this.#chatDb === undefined) return false;
+    try {
+      this.#saveChats();
+      return true;
+    } catch {
+      // The save that is due reports why.
+      return false;
+    }
+  }
 
   /**
    * Chats whose transcript contains `query`, newest first — one hit per chat,
@@ -909,27 +1133,31 @@ export class WorkspaceStore {
   searchChats(query: string, limit = 60): ChatSearchHit[] {
     const needle = query.trim().toLowerCase();
     if (!needle) return [];
-    if (!needle.includes(this.#lastNeedle)) this.#searchMisses = new WeakMap();
-    this.#lastNeedle = needle;
+    const candidates = this.#saveChatsNow() ? this.#chatDb!.candidates(needle) : undefined;
     const hits: ChatSearchHit[] = [];
     for (const chat of [...this.#data.chats].sort((a, b) => b.updatedAt - a.updatedAt)) {
       if (hits.length >= limit) break;
-      for (const message of chat.transcript) {
-        if (this.#searchMisses.get(message) === message.text) continue;
+      for (const message of this.#searched(chat, candidates)) {
         const at = message.text.toLowerCase().indexOf(needle);
-        if (at < 0) {
-          this.#searchMisses.set(message, message.text);
-          continue;
-        }
-        hits.push({
-          chatId: chat.id,
-          role: message.role,
-          snippet: clip(message.text, at, needle.length),
-        });
+        if (at < 0) continue;
+        hits.push({ chatId: chat.id, role: message.role, snippet: clip(message.text, at, needle.length) });
         break;
       }
     }
     return hits;
+  }
+
+  /** The messages of a chat to look in: those the index names, or all of them without one. */
+  *#searched(chat: ChatRecord, candidates: Map<string, number[]> | undefined): Iterable<{ role: TranscriptMessage["role"]; text: string }> {
+    if (candidates === undefined) {
+      const loaded = transcripts.get(chat)?.list;
+      yield* loaded ?? this.#chatDb?.transcript(chat.id) ?? [];
+      return;
+    }
+    for (const id of candidates.get(chat.id) ?? []) {
+      const message = this.#chatDb!.message(id);
+      if (message !== undefined) yield message;
+    }
   }
 
   createChat(input: {
@@ -949,7 +1177,8 @@ export class WorkspaceStore {
     petStudio?: string;
   }): ChatRecord {
     const now = Date.now();
-    const chat: ChatRecord = {
+    const list = input.transcript ?? [];
+    const chat = this.#attach({
       id: input.id ?? randomUUID(),
       projectId: input.projectId,
       ...(input.scratchId !== undefined ? { scratchId: input.scratchId } : {}),
@@ -958,7 +1187,6 @@ export class WorkspaceStore {
       title: input.title ?? "New chat",
       createdAt: now,
       updatedAt: now,
-      transcript: input.transcript ?? [],
       ...(input.worktree !== undefined ? { worktree: input.worktree } : {}),
       ...(input.forkedFrom !== undefined ? { forkedFrom: input.forkedFrom } : {}),
       ...(input.startedBy !== undefined ? { startedBy: input.startedBy } : {}),
@@ -966,11 +1194,11 @@ export class WorkspaceStore {
       ...(input.forkContext !== undefined ? { forkContext: input.forkContext } : {}),
       ...(input.checkpoints !== undefined ? { checkpoints: input.checkpoints } : {}),
       ...(input.petStudio !== undefined ? { petStudio: input.petStudio } : {}),
-    };
+    } as ChatRecord, { count: list.length, list, unsaved: { from: 0, replace: true } });
     this.#data.chats.push(chat);
     this.#chatsById.set(chat.id, chat);
     if (!isEmptyChat(chat)) this.#invalidateChats();
-    this.save();
+    this.save(chat);
     return chat;
   }
 
@@ -988,7 +1216,7 @@ export class WorkspaceStore {
     }
     if (!changed) return;
     if (summaryChanged) this.#invalidateChats();
-    this.save();
+    this.save(chat);
   }
 
   /** A subthread becomes a top-level thread of its own: its starter is only where it came from now. */
@@ -998,7 +1226,7 @@ export class WorkspaceStore {
     chat.spawnedFrom = chat.startedBy;
     delete chat.startedBy;
     this.#invalidateChats();
-    this.save();
+    this.save(chat);
   }
 
   /**
@@ -1041,6 +1269,7 @@ export class WorkspaceStore {
     project.lastOpenedAt = Date.now();
     this.#invalidateProjects();
     this.#invalidateChats();
+    this.save(chat);
     this.save();
     return chat;
   }
@@ -1051,13 +1280,16 @@ export class WorkspaceStore {
     const attachments = message.attachments ?? [];
     const references = message.references ?? [];
     if (!chat || (!text && !message.media?.length && attachments.length === 0 && references.length === 0)) return;
-    if (chat.transcript.length === 0 && message.role === "user") {
+    const list = chat.transcript;
+    if (list.length === 0 && message.role === "user") {
       chat.title = promptTitle(text, attachments, references);
     }
-    chat.transcript.push(message);
+    const transcript = transcripts.get(chat)!;
+    transcript.unsaved ??= { from: list.length, replace: false };
+    transcript.count = list.push(message);
     chat.updatedAt = Date.now();
     this.#invalidateChats();
-    this.save();
+    this.save(chat);
   }
 
   /** Media found later for replies saved before they kept it. */
@@ -1068,7 +1300,7 @@ export class WorkspaceStore {
       const media = message.role === "assistant" && message.turnId !== undefined && !message.media ? byTurn.get(message.turnId) : undefined;
       return media ? { ...message, media } : message;
     });
-    this.save();
+    this.save(chat);
   }
 
   /** Keep history, user preferences and project grouping, but no native handles or restore points from the old host. */
@@ -1088,6 +1320,7 @@ export class WorkspaceStore {
     delete chat.branch;
     for (const tab of this.#data.layout.tabs) if (tab.chatId === id) tab.connectionId = connectionId;
     this.#invalidateChats();
+    this.save(chat);
     this.save();
     return chat;
   }
@@ -1112,7 +1345,7 @@ export class WorkspaceStore {
     if (context === "") delete chat.forkContext;
     else chat.forkContext = context;
     this.#invalidateChats();
-    this.save();
+    this.save(chat);
     return chat;
   }
 
@@ -1125,7 +1358,7 @@ export class WorkspaceStore {
     if (!chat || chat.nativeSessionId === undefined) return;
     delete chat.nativeSessionId;
     if (forkContext !== undefined) chat.forkContext = forkContext;
-    this.save();
+    this.save(chat);
   }
 
   clearHostedSession(id: string): void {
@@ -1134,15 +1367,15 @@ export class WorkspaceStore {
     delete chat.hostedSessionId;
     delete chat.hostedLastSeq;
     this.#invalidateChats();
-    this.save();
+    this.save(chat);
   }
 
   clearForkContext(id: string): void {
     const chat = this.#writableChat(id);
     if (!chat || chat.forkContext === undefined) return;
     delete chat.forkContext;
-    if (chat.transcript.length === 0) this.#invalidateChats();
-    this.save();
+    if (messageCount(chat) === 0) this.#invalidateChats();
+    this.save(chat);
   }
 
   /** Returns the records trimmed to make room, whose snapshots can then be let go. */
@@ -1154,7 +1387,7 @@ export class WorkspaceStore {
     if (existing) Object.assign(existing, record);
     else list.push(record);
     const trimmed = list.length > MAX_CHECKPOINTS ? list.splice(0, list.length - MAX_CHECKPOINTS) : [];
-    this.save();
+    this.save(chat);
     return trimmed;
   }
 
@@ -1163,7 +1396,7 @@ export class WorkspaceStore {
     if (!chat || (restore === undefined && chat.lastRestore === undefined)) return;
     if (restore === undefined) delete chat.lastRestore;
     else chat.lastRestore = restore;
-    this.save();
+    this.save(chat);
   }
 
   checkpoint(id: string, turnId: string): CheckpointRecord | undefined {
@@ -1441,9 +1674,12 @@ export class WorkspaceStore {
   /**
    * Coalesces the write bursts that streaming turns produce: the write waits
    * for a quiet moment, but a steady stream still lands once a second,
-   * off the main thread so fsync never stalls streaming agents.
+   * and the waiting for the disk happens off the main thread. `chat`: only
+   * that chat's record changed.
    */
-  save(): void {
+  save(chat?: ChatRecord): void {
+    if (chat !== undefined) this.#changedChats.add(chat.id);
+    else this.#fileDirty = true;
     this.#dirty = true;
     const now = Date.now();
     this.#saveDue ??= now + SAVE_MAX_WAIT_MS;
@@ -1457,9 +1693,8 @@ export class WorkspaceStore {
   }
 
   /**
-   * Postpone a scheduled workspace JSON.stringify + write briefly (e.g. during
-   * the pre-first-token TTFT window) so serializing multi-MB transcripts never
-   * stalls the main thread right when the first streaming delta arrives.
+   * Postpone a scheduled save briefly (e.g. during the pre-first-token TTFT
+   * window) so it never lands right when the first streaming delta arrives.
    */
   deferSave(ms = 1_200): void {
     if (!this.#dirty || this.#saveTimer === undefined) return;
@@ -1529,15 +1764,65 @@ export class WorkspaceStore {
     while (this.#asyncWrite !== undefined) await this.#asyncWrite;
   }
 
+  /** Lets go of the chats' database. Nothing is saved after this. */
+  close(): void {
+    if (this.#saveTimer) clearTimeout(this.#saveTimer);
+    this.#saveTimer = undefined;
+    this.#writable = false;
+    this.#chatDb?.close();
+  }
+
+  /** What changed in the chats, into their database. Throws, and keeps it for the next save, when that fails. */
+  #saveChats(): void {
+    const deleted = [...this.#storedChats].filter((id) => !this.#chatsById.has(id) && !this.#removedChatsById.has(id));
+    const saved: Transcript[] = [];
+    const changed = [...this.#changedChats].flatMap((id): ChatSave[] => {
+      const chat = this.#writableChat(id);
+      if (chat === undefined) return [];
+      const transcript = transcripts.get(chat)!;
+      const { unsaved, list = [] } = transcript;
+      if (unsaved !== undefined) saved.push(transcript);
+      return [{
+        id,
+        record: JSON.stringify(chat),
+        ...(unsaved !== undefined ? { messages: { ...unsaved, list: list.slice(unsaved.from) } } : {}),
+      }];
+    });
+    this.#chatDb!.save(changed, deleted);
+    this.#changedChats.clear();
+    for (const transcript of saved) delete transcript.unsaved;
+    for (const { id } of changed) this.#storedChats.add(id);
+    for (const id of deleted) this.#storedChats.delete(id);
+    // The file says which worktrees are in use.
+    if (!this.#fileDirty) this.#fileDirty = changed.some(({ id }) => this.#chatsById.get(id)?.worktree?.path !== this.#saved?.worktrees.get(id));
+    if (deleted.length === 0) return;
+    if (this.onChatsDeleted !== undefined) return this.onChatsDeleted(deleted);
+    forgetInOldWorkspace(this.#dataDir, new Set(deleted));
+    this.#chatDb!.fold();
+    this.#chatDb!.copy(true);
+  }
+
   #reportWriteResult(failure: string | undefined): void {
     if (failure === this.#writeError) return;
     this.#writeError = failure;
     this.onWriteError?.(failure);
   }
 
-  /** The workspace in pieces. Chats that didn't change keep their encoded bytes. */
+  /** What workspace.json holds: of the chats only which worktrees they work in, and of removed projects which chats they had. */
+  #fileData() {
+    const { chats, removedProjects, ...rest } = this.#data;
+    return {
+      ...rest,
+      version: FILE_VERSION,
+      ...(removedProjects !== undefined
+        ? { removedProjects: removedProjects.map(({ chats: aside, ...entry }) => ({ ...entry, chatIds: aside.map((chat) => chat.id) })) }
+        : {}),
+      chats: chats.flatMap(({ id, worktree }) => (worktree !== undefined ? [{ id, worktree }] : [])),
+    };
+  }
+
   #pieces(): Pieces {
-    const { chats, layout, ...rest } = this.#data;
+    const { chats, layout, ...rest } = this.#fileData();
     const { tabs, ...frame } = layout;
     const pieces: Pieces = { fields: new Map(), tabs: new Map(), chats: new Map(), worktrees: new Map(), ambiguous: false };
     for (const [key, value] of Object.entries({ ...rest, layout: frame })) {
@@ -1546,28 +1831,11 @@ export class WorkspaceStore {
     }
     for (const tab of tabs) pieces.tabs.set(tab.id, JSON.stringify(tab));
     for (const chat of chats) {
-      let cached = this.#encodedChats.get(chat);
-      if (!cached || !sameJson(chat, cached.snapshot)) {
-        cached = { snapshot: snapshotJson(chat), bytes: Buffer.from(JSON.stringify(chat)) };
-        this.#encodedChats.set(chat, cached);
-      }
-      pieces.chats.set(chat.id, cached.bytes);
-      if (chat.worktree) pieces.worktrees.set(chat.id, chat.worktree.path);
+      pieces.chats.set(chat.id, Buffer.from(JSON.stringify(chat)));
+      pieces.worktrees.set(chat.id, chat.worktree.path);
     }
     pieces.ambiguous = pieces.tabs.size !== tabs.length || pieces.chats.size !== chats.length;
     return pieces;
-  }
-
-  /** The whole file, chats last so unchanged histories are copied without being encoded again. */
-  #encode(): Buffer {
-    const { chats, ...rest } = this.#data;
-    const parts: Buffer[] = [Buffer.from(JSON.stringify(rest).slice(0, -1) + ',"chats":[')];
-    for (const chat of chats) {
-      if (parts.length > 1) parts.push(COMMA);
-      parts.push(this.#encodedChats.get(chat)!.bytes);
-    }
-    parts.push(WORKSPACE_END);
-    return Buffer.concat(parts);
   }
 
   /** What this save has to write: a journal line, the whole file, or nothing. */
@@ -1650,6 +1918,7 @@ export class WorkspaceStore {
 
   /** Something couldn't be written: what is on disk is unknown until a whole file lands. */
   #forgetSaved(): void {
+    this.#fileDirty = true;
     this.#dropJournal();
     this.#saved = undefined;
   }
@@ -1663,10 +1932,13 @@ export class WorkspaceStore {
         const gen = ++this.#writeGen;
         let failure: string | undefined;
         try {
-          const next = this.#pieces();
-          const change = this.#change(next);
-          if (change === "full") {
-            await writeAtomicAsync(this.#file, this.#backupFile, this.#encode(), () => this.#writeGen === gen);
+          this.#saveChats();
+          const next = this.#fileDirty ? this.#pieces() : undefined;
+          this.#fileDirty = false;
+          const change = next && this.#change(next);
+          if (next === undefined) this.#writeCliDefaultsAsync();
+          else if (change === "full") {
+            await writeAtomicAsync(this.#file, this.#backupFile, JSON.stringify(this.#fileData()), () => this.#writeGen === gen);
             if (this.#writeGen === gen) {
               this.#replaced(next);
               this.#writeCliDefaultsAsync();
@@ -1675,6 +1947,7 @@ export class WorkspaceStore {
             this.#saved = next;
             this.#writeCliDefaultsAsync();
           }
+          await this.#chatDb!.db.synced();
         } catch (error) {
           if (this.#writeGen === gen) this.#forgetSaved();
           failure = writeFailure(error, dirname(this.#file));
@@ -1703,16 +1976,21 @@ export class WorkspaceStore {
     }
     this.#saveDue = undefined;
     this.#dirty = false;
+    // A write under way is given up for this one.
+    const overtakes = this.#asyncWrite !== undefined;
     this.#writeGen += 1;
     if (!this.#writable) return;
     let failure: string | undefined;
     try {
-      // Unindented: the file carries every transcript, and this runs on the main thread.
+      this.#saveChats();
+      this.#chatDb!.db.syncNow();
+      this.#fileDirty = false;
       const next = this.#pieces();
-      // Written in full whatever changed; this notes a deletion, for the write after it.
-      this.#change(next);
-      writeAtomic(this.#file, this.#backupFile, this.#encode());
-      this.#replaced(next);
+      // Written in full whatever changed; this also notes a deletion, for the write after it.
+      if (this.#change(next) !== undefined || overtakes || this.#fullWrites > 0 || this.#journal !== undefined) {
+        writeAtomic(this.#file, this.#backupFile, JSON.stringify(this.#fileData()));
+        this.#replaced(next);
+      }
       try {
         const cliDefaults = join(dirname(this.#file), "cli-defaults.json");
         writeAtomic(cliDefaults, `${cliDefaults}.bak`, this.#cliDefaultsJson());
@@ -1781,9 +2059,10 @@ function snapshotJson(value: unknown): unknown {
 
 /** Why a write failed, worded for the user and the same for every attempt that fails the same way. */
 function writeFailure(error: unknown, directory: string): string {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code;
-  if (code === "ENOSPC" || code === "EDQUOT") return "the disk is full";
-  if (code === "EACCES" || code === "EPERM" || code === "EROFS") return `its folder can't be written to (${directory})`;
+  const { code, errcode } = (error ?? {}) as NodeJS.ErrnoException & { errcode?: number };
+  // SQLITE_FULL, and SQLITE_READONLY.
+  if (code === "ENOSPC" || code === "EDQUOT" || errcode === 13) return "the disk is full";
+  if (code === "EACCES" || code === "EPERM" || code === "EROFS" || (errcode !== undefined && (errcode & 0xff) === 8)) return `its folder can't be written to (${directory})`;
   if (code !== undefined) return `it couldn't be written (${code})`;
   return error instanceof Error ? error.message : String(error);
 }
@@ -1826,7 +2105,7 @@ function sameRepoIdentity(a: RepoIdentity | null, b: RepoIdentity | null): boole
 
 /** Nothing was ever said in it, and it carries no conversation from a fork. */
 function isEmptyChat(chat: ChatRecord): boolean {
-  return chat.transcript.length === 0 && chat.forkContext === undefined;
+  return messageCount(chat) === 0 && chat.forkContext === undefined;
 }
 
 function summarize(chat: ChatRecord): ChatSummary {
@@ -1842,7 +2121,7 @@ function summarize(chat: ChatRecord): ChatSummary {
     ...(chat.effort != null ? { effort: chat.effort } : {}),
     createdAt: chat.createdAt,
     updatedAt: chat.updatedAt,
-    messageCount: chat.transcript.length,
+    messageCount: messageCount(chat),
     ...(chat.worktree !== undefined ? { worktree: chat.worktree } : {}),
     ...(chat.branch !== undefined ? { branch: chat.branch } : {}),
     ...(chat.forkedFrom !== undefined ? { forkedFrom: chat.forkedFrom } : {}),
@@ -1872,6 +2151,13 @@ function validHistory(chat: ChatRecord | LegacyEntry): boolean {
       (message?.role === "user" || message?.role === "assistant") && typeof message.text === "string"
       && (message.attachments === undefined || (Array.isArray(message.attachments)
         && message.attachments.every((attachment) => typeof attachment?.path === "string"))));
+}
+
+/** A chat's record from the database, whose transcript is only read when needed. */
+function validRecord(chat: ChatRecord): boolean {
+  return typeof chat?.id === "string" && typeof chat.provider === "string" && typeof chat.title === "string"
+    && Number.isFinite(chat.createdAt) && Number.isFinite(chat.updatedAt)
+    && typeof chat.projectId === "string" && typeof chat.connectionId === "string";
 }
 
 function validChat(chat: ChatRecord): boolean {
@@ -1921,6 +2207,11 @@ function readWorkspace(path: string, journal: string): ReadResult {
       return { ok: false, missing: false, protected: "the workspace needs a newer version of Klein" };
     }
     if (parsed && Array.isArray(parsed.chats)) parsed = withJournal(parsed, contents, journal);
+    if (parsed?.version === FILE_VERSION) {
+      // Only worktrees are listed: the chats are in their database.
+      parsed.chats = [];
+      for (const entry of parsed.removedProjects ?? []) entry.chats = [];
+    }
     if (!parsed || !Array.isArray(parsed.projects) || !parsed.projects.every(validProject)
       || !Array.isArray(parsed.chats) || !parsed.chats.every(validChat)
       || (parsed.layout !== undefined && (!Array.isArray(parsed.layout?.tabs)
@@ -1936,7 +2227,7 @@ function readWorkspace(path: string, journal: string): ReadResult {
     }
     return {
       ok: true,
-      data: { ...parsed, version: 2, servers: parsed.servers ?? [], layout: parsed.layout ? checkedLayout(parsed.layout) : { tabs: [] } },
+      data: { ...parsed, servers: parsed.servers ?? [], layout: parsed.layout ? checkedLayout(parsed.layout) : { tabs: [] } },
     };
   } catch {
     return { ok: false, missing: false };

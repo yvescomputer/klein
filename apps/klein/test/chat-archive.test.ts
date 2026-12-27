@@ -51,7 +51,7 @@ describe("local chat history archive", () => {
     expect(restored.chat(chat.id)).toEqual(chat);
     const copy = restored.chatRecords()[1]!;
     expect(copy.id).not.toBe(chat.id);
-    expect(copy).toEqual({
+    expect({ ...copy, transcript: copy.transcript }).toEqual({
       ...payload.chats[0], id: copy.id, projectId: NO_PROJECT, connectionId: "local", archived: true, mode: "ask",
     });
     expect(restored.projects()).toEqual([project]);

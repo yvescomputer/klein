@@ -1,0 +1,177 @@
+import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { TranscriptMessage } from "../shared/ipc.js";
+import { Database } from "./database.js";
+
+const VERSION = 1;
+/**
+ * A chat's record is one JSON text, its transcript one row per message.
+ * `found` indexes every three letters of the messages, as search matches
+ * inside words; it only narrows down where to look, so it needn't know
+ * places (`detail=none`, a third of the size).
+ */
+const INDEX_ADDED = "CREATE TRIGGER messages_added AFTER INSERT ON messages BEGIN INSERT INTO found (rowid, text) VALUES (new.id, new.text); END";
+const SCHEMA = `
+  CREATE TABLE chats (id INTEGER PRIMARY KEY, chat TEXT NOT NULL UNIQUE, record TEXT NOT NULL);
+  CREATE TABLE messages (id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, place INTEGER NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, more TEXT, files INTEGER NOT NULL);
+  CREATE UNIQUE INDEX messages_place ON messages (chat, place);
+  CREATE INDEX messages_files ON messages (chat) WHERE files = 1;
+  CREATE VIRTUAL TABLE found USING fts5(text, content='messages', content_rowid='id', tokenize='trigram', detail=none);
+  INSERT INTO found (found, rank) VALUES ('secure-delete', 1);
+  ${INDEX_ADDED};
+  CREATE TRIGGER messages_removed AFTER DELETE ON messages BEGIN INSERT INTO found (found, rowid, text) VALUES ('delete', old.id, old.text); END`;
+
+/** A copy of the chats is made at most this often, unless one was deleted since. */
+const COPY_EVERY_MS = 24 * 60 * 60 * 1000;
+
+export const chatDatabasePath = (userDataDir: string): string => join(userDataDir, "chats.db");
+/** The workspace as the last Klein that kept chats in workspace.json left it, to go back to that Klein with. */
+export const oldWorkspacePath = (userDataDir: string): string => join(userDataDir, "workspace.json.before-sqlite");
+
+export interface ChatSave {
+  id: string;
+  /** Everything about the chat but its transcript, as JSON. */
+  record: string;
+  /** Messages from place `from` on; ones already there are replaced when `replace` is set. */
+  messages?: { from: number; replace: boolean; list: readonly TranscriptMessage[] };
+}
+
+/**
+ * Whether SQLite and JavaScript lower-case into this letter the same way: not
+ * so for a Turkish İ, a final ς, or letters newer than SQLite's tables.
+ */
+const foldsAlike = (letter: string): boolean =>
+  /[\u0000-\u007f\u00e0-\u00fe\u03b1-\u03c1\u03c4-\u03c9\u0430-\u045f]/.test(letter)
+  || (letter.toLowerCase() === letter.toUpperCase() && !/\p{M}/u.test(letter));
+
+/** Chats and their transcripts, in `chats.db`. */
+export class ChatDatabase {
+  readonly db: Database;
+
+  constructor(path: string, worker = false) {
+    this.db = new Database(path, VERSION, SCHEMA, worker);
+  }
+
+  /** Every chat's record, oldest first, and how many messages it has. */
+  load(): Array<{ record: Record<string, unknown>; messages: number }> {
+    const counts = new Map(this.db.all("SELECT chat, count(*) AS messages FROM messages GROUP BY chat").map((row) => [row["chat"], Number(row["messages"])]));
+    return this.db.all("SELECT id, record FROM chats ORDER BY id")
+      .map((row) => ({ record: JSON.parse(String(row["record"])) as Record<string, unknown>, messages: counts.get(row["id"]) ?? 0 }));
+  }
+
+  transcript(chatId: string): TranscriptMessage[] {
+    return this.db.all("SELECT role, text, more FROM messages WHERE chat = (SELECT id FROM chats WHERE chat = ?) ORDER BY place", chatId)
+      .map((row) => ({ role: row["role"], text: row["text"], ...(row["more"] !== null ? (JSON.parse(String(row["more"])) as object) : {}) }) as TranscriptMessage);
+  }
+
+  /** All of it or, when it throws, none of it. */
+  save(chats: readonly ChatSave[], deleted: readonly string[]): void {
+    if (chats.length === 0 && deleted.length === 0) return;
+    this.db.transaction(() => {
+      // A whole workspace moving in: indexed once at the end, in half the time.
+      const movesIn = chats.length > 100 && this.db.get("SELECT 1 FROM messages LIMIT 1") === undefined;
+      if (movesIn) this.db.exec("DROP TRIGGER messages_added");
+      for (const id of deleted) {
+        this.db.run("DELETE FROM messages WHERE chat = (SELECT id FROM chats WHERE chat = ?)", id);
+        this.db.run("DELETE FROM chats WHERE chat = ?", id);
+      }
+      for (const { id, record, messages } of chats) {
+        const chat = Number(this.db.get(
+          "INSERT INTO chats (chat, record) VALUES (?, ?) ON CONFLICT (chat) DO UPDATE SET record = excluded.record RETURNING id", id, record)!["id"]);
+        if (messages === undefined) continue;
+        if (messages.replace) this.db.run("DELETE FROM messages WHERE chat = ? AND place >= ?", chat, messages.from);
+        messages.list.forEach(({ role, text, ...more }, index) => {
+          this.db.run("INSERT INTO messages (chat, place, role, text, more, files) VALUES (?, ?, ?, ?, ?, ?)", chat, messages.from + index, role, text,
+            Object.keys(more).length > 0 ? JSON.stringify(more) : null, more.attachments?.length ? 1 : 0);
+        });
+      }
+      if (movesIn) this.db.exec(`INSERT INTO found (found) VALUES ('rebuild'); ${INDEX_ADDED}`);
+    });
+  }
+
+  /** Files attached to any message, by chat. */
+  attachments(): Array<{ chatId: string; paths: string[] }> {
+    return this.db.all("SELECT chats.chat, more FROM messages JOIN chats ON chats.id = messages.chat WHERE files = 1").map((row) => ({
+      chatId: String(row["chat"]),
+      paths: ((JSON.parse(String(row["more"])) as TranscriptMessage).attachments ?? []).map((file) => file.path),
+    }));
+  }
+
+  /**
+   * The messages that may contain `needle` (in lower case), by chat, first
+   * ones first; undefined when the index can't tell.
+   */
+  candidates(needle: string): Map<string, number[]> | undefined {
+    // By character, as the index counts them: an emoji is one.
+    const letters = [...needle];
+    if (letters.length < 3) return undefined;
+    const parts = new Set(letters.slice(2).map((_, at) => letters.slice(at, at + 3)).filter((three) => three.every(foldsAlike))
+      .map((three) => `"${three.join("").replaceAll('"', '""')}"`));
+    if (parts.size === 0) return undefined;
+    const found = new Map<string, number[]>();
+    const rows = this.db.all(
+      `SELECT chats.chat, messages.id FROM messages JOIN chats ON chats.id = messages.chat
+       WHERE messages.id IN (SELECT rowid FROM found WHERE found MATCH ?) ORDER BY messages.chat, place`,
+      // Longer queries gain nothing from more of them.
+      [...parts].slice(0, 40).join(" AND "));
+    for (const row of rows) {
+      const chatId = String(row["chat"]);
+      const list = found.get(chatId);
+      if (list === undefined) found.set(chatId, [Number(row["id"])]);
+      else list.push(Number(row["id"]));
+    }
+    return found;
+  }
+
+  message(id: number): { role: TranscriptMessage["role"]; text: string } | undefined {
+    const row = this.db.get("SELECT role, text FROM messages WHERE id = ?", id);
+    return row && { role: row["role"] as TranscriptMessage["role"], text: String(row["text"]) };
+  }
+
+  /**
+   * Copy the database beside itself, for when it is damaged one day: once a
+   * day, or right away when a chat was deleted, so it leaves the copy too.
+   */
+  copy(now = false): void {
+    const target = `${this.db.path}.bak`;
+    const made = statSync(target, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    if (!now && Date.now() - made < COPY_EVERY_MS) return;
+    // A damaged database must not replace a good copy.
+    if (this.db.get("PRAGMA quick_check(1)")?.["quick_check"] !== "ok") return;
+    const temp = `${target}.tmp`;
+    rmSync(temp, { force: true });
+    // Made before SQLite writes to it, for its mode.
+    writeFileSync(temp, "", { mode: 0o600 });
+    this.db.run("VACUUM INTO ?", temp);
+    renameSync(temp, target);
+  }
+
+  /** Fold the log into the database. */
+  fold(): void {
+    // The slow part first, which nothing has to wait for.
+    this.db.all("PRAGMA wal_checkpoint(PASSIVE)");
+    this.db.all("PRAGMA wal_checkpoint(TRUNCATE)");
+  }
+
+  close(): void {
+    this.db.close();
+  }
+}
+
+/** Take chats out of the old workspace kept for going back: what the user deletes is gone everywhere. */
+export function forgetInOldWorkspace(userDataDir: string, chatIds: ReadonlySet<string>): void {
+  const path = oldWorkspacePath(userDataDir);
+  if (!existsSync(path)) return;
+  let old: { chats: Array<{ id: string }>; layout?: { tabs?: Array<{ chatId?: string }> }; removedProjects?: Array<{ chats: Array<{ id: string }> }> };
+  try {
+    old = JSON.parse(readFileSync(path, "utf8"));
+    old.chats = old.chats.filter((chat) => !chatIds.has(chat.id));
+    for (const entry of old.removedProjects ?? []) entry.chats = entry.chats.filter((chat) => !chatIds.has(chat.id));
+    if (old.layout?.tabs) old.layout.tabs = old.layout.tabs.filter((tab) => tab.chatId === undefined || !chatIds.has(tab.chatId));
+  } catch {
+    // Nothing can be read back from it: it has no use, and may still name them.
+    return rmSync(path, { force: true });
+  }
+  writeFileSync(`${path}.tmp`, JSON.stringify(old), { mode: 0o600 });
+  renameSync(`${path}.tmp`, path);
+}

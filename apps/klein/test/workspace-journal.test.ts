@@ -21,8 +21,11 @@ afterEach(() => {
 
 const main = (at = dir) => join(at, "workspace.json");
 const journal = (at = dir) => join(at, "workspace.journal");
+/** What an older save's journal lines are made of here: Klein keeps its config in this file, and the chats in chats.db. */
+const rename = (store: WorkspaceStore, title: string) => store.renameProject(store.projects()[0]!.id, title);
+const name = (store: WorkspaceStore) => store.projects()[0]!.name;
 const state = (store: WorkspaceStore) =>
-  JSON.parse(JSON.stringify({ chats: store.chatRecords(), projects: store.projects(), layout: store.layout(), bounds: store.windowBounds() }));
+  JSON.parse(JSON.stringify({ chats: store.chatRecords().map((chat) => ({ ...chat, transcript: chat.transcript })), projects: store.projects(), layout: store.layout(), bounds: store.windowBounds() }));
 /** What the next launch would find if Klein was killed now. */
 const crashed = () => {
   const copy = join(root, `copy-${copies++}`);
@@ -54,10 +57,14 @@ async function open() {
 it("adds a small change to the journal and leaves workspace.json alone", async () => {
   const { store, ids } = await open();
   const before = statSync(main()).ino;
-  store.appendMessage(ids[1]!, { role: "assistant", text: "Done" });
+  rename(store, "Renamed");
   await saved(store);
   expect(statSync(main()).ino).toBe(before);
   const size = statSync(journal()).size;
+  // Chats have a database of their own.
+  store.appendMessage(ids[1]!, { role: "assistant", text: "Done" });
+  await saved(store);
+  expect(statSync(journal()).size).toBe(size);
   store.saveLayout({ ...store.layout(), activeTabId: `tab-${ids[0]}` });
   await saved(store);
   expect(statSync(journal()).size - size).toBeLessThan(400);
@@ -85,8 +92,7 @@ it("comes back exactly as it was after a crash at any save, even with a damaged 
     else if (what === 8) store.updateChat(id, { transcript: [{ role: "user", text: `Again ${step}` }] });
     else if (what === 9 && ids.length > 2) store.deleteChat(ids.splice(random(ids.length), 1)[0]!);
     else if (what === 10) store.flush();
-    // Changed in place, as callers holding a record do.
-    else store.chat(id)!.transcript[0]!.text += "!";
+    else rename(store, `Project ${step}`);
     await saved(store);
     const copy = crashed();
     const journaled = statSync(main()).ino === file;
@@ -97,21 +103,25 @@ it("comes back exactly as it was after a crash at any save, even with a damaged 
     inJournal++;
     writeFileSync(main(copy), "{");
     expect(state(new WorkspaceStore(copy)), `step ${step}, damaged`).toEqual(state(store));
+    const { transcript } = store.chat(ids[0]!)!;
+    expect(new WorkspaceStore(copy).chat(ids[0]!)!.transcript).toEqual(transcript);
   }
   expect(inJournal).toBeGreaterThan(50);
 }, 30_000);
 
 it("is at most one save behind when workspace.json is damaged right after the journal was folded in", async () => {
   const { store, ids } = await open();
-  store.appendMessage(ids[0]!, { role: "assistant", text: "In the first journal" });
+  rename(store, "In the first journal");
   await saved(store);
-  const journaled = state(store);
-  store.appendMessage(ids[0]!, { role: "assistant", text: "Folded in" });
+  rename(store, "Folded in");
+  store.appendMessage(ids[0]!, { role: "assistant", text: "Not in that file" });
   store.flush();
   const folded = crashed();
   writeFileSync(main(folded), "{");
-  expect(state(new WorkspaceStore(folded))).toEqual(journaled);
-  store.appendMessage(ids[2]!, { role: "assistant", text: "In the second journal" });
+  const behind = new WorkspaceStore(folded);
+  expect(name(behind)).toBe("In the first journal");
+  expect(behind.chat(ids[0]!)!.transcript.at(-1)!.text).toBe("Not in that file");
+  rename(store, "In the second journal");
   await saved(store);
   const copy = crashed();
   writeFileSync(main(copy), "{");
@@ -121,10 +131,10 @@ it("is at most one save behind when workspace.json is damaged right after the jo
 });
 
 it("keeps every whole line of a journal a crash cut short", async () => {
-  const { store, ids } = await open();
+  const { store } = await open();
   const states = [state(store)];
   for (let i = 0; i < 4; i++) {
-    store.appendMessage(ids[i % 3]!, { role: "assistant", text: `Line ${i}` });
+    rename(store, `Line ${i}`);
     await saved(store);
     states.push(state(store));
   }
@@ -147,20 +157,20 @@ it("keeps every whole line of a journal a crash cut short", async () => {
 });
 
 it("leaves the journal out once something else has written workspace.json", async () => {
-  const { store, ids } = await open();
-  store.updateChat(ids[0]!, { title: "Journaled" });
+  const { store } = await open();
+  rename(store, "Journaled");
   await saved(store);
   const copy = crashed();
   const edited = JSON.parse(readFileSync(main(copy), "utf8"));
-  edited.chats[0].title = "Written by an older Klein";
+  edited.projects[0].name = "Written by another Klein";
   writeFileSync(main(copy), JSON.stringify(edited));
-  expect(new WorkspaceStore(copy).chat(ids[0]!)!.title).toBe("Written by an older Klein");
+  expect(name(new WorkspaceStore(copy))).toBe("Written by another Klein");
 
   // While running: noticed, and written in full.
   writeFileSync(main(), JSON.stringify(edited));
-  store.updateChat(ids[1]!, { title: "Later" });
+  rename(store, "Later");
   await saved(store);
-  expect(JSON.parse(readFileSync(main(), "utf8")).chats[1].title).toBe("Later");
+  expect(JSON.parse(readFileSync(main(), "utf8")).projects[0].name).toBe("Later");
   expect(state(new WorkspaceStore(crashed()))).toEqual(state(store));
 });
 
@@ -172,7 +182,7 @@ it("removes a deleted chat's words from every file by the next save", async () =
   await saved(store);
   store.appendMessage(ids[1]!, { role: "assistant", text: "Next" });
   await saved(store);
-  for (const name of readdirSync(dir)) expect(readFileSync(join(dir, name), "utf8"), name).not.toContain("SECRETWORDS");
+  for (const name of readdirSync(dir)) expect(readFileSync(join(dir, name), "latin1"), name).not.toContain("SECRETWORDS");
 });
 
 it("puts a chat's worktree in workspace.json itself, where another Klein looks before removing one", async () => {
@@ -182,23 +192,25 @@ it("puts a chat's worktree in workspace.json itself, where another Klein looks b
   expect(JSON.parse(readFileSync(main(), "utf8")).chats[0].worktree.path).toBe("/wt/new");
 });
 
-it("ends with everything in workspace.json after a flush, as an older Klein reads it", async () => {
-  const { store, ids } = await open();
-  store.appendMessage(ids[0]!, { role: "assistant", text: "Last words" });
+it("ends with everything in workspace.json after a flush", async () => {
+  const { store } = await open();
+  rename(store, "Last words");
   await saved(store);
   expect(existsSync(journal())).toBe(true);
   store.flush();
-  expect(JSON.parse(readFileSync(main(), "utf8")).chats).toEqual(JSON.parse(JSON.stringify(store.chatRecords())));
+  expect(JSON.parse(readFileSync(main(), "utf8")).projects[0].name).toBe("Last words");
 });
 
 it("keeps the newer state when a flush overtakes a journal write", async () => {
   const { store, ids } = await open();
   for (let i = 0; i < 20; i++) {
     store.appendMessage(ids[0]!, { role: "assistant", text: `Before ${i}` });
+    rename(store, `Before ${i}`);
     store.save();
     vi.advanceTimersByTime(1_000);
     for (let turn = 0; turn < i % 5; turn++) await new Promise((resolve) => setImmediate(resolve));
     store.appendMessage(ids[0]!, { role: "assistant", text: `After ${i}` });
+    rename(store, `After ${i}`);
     store.flush();
     expect(state(new WorkspaceStore(crashed()))).toEqual(state(store));
     await store.settled();
@@ -207,20 +219,21 @@ it("keeps the newer state when a flush overtakes a journal write", async () => {
 });
 
 it("folds the journal into workspace.json once it has grown", async () => {
-  const { store, ids } = await open();
-  store.updateChat(ids[1]!, { title: "Small" });
+  const { store } = await open();
+  rename(store, "Small");
   await saved(store);
   const before = statSync(main()).ino;
-  store.appendMessage(ids[0]!, { role: "assistant", text: "x".repeat(3 * 1024 * 1024) });
+  const other = store.ensureProject("/other").id;
+  store.renameProject(other, "x".repeat(700 * 1024));
   await saved(store);
   expect(statSync(main()).ino).toBe(before);
-  store.appendMessage(ids[0]!, { role: "assistant", text: "y".repeat(1024 * 1024) });
+  store.renameProject(other, "y".repeat(400 * 1024));
   await saved(store);
   expect(statSync(main()).ino).not.toBe(before);
-  expect(JSON.parse(readFileSync(main(), "utf8")).chats[1].title).toBe("Small");
+  expect(store.projects().map((project) => project.name)).toContain("Small");
   expect(state(new WorkspaceStore(crashed()))).toEqual(state(store));
   // And starts a new, small one.
-  store.updateChat(ids[2]!, { title: "After" });
+  store.saveWindowBounds({ width: 900, height: 600 });
   await saved(store);
   expect(statSync(journal()).size).toBeLessThan(2_000);
   expect(state(new WorkspaceStore(crashed()))).toEqual(state(store));

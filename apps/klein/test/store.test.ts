@@ -966,7 +966,7 @@ describe("WorkspaceStore moving project-less chats", () => {
 
 
 describe("workspace recovery boundaries", () => {
-  it.each([{}, { chats: [null] }, { projects: {} }, { layout: { tabs: [null] } }, { removedProjects: [{}] }, { servers: [null] }])(
+  it.each([{}, { version: 2, chats: [null] }, { projects: {} }, { layout: { tabs: [null] } }, { removedProjects: [{}] }, { servers: [null] }])(
     "recovers from a structurally damaged workspace %j", (invalid) => {
       seeded();
       const value = Object.keys(invalid).length ? { ...readJson(file()), ...invalid } : invalid;
@@ -982,7 +982,7 @@ describe("workspace recovery boundaries", () => {
 
   it("leaves a newer workspace and its older backup in place across an attempted downgrade", () => {
     seeded();
-    const future = { ...readJson(file()), version: 3 };
+    const future = { ...readJson(file()), version: 4 };
     const prior = readJson(backup());
     writeFileSync(file(), JSON.stringify(future));
     const store = new WorkspaceStore(dir);

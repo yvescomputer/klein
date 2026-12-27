@@ -1,8 +1,12 @@
 import type { AgentEvent } from "@klein-kit/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyToTab, draftTab, type Tab } from "../src/renderer/state.js";
-import { agentSaveInterval, onlyAgentProgress, TimelineSaves } from "../src/renderer/timeline-saves.js";
+import { onlyAgentProgress, TimelineSaves } from "../src/renderer/timeline-saves.js";
 import type { TimelineItem } from "../src/renderer/timeline.js";
+import type { TimelineChange } from "../src/shared/timeline-rows.js";
+import { noteRows } from "../src/renderer/saved-rows.js";
+import { restoreTimeline } from "../src/renderer/timeline.js";
+import { Rows } from "./timeline-rows.js";
 
 const event = (fields: Record<string, unknown>) =>
   ({ provider: "claude", sessionId: "s", timestamp: 1, ...fields }) as unknown as AgentEvent;
@@ -17,9 +21,17 @@ const step = (subagentId?: string, input: unknown = {}) =>
 
 function setup() {
   let tabs: Tab[] = [];
-  const writes: { chatId: string; items: TimelineItem[] }[] = [];
-  const saves = new TimelineSaves(() => tabs, async (chatId, items) => {
-    writes.push({ chatId, items });
+  const writes: { chatId: string; items: TimelineItem[]; change: TimelineChange }[] = [];
+  const saved = new Rows();
+  const saves = new TimelineSaves(() => tabs, {
+    change: async (chatId, change) => {
+      const rows = saved.change(chatId, change);
+      writes.push({ chatId, items: saved.items(chatId) as TimelineItem[], change });
+      return rows;
+    },
+    whole: async () => {
+      throw new Error("not needed");
+    },
   });
   const commit = (next: Tab[]) => {
     tabs = next;
@@ -27,6 +39,7 @@ function setup() {
   };
   const app = {
     saves,
+    saved,
     writes,
     commit,
     tab: (chatId = "chat") => tabs.find((entry) => entry.chatId === chatId)!,
@@ -146,7 +159,7 @@ describe("saving a chat whose agents outlive its turn", () => {
 
     // Closing and quitting go through save(), whatever waits.
     app.on("chat", step("a"));
-    void app.saves.save(app.tab());
+    await app.saves.save(app.tab());
     expect(app.writes).toHaveLength(2);
     app.saves.forget("chat");
     app.commit([app.tab("other")]);
@@ -177,10 +190,12 @@ describe("saving a chat whose agents outlive its turn", () => {
   it("keeps saving after a failed save", async () => {
     let fail = true;
     const app = setup();
-    const write = vi.fn(async () => {
+    const rows = new Rows();
+    const write = vi.fn(async (chatId: string, change: TimelineChange) => {
       if (fail) throw new Error("The disk is full.");
+      return rows.change(chatId, change);
     });
-    const saves = new TimelineSaves(() => [app.tab()], write);
+    const saves = new TimelineSaves(() => [app.tab()], { change: write, whole: async () => undefined });
     app.on("chat", turnStarts, agent("a"), turnEnds);
     await saves.save(app.tab());
     fail = false;
@@ -188,23 +203,141 @@ describe("saving a chat whose agents outlive its turn", () => {
     saves.changed();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(write).toHaveBeenCalledTimes(2);
+    expect(rows.items("chat")).toEqual(app.tab().items);
   });
 });
 
-describe("agentSaveInterval", () => {
-  const chat = (characters: number): TimelineItem[] => [{ kind: "assistant", id: "x", text: "x".repeat(characters), streaming: false }];
+describe("what a save sends", () => {
+  /** Rows that stay keep the ids of the window that saved them. */
+  const said = (items: unknown[]) => items.map((item) => ({ ...(item as TimelineItem), id: "" }));
+  const prompt = (id: string): TimelineItem => ({ kind: "user", id, text: id });
+  const tool = (id: string, output = "ok"): TimelineItem =>
+    ({ kind: "tool", id, toolId: "t", name: "Bash", toolKind: "shell", input: {}, output, status: "success" });
 
-  it("grows with the chat, between 10 and 30 s", () => {
-    expect(agentSaveInterval([])).toBe(10_000);
-    expect(agentSaveInterval(chat(1_000_000))).toBe(10_000);
-    expect(agentSaveInterval(chat(4_000_000)) / 1_000).toBeCloseTo(20, 1);
-    expect(agentSaveInterval(chat(25_000_000))).toBe(30_000);
+  /** The chat as a window finds it after the last one saved `items`. */
+  async function reopened(items: TimelineItem[]) {
+    const app = setup();
+    // The empty chats it starts with.
+    await vi.advanceTimersByTimeAsync(1_000);
+    app.writes.length = 0;
+    app.saved.change("chat", { rows: items.map((item) => ({ item })) });
+    const load = () => {
+      const saved = app.saved.chats.get("chat")!;
+      const read = structuredClone(saved.map((entry) => entry.item)) as TimelineItem[];
+      noteRows(read, saved.map((entry) => entry.row));
+      return restoreTimeline(read);
+    };
+    return { ...app, load, show: (next: TimelineItem[]) => app.edit((tab) => ({ ...tab, items: next })) };
+  }
+
+  it("is nothing for a chat that was only opened", async () => {
+    const app = await reopened([prompt("a"), tool("b"), prompt("c")]);
+    app.show(app.load());
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(app.writes).toEqual([]);
+    // Opened again, with ids of its own.
+    app.show(app.load());
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(app.writes).toEqual([]);
   });
 
-  it("counts text wherever it is in a row", () => {
-    const tab = [agent("a"), step("a", { edits: [{ text: "x".repeat(4_000_000) }] })]
-      .reduce((now, next) => applyToTab(now, next, true), draftTab("p", "local"));
-    expect(agentSaveInterval(tab.items) / 1_000).toBeCloseTo(20, 1);
+  it("is the turn that was added", async () => {
+    const app = await reopened([prompt("a"), tool("b")]);
+    const items = app.load();
+    app.show(items);
+    app.show([...items, prompt("c"), tool("d")]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(app.writes).toHaveLength(1);
+    expect(app.writes[0]!.change).toEqual({ after: app.saved.chats.get("chat")![1]!.row, rows: [{ item: prompt("c") }, { item: tool("d") }] });
+    expect(said(app.last()!)).toEqual(said(app.tab().items));
+  });
+
+  it("names rows that stay, whatever changes around them", async () => {
+    const app = await reopened([prompt("a"), tool("b"), tool("c"), tool("d"), tool("e")]);
+    app.show(app.load());
+    let seed = 3;
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let round = 0; round < 200; round += 1) {
+      const items = [...app.tab().items];
+      const at = random(items.length + 1);
+      const what = random(6);
+      if (what === 0) items.splice(at, 0, tool(`new-${round}`));
+      else if (what === 1 && items.length > 1) items.splice(at, 1);
+      else if (what === 2 && at < items.length) items[at] = { ...items[at]!, turnId: `t-${round}` } as TimelineItem;
+      else if (what === 3) items.push(...items.splice(at, 2));
+      else if (what === 4) app.show(app.load());
+      else items.push(prompt(`p-${round}`));
+      if (what !== 4) app.show(items);
+      await vi.advanceTimersByTimeAsync(1_000);
+      if (what !== 4) expect(said(app.saved.items("chat")), `round ${round}`).toEqual(said(app.tab().items));
+      const rows = app.saved.chats.get("chat")!.map((entry) => entry.row);
+      expect(rows).toEqual([...rows].sort((a, b) => a - b));
+    }
+  });
+
+  it("is only the new step of an agent at work", async () => {
+    const app = await outlived();
+    app.on("chat", step("a", { text: "x".repeat(10_000) }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    app.writes.length = 0;
+    app.on("chat", step("a", { text: "second" }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(app.last()).toEqual(app.tab().items);
+    expect(JSON.stringify(app.writes[0]!.change).length).toBeLessThan(1_500);
+  });
+
+  it("is everything once the rows were changed by something else", async () => {
+    const app = await reopened([prompt("a"), tool("b")]);
+    const items = app.load();
+    app.show(items);
+    await vi.advanceTimersByTimeAsync(1_000);
+    app.saved.change("chat", { rows: [{ item: prompt("other") }] });
+    app.show([...items, prompt("c")]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(app.saved.items("chat")).toEqual(app.tab().items);
+    app.show([...app.tab().items, prompt("d")]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(app.writes.at(-1)!.change.rows).toHaveLength(1);
+  });
+
+  it("is the whole timeline for a background service from before rows", async () => {
+    const app = setup();
+    const whole = vi.fn(async (_chatId: string, _items: TimelineItem[]) => undefined);
+    const change = vi.fn(async (): Promise<number[]> => {
+      throw new Error("Error invoking remote method 'timeline:change': Error: No handler registered for 'timeline:change'");
+    });
+    const saves = new TimelineSaves(() => [app.tab()], { change, whole });
+    app.edit((tab) => ({ ...tab, items: [prompt("a")] }));
+    await saves.save(app.tab());
+    app.edit((tab) => ({ ...tab, items: [prompt("a"), prompt("b")] }));
+    await saves.save(app.tab());
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(whole.mock.calls.map(([, items]) => items.length)).toEqual([1, 2]);
+  });
+
+  it("sends one save at a time, and of those that wait only the last", async () => {
+    const app = setup();
+    const rows = new Rows();
+    const waiting: Array<() => void> = [];
+    const saves = new TimelineSaves(() => [app.tab()], {
+      change: async (chatId, change) => {
+        await new Promise<void>((resolve) => waiting.push(resolve));
+        return rows.change(chatId, change);
+      },
+      whole: async () => undefined,
+    });
+    for (const id of ["a", "b", "c", "d"]) {
+      app.edit((tab) => ({ ...tab, items: [...tab.items, prompt(id)] }));
+      void saves.save(app.tab());
+    }
+    expect(waiting).toHaveLength(1);
+    waiting.shift()!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(waiting).toHaveLength(1);
+    waiting.shift()!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(waiting).toHaveLength(0);
+    expect(rows.items("chat")).toEqual(app.tab().items);
   });
 });
 

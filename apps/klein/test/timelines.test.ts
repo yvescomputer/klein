@@ -1,10 +1,9 @@
-import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setFlagsFromString } from "node:v8";
-import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compactTimeline, MAX_ITEMS } from "../src/shared/timeline.js";
+import { cutIds, type Body } from "../src/shared/timeline-rows.js";
 import type { TranscriptMessage } from "../src/shared/ipc.js";
 
 vi.mock("electron", () => ({
@@ -16,19 +15,34 @@ vi.mock("electron", () => ({
 }));
 
 const { TimelineStore, fromLegacy } = await import("../src/main/timelines.js");
+const { Database } = await import("../src/main/database.js");
 const { initialTimeline } = await import("../src/renderer/state.js");
 
 const CHAT = "0b3c7d4e-1f2a-4b5c-8d9e-0f1a2b3c4d5e";
 
 let dir: string;
 const file = () => join(dir, "timelines", `${CHAT}.json`);
-const readJson = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+/** What a Klein from before the database left. */
+const leave = (path: string, contents: unknown) => {
+  mkdirSync(join(dir, "timelines"), { recursive: true });
+  writeFileSync(path, typeof contents === "string" ? contents : JSON.stringify(contents));
+};
+const stores: InstanceType<typeof TimelineStore>[] = [];
+const open = () => {
+  const store = new TimelineStore(dir);
+  stores.push(store);
+  return store;
+};
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "klein-timelines-"));
 });
 
-afterEach(() => {
+afterEach(async () => {
+  for (const store of stores.splice(0)) {
+    await store.settled();
+    store.close();
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -120,7 +134,7 @@ describe("fromLegacy", () => {
 
 describe("TimelineStore", () => {
   it("reopens an oversized interrupted turn with its partial replies, even after another save", async () => {
-    const store = new TimelineStore(dir);
+    const store = open();
     const prompts: TranscriptMessage[] = [{ role: "user", text: "start" }, { role: "user", text: "continue" }];
     const items = [
       { kind: "user", id: "u", text: "start", turnId: "1", at: 1, turnOutcome: "interrupted" },
@@ -131,7 +145,7 @@ describe("TimelineStore", () => {
     ];
     await store.write(CHAT, items);
     for (let pass = 0; pass < 2; pass++) {
-      const saved = (await new TimelineStore(dir).read(CHAT))!;
+      const saved = (await open().read(CHAT))!;
       expect(saved.userOffset).toBe(0);
       const reopened = initialTimeline({ timeline: saved.items, timelineOffset: saved.userOffset, transcript: prompts });
       expect(reopened.filter(item => item.kind !== "tool")).toMatchObject([
@@ -146,36 +160,20 @@ describe("TimelineStore", () => {
   });
 
   it("preserves a copied legacy offset without counting compacted prompts twice", async () => {
-    const store = new TimelineStore(dir);
+    const store = open();
     await store.write(CHAT, timeline(100, 30), 5);
-    expect(readJson(file())).toMatchObject({ version: 2, userOffset: 5 });
     const saved = (await store.read(CHAT))!;
     expect(saved.items).toEqual(compactTimeline(timeline(100, 30)));
     expect(saved.userOffset).toBe(5);
-  });
-
-  it("reads a bare list from an older version", async () => {
-    const store = new TimelineStore(dir);
-    await store.write(CHAT, []);
-    writeFileSync(file(), JSON.stringify(timeline(2, 2)));
-    expect(await store.read(CHAT)).toEqual({ items: timeline(2, 2), userOffset: 0 });
-  });
-
-  it("falls back to the backup when the file is damaged, and keeps that backup through the next save", async () => {
-    const store = new TimelineStore(dir);
-    await store.write(CHAT, timeline(1, 1));
-    await store.write(CHAT, timeline(2, 1));
-    writeFileSync(file(), '[{"kind": "us');
-
-    const reopened = new TimelineStore(dir);
-    expect((await reopened.read(CHAT))?.items).toEqual(timeline(1, 1));
-    await reopened.write(CHAT, timeline(3, 1));
-    expect(readJson(file()).items).toEqual(timeline(3, 1));
-    expect(readJson(`${file()}.bak`).items).toEqual(timeline(1, 1));
+    // Saved from the window, which has put those prompts back.
+    await store.write(CHAT, saved.items);
+    expect((await store.read(CHAT))!.userOffset).toBe(0);
   });
 
   it("deletes after a save still in flight, never before it", async () => {
-    const store = new TimelineStore(dir);
+    const store = open();
+    leave(file(), { version: 2, userOffset: 0, items: timeline(1, 1) });
+    leave(`${file()}.bak`, { version: 2, userOffset: 0, items: timeline(1, 1) });
     const saving = store.write(CHAT, timeline(1, 1));
     const deleting = store.delete(CHAT);
     await Promise.all([saving, deleting]);
@@ -184,19 +182,8 @@ describe("TimelineStore", () => {
     expect(await store.read(CHAT)).toBeUndefined();
   });
 
-  it("sweeps away temp files a save left when the app died mid-write", async () => {
-    const store = new TimelineStore(dir);
-    await store.write(CHAT, timeline(1, 1));
-    const stale = `.${CHAT}.json.${process.pid + 1}.0a1b2c3d.tmp`;
-    const live = `.${CHAT}.json.${process.pid}.0a1b2c3d.tmp`;
-    writeFileSync(join(dir, "timelines", stale), "[]");
-    writeFileSync(join(dir, "timelines", live), "[]");
-    await store.sweep();
-    expect(readdirSync(join(dir, "timelines")).sort()).toEqual([live, `${CHAT}.json`].sort());
-  });
-
   it("saves tool inputs, approvals and diffs cut down to size", async () => {
-    const store = new TimelineStore(dir);
+    const store = open();
     const big = "x".repeat(40 * 1024);
     const patch = Array.from({ length: 10_000 }, (_, line) => `+line ${line}`).join("\n");
     await store.write(CHAT, [
@@ -219,7 +206,7 @@ describe("TimelineStore", () => {
         restorable: true,
       },
     ]);
-    const [tool, permission, changes] = readJson(file()).items;
+    const [tool, permission, changes] = (await store.read(CHAT))!.items as any[];
     expect(tool.input.file_path).toBe("a.ts");
     expect(tool.input.content.length).toBe(16 * 1024 + 1);
     expect(tool.status).toBe("canceled");
@@ -234,128 +221,214 @@ describe("TimelineStore", () => {
   });
 });
 
-describe("timeline recovery during a running session", () => {
-  it("repairs external corruption on a repeated save without rotating it over a valid backup", async () => {
-    const store = new TimelineStore(dir);
-    await store.write(CHAT, timeline(1, 1));
-    await store.write(CHAT, timeline(2, 1));
-    writeFileSync(file(), '{"version":2,"items":[null]}');
-    expect((await store.read(CHAT))?.items).toEqual(timeline(1, 1));
-    await store.write(CHAT, timeline(2, 1));
-    expect(readJson(file()).items).toEqual(timeline(2, 1));
-    expect(readJson(file() + ".bak").items).toEqual(timeline(1, 1));
+/** Items as a chat has them, long and short, nested and not. */
+function busy(): any[] {
+  const patch = "@@ -1 +1 @@\n" + "-old line\n+new line\n".repeat(200);
+  return [
+    { kind: "user", id: "u1", text: "Fix the tests" },
+    { kind: "tool", id: "t1", toolId: "1", name: "Bash", toolKind: "shell", input: { command: `cd ${"deep/".repeat(80)}app && pnpm test`, cwd: "/work" }, output: "FAIL one 🙂\n".repeat(300), status: "error" },
+    { kind: "tool", id: "t2", toolId: "2", name: "Read", toolKind: "file_read", input: { file_path: `/work/${"deep/".repeat(80)}a.ts` }, output: "short", status: "success" },
+    {
+      kind: "subagent", id: "s1", name: "Explore", status: "success", summary: "Found it. ".repeat(100),
+      items: [
+        { kind: "tool", id: "n1", toolId: "3", name: "Grep", toolKind: "search", input: { pattern: "x" }, output: "match\n".repeat(500), status: "success" },
+        { kind: "subagent", id: "s2", name: "Deeper", status: "success", items: [{ kind: "tool", id: "n2", toolId: "4", name: "Bash", toolKind: "shell", input: { command: "ls" }, output: "file\n".repeat(500), status: "success" }] },
+      ],
+    },
+    { kind: "tool", id: "t3", toolId: "5", name: "mcp__klein-visualize__show_visualization", toolKind: "mcp", input: { html: "<p>".repeat(1_000) }, output: "", status: "success" },
+    { kind: "changes", id: "c1", turnId: "1", source: "git", restorable: true, files: [{ path: "a.ts", status: "modified", additions: 200, deletions: 200, patch }] },
+    { kind: "assistant", id: "a1", text: "Fixed. ".repeat(200), streaming: false },
+  ];
+}
+
+describe("rows and bodies", () => {
+  it("opens a chat without its long texts, and has them by id", async () => {
+    const store = open();
+    await store.write(CHAT, busy());
+    expect((await open().read(CHAT))!.items).toEqual(busy());
+    const { items, rows } = (await store.readLight(CHAT))!;
+    const [, tests, read, agent, shown, changes, reply] = items as any[];
+    expect(rows).toHaveLength(items.length);
+    expect(JSON.stringify(items).length).toBeLessThan(JSON.stringify(busy()).length / 2);
+    expect(tests.output.length).toBeLessThanOrEqual(200);
+    expect(tests.input.command.length).toBeLessThanOrEqual(200);
+    // What only the whole command tells.
+    expect(tests.cut.tests).toBe("failed");
+    // Drawn without being opened: whole.
+    expect([read, shown, reply]).toEqual([busy()[2], busy()[4], busy()[6]]);
+    expect(agent.summary).toBe(busy()[3].summary);
+    expect(changes.files[0]).toMatchObject({ path: "a.ts", additions: 200, deletions: 200 });
+    const bodies = store.bodies([...cutIds(agent), changes.cut.id, 999, Number.NaN, "1" as never]);
+    expect([...bodies.values()].map((body: Body) => Object.keys(body))).toEqual([["output"], ["output"], ["files"]]);
+    expect(bodies.get(changes.cut.id)).toEqual({ files: busy()[5].files });
   });
 
-  it("refuses to overwrite a timeline saved in a newer format", async () => {
-    const store = new TimelineStore(dir);
-    await store.write(CHAT, timeline(1, 1));
-    const future = { version: 3, items: [] };
-    writeFileSync(file(), JSON.stringify(future));
-    await expect(store.write(CHAT, [])).rejects.toThrow("newer");
-    expect(readJson(file())).toEqual(future);
+  it("keeps every text through saves of rows that came without them", async () => {
+    const store = open();
+    await store.write(CHAT, busy());
+    const { items } = (await store.readLight(CHAT))! as { items: any[] };
+    // As a fork, or a window that lost track of the rows, sends them.
+    await store.write(CHAT, items);
+    expect((await store.read(CHAT))!.items).toEqual(busy());
+    const light = (await store.readLight(CHAT))!;
+    // Changed while cut: a name, more output, and a whole new output.
+    const changed = light.items.map((item: any) =>
+      item.id === "t1" ? { ...item, turnId: "9", output: item.output + "and more" }
+        : item.id === "c1" ? { ...item, reverted: true } : item);
+    await store.change(CHAT, { rows: light.rows.map((row, at) => (changed[at] === light.items[at] ? row : { row, item: changed[at] })) });
+    const whole = (await store.read(CHAT))!.items as any[];
+    expect(whole[1]).toEqual({ ...busy()[1], turnId: "9", output: busy()[1].output + "and more" });
+    expect(whole[5]).toEqual({ ...busy()[5], reverted: true });
+    expect(whole.filter((_, at) => at !== 1 && at !== 5)).toEqual(busy().filter((_, at) => at !== 1 && at !== 5));
+  });
+
+  it("gives a fork texts of its own", async () => {
+    const store = open();
+    const fork = CHAT.replace("0b", "1b");
+    await store.write(CHAT, busy());
+    await store.write(fork, (await store.readLight(CHAT))!.items);
+    await store.delete(CHAT);
+    expect((await store.read(fork))!.items).toEqual(busy());
+    await store.write(fork, []);
+    store.close();
+    const db = new Database(join(dir, "timelines.db"), 1, "");
+    expect(db.get("SELECT count(*) AS n FROM bodies")).toEqual({ n: 0 });
+    db.close();
+  });
+
+  it("writes only what a change names, and drops texts nothing uses", async () => {
+    const store = open();
+    const rows = await store.write(CHAT, busy());
+    const added = { kind: "tool", id: "t9", toolId: "9", name: "Bash", toolKind: "shell", input: { command: "ls" }, output: "y".repeat(5_000), status: "success" };
+    const next = await store.change(CHAT, { after: rows.at(-1)!, rows: [{ item: { kind: "user", id: "u2", text: "And?" } }, { item: added }] });
+    expect(next).toEqual([rows.at(-1)! + 1, rows.at(-1)! + 2]);
+    // Rows in another order, one gone, one changed inside.
+    const [first, second, third, agent] = rows as [number, number, number, number];
+    const light = (await store.readLight(CHAT))!.items as any[];
+    const { items: _steps, ...card } = light[3];
+    const step = { kind: "tool", id: "n3", toolId: "6", name: "Read", toolKind: "file_read", input: {}, output: "z".repeat(3_000), status: "success" };
+    await store.change(CHAT, { after: first, rows: [third, second, { row: agent, change: { card: { ...card, summary: "Done" }, steps: [0, { item: step }] } }] });
+    const whole = busy();
+    expect((await store.read(CHAT))!.items).toEqual([whole[0], whole[2], whole[1], { ...whole[3], summary: "Done", items: [whole[3].items[0], step] }]);
+    store.close();
+    const db = new Database(join(dir, "timelines.db"), 1, "");
+    expect(db.get("SELECT count(*) AS n FROM bodies")).toEqual({ n: 3 });
+    db.close();
+  });
+
+  it("refuses a change made to rows that are no longer there, and leaves everything as it was", async () => {
+    const store = open();
+    const rows = await store.write(CHAT, busy());
+    await store.write(CHAT, busy());
+    for (const change of [{ after: rows[0]!, rows: [] }, { rows: [rows[0]!] }, { rows: [{ row: rows[3]!, change: { card: {}, steps: [] } }] }]) {
+      await expect(store.change(CHAT, change)).rejects.toThrow("changed");
+    }
+    const now = (await store.readLight(CHAT))!.rows;
+    await expect(store.change(CHAT, { rows: [{ row: now[3]!, change: { card: {}, steps: [7] } }] })).rejects.toThrow("changed");
+    await expect(store.change(CHAT.replace("0b", "2b"), { after: 3, rows: [] })).rejects.toThrow("changed");
+    expect((await store.read(CHAT))!.items).toEqual(busy());
+  });
+
+  it("takes items it doesn't know as they are", async () => {
+    const store = open();
+    const odd = [null, 4, { kind: "tool" }, { kind: "later", id: "x", output: "o".repeat(900) }];
+    await store.write(CHAT, odd);
+    expect((await store.read(CHAT))!.items).toEqual(odd);
   });
 });
 
-describe("saving the same timeline again", () => {
-  const written = () => statSync(file(), { bigint: true }).ino;
-  const text = (value: string) => [{ kind: "assistant", id: "a", text: value }];
+describe("timelines from before the database", () => {
+  it("reads a bare list from an older version", async () => {
+    leave(file(), timeline(2, 2));
+    expect(await open().read(CHAT)).toEqual({ items: timeline(2, 2), userOffset: 0 });
+  });
 
-  it("leaves the file and its backup alone, also after other chats and in a new session", async () => {
-    const store = new TimelineStore(dir);
+  it("falls back to the backup when the file is damaged", async () => {
+    leave(file(), '[{"kind": "us');
+    leave(`${file()}.bak`, { version: 2, userOffset: 3, items: timeline(1, 1) });
+    expect(await open().read(CHAT)).toEqual({ items: timeline(1, 1), userOffset: 3 });
+  });
+
+  it("reads each in once, leaves the files, and goes on in the database", async () => {
+    leave(file(), { version: 2, userOffset: 0, items: busy() });
+    const store = open();
+    expect(store.waitingFiles()).toEqual([CHAT]);
+    expect((await store.readLight(CHAT))!.items).toHaveLength(busy().length);
+    expect(store.waitingFiles()).toEqual([]);
     await store.write(CHAT, timeline(1, 1));
-    await store.write(CHAT, timeline(2, 3));
-    const ino = written();
-    await store.write(CHAT, timeline(2, 3));
-    for (let chat = 10; chat < 40; chat += 1) await store.write(CHAT.replace(/..$/, String(chat)), timeline(2, 3));
-    await store.write(CHAT, timeline(2, 3));
-    await new TimelineStore(dir).write(CHAT, timeline(2, 3));
-    expect(written()).toBe(ino);
-    expect(readJson(`${file()}.bak`).items).toEqual(timeline(1, 1));
+    await store.readIn(CHAT);
+    expect((await open().read(CHAT))!.items).toEqual(timeline(1, 1));
+    expect(JSON.parse(readFileSync(file(), "utf8")).items).toEqual(busy());
   });
 
-  it("does not hold the text of every chat it has saved", async () => {
-    setFlagsFromString("--expose-gc");
-    const gc = runInNewContext("gc") as () => void;
-    const store = new TimelineStore(dir);
-    gc();
-    const before = process.memoryUsage().heapUsed;
-    for (let chat = 10; chat < 70; chat += 1) {
-      const output = `${chat} `.repeat(4_000);
-      await store.write(CHAT.replace(/..$/, String(chat)), Array.from({ length: 84 }, (_, row) => ({ kind: "tool", id: `${row}`, output })));
+  it("reads one again that an older Klein went on with", async () => {
+    leave(file(), { version: 2, userOffset: 0, items: timeline(1, 1) });
+    const store = open();
+    await store.read(CHAT);
+    leave(file(), { version: 2, userOffset: 0, items: timeline(2, 1) });
+    await store.readAgain([CHAT, CHAT.replace("0b", "2b")]);
+    expect((await store.read(CHAT))!.items).toEqual(timeline(2, 1));
+  });
+
+  it("removes files a month after they were read in, never one that wasn't", async () => {
+    const other = CHAT.replace("0b", "2b");
+    leave(file(), { version: 2, userOffset: 0, items: timeline(1, 1) });
+    leave(join(dir, "timelines", `${other}.json`), timeline(1, 1));
+    const temp = join(dir, "timelines", `.${CHAT}.json.1.0a1b2c3d.tmp`);
+    leave(temp, "[]");
+    utimesSync(temp, 1, 1);
+    utimesSync(file(), 5, 5);
+    const store = open();
+    expect(store.waitingFiles()).toEqual([other, CHAT]);
+    await store.readIn(CHAT);
+    // Without saying how many turns it dropped: waits for its transcript.
+    await store.readIn(other);
+    store.removeOldFiles();
+    expect(readdirSync(join(dir, "timelines")).sort()).toEqual([`${CHAT}.json`, `${other}.json`].sort());
+    store.removeOldFiles(Date.now() + 31 * 24 * 60 * 60 * 1000);
+    expect(readdirSync(join(dir, "timelines"))).toEqual([`${other}.json`]);
+  });
+});
+
+describe("the database file", () => {
+  it("is set aside when damaged, and saving goes on", async () => {
+    const store = open();
+    await store.write(CHAT, busy());
+    await store.settled();
+    store.close();
+    writeFileSync(join(dir, "timelines.db"), "not a database, but long enough to look at".repeat(100));
+    for (const suffix of ["-wal", "-shm"]) rmSync(join(dir, `timelines.db${suffix}`), { force: true });
+    const next = open();
+    expect(await next.read(CHAT)).toBeUndefined();
+    await next.write(CHAT, timeline(1, 1));
+    expect((await next.read(CHAT))!.items).toEqual(timeline(1, 1));
+    expect(readdirSync(dir).filter((name) => name.includes(".corrupt-"))).not.toEqual([]);
+  });
+
+  it("is left alone when a newer Klein made it", async () => {
+    new Database(join(dir, "timelines.db"), 9, "CREATE TABLE later (id INTEGER)").close();
+    await expect(open().write(CHAT, timeline(1, 1))).rejects.toThrow("newer");
+    const db = new Database(join(dir, "timelines.db"), 9, "");
+    expect(db.get("SELECT name FROM sqlite_master")).toEqual({ name: "later" });
+    db.close();
+  });
+
+  it("holds nothing of a deleted chat once its log is folded in", async () => {
+    const store = open();
+    const secret = [{ kind: "user", id: "u", text: "SECRETWORDS" }, { kind: "tool", id: "t", name: "Bash", input: {}, output: "SECRETWORDS ".repeat(20), status: "success" }];
+    await store.write(CHAT, secret);
+    await store.write(CHAT.replace("0b", "2b"), busy());
+    store.fold();
+    await store.delete(CHAT);
+    store.fold();
+    for (const name of readdirSync(dir)) if (existsSync(join(dir, name)) && statSync(join(dir, name)).isFile()) {
+      expect(readFileSync(join(dir, name), "latin1"), name).not.toContain("SECRETWORDS");
     }
-    gc();
-    // 60 MB was saved; up to 16 MB of it stays for quick reads.
-    expect(process.memoryUsage().heapUsed - before).toBeLessThan(32 * 1024 * 1024);
   });
 
-  it("saves a change that keeps the length", async () => {
-    const store = new TimelineStore(dir);
-    await store.write(CHAT, text("one"));
-    await store.write(CHAT, text("two"));
-    expect(readJson(file()).items).toEqual(text("two"));
-    expect(readJson(`${file()}.bak`).items).toEqual(text("one"));
-    await new TimelineStore(dir).write(CHAT, text("six"));
-    expect(readJson(file()).items).toEqual(text("six"));
-  });
-
-  it("finds a difference past the first piece it compares", async () => {
-    const store = new TimelineStore(dir);
-    const long = (end: string) => Array.from({ length: 300 }, (_, row) => ({ kind: "assistant", id: `${row}`, text: `${"é".repeat(5_000)}${end}` }));
-    await store.write(CHAT, long("a"));
-    const ino = written();
-    await store.write(CHAT, long("a"));
-    expect(written()).toBe(ino);
-    const changed = [...long("a").slice(0, -1), long("b").at(-1)];
-    await store.write(CHAT, changed);
-    expect(readJson(file()).items).toEqual(changed);
-  });
-
-  it("puts back a file edited from outside, also at the same length", async () => {
-    const store = new TimelineStore(dir);
-    await store.write(CHAT, text("one"));
-    writeFileSync(file(), readFileSync(file(), "utf8").replace("one", "two"));
-    await store.write(CHAT, text("one"));
-    expect(readJson(file()).items).toEqual(text("one"));
-  });
-
-  it("puts back a file cut short, and keeps the good backup", async () => {
-    const store = new TimelineStore(dir);
-    await store.write(CHAT, text("one"));
-    await store.write(CHAT, text("two"));
-    writeFileSync(file(), readFileSync(file(), "utf8").slice(0, -5));
-    await store.write(CHAT, text("two"));
-    expect(readJson(file()).items).toEqual(text("two"));
-    expect(readJson(`${file()}.bak`).items).toEqual(text("one"));
-  });
-
-  it("writes a file that was removed or deleted again", async () => {
-    const store = new TimelineStore(dir);
-    await store.write(CHAT, text("one"));
-    rmSync(file());
-    await store.write(CHAT, text("one"));
-    expect(readJson(file()).items).toEqual(text("one"));
-    const deleting = store.delete(CHAT);
-    await Promise.all([deleting, store.write(CHAT, text("one"))]);
-    expect(readJson(file()).items).toEqual(text("one"));
-  });
-
-  it("tries again after a save that failed", async () => {
-    const store = new TimelineStore(dir);
-    const folder = join(dir, "timelines");
-    await store.write(CHAT, text("one"));
-    renameSync(folder, `${folder}.away`);
-    writeFileSync(folder, "");
-    await expect(store.write(CHAT, text("two"))).rejects.toThrow();
-    rmSync(folder);
-    renameSync(`${folder}.away`, folder);
-    await store.write(CHAT, text("two"));
-    expect(readJson(file()).items).toEqual(text("two"));
-  });
-
-  it("ends on the last of several saves in flight, also when it equals the first", async () => {
-    const store = new TimelineStore(dir);
-    await store.write(CHAT, text("one"));
-    await Promise.all(["two", "one", "two", "one"].map((value) => store.write(CHAT, text(value))));
-    expect(readJson(file()).items).toEqual(text("one"));
+  it.skipIf(process.platform === "win32")("can only be read by the user", async () => {
+    const store = open();
+    await store.write(CHAT, busy());
+    for (const name of readdirSync(dir)) expect(statSync(join(dir, name)).mode & 0o077, name).toBe(0);
   });
 });

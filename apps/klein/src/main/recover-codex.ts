@@ -11,6 +11,8 @@ type Chat = Pick<ChatRecord, "provider" | "connectionId" | "nativeSessionId" | "
 
 // History preview and session startup can request the same file concurrently.
 const repairs = new WeakMap<SavedTimeline, Promise<SavedTimeline>>();
+/** Sessions whose files had nothing to add to a timeline of this many rows: looking again finds no more. */
+const complete = new Map<string, number>();
 
 /** Older saves replaced whole turns with transcript text. A prompt seeded
  * that way has no timestamp, and an interrupted turn has no transcript reply. */
@@ -21,7 +23,11 @@ export function recoverCodexMessages(chat: Chat, saved: SavedTimeline): Promise<
   }
   const cached = repairs.get(saved);
   if (cached) return cached;
-  const repair = recover(chat, saved, id).catch(() => saved);
+  if (complete.get(id) === saved.items.length) return Promise.resolve(saved);
+  const repair = recover(chat, saved, id).catch(() => saved).then((result) => {
+    if (result === saved) complete.set(id, saved.items.length);
+    return result;
+  });
   repairs.set(saved, repair);
   return repair;
 }

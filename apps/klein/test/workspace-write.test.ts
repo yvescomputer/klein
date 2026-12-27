@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -44,9 +44,8 @@ it.runIf(process.env.KLEIN_BENCH)("saves a large workspace after one change", ()
   }
 }, 30_000);
 
-it("saves nested edits, same-length replacements and deletions without changing the previous backup", async () => {
+it("saves added messages, a replaced transcript and a deletion", () => {
   const dir = mkdtempSync(join(tmpdir(), "klein-write-"));
-  vi.useFakeTimers();
   try {
     const store = new WorkspaceStore(dir);
     const projectId = store.ensureProject("/sample").id;
@@ -54,23 +53,28 @@ it("saves nested edits, same-length replacements and deletions without changing 
       projectId, connectionId: "local", provider: "claude", title: "Sample",
       transcript: [{ role: "user", text: 'a"b\nλ', handoff: { from: "codex", to: "claude" } }],
     });
-    store.flush();
-    chat.transcript[0]!.handoff!.from = "cursor";
-    store.save();
-    await vi.advanceTimersByTimeAsync(1000);
-    await store.settled();
-    expect(new WorkspaceStore(dir).chat(chat.id)).toEqual(chat);
-    const backup = join(dir, "workspace.json.bak");
-    expect(JSON.parse(readFileSync(backup, "utf8")).chats[0].transcript[0].handoff.from).toBe("codex");
+    const check = () => {
+      store.flush();
+      const saved = new WorkspaceStore(dir).chat(chat.id)!;
+      expect(saved).toEqual(chat);
+      expect(saved.transcript).toEqual(chat.transcript);
+      expect(saved.transcript).toHaveLength(store.chats()[0]!.messageCount);
+    };
+    check();
+    store.appendMessage(chat.id, { role: "assistant", text: "One" });
+    check();
+    store.appendMessage(chat.id, { role: "user", text: "Two" });
+    store.appendMessage(chat.id, { role: "assistant", text: "Three", turnId: "t" });
+    check();
     store.updateChat(chat.id, { transcript: [{ role: "assistant", text: "New" }] });
-    store.flush();
-    expect(new WorkspaceStore(dir).chat(chat.id)).toEqual(chat);
+    store.appendMessage(chat.id, { role: "user", text: "And after" });
+    check();
+    store.updateChat(chat.id, { transcript: chat.transcript.slice(0, 1) });
+    check();
     store.deleteChat(chat.id);
     store.flush();
     expect(new WorkspaceStore(dir).chatRecords()).toEqual([]);
-    expect(JSON.parse(readFileSync(backup, "utf8")).chats).toEqual([chat]);
   } finally {
-    vi.useRealTimers();
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -1,29 +1,13 @@
+import { STALE_TIMELINE, type TimelineChange } from "../shared/timeline-rows.js";
 import { compactTimeline } from "../shared/timeline.js";
+import { loadedRows, loadedSince, rowsChange, type KnownRows } from "./saved-rows.js";
 import type { Tab } from "./state.js";
 import type { TimelineItem } from "./timeline.js";
 
 /** A change is saved this long after it, together with whatever else changes meanwhile. */
 const SETTLE_MS = 700;
-/** Agents at work after their turn are saved at least this far apart, and further for a longer chat. */
-const AGENTS_MIN_MS = 10_000;
-const AGENTS_MAX_MS = 30_000;
-/** Per million characters in the chat: every save sends and writes all of it. */
-const AGENTS_MS_PER_MILLION = 5_000;
-
-/** Roughly how many characters a value takes when saved, without writing it out. */
-function roughSize(value: unknown): number {
-  if (typeof value === "string") return value.length;
-  if (value === null || typeof value !== "object") return 4;
-  let size = 0;
-  for (const entry of Object.values(value)) size += 12 + roughSize(entry);
-  return size;
-}
-
-/** How long a chat's agents may work on before what they did is saved again. */
-export function agentSaveInterval(items: readonly TimelineItem[]): number {
-  const wait = (roughSize(items) / 1_000_000) * AGENTS_MS_PER_MILLION;
-  return Math.min(AGENTS_MAX_MS, Math.max(AGENTS_MIN_MS, wait));
-}
+/** Agents at work after their turn are saved at least this far apart. */
+const AGENTS_MS = 10_000;
 
 /**
  * Whether nothing but the activity inside agents' cards differs. A row of the
@@ -50,18 +34,32 @@ export function onlyAgentProgress(
 interface Saved {
   items: TimelineItem[];
   at: number;
-  /** Worked out only once agents report in this chat. */
-  interval?: number;
 }
+
+export interface TimelineWriter {
+  /** Saves what changed; resolves with the row each sent row is in now. */
+  change(chatId: string, change: TimelineChange): Promise<number[]>;
+  /** Saves all of it, for a background service from before rows. */
+  whole(chatId: string, items: TimelineItem[]): Promise<void>;
+}
+
+/** Electron's answer when the service, still an older one, has no handler for a request. */
+const UNKNOWN_REQUEST = /No handler registered/;
 
 /**
  * Saves the open chats' timelines, so reopening one shows its tool calls and
- * diffs. A running turn is saved when it ends. Agents that work on after it
+ * diffs: only the rows that changed since the last save, or since they were
+ * read. A running turn is saved when it ends. Agents that work on after it
  * change the chat all the time, so those changes alone are saved less often.
  */
 export class TimelineSaves {
   /** The last timeline saved per open chat, so unchanged ones aren't rewritten. */
   readonly #saved = new Map<string, Saved>();
+  /** Each open chat's rows, once it was saved. */
+  readonly #rows = new Map<string, KnownRows>();
+  /** Each chat's save under way, and the timeline to save after it. */
+  readonly #writing = new Map<string, { done: Promise<void>; next?: TimelineItem[] }>();
+  #wholeOnly = false;
   /** Chats with agent activity not saved yet, as last seen. */
   readonly #held = new Map<string, Tab>();
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -69,7 +67,7 @@ export class TimelineSaves {
 
   constructor(
     private readonly tabs: () => readonly Tab[],
-    private readonly write: (chatId: string, items: TimelineItem[]) => Promise<void>,
+    private readonly writer: TimelineWriter,
   ) {}
 
   /** Save a chat now, unless this is what was saved last. */
@@ -78,12 +76,62 @@ export class TimelineSaves {
     this.#held.delete(tab.chatId);
     if (this.#saved.get(tab.chatId)?.items === tab.items) return undefined;
     this.#saved.set(tab.chatId, { items: tab.items, at: performance.now() });
-    return this.write(tab.chatId, compactTimeline(tab.items)).catch(() => undefined);
+    return this.#write(tab.chatId, compactTimeline(tab.items));
+  }
+
+  /** One save at a time per chat, as each builds on the rows of the one before; of those waiting only the last counts. */
+  #write(chatId: string, items: TimelineItem[]): Promise<void> {
+    const writing = this.#writing.get(chatId);
+    if (writing !== undefined) {
+      writing.next = items;
+      return writing.done;
+    }
+    const entry: { done: Promise<void>; next?: TimelineItem[] } = { done: Promise.resolve(), next: items };
+    this.#writing.set(chatId, entry);
+    entry.done = (async () => {
+      while (entry.next !== undefined) {
+        const next = entry.next;
+        delete entry.next;
+        await this.#writeRows(chatId, next).catch(() => {
+          // What is saved is unknown now: the next save sends everything.
+          this.#rows.set(chatId, { items: [], rows: [], solid: 0, complete: false });
+          if (this.#saved.get(chatId)?.items === next) this.#saved.delete(chatId);
+        });
+      }
+      this.#writing.delete(chatId);
+    })();
+    return entry.done;
+  }
+
+  async #writeRows(chatId: string, items: TimelineItem[]): Promise<void> {
+    if (this.#wholeOnly) return this.writer.whole(chatId, items);
+    let known = this.#rows.get(chatId);
+    if (known === undefined || loadedSince(known, items)) known = loadedRows(items);
+    const made = rowsChange(known, items);
+    let rows: ReadonlyArray<number | undefined> = known.rows;
+    if (made !== undefined) {
+      try {
+        rows = [...known.rows.slice(0, made.start), ...(await this.writer.change(chatId, made.change))];
+      } catch (error) {
+        const message = String(error);
+        if (UNKNOWN_REQUEST.test(message)) {
+          this.#wholeOnly = true;
+          return this.writer.whole(chatId, items);
+        }
+        // Something else wrote the chat meanwhile. This window has it open, so what it shows is right.
+        if (!message.includes(STALE_TIMELINE)) throw error;
+        rows = await this.writer.change(chatId, { rows: items.map((item) => ({ item })) });
+      }
+    }
+    // A service on its way out answers without having saved.
+    const complete = rows.length === items.length;
+    this.#rows.set(chatId, complete ? { items, rows, solid: items.length, complete } : { items: [], rows: [], solid: 0, complete });
   }
 
   /** The chat closed or is gone: what was saved of it no longer counts. */
   forget(chatId: string): void {
     this.#saved.delete(chatId);
+    this.#rows.delete(chatId);
     this.#held.delete(chatId);
   }
 
@@ -148,7 +196,6 @@ export class TimelineSaves {
     if (tab.chatId === undefined || tab.status !== "live" || tab.ended) return 0;
     const last = this.#saved.get(tab.chatId);
     if (last === undefined || last.items === tab.items || !onlyAgentProgress(last.items, tab.items)) return 0;
-    last.interval ??= agentSaveInterval(last.items);
-    return last.at + last.interval - performance.now();
+    return last.at + AGENTS_MS - performance.now();
   }
 }

@@ -1,3 +1,4 @@
+import { noteRows } from "./saved-rows.js";
 import type {
   AgentEvent,
   ModelInfo,
@@ -1190,9 +1191,10 @@ export function restoreTab(
  * ran from a phone), both from the transcript as text.
  */
 export function initialTimeline(
-  result: Pick<StartSessionResult, "timeline" | "timelineOffset" | "transcript">,
+  result: Pick<StartSessionResult, "timeline" | "timelineRows" | "timelineOffset" | "transcript">,
 ): TimelineItem[] {
   if (result.timeline === undefined) return seedTimeline(result.transcript);
+  if (result.timelineRows !== undefined) noteRows(result.timeline, result.timelineRows);
   // Older windows saved the optimistic first row beside the started one.
   // Keep the server-stamped copy before counting prompts for transcript recovery.
   const items = restoreTimeline(result.timeline).filter((item, i, rows) => {

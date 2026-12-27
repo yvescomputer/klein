@@ -28,6 +28,7 @@ import type {
 } from "@klein-kit/computer";
 import { DEFAULT_COMPUTER_SETTINGS } from "@klein-kit/computer/settings";
 import type { ComputerSettings } from "@klein-kit/computer/settings";
+import type { Body, TimelineChange } from "./timeline-rows.js";
 import type { Mention, Reference } from "./references.js";
 import type { SitesApi } from "./sites.js";
 import type { LiveUiApi, LiveUiState } from "./live-ui.js";
@@ -1539,6 +1540,12 @@ export interface StartSessionRequest {
   chatId?: string;
   /** Replace this exact idle session with a different provider in the same chat. */
   handoff?: { sessionId: string; hasAttachments: boolean };
+  /**
+   * How the window takes a saved timeline: "rows", with the long texts cut
+   * (timeline-rows.ts), or "read" when it is reading a local chat's history
+   * itself. Whole without it, for older windows.
+   */
+  timeline?: "rows" | "read";
   /** Initial model for a new session; saved with the chat for subsequent resumes. */
   model?: string;
   /** New chats only: run in a fresh git worktree cut from the project's HEAD. */
@@ -1629,6 +1636,8 @@ export interface ChatHistory {
   transcript: TranscriptMessage[];
   /** The full timeline as last saved, when there is one; otherwise seed from `transcript`. */
   timeline?: unknown[];
+  /** The saved row each item of `timeline` is in; its items then have their long texts cut. */
+  timelineRows?: number[];
   /** Prompts trimmed off the front of `timeline`; those turns come from `transcript`, as text. */
   timelineOffset?: number;
 }
@@ -1645,6 +1654,10 @@ export interface StartSessionResult {
   transcript: TranscriptMessage[];
   /** The full timeline as last saved, when there is one; otherwise seed from `transcript`. */
   timeline?: unknown[];
+  /** As `ChatHistory.timelineRows`. */
+  timelineRows?: number[];
+  /** There may be a timeline, left out as the request said. */
+  timelineRead?: boolean;
   /** Prompts trimmed off the front of `timeline`; those turns come from `transcript`, as text. */
   timelineOffset?: number;
   model?: string;
@@ -2178,6 +2191,10 @@ export interface KleinApi {
 
   /** Persist a chat's rendered timeline so a restored chat shows its tool calls and diffs. */
   saveTimeline(chatId: string, timeline: unknown[]): Promise<void>;
+  /** Persist what changed in a timeline since its rows were read or saved; resolves with the row each sent row is in now. */
+  changeTimeline(chatId: string, change: TimelineChange): Promise<number[]>;
+  /** The long texts cut from saved timeline items, by the ids those give. */
+  timelineBodies(ids: number[]): Promise<Map<number, Body>>;
   /** Boil a reply down with the text model, on this computer. */
   summarizeReply(text: string): Promise<ReplySummary>;
   suggestFollowUp(prompt: string, reply: string): Promise<string | null>;
