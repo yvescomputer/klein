@@ -32,6 +32,7 @@ import type { ThreadOption } from "./thread-mentions.js";
 import type { MachineOption, ModelMention } from "./mention-catalog.js";
 import { MentionIcon } from "./mention-chip.js";
 import { Facts } from "./facts.js";
+import { DockSection } from "./ui/composer.js";
 
 /** Gap kept between a composer menu and the pane's edge. */
 const MENU_MARGIN = 12;
@@ -239,52 +240,53 @@ export function QueueList({
   if (queue.length === 0) return null;
   return (
     <div className="queue-tray">
-      <div aria-hidden="true" className="tab-head">Queued</div>
-      <div className="queue-tray-list" role="list" aria-label="Queued messages">
-        {queue.map((entry, index) => (
-          <div className="queue-row" role="listitem" key={entry.turnId}>
-            <span className="queue-text">
-              {entry.text
-                || entry.attachments.map((attachment) => attachment.name).join(", ")
-                || (entry.references?.[0] !== undefined ? referenceText(entry.references[0]).replace(/\s+/g, " ") : "")}
-            </span>
-            {entry.attachments.length > 0 && <QueuedFiles files={entry.attachments} />}
-            {onSteer !== undefined && (
+      <DockSection label="Queued" title={`${queue.length} queued ${queue.length === 1 ? "message" : "messages"}`}>
+        <div className="queue-tray-list" role="list" aria-label="Queued messages">
+          {queue.map((entry, index) => (
+            <div className="queue-row" role="listitem" key={entry.turnId}>
+              <span className="queue-text">
+                {entry.text
+                  || entry.attachments.map((attachment) => attachment.name).join(", ")
+                  || (entry.references?.[0] !== undefined ? referenceText(entry.references[0]).replace(/\s+/g, " ") : "")}
+              </span>
+              {entry.attachments.length > 0 && <QueuedFiles files={entry.attachments} />}
+              {onSteer !== undefined && (
+                <IconButton
+                  size="xs"
+                  aria-label="Steer with this message now"
+                  aria-description={`Message ${index + 1}. ${steering === "native" ? "The agent reads it at its next step." : "Stops the current reply and sends this now."}`}
+                  onClick={() => onSteer(entry.turnId)}
+                  title={steering === "native"
+                    ? "Steer — the agent reads it at its next step"
+                    : "Steer — stops the current reply and sends this now"}
+                >
+                  <CornerDownRight size={12} />
+                </IconButton>
+              )}
+              {onEdit !== undefined && (
+                <IconButton
+                  size="xs"
+                  aria-label="Edit queued message"
+                  aria-description={`Move message ${index + 1} back into the composer`}
+                  onClick={() => onEdit(entry.turnId)}
+                  title="Edit — back into the composer"
+                >
+                  <Pencil size={12} />
+                </IconButton>
+              )}
               <IconButton
                 size="xs"
-                aria-label="Steer with this message now"
-                aria-description={`Message ${index + 1}. ${steering === "native" ? "The agent reads it at its next step." : "Stops the current reply and sends this now."}`}
-                onClick={() => onSteer(entry.turnId)}
-                title={steering === "native"
-                  ? "Steer — the agent reads it at its next step"
-                  : "Steer — stops the current reply and sends this now"}
+                aria-label="Remove from queue"
+                aria-description={`Remove message ${index + 1}`}
+                onClick={() => onCancel(entry.turnId)}
+                title="Remove from queue"
               >
-                <CornerDownRight size={12} />
+                <X size={12} />
               </IconButton>
-            )}
-            {onEdit !== undefined && (
-              <IconButton
-                size="xs"
-                aria-label="Edit queued message"
-                aria-description={`Move message ${index + 1} back into the composer`}
-                onClick={() => onEdit(entry.turnId)}
-                title="Edit — back into the composer"
-              >
-                <Pencil size={12} />
-              </IconButton>
-            )}
-            <IconButton
-              size="xs"
-              aria-label="Remove from queue"
-              aria-description={`Remove message ${index + 1}`}
-              onClick={() => onCancel(entry.turnId)}
-              title="Remove from queue"
-            >
-              <X size={12} />
-            </IconButton>
-          </div>
-        ))}
-      </div>
+            </div>
+          ))}
+        </div>
+      </DockSection>
     </div>
   );
 }

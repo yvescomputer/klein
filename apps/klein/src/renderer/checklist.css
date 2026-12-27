@@ -11,14 +11,6 @@
   white-space: nowrap;
 }
 
-.cl-dock-caret {
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-
-.cl-dock-caret[data-open="true"] {
-  transform: rotate(180deg);
-}
-
 .cl-dock-list {
   display: flex;
   flex-direction: column;

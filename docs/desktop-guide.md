@@ -24,6 +24,8 @@ Compare the answer with the README. To give the agent a specific file, type `@` 
 
 For a first edit, try **Ask me first** in a clean Git project. Ask for one small documentation change. Check the actual command or file changes in any approval request. Choose **Deny** if the action looks wrong. Open **Review changes** to inspect the diff. Keep backups of important work, including files outside Git.
 
+Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
+
 ## Dictate a message
 
 Click the microphone in an empty message box and allow microphone access. The microphone turns into a line that moves with your voice. Speak in English, then click the waveform to stop or wait for the 90-second limit. The line shimmers while Klein transcribes. Press **Esc** to discard the recording. Typing, adding an attachment or switching chats also cancels dictation. Review the draft, especially names and commands, and press **Enter** to send it.

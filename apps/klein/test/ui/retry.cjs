@@ -30,6 +30,7 @@ exports.run = async ({ web, js, visible, session, start }) => {
   await until(async () => (await snapshot()).pendingApprovals?.length === 1, "approval");
   await send("discard-me", "Queue message");
   await until(async () => (await snapshot()).queued?.length === 1, "queued follow-up");
+  await click('.queue-tray button[aria-expanded="false"]', "Queued");
   await click('[aria-label="Remove from queue"]');
   await until(async () => !(await snapshot()).queued?.length, "queue removal");
   await click(".permission-actions button", "Deny");
