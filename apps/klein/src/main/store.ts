@@ -295,6 +295,7 @@ export class WorkspaceStore {
   #journalInUse = true;
   /** Saves that must still write the whole file, so something deleted leaves the backup too. */
   #fullWrites = 0;
+  #clearBackup = false;
   #cliDefaults: string | undefined;
 
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1834,6 +1835,7 @@ export class WorkspaceStore {
     if (deleted.length === 0) return;
     // A backup from before the chats had a database still has them.
     this.#fullWrites = Math.max(this.#fullWrites, 2);
+    this.#clearBackup = true;
     if (this.onChatsDeleted !== undefined) return this.onChatsDeleted();
     this.#chatDb!.forget(this.#dataDir, deleted);
   }
@@ -1941,11 +1943,12 @@ export class WorkspaceStore {
    */
   #replaced(saved: Pieces): void {
     this.#dropJournal();
-    if (this.#data.version !== FILE_VERSION) {
-      // Rotate once more so the backup and journal no longer carry old chats.
+    if (this.#data.version !== FILE_VERSION || this.#clearBackup) {
+      // Rotate once more so the backup and journal no longer carry old chats or their tabs.
       writeAtomic(this.#file, this.#backupFile, readFileSync(this.#file));
       this.#journalInUse = false;
       this.#data.version = FILE_VERSION;
+      this.#clearBackup = false;
     }
     this.#saved = saved;
     this.#baseStamp = stamp(this.#file);

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TranscriptMessage } from "../shared/ipc.js";
-import { Database } from "./database.js";
+import { Database, removeDatabase } from "./database.js";
 
 const VERSION = 1;
 const deletionKey = (id: string) => createHash("sha256").update(id).digest();
@@ -152,7 +152,8 @@ export class ChatDatabase {
    * Copy the database beside itself, for when it is damaged one day: once a
    * day, or right away when a chat was deleted, so it leaves the copy too.
    */
-  copy(now = false): void {
+  copy(cleaned: readonly string[] = []): void {
+    const now = cleaned.length > 0;
     const target = `${this.db.path}.bak`;
     const made = statSync(target, { throwIfNoEntry: false })?.mtimeMs ?? 0;
     if (!now && Date.now() - made < COPY_EVERY_MS) return;
@@ -161,10 +162,19 @@ export class ChatDatabase {
     // A damaged database must not replace a good copy.
     if (this.db.get("PRAGMA quick_check(1)")?.["quick_check"] !== "ok") throw new Error("The saved chats failed their integrity check.");
     const temp = `${target}.tmp`;
-    rmSync(temp, { force: true });
+    removeDatabase(temp);
     // Made before SQLite writes to it, for its mode.
     writeFileSync(temp, "", { mode: 0o600 });
     this.db.run("VACUUM INTO ?", temp);
+    if (now) {
+      // The pending list itself still names the chats, including in the copy.
+      const copy = new Database(temp, VERSION, SCHEMA);
+      try {
+        clearPending(copy, cleaned);
+      } finally {
+        copy.close();
+      }
+    }
     renameSync(temp, target);
   }
 
@@ -178,10 +188,8 @@ export class ChatDatabase {
     if (chatIds.length === 0) return;
     forgetInOldWorkspace(userDataDir, new Set(chatIds));
     this.fold();
-    this.copy(true);
-    this.db.transaction(() => {
-      for (const id of chatIds) this.db.run("DELETE FROM forgotten WHERE chat = ?", id);
-    });
+    this.copy(chatIds);
+    clearPending(this.db, chatIds);
   }
 
   /** Fold the log into the database. */
@@ -193,6 +201,13 @@ export class ChatDatabase {
   close(): void {
     this.db.close();
   }
+}
+
+function clearPending(db: Database, chatIds: readonly string[]): void {
+  db.transaction(() => {
+    for (const id of chatIds) db.run("DELETE FROM forgotten WHERE chat = ?", id);
+  });
+  db.fold();
 }
 
 /** Take chats out of the old workspace kept for going back: what the user deletes is gone everywhere. */

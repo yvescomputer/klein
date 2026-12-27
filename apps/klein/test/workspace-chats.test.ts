@@ -377,6 +377,17 @@ describe("chats in the database", () => {
     }
   });
 
+  it("clears the pending deletion id from the database, copy and log", () => {
+    const id = "41d71ead-8a9f-466b-8feb-c1b5194e2b55";
+    before({ chats: [record(id), record("b")], layout: { tabs: [{ id: "tab", projectId: "p", chatId: id }] } });
+    const store = open();
+    store.flush();
+    store.deleteChat(id);
+    store.flush();
+    const remaining = everyFile().filter((name) => readFileSync(at(name), "latin1").includes(id));
+    expect(remaining).toEqual([]);
+  });
+
   it("are gone from every file once deleted", () => {
     before({ chats: [record("a", { transcript: [said("SECRETWORDS")], title: "SECRETWORDS" }), record("b")] });
     const store = open();
