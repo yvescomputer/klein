@@ -107,7 +107,7 @@ For other errors you see the agent’s own words, or find them in the details if
 
 ### Why did my chat stop progressing?
 
-Check for a question or approval using **Next chat that needs you**. Check **Settings → Usage** for account limits. Some agents expose only part of their usage, so verify any billing or reset time with the provider. For a disconnected session, Klein names the computer and what the agent was last seen doing. Klein reconnects by itself, and **Reconnect now** skips the wait. If the computer refused Klein’s token, choose **Open connections**. The server may still be working. Check its status before submitting the task again.
+Check for a question or approval using **Next chat that needs you**. Check **Settings → Usage** for account limits. Some agents expose only part of their usage, so verify any billing or reset time with the provider. For a disconnected session, Klein names the computer and what the agent was last seen doing. Klein reconnects by itself, and **Reconnect now** skips the wait. If Klein has no access to it any more, choose **Open connections**; **Show details** has the reason. The server may still be working. Check its status before submitting the task again.
 
 ### Why are an MCP server’s tools missing?
 

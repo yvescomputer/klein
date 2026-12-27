@@ -289,7 +289,7 @@ describe("a chat whose server is out of reach", () => {
     const opens = heard("klein:machines-open");
     show({ ...working, running: false, ended: true, lost: { reason: "", reattaching: true } }, { connection: { ...server, status: "blocked" }, onReconnect: noop });
     const bar = host.querySelector(".ended-bar")!;
-    expect(bar.querySelector(".ended-text")!.textContent).toBe("workshop refused the connection. Last seen: Running pnpm sync");
+    expect(bar.querySelector(".ended-text")!.textContent).toBe("No access to workshop. Last seen: Running pnpm sync");
     act(() => button("Open connections", bar)!.click());
     expect((opens.mock.calls[0]![0] as CustomEvent).detail).toEqual({ section: "Connections" });
   });
