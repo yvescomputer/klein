@@ -8,21 +8,40 @@ import { Facts } from "./facts.js";
 
 /** How long a shown card holds still while the folds above it finish easing open. */
 const ANCHOR_MS = 600;
+/** How long the request stands once the card is drawn: one that just mounted only listens a moment later. */
+const HEAR_MS = 100;
 /** How long a shown card stays lit. */
 const FLASH_MS = 1200;
 
-/**
- * Brings an agent's card into view: opens the folds it sits behind and the
- * card itself, waits for it to be drawn, scrolls it near the top of the
- * thread, and holds it there while the rows around it ease open.
- */
+/** Brings an agent's card into view, open. */
 export function showAgent(thread: HTMLElement, bus: RevealBus, entry: AgentEntry): void {
   const id = entry.item.id;
-  bus.reveal({ chain: [...entry.chain, revealId.agent(id)], segment: `${id}:task`, start: 0, length: 0 });
+  showInWork(thread, bus, [...entry.chain, revealId.agent(id)], `${id}:task`, () =>
+    thread.querySelector<HTMLElement>(`[data-agent="${CSS.escape(id)}"]`));
+}
+
+/** Brings one tool call's row into view, open. `chain` are the folds it sits behind, and its own. */
+export function showCall(thread: HTMLElement, bus: RevealBus, chain: readonly string[], id: string): void {
+  showInWork(thread, bus, chain, `${id}:detail`, () => thread.querySelector<HTMLElement>(`.work-entry[data-call="${CSS.escape(id)}"]`));
+}
+
+/**
+ * Opens the folds something in a turn's work sits behind, waits for it to be
+ * drawn, scrolls it near the top of the thread, and holds it there while the
+ * rows around it ease open.
+ */
+function showInWork(thread: HTMLElement, bus: RevealBus, chain: readonly string[], segment: string, find: () => HTMLElement | null): void {
+  bus.reveal({ chain, segment, start: 0, length: 0 });
   let tries = 0;
   let anchored: { y: number; until: number } | null = null;
+  let heard = false;
+  const settle = () => {
+    if (!heard) bus.settle();
+    heard = true;
+  };
   let frame = 0;
   const letGo = () => {
+    settle();
     anchored = null;
     cancelAnimationFrame(frame);
     thread.removeEventListener("wheel", letGo);
@@ -31,9 +50,10 @@ export function showAgent(thread: HTMLElement, bus: RevealBus, entry: AgentEntry
   thread.addEventListener("wheel", letGo, { passive: true });
   thread.addEventListener("pointerdown", letGo);
   const tick = () => {
-    const card = thread.querySelector<HTMLElement>(`[data-agent="${CSS.escape(id)}"]`);
+    const card = find();
     if (anchored !== null) {
       if (card === null || performance.now() > anchored.until) return letGo();
+      if (performance.now() > anchored.until - ANCHOR_MS + HEAR_MS) settle();
       const y = card.getBoundingClientRect().top;
       if (Math.abs(y - anchored.y) > 0.5) thread.scrollTop += y - anchored.y;
       frame = requestAnimationFrame(tick);
@@ -43,18 +63,16 @@ export function showAgent(thread: HTMLElement, bus: RevealBus, entry: AgentEntry
     if (card === null || card.closest('.expand[data-open="false"]') !== null) {
       tries += 1;
       if (tries < 45) frame = requestAnimationFrame(tick);
-      else {
-        bus.settle();
-        letGo();
-      }
+      else letGo();
       return;
     }
-    bus.settle();
     const box = thread.getBoundingClientRect();
-    thread.scrollTop += card.getBoundingClientRect().top - (box.top + box.height / 4);
+    // At first there may be too little below it to scroll that far: the folds are still opening.
+    const y = box.top + box.height / 4;
+    thread.scrollTop += card.getBoundingClientRect().top - y;
     card.dataset["flash"] = "true";
     setTimeout(() => delete card.dataset["flash"], FLASH_MS);
-    anchored = { y: card.getBoundingClientRect().top, until: performance.now() + ANCHOR_MS };
+    anchored = { y, until: performance.now() + ANCHOR_MS };
     frame = requestAnimationFrame(tick);
   };
   frame = requestAnimationFrame(tick);

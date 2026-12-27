@@ -1,6 +1,7 @@
 import { getTimelineDiffIndex, type TimelineItem } from "./timeline.js";
 import { isVizTool, vizArguments } from "../shared/visualizations.js";
 import { isSiteTool } from "../shared/sites.js";
+import { checkIn } from "../shared/checks.js";
 import { kleinTool, kleinToolDetail } from "../shared/klein-tools.js";
 
 export type ToolItem = Extract<TimelineItem, { kind: "tool" }>;
@@ -137,6 +138,8 @@ export interface TurnBlock {
   origin: UserItem | null;
   /** A prompt was steered in after this block, so its work ended then, not with the turn. */
   cutAt?: number;
+  /** What the turn did before the prompt steered in here: its result covers all of it. */
+  earlier?: TurnBlock[];
   /** Everything the turn did before its reply; folded behind "Worked for X". */
   work: TimelineRow[];
   /** The final reply and anything after it, always visible. */
@@ -176,8 +179,16 @@ export function splitTurns(rows: TimelineRow[], running: boolean): TurnBlock[] {
     if (last === undefined) segments.push({ user: null, origin: null, rows: [row] });
     else last.rows.push(row);
   }
-  return segments.map(({ cutAt, ...segment }, index) => {
-    const head = { user: segment.user, origin: segment.origin, ...(cutAt !== undefined ? { cutAt } : {}) };
+  const blocks: TurnBlock[] = [];
+  segments.forEach(({ cutAt, ...segment }, index) => {
+    const before = blocks[blocks.length - 1];
+    const earlier = segment.user?.kind === "steer" && before !== undefined ? [...(before.earlier ?? []), before] : undefined;
+    blocks.push(block({ ...segment, ...(cutAt !== undefined ? { cutAt } : {}) }, earlier, index));
+  });
+  return blocks;
+
+  function block({ cutAt, ...segment }: (typeof segments)[number], earlier: TurnBlock[] | undefined, index: number): TurnBlock {
+    const head = { user: segment.user, origin: segment.origin, ...(cutAt !== undefined ? { cutAt } : {}), ...(earlier !== undefined ? { earlier } : {}) };
     const turnRunning = running && index === segments.length - 1;
     let final = -1;
     for (let i = segment.rows.length - 1; i >= 0; i -= 1) {
@@ -216,7 +227,7 @@ export function splitTurns(rows: TimelineRow[], running: boolean): TurnBlock[] {
       };
     }
     return { ...head, work: before, tail: after, running: turnRunning };
-  });
+  }
 }
 
 export interface DerivedTurns {
@@ -590,20 +601,43 @@ export function toolDetail(item: ToolItem, base: PathBase = {}): string {
   return inputString(item.input, ["pattern", "query", "url", "skill", "description"]) ?? "";
 }
 
-/** What a running turn is doing right now, for its one-line head: "Running pnpm test". */
+const CHECKING = { test: "Running tests", lint: "Running lint", typecheck: "Checking types" } as const;
+
+/** The last part of a path: the row beneath has the rest. */
+function fileName(path: string): string {
+  return path.split(/[\\/]/).findLast((part) => part !== "") ?? path;
+}
+
+/** What a running turn is doing right now, in plain words for its one line: "Running tests", "Editing total.ts". */
 export function currentStep(rows: readonly TimelineRow[], base: PathBase = {}): string | undefined {
   const row = rows[rows.length - 1];
-  const entry = row?.kind === "group" ? row.entries[row.entries.length - 1] : row;
+  // Calls made side by side finish in any order: one still going is the step.
+  const entry = row?.kind === "group"
+    ? row.entries.findLast((call) => call.kind === "tool" && call.status === "running") ?? row.entries[row.entries.length - 1]
+    : row;
   if (entry?.kind === "reasoning" && entry.streaming) return "Thinking";
   if (entry?.kind === "assistant" && entry.streaming) return "Writing";
   if (entry?.kind === "subagent" && entry.status === "running") return "Running an agent";
   if (entry?.kind !== "tool" || entry.status !== "running") return undefined;
   // "Using the Browser" is the whole step; the row beneath says what for.
   if (kleinTool(entry.name, entry.title) !== undefined) return entryAction(entry);
+  if (entry.toolKind === "shell") {
+    const check = checkIn(toolCommand(entry));
+    if (check !== undefined) return CHECKING[check];
+    // Claude says what a command is for.
+    const purpose = inputString(entry.input, ["description"]);
+    if (typeof entry.input === "object" && purpose !== undefined) return purpose.split("\n", 1)[0];
+  }
   const files = changePaths(entry);
   const detail = files.length > 1 ? `${files.length} files` : toolDetail(entry, base);
+  const named = files.length <= 1 && (entry.toolKind === "file_edit" || entry.toolKind === "file_read") ? fileName(detail) : detail;
   // The line is one step, not the whole script: the row beneath has the rest.
-  return [entryAction(entry), detail.split("\n", 1)[0]].filter(Boolean).join(" ");
+  return [entryAction(entry), named.split("\n", 1)[0]].filter(Boolean).join(" ");
+}
+
+/** The agent's latest finished words in a turn's work: they stay in view while the steps after them are folded. */
+export function latestWords(work: readonly TimelineRow[]): AssistantItem | undefined {
+  return work.findLast((row): row is AssistantItem => row.kind === "assistant" && row.text.trim() !== "");
 }
 
 /** Every file a multi-file patch touches (Codex's fileChange `changes`), in order. */

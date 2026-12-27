@@ -41,6 +41,8 @@ exports.run = async ({ web, js, visible, pass }) => {
     await until(`!!${field}`, "live chat");
     // After the page has noted, on its way out, that the chat was just seen.
     await js(`addEventListener("pagehide", () => localStorage.setItem("klein.chats.visits.v1", ${JSON.stringify(JSON.stringify({ [FIRST]: { seen } }))}))`);
+    // Klein won't reload while a chat's agent is still starting.
+    await wait(2000);
     await js("void klein.reload()");
     return;
   }
@@ -50,7 +52,13 @@ exports.run = async ({ web, js, visible, pass }) => {
     const line = await js('document.querySelector(".return-line").innerText');
     assert.match(line, /3d ago|3 days ago/);
     assert.match(line, /You asked Fix the login redirect\. Finished, 2 files, tests passed\. Next: Update the docs/);
-    assert.match(await js('document.querySelector(".turnwork-head").innerText'), /tests passed/);
+    // How the tests went stands by the files, and opens the run it speaks of.
+    assert.match(await js('document.querySelector(".changes-head").innerText'), /2 files changed[\s\S]*Tests passed[\s\S]*Review changes/);
+    assert.doesNotMatch(await js('document.querySelector(".changes-head").innerText'), /Undo/, "No checkpoint, no undo");
+    assert.doesNotMatch(await js('document.querySelector(".turnwork-head").innerText'), /tests/);
+    await js('document.querySelector("button.changes-tests").click()');
+    await until(`[...document.querySelectorAll('[data-call] .tool-command')].some((e) => e.checkVisibility() && e.textContent === "pnpm test")`, "the test run");
+    await js('document.querySelector(".turnwork-head").click()');
     await capture("return-line");
     await press("Dismiss");
     await until('!document.querySelector(".return-line")', "dismissed line");

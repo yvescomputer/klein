@@ -28,6 +28,25 @@ Above the message box, **Running** shows background tasks and **Queued** shows m
 
 To change a queued message, open **Queued** and click the pencil on its row. Press **Enter** to save it at the same place, or **Esc** to leave it as it was. Its files, mentions and quotes stay with it, and what you are typing in the message box is untouched. If its turn comes while you edit, it waits for you, and so do the messages behind it. On a server with an older Klein, the pencil moves the message into the message box instead.
 
+## Understand a task’s result
+
+While the agent works, one line under your message says what it is doing, such as **Running tests** or **Editing total.ts**, how many files it has edited so far and how long it has been at it. The agent’s latest words stay below that line. Select the line to see every step, and select a step to see its command, output or diff. Klein remembers whether you left the steps open. They open by themselves while a request waits for your answer.
+
+When the task ends, the line under the reply shows what it left behind.
+
+| You see | It means |
+| --- | --- |
+| **3 files changed** | Select it to list the files and open each diff. In a project with checkpoints this is a comparison of the files before and after. Otherwise it is what the agent reported, and the list says so. |
+| **14 tests passed** | The last test command finished without an error and Klein saw no edit after it. A file changed by a later shell command can go unseen. The number comes from the test tool’s own summary. Without one, Klein says **Tests passed**. |
+| **2 of 14 tests failed** | The last test command failed. |
+| **14 tests passed before the last edits** | Files were edited after that run, or by another agent while it ran. The result may no longer hold. Ask the agent to run the tests again. |
+| **Tests ran, result unclear** | The command hid whether the tests passed, for example by sending its output through another program, or it ran in the background. |
+| **No test run seen** | Code changed and Klein saw no test command it knows. A project’s own test script can go unrecognized. |
+
+Select the words about the tests to see the command and output they are based on. No words about tests means Klein can’t say, or that only text and images changed. Passing tests show that those tests passed, so check important work yourself.
+
+**Review changes** opens the project’s changes beside the chat. **Undo** appears when Klein has a checkpoint from before the task. It lists the files that go back and asks first. On an earlier task it reads **Restore to before**, because later changes to those files are undone too. Commands that changed something outside the project’s files can’t be undone this way.
+
 ## Write while the agent works
 
 With Claude, Codex or Antigravity, **Enter** adds your message to the turn under way. The agent reads it at its next step and keeps going. Until then it waits under **Queued**, where you can still edit or remove it. If the turn ends first, the message starts the next one.

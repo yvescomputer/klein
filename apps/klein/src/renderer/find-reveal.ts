@@ -80,6 +80,9 @@ export class RevealBus {
 /** The chat's reveal bus; absent outside a chat (a workflow's steps), where nothing searches. */
 export const RevealContext = createContext<RevealBus | null>(null);
 
+/** Brings one call's row into view from elsewhere in the chat: the folds it sits behind, and its id. */
+export const ShowCallContext = createContext<((chain: readonly string[], id: string) => void) | undefined>(undefined);
+
 /** Open this disclosure when find shows a match behind it. `id` undefined opts out. */
 export function useReveal(id: string | undefined, onReveal: (request: RevealRequest) => void): void {
   const bus = useContext(RevealContext);

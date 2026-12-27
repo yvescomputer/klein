@@ -27,9 +27,9 @@ import { canDelegate } from "../shared/model-names.js";
 import { isPassage } from "../shared/passages.js";
 import type { Reference } from "../shared/references.js";
 import { ReturnLine } from "./ui/thread/return-line.js";
-import { resultLabel, turnResult } from "./turn-result.js";
+import { blockResult, testFactInline, type TestRun } from "./turn-result.js";
 import { listAgents, SHOW_AGENT_EVENT, turnAgentSummary, type AgentEntry, type ShowAgentDetail } from "./agents.js";
-import { showAgent } from "./agent-rows.js";
+import { showAgent, showCall } from "./agent-rows.js";
 import { BackgroundDock } from "./ui/thread/dock.js";
 import { ChecklistDock } from "./ui/thread/checklist-dock.js";
 import type { ChatChecklist, ChecklistStep } from "../shared/checklists.js";
@@ -62,10 +62,12 @@ import {
 } from "./items.js";
 import { FindBar, type FindTarget } from "./find-bar.js";
 import { foundMessage } from "./find.js";
-import { RevealBus, RevealContext, revealId } from "./find-reveal.js";
+import { RevealBus, RevealContext, revealId, ShowCallContext } from "./find-reveal.js";
 import { PaneActiveContext } from "./orb.js";
 import {
   currentStep,
+  latestWords,
+  pluralize,
   deriveTurns,
   drawsWork,
   retryableNotice,
@@ -930,6 +932,15 @@ function ChatPane({
     },
     [pin, revealBus],
   );
+  const showCallRow = useCallback(
+    (chain: readonly string[], id: string) => {
+      const thread = threadRef.current;
+      if (thread === null) return;
+      pin(false);
+      showCall(thread, revealBus, chain, id);
+    },
+    [pin, revealBus],
+  );
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
   useEffect(() => {
@@ -1202,6 +1213,7 @@ function ChatPane({
         {hasHistory ? (
           <PathBaseContext.Provider value={pathBase}>
             <RevealContext.Provider value={revealBus}>
+              <ShowCallContext.Provider value={showCallRow}>
               <OpenFileContext.Provider value={tab.local ? openLink : undefined}>
                 <ToolImageContext.Provider value={readImage}>
                 <ProjectScopeContext.Provider value={tab.local && tab.projectId !== NO_PROJECT && tab.mode !== "read-only"}>
@@ -1311,6 +1323,7 @@ function ChatPane({
                 </ProjectScopeContext.Provider>
                 </ToolImageContext.Provider>
               </OpenFileContext.Provider>
+              </ShowCallContext.Provider>
             </RevealContext.Provider>
           </PathBaseContext.Provider>
         ) : stored ? null : waking ? (
@@ -1740,6 +1753,8 @@ interface RowRenderContext {
   local: boolean;
   restoring: string | undefined;
   latestChanges: string | undefined;
+  /** The turn's last test run, for its changes; null when it is known to have run none. */
+  tests?: TestRun | null;
   stickyGroupId: string | undefined;
   retryReplyId: string | undefined;
   retryableId: string | undefined;
@@ -1808,6 +1823,7 @@ function renderTimelineRow(
           item={item}
           key={item.id}
           latest={item.id === ctx.latestChanges}
+          {...(ctx.tests !== undefined ? { tests: ctx.tests } : {})}
           {...(ctx.restoring !== undefined ? { restoring: ctx.restoring === item.turnId ? "this" : "other" } : {})}
           {...(ctx.local ? { onOpenFile: ctx.onOpenFile, onReview: ctx.onReview } : {})}
           {...(ctx.local && !ctx.chatRunning ? { onRestore: ctx.onRestoreTurn } : {})}
@@ -1975,10 +1991,16 @@ const TurnSection = memo(function TurnSection({
   }, [observeHeight, turnKey]);
 
   const workCount = useMemo(() => turn.work.filter(drawsWork).length, [turn.work]);
-  const agentsSummary = useMemo(() => (!turn.running
-    // The changes card under the reply counts the files.
-    ? [resultLabel({ ...turnResult(turn.work), files: 0 }), turnAgentSummary(turn.work)].filter(Boolean).join(" · ") || undefined
-    : undefined), [turn.running, turn.work]);
+  const result = useMemo(() => blockResult(turn.work, turn.earlier, turn.user), [turn.earlier, turn.user, turn.work]);
+  // The changes under the reply have the files and the tests; the head says the rest.
+  const changesShown = turn.tail.some((row) => row.kind === "changes");
+  const facts = useMemo(() => {
+    const { run, edited } = result;
+    const parts = turn.running
+      ? [edited > 0 ? `${pluralize(edited, "file")} edited` : undefined, run !== undefined && !run.stale ? testFactInline(run) : undefined]
+      : [run !== undefined && !changesShown && turn.cutAt === undefined ? testFactInline(run) : undefined, turnAgentSummary(turn.work)?.replaceAll(" · ", ", ")];
+    return parts.filter(Boolean).join(", ") || undefined;
+  }, [changesShown, result, turn.cutAt, turn.running, turn.work]);
   const awaitingWork = useMemo(
     () => turn.work.some((row) => row.kind === "permission" && row.resolved === undefined),
     [turn.work],
@@ -2077,6 +2099,7 @@ const TurnSection = memo(function TurnSection({
     retryReplyId,
     retryableId,
     tailLastNoticeIndex,
+    ...(result.run !== undefined ? { tests: result.run } : result.complete ? { tests: null } : {}),
   };
 
   const workChildren = useMemo(
@@ -2086,6 +2109,11 @@ const TurnSection = memo(function TurnSection({
       ) : null,
     [turn.user, turn.work, workLastCtx, workPrefixCtx],
   );
+
+  // Folded, the agent's last words stay where they were read until its next ones.
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const words = useMemo(() => (turn.running && !stepsOpen && turn.user !== null && !turn.tail.some((row) => row.kind === "assistant") ? latestWords(turn.work) : undefined),
+    [stepsOpen, turn.running, turn.tail, turn.user, turn.work]);
 
   const base = useContext(PathBaseContext);
   const step = turn.running ? turn.tail.some((item) => item.kind === "assistant" && item.streaming) ? "Writing" : currentStep(turn.work, base) : undefined;
@@ -2131,7 +2159,8 @@ const TurnSection = memo(function TurnSection({
       {turn.user !== null && (
         <Collapse open={turn.running || workCount > 0 || outcome !== undefined}>
           <TurnWork
-            agentsSummary={agentsSummary}
+            facts={facts}
+            onOpen={setStepsOpen}
             awaiting={awaitingWork}
             count={workCount}
             endedAt={turn.cutAt ?? turn.origin?.turnEndedAt}
@@ -2149,7 +2178,9 @@ const TurnSection = memo(function TurnSection({
       )}
       {turn.user === null && workChildren}
       {mediaPreview}
-      {turn.tail.map((item, index) =>
+      {[
+        ...(words !== undefined ? [renderTimelineRow(words, true, -1, workPrefixCtx)] : []),
+        ...turn.tail.map((item, index) =>
         renderTimelineRow(
           item,
           false,
@@ -2158,8 +2189,8 @@ const TurnSection = memo(function TurnSection({
           index === 0 && boardOnReply
             ? { images: boardImages(item.id, turn.work), visualizations: boardVisualizations(item.id, turn.work) }
             : undefined,
-        ),
-      )}
+        )),
+      ]}
     </div>
   );
 });

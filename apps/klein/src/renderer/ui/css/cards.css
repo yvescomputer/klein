@@ -369,6 +369,41 @@ button.changes-toggle:hover {
   border-top-color: var(--hairline);
 }
 
+/* How the tests went, a word in its colour. It opens the run it speaks of. */
+.changes-inline .changes-toggle {
+  flex: 0 1 auto;
+}
+
+.changes-inline .changes-actions {
+  margin-left: auto;
+}
+
+.changes-tests {
+  color: var(--muted);
+  font-size: var(--text-ui);
+  line-height: 20px;
+  min-width: 0;
+  padding: 4px 0;
+  text-align: left;
+}
+
+.changes-tests[data-tone="good"] {
+  color: var(--p-green);
+}
+
+.changes-tests[data-tone="bad"] {
+  color: var(--p-rose);
+}
+
+.changes-tests[data-tone="stale"] {
+  color: var(--p-amber);
+}
+
+button.changes-tests:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* The spoken-length summary of a long answer. */
 
 .reply-summary {
