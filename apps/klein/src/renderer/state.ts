@@ -1,3 +1,4 @@
+import { noteRows } from "./saved-rows.js";
 import type {
   AgentEvent,
   ModelInfo,
@@ -1217,9 +1218,10 @@ export function restoreTab(
  * ran from a phone), both from the transcript as text.
  */
 export function initialTimeline(
-  result: Pick<StartSessionResult, "timeline" | "timelineOffset" | "transcript">,
+  result: Pick<StartSessionResult, "timeline" | "timelineRows" | "timelineSaves" | "timelineOffset" | "transcript">,
 ): TimelineItem[] {
   if (result.timeline === undefined) return seedTimeline(result.transcript);
+  if (result.timelineRows !== undefined) noteRows(result.timeline, result.timelineRows, result.timelineSaves);
   // Older windows saved the optimistic first row beside the started one.
   // Keep the server-stamped copy before counting prompts for transcript recovery.
   const items = restoreTimeline(result.timeline).filter((item, i, rows) => {
@@ -1246,7 +1248,9 @@ export function initialTimeline(
       missing.push(message);
     }
   }
-  return [...seedTimeline(earlier), ...items, ...seedTimeline(missing)];
+  const restored = [...seedTimeline(earlier), ...items, ...seedTimeline(missing)];
+  if (result.timelineRows?.length === 0) noteRows(restored, result.timelineRows, result.timelineSaves);
+  return restored;
 }
 
 export function handoffNotice(from: ProviderId, to: ProviderId, id = nextId()): TimelineItem {

@@ -87,3 +87,11 @@ it("does not recover a pending prompt beyond the saved activity or use local fil
   const remote = { userOffset: 2, items: [] };
   expect(await recoverCodexMessages({ ...chat, connectionId: "remote" }, remote)).toBe(remote);
 });
+
+it("tries a missing history again after it arrives, even with the same number of saved rows", async () => {
+  const saved = { userOffset: 0, items: [{ kind: "user", text: "start" }] };
+  expect(await recoverCodexMessages(chat, saved)).toBe(saved);
+  writeFileSync(path, [message("user", "start"), message("assistant", "arrived", "commentary")].join("\n"));
+  const repaired = await recoverCodexMessages(chat, { ...saved });
+  expect(repaired.items.at(-1)).toMatchObject({ kind: "assistant", text: "arrived" });
+});
