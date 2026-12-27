@@ -77,6 +77,10 @@ Check for a question or approval using **Next chat that needs you**. Check **Set
 
 No. Stop interrupts the current turn. Review any edits or external actions that already happened. For a Git project with checkpoints enabled, review the saved diff before choosing **Undo**. A file restore cannot reverse actions like sending a message.
 
+### What happens to queued messages when I press Stop?
+
+They wait above the message box, under **Queued for after your next message**. Select that heading to see them. Send another message and they follow it in order, or use **Send now** on one of them to start it and let the others follow. You can also edit or remove them. A chat on a server that runs an older Klein goes on with the next queued message instead. Klein asks before closing a chat with messages still waiting, because closing it drops them.
+
 ### Where did my chat go?
 
 Closing a chat keeps its history. Search by title in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.

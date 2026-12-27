@@ -3,18 +3,22 @@ import {
   applyToTab,
   draftTab,
   dropDuplicateDrafts,
+  enqueue,
   formatAge,
   groupTabs,
   handoffBlocker,
   initialTimeline,
   insertTab,
+  isHeld,
   openFolderChats,
   pinProjectTabs,
   pinTab,
   pickProvider,
   replaceableDraft,
+  restoreTab,
   sortChats,
   sortProjects,
+  type QueuedPrompt,
   type Tab,
 } from "../src/renderer/state.js";
 import { workflowRun } from "./workflow-fixture.js";
@@ -200,6 +204,46 @@ describe("shared device prompts", () => {
     const started = applyToTab(queued, event("turn.started"), true, input);
     expect(started.queue).toEqual([]);
     expect(started.items.filter((item) => item.kind === "user")).toHaveLength(1);
+  });
+});
+
+describe("messages a Stop left waiting", () => {
+  const prompt = (turnId: string, rest: Partial<QueuedPrompt> = {}): QueuedPrompt => ({ turnId, text: turnId, attachments: [], ...rest });
+  const queued = (turnId: string, held?: true) => ({
+    type: "turn.queued" as const, provider: "pi" as const, sessionId: "session", timestamp: 100, raw: undefined,
+    turnId, position: 1, ...(held ? { held } : {}),
+  });
+  const chat: Tab = {
+    ...draftTab("project", "local"), status: "live", chatId: "chat", sessionId: "session", provider: "claude",
+    queue: [prompt("a"), prompt("b")],
+  };
+
+  it("are marked by the session, and unmarked when they are up next again", () => {
+    const held = applyToTab(applyToTab(chat, queued("a", true), true), queued("b", true), true);
+    expect(held.queue).toEqual([prompt("a", { held: true }), prompt("b", { held: true })]);
+    expect(isHeld(held)).toBe(true);
+    expect(handoffBlocker(held)).toBe("Send or remove the queued messages before switching agents.");
+    const released = applyToTab(held, queued("a"), true);
+    expect(released.queue).toEqual([prompt("a"), prompt("b", { held: true })]);
+    expect(isHeld(released)).toBe(false);
+    expect(applyToTab(released, queued("a"), true)).toBe(released);
+  });
+
+  it("stand behind the user's next message, and ahead of another chat's", () => {
+    const queue = [prompt("up next"), prompt("held", { held: true })];
+    expect(enqueue(queue, prompt("mine")).map((entry) => entry.turnId)).toEqual(["up next", "mine", "held"]);
+    expect(enqueue(queue, prompt("theirs", { from: { title: "Other chat" } })).map((entry) => entry.turnId))
+      .toEqual(["up next", "held", "theirs"]);
+  });
+
+  it("come back as they were after a lost connection", () => {
+    const { tab, dropped } = restoreTab(
+      { ...chat, queue: [prompt("a"), prompt("b", { held: true })] },
+      { sessionId: "session", running: false, queuedTurnIds: ["a", "b"], heldTurnIds: ["a"], settledTurnIds: [] },
+      0,
+    );
+    expect(tab.queue).toEqual([prompt("a", { held: true }), prompt("b")]);
+    expect(dropped).toEqual([]);
   });
 });
 

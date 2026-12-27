@@ -13,6 +13,7 @@ import type {
   AgentEventType,
   AgentSession,
   ErrorInfo,
+  InterruptOptions,
   ModelInfo,
   PermissionHandler,
   PermissionMode,
@@ -204,6 +205,7 @@ export class RemoteAgentSession implements AgentSession {
     this.lastSeq = snapshot.seq;
     this.#activeTurnId = snapshot.activeTurnId;
     this.#queued = [...snapshot.queuedTurns];
+    for (const turn of this.#queued) this.#history.hold(turn.turnId, turn.held === true);
     this.#settledTurnIds = snapshot.settledTurns.map((turn) => turn.turnId);
     const activeSteers = snapshot.activeTurnSteers ?? [];
     const steeredIds = new Set<string>();
@@ -341,11 +343,18 @@ export class RemoteAgentSession implements AgentSession {
         if (live) this.usage = { ...this.usage, ...event.usage };
         break;
       case "turn.queued":
-        if (event.turnId !== undefined && !this.#queued.some((q) => q.turnId === event.turnId)) {
-          this.#queued.push({
-            turnId: event.turnId,
-            input: this.#pendingTurns.get(event.turnId)?.input ?? "",
-          });
+        if (event.turnId !== undefined) {
+          const { turnId } = event;
+          const index = this.#queued.findIndex((q) => q.turnId === turnId);
+          const known = this.#queued[index];
+          const queued: QueuedTurn = {
+            turnId,
+            input: known?.input ?? this.#pendingTurns.get(turnId)?.input ?? "",
+            ...(event.held ? { held: event.held } : {}),
+          };
+          if (known === undefined) this.#queued.push(queued);
+          else this.#queued[index] = queued;
+          this.#history.hold(turnId, queued.held === true);
         }
         break;
       case "turn.started":
@@ -501,7 +510,7 @@ export class RemoteAgentSession implements AgentSession {
     if (this.#closed) throw new SessionClosedError(this.provider);
     const last = this.#history.latest;
     if (!last) throw new NoTurnToRetryError(this.provider);
-    const { turnId: _previousTurnId, ...carried } = last.options;
+    const { turnId: _previousTurnId, keepQueueHeld: _keep, ...carried } = last.options;
     return this.prompt(last.input, { ...carried, ...options });
   }
 
@@ -560,11 +569,13 @@ export class RemoteAgentSession implements AgentSession {
    * turns fail as not sent); with nothing running on the server, that's
    * all there is to stop.
    */
-  async interrupt(): Promise<void> {
+  async interrupt(options: InterruptOptions = {}): Promise<void> {
     if (this.#closed) return;
     const withdrawn = this.#rpc.dropParked(this.id);
     if (withdrawn > 0 && this.#activeTurnId === undefined) return;
-    await this.#rpc.request("interrupt", { sessionId: this.id });
+    await this.#rpc.request("interrupt", {
+      sessionId: this.id, ...(options.holdQueue === true ? { holdQueue: true } : {}),
+    });
   }
 
   async setModel(model: string): Promise<void> {

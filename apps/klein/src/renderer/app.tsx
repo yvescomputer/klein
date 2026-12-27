@@ -198,7 +198,9 @@ import {
   regroupTabs,
   handoffBlocker,
   handoffNotice,
+  enqueue,
   isBusy,
+  isHeld,
   pickProvider,
   type AgentChoice,
   onStartPage,
@@ -2024,13 +2026,14 @@ export function App() {
     (ids: string[], proceed?: () => void, wording?: (busy: number) => CloseWording, record?: CloseRecord) => {
       const closing = tabsRef.current.filter((tab) => ids.includes(tab.id));
       const busy = closing.filter(isBusy);
+      const working = busy.filter((tab) => !isHeld(tab)).length;
       const go = () => {
         proceed?.();
         removeTabs(new Set(ids), record);
       };
       // Cancel holds focus, so a reflexive Enter after a stray ⌘W stops nothing.
       if (wording !== undefined) {
-        setConfirm({ ...wording(busy.length), danger: true, cancelDefault: true, run: go });
+        setConfirm({ ...wording(working), danger: true, cancelDefault: true, run: go });
         return;
       }
       const [only] = busy;
@@ -2042,7 +2045,9 @@ export function App() {
         closing.length > 1
           ? {
               title: `Close ${closing.length} chats?`,
-              body: `${busy.length === 1 ? "One of them is" : `${busy.length} of them are`} still working. Closing stops ${busy.length === 1 ? "it" : "them"} mid-run.`,
+              body: working === 0
+                ? "Queued messages haven't been sent. Closing drops them."
+                : `${working === 1 ? "One of them is" : `${working} of them are`} still working. Closing stops ${working === 1 ? "it" : "them"} mid-run.`,
               confirmLabel: "Close chats",
             }
           : only.workflow !== undefined
@@ -2050,6 +2055,12 @@ export function App() {
                 title: "Stop this workflow?",
                 body: "Closing this chat stops the workflow. Resume it by reopening the chat or selecting the run in its project.",
                 confirmLabel: "Stop and close",
+              }
+            : isHeld(only)
+            ? {
+                title: "Close this chat?",
+                body: `${only.queue.length === 1 ? "A queued message hasn't" : `${only.queue.length} queued messages haven't`} been sent. Closing this chat drops ${only.queue.length === 1 ? "it" : "them"}.`,
+                confirmLabel: "Close chat",
               }
             : {
                 title: "Stop this chat?",
@@ -2330,8 +2341,8 @@ export function App() {
         tab !== undefined && isBusy(tab)
           ? () => ({
               title: "Archive this chat?",
-              body: "Archiving stops the agent. You can reopen this chat from Archived on the new chat page.",
-              confirmLabel: "Stop and archive",
+              body: `${isHeld(tab) ? "Archiving drops its queued messages." : "Archiving stops the agent."} You can reopen this chat from Archived on the new chat page.`,
+              confirmLabel: isHeld(tab) ? "Archive chat" : "Stop and archive",
             })
           : undefined,
         "forget",
@@ -2508,16 +2519,13 @@ export function App() {
         queued
           ? {
               ...current,
-              queue: [
-                ...current.queue,
-                {
-                  turnId: id,
-                  text: shown,
-                  attachments: input.attachments,
-                  ...(references.length > 0 ? { references } : {}),
-                  ...(input.from !== undefined ? { from: input.from } : {}),
-                },
-              ],
+              queue: enqueue(current.queue, {
+                turnId: id,
+                text: shown,
+                attachments: input.attachments,
+                ...(references.length > 0 ? { references } : {}),
+                ...(input.from !== undefined ? { from: input.from } : {}),
+              }),
             }
           : {
               ...current,
@@ -3188,7 +3196,10 @@ export function App() {
     [addNotice],
   );
 
-  /** Its turn.steered event moves it from the queue into the running turn; a turn that started first keeps it. */
+  /**
+   * Its turn.steered event moves it from the queue into the running turn; a turn that started first keeps it.
+   * One a Stop left waiting starts a turn of its own.
+   */
   const steerQueued = useCallback(
     (tabId: string, queuedTurnId: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);

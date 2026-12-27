@@ -88,6 +88,12 @@ export interface TurnOptions {
   reasoningEffort?: ReasoningEffort | null;
   /** Codex Fast mode. False restores standard speed, omitted keeps the thread's tier. */
   fastMode?: boolean;
+  /**
+   * Turns a Stop left waiting (see {@link InterruptOptions}) go on waiting
+   * after this one: for a prompt that isn't the user's own, such as another
+   * agent's message.
+   */
+  keepQueueHeld?: boolean;
   /** Provider-specific per-turn options, passed through untranslated. */
   providerOptions?: unknown;
 }
@@ -182,6 +188,18 @@ export interface Turn extends AsyncIterable<AgentEvent>, PromiseLike<TurnResult>
 export interface QueuedTurn {
   turnId: string;
   input: UserInput;
+  /** Left waiting by a Stop: it won't start by itself (see {@link InterruptOptions}). */
+  held?: true;
+}
+
+export interface InterruptOptions {
+  /**
+   * Leave the queue waiting instead of starting its next turn once this one
+   * has stopped. Held turns start again, in order, after the next prompt has
+   * run, or when one of them is sent with `steer()`. `turn.queued` events say
+   * which turns are held and when they no longer are.
+   */
+  holdQueue?: boolean;
 }
 
 /**
@@ -206,7 +224,8 @@ export interface AgentSession extends AsyncIterable<AgentEvent> {
    * Send user input; returns immediately with a streaming {@link Turn}.
    * If a turn is already running, the new turn is queued (a `turn.queued`
    * event fires) and starts automatically when its predecessors settle —
-   * prompting a busy session never throws.
+   * prompting a busy session never throws. It goes ahead of turns a Stop left
+   * waiting, and they follow it.
    */
   prompt(input: UserInput, options?: TurnOptions): Turn;
 
@@ -229,8 +248,9 @@ export interface AgentSession extends AsyncIterable<AgentEvent> {
    * it at its next step: a `turn.steered` event says so, and the steered
    * Turn settles with the result of the turn that took it. An agent that
    * finished before reading it runs it as its own turn, next. Elsewhere the
-   * running turn is stopped and this one starts next. Returns false when the
-   * turn is not in the queue.
+   * running turn is stopped and this one starts next. With nothing running, a
+   * turn a Stop left waiting starts now and the other held ones follow it.
+   * Returns false when the turn is not in the queue.
    */
   steer(turnId: string): Promise<boolean>;
   /** Best-effort context for the current turn only. Never queued, retried or sent as a new prompt. */
@@ -239,8 +259,8 @@ export interface AgentSession extends AsyncIterable<AgentEvent> {
   /** Answer a pending permission request by id (alternative to the callback). */
   respond(requestId: string, response: PermissionResponse): Promise<void>;
 
-  /** Stop the in-flight turn. No-op when idle. */
-  interrupt(): Promise<void>;
+  /** Stop the in-flight turn. No-op when idle. The next queued turn then starts, unless `holdQueue` is set. */
+  interrupt(options?: InterruptOptions): Promise<void>;
 
   /** Where supported (see capabilities); otherwise throws CapabilityUnsupportedError. */
   listModels(): Promise<ModelInfo[]>;

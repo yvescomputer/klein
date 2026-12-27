@@ -132,7 +132,7 @@ export interface ChatViewProps {
   onCancelQueued: (tabId: string, turnId: string) => void;
   /** Take a queued prompt back into the composer to change it. */
   onEditQueued: (tabId: string, turnId: string) => void;
-  /** Send a queued prompt now, into the running turn. */
+  /** Send a queued prompt now, into the running turn if there is one. */
   onSteerQueued: (tabId: string, turnId: string) => void;
   /** The tab's prefill reached the composer; it shouldn't come back on a remount. */
   onPrefillApplied: (tabId: string) => void;
@@ -1433,7 +1433,7 @@ function ChatPane({
           onFastModeChange={changeFastMode}
           onCancelQueued={cancelQueued}
           onEditQueued={editQueued}
-          {...(tab.running ? { onSteerQueued: steerQueued } : {})}
+          {...(tab.running || tab.queue.some((entry) => entry.held) ? { onSteerQueued: steerQueued } : {})}
           onPrefillApplied={prefillApplied}
           onBuiltin={builtin}
           onDraftChange={draftChange}
