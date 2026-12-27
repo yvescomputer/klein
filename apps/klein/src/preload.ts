@@ -140,6 +140,7 @@ const api: KleinApi = {
 
   listChats: () => invoke("chats:list"),
   searchChats: (query: string) => invoke("chats:search", { query }),
+  earlierPrompts: (projectId: string, chatId: string) => invoke("chats:earlier-prompts", { projectId, chatId }),
   listImportableChats: () => invoke("chats:importable"),
   importChats: (requests: ImportRequest[]) => invoke("chats:import", { requests }),
   renameChat: (id: string, title: string) => invoke("chats:rename", { id, title }),

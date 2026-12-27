@@ -541,6 +541,13 @@ export function formatChecklistForPrompt(
   return lines.join("\n");
 }
 
+// How the prompts Klein writes for a checklist end, which also tells them from what the user typed.
+const PLAN_WITH_TOOL =
+  "Use the `checklist_set` tool (from klein-checklist) to create the checklist with concise steps, optional sections, and relevant file paths.";
+const PLAN_AS_TEXT =
+  "Output the checklist inside a fenced ```klein-checklist``` block using `# Title`, optional `## Section` headings, and `- [ ]` items so Klein tracks it live.";
+const HANDOFF_END = "Update each checklist step as you work through it.";
+
 /** Builds a clean prompt to ask ANY provider to plan/populate a checklist. */
 export function planChecklistPrompt(goal: string, options: { hasMcp: boolean }): string {
   const trimmed = goal.trim();
@@ -548,13 +555,18 @@ export function planChecklistPrompt(goal: string, options: { hasMcp: boolean }):
     ? `Break down this goal into a clear, actionable checklist before implementing: ${trimmed}`
     : "Create a clear, actionable step-by-step checklist for our current task in this chat before proceeding.";
   if (options.hasMcp) {
-    return `${taskLine}\n\nUse the \`checklist_set\` tool (from klein-checklist) to create the checklist with concise steps, optional sections, and relevant file paths.`;
+    return `${taskLine}\n\n${PLAN_WITH_TOOL}`;
   }
   return [
     taskLine,
     "",
-    "Output the checklist inside a fenced ```klein-checklist``` block using `# Title`, optional `## Section` headings, and `- [ ]` items so Klein tracks it live.",
+    PLAN_AS_TEXT,
   ].join("\n");
+}
+
+/** Whether Klein wrote this prompt for one of the checklist's buttons or `/checklist`, rather than the user. */
+export function isChecklistPrompt(text: string): boolean {
+  return [PLAN_WITH_TOOL, PLAN_AS_TEXT, HANDOFF_END].some((ending) => text.endsWith(ending));
 }
 
 /** Builds a handoff prompt carrying remaining checklist items to another agent/provider. */
@@ -574,7 +586,7 @@ export function handoffChecklistPrompt(checklist: ChatChecklist): string {
     const suffix = item.note ? ` — ${item.note}` : "";
     lines.push(`- [${statusMarker(item.status)}] ${item.text}${suffix}`);
   }
-  lines.push("", "Update each checklist step as you work through it.");
+  lines.push("", HANDOFF_END);
   return lines.join("\n");
 }
 

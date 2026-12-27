@@ -104,6 +104,10 @@ they do nothing in the first moment a chat is on screen: a double press must not
 Ctrl+Tab goes by when a chat was last on screen, not by the list, whose rows move: one press is the chat before,
 each further Tab one older until Ctrl is let go (`chat-walk.ts`). Chats passed on the way don't count as opened, and
 one settled or snoozed since isn't gone back to. Ctrl+PageDown and PageUp still go down and up the list.
+Up in an empty message box walks the chat's own prompts, then what was typed in the project's other chats, newest
+first and each text once; Down walks back to the empty box. The other chats' prompts come from main, which holds the
+transcripts, and are asked for when Up starts a walk (`earlierPrompts`), never while typing or at launch. Nothing on
+screen says where a prompt came from.
 
 Unread is said by weight, not by a word or a dot. What runs is as quiet as what was read. A title fades where
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there

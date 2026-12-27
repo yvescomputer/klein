@@ -81,6 +81,12 @@ export class ChatDatabase {
       .map(readMessage);
   }
 
+  /** What was said to the agent in a chat, oldest first. */
+  userMessages(chatId: string): TranscriptMessage[] {
+    return this.db.all("SELECT role, text, more FROM messages WHERE chat = (SELECT id FROM chats WHERE chat = ?) AND role = 'user' ORDER BY place", chatId)
+      .map(readMessage);
+  }
+
   /** All of it or, when it throws, none of it. */
   save(chats: readonly ChatSave[], deleted: readonly string[]): void {
     if (chats.length === 0 && deleted.length === 0) return;

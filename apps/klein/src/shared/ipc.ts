@@ -29,7 +29,7 @@ import type {
 import { DEFAULT_COMPUTER_SETTINGS } from "@klein-kit/computer/settings";
 import type { ComputerSettings } from "@klein-kit/computer/settings";
 import type { Body, TimelineChange } from "./timeline-rows.js";
-import type { Mention, Reference } from "./references.js";
+import type { Mention, PassageReference, Reference } from "./references.js";
 import type { SitesApi } from "./sites.js";
 import type { LiveUiApi, LiveUiState } from "./live-ui.js";
 import type { ChatChecklist, ChecklistApi } from "./checklists.js";
@@ -172,6 +172,8 @@ export interface TranscriptMessage {
   sent?: string;
   /** User messages: sent by another thread or by Klein, not typed by the user. */
   from?: MessageOrigin;
+  /** User messages: when it went to the agent. Older and imported ones don't have it. */
+  at?: number;
 }
 
 // ---- settings -----------------------------------------------------------------
@@ -1239,6 +1241,13 @@ export interface ChatSearchHit {
   snippet: string;
 }
 
+/** Something the user typed in another chat, for Up in the message box to bring back. */
+export interface EarlierPrompt {
+  text: string;
+  /** The passages its text quotes. */
+  passages?: PassageReference[];
+}
+
 /** The always-present connection that runs agents in the Electron main process. */
 export const LOCAL_CONNECTION_ID = "local";
 
@@ -2075,6 +2084,8 @@ export interface KleinApi {
   listChats(): Promise<ChatSummary[]>;
   /** Full-text search over stored transcripts; titles are matched in the renderer. */
   searchChats(query: string): Promise<ChatSearchHit[]>;
+  /** What the user typed in the project's chats other than `chatId`, newest first, each text once. */
+  earlierPrompts(projectId: string, chatId: string): Promise<EarlierPrompt[]>;
   /** Claude Code and Codex chats saved on this computer that Klein can import. */
   listImportableChats(): Promise<ImportList>;
   /** Import chats as Klein chats that go on in the same agent session. */

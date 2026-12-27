@@ -26,6 +26,9 @@ import { isDamaged, NewerDatabase, removeDatabase, setAside } from "./database.j
 import { changeLine, digest, journalHeader, replay, type Pieces } from "./workspace-journal.js";
 import type { PermissionMode, ProviderId, ReasoningEffort, ReplyMedia } from "@klein-kit/core";
 import { DEFAULT_SETTINGS, LOCAL_CONNECTION_ID, NO_PROJECT, normalizeAutoPermissionSettings, normalizeModelSelection, normalizeHiddenModels, normalizePinnedModels, PROJECT_COLORS } from "../shared/ipc.js";
+import { isChecklistPrompt } from "../shared/checklists.js";
+import { isPassage } from "../shared/passages.js";
+import { projectFamilies } from "../shared/project-families.js";
 import { normalizePresets } from "../shared/presets.js";
 import { normalizePetSettings } from "../shared/pets.js";
 import { searchSnippet } from "../shared/search-snippet.js";
@@ -33,6 +36,7 @@ import { promptTitle } from "../shared/title.js";
 import type {
   ChatSearchHit,
   ChatSummary,
+  EarlierPrompt,
   Layout,
   PersistedTab,
   Project,
@@ -1195,6 +1199,43 @@ export class WorkspaceStore {
     return hits;
   }
 
+  /**
+   * What the user typed in the project's other chats, newest first and each
+   * text once, for Up in the message box to go on to. The project is the one
+   * the sidebar shows: its clones on other machines count, and chats without a
+   * project are a group of their own. Left out is what the user didn't type:
+   * messages from threads and from Klein, and sessions mirrored from another
+   * machine, which don't say who wrote what.
+   */
+  earlierPrompts(projectId: string, exceptChatId: string, limit = 200): EarlierPrompt[] {
+    const families = projectFamilies(this.#data.projects);
+    const groupOf = (id: string) => families.get(id) ?? id;
+    const group = groupOf(projectId);
+    const chats = this.#data.chats
+      .filter((chat) => chat.id !== exceptChatId && chat.sharedSession !== true && groupOf(chat.projectId) === group)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const typed = new Map<string, { at: number; message: TranscriptMessage }>();
+    for (const chat of chats) {
+      // Nothing in this chat, or in the older ones after it, is newer than these.
+      if (typed.size >= limit && [...typed.values()].filter(({ at }) => at >= chat.updatedAt).length >= limit) break;
+      // Not through `transcript`, which would keep the chat's whole history in memory.
+      const messages = transcripts.get(chat)?.list?.filter((message) => message.role === "user") ?? this.#chatDb?.userMessages(chat.id) ?? [];
+      // One saved without its time is as old as the next one that has it.
+      let at = chat.updatedAt;
+      for (const message of messages.reverse()) {
+        at = Math.min(message.at ?? at, chat.updatedAt);
+        const text = message.text.trim();
+        if (message.from !== undefined || text === "" || isChecklistPrompt(text)) continue;
+        const known = typed.get(text);
+        if (known === undefined || known.at < at) typed.set(text, { at, message });
+      }
+    }
+    return [...typed.values()].sort((a, b) => b.at - a.at).slice(0, limit).map(({ message }) => {
+      const passages = message.references?.filter(isPassage) ?? [];
+      return { text: message.text, ...(passages.length > 0 ? { passages } : {}) };
+    });
+  }
+
   /** The messages of a chat to look in: those the index names, or all of them without one. */
   *#searched(chat: ChatRecord, candidates: Map<string, number[]> | undefined): Iterable<{ role: TranscriptMessage["role"]; text: string }> {
     if (candidates === undefined) {
@@ -1334,8 +1375,8 @@ export class WorkspaceStore {
     }
     const transcript = transcripts.get(chat)!;
     transcript.unsaved ??= { from: list.length, replace: false };
-    transcript.count = list.push(message);
     chat.updatedAt = Date.now();
+    transcript.count = list.push(message.role === "user" ? { ...message, at: chat.updatedAt } : message);
     this.#invalidateChats();
     this.save(chat);
   }

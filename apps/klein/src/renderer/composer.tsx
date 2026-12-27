@@ -28,6 +28,7 @@ import type {
   ConnectionInfo,
   CustomCommand,
   DirTarget,
+  EarlierPrompt,
   FileMatch,
   Project,
   PromptInput,
@@ -82,7 +83,7 @@ import { useDictation } from "./dictation.js";
 import { useDismiss, useMenuKeys } from "./hooks.js";
 import { findModel, modelName, organizeModels } from "./model-list.js";
 import { adoptStash, discardStash, StashMenu, useMessageStash, type StashedMessage } from "./message-stash.js";
-import { recallStep } from "./prompt-history.js";
+import { recallStep, withEarlier } from "./prompt-history.js";
 import {
   matchScore,
   PROVIDER_LABELS,
@@ -641,7 +642,7 @@ export const Composer = memo(function Composer({
   /** A new chat: the tray picks where it runs. */
   setup?: ComposerSetup;
   agents?: ComposerAgents;
-  /** The chat's earlier prompts, oldest first, for Up to bring back. */
+  /** The chat's earlier prompts, oldest first, for Up to bring back; it goes on to the project's other chats. */
   history?: readonly string[];
   /** The chat's server is out of reach; the input keeps working and says so above itself. */
   connectionNotice?: { status: ConnectionInfo["status"]; failed: boolean; text: string };
@@ -732,8 +733,12 @@ export const Composer = memo(function Composer({
   const [vimLabel, setVimLabel] = useState<string | undefined>(undefined);
   const [compact, setCompact] = useState(false);
   const draftAttachmentsRef = useRef<Attachment[]>([]);
-  /** How far back Up has gone through `history`, from the newest; null when nothing is recalled. */
+  /** How far back Up has gone through the earlier prompts, from the newest; null when nothing is recalled. */
   const recall = useRef<number | null>(null);
+  /** Prompts from the project's other chats, asked for as Up starts; `then` is an Up that came before they did. */
+  const elsewhere = useRef<{ projectId: string; prompts?: readonly EarlierPrompt[]; then?: () => void } | null>(null);
+  const valueNow = useRef(value);
+  valueNow.current = value;
   draftAttachmentsRef.current = contextItems
     .filter((item) => item.kind === "attachment")
     .map((item) => item.attachment);
@@ -1151,6 +1156,43 @@ export const Composer = memo(function Composer({
     textareaRef.current?.focus();
     textareaRef.current?.setSelectionRange(selection.start, selection.end);
   }, [stash]);
+
+  const lookElsewhere = () => {
+    if (projectId === undefined || projectId === "") {
+      elsewhere.current = null;
+      return;
+    }
+    // A held key asks once.
+    if (elsewhere.current?.projectId === projectId && elsewhere.current.prompts === undefined) return;
+    const asked: NonNullable<typeof elsewhere.current> = { projectId };
+    elsewhere.current = asked;
+    void window.klein.earlierPrompts(projectId, chatId).catch(() => []).then((prompts) => {
+      asked.prompts = prompts;
+      if (elsewhere.current === asked) asked.then?.();
+    });
+  };
+
+  /** Up or Down through the earlier prompts from the one recalled, if there is one that way. */
+  const recallPrompt = (direction: "older" | "newer"): boolean => {
+    const earlier = elsewhere.current?.prompts ?? [];
+    const step = recallStep(withEarlier(history, earlier), recall.current, direction);
+    if (step === undefined) return false;
+    recall.current = step.at;
+    // A recalled prompt ending in an @mention or /command doesn't open
+    // the menu, or it would take over Up, Down and Enter.
+    const recalledToken = activeToken(step.text, step.text.length);
+    setDismissed(recalledToken ? `${recalledToken.kind}:${recalledToken.start}` : null);
+    const passages = step.at === null || step.at < history.length
+      ? sentPassages?.()
+      : earlier.find(({ text }) => text === step.text)?.passages;
+    for (const { reference } of findPassages(step.text, passages ?? [])) onAddContext(referenceItem(reference));
+    setValue(step.text);
+    setCaret(step.text.length);
+    requestAnimationFrame(() =>
+      textareaRef.current?.setSelectionRange(step.text.length, step.text.length),
+    );
+    return true;
+  };
 
   const applyStash = (next: StashedMessage[], text: string, start: number, end = start) => {
     recall.current = null;
@@ -1859,26 +1901,28 @@ export const Composer = memo(function Composer({
                   const edge = older
                     ? !value.slice(0, selectionStart).includes("\n")
                     : !value.slice(selectionEnd).includes("\n");
-                  const recalled =
-                    recall.current !== null && value === history[history.length - 1 - recall.current];
-                  const step =
-                    edge && (recalled || (older && value === ""))
-                      ? recallStep(history, recalled ? recall.current : null, older ? "older" : "newer")
-                      : undefined;
-                  if (step !== undefined) {
-                    event.preventDefault();
-                    recall.current = step.at;
-                    // A recalled prompt ending in an @mention or /command doesn't open
-                    // the menu, or it would take over Up, Down and Enter.
-                    const recalledToken = activeToken(step.text, step.text.length);
-                    setDismissed(recalledToken ? `${recalledToken.kind}:${recalledToken.start}` : null);
-                    for (const { reference } of findPassages(step.text, sentPassages?.() ?? [])) onAddContext(referenceItem(reference));
-                    setValue(step.text);
-                    setCaret(step.text.length);
-                    requestAnimationFrame(() =>
-                      textareaRef.current?.setSelectionRange(step.text.length, step.text.length),
-                    );
-                    return;
+                  const at = recall.current;
+                  const trail = withEarlier(history, elsewhere.current?.prompts ?? []);
+                  const recalled = at !== null && value === trail[trail.length - 1 - at];
+                  if (edge && (recalled || (older && value === ""))) {
+                    if (!recalled) {
+                      recall.current = null;
+                      lookElsewhere();
+                    }
+                    if (recallPrompt(older ? "older" : "newer")) {
+                      event.preventDefault();
+                      return;
+                    }
+                    // The other chats' prompts are on their way: this Up goes on once they're here.
+                    const asked = elsewhere.current;
+                    if (older && asked !== null && asked.prompts === undefined) {
+                      event.preventDefault();
+                      const from = recall.current;
+                      asked.then = () => {
+                        if (valueNow.current === value && recall.current === from) recallPrompt("older");
+                      };
+                      return;
+                    }
                   }
                 }
                 // Ctrl/Cmd+Enter steers the running turn, and leaves; plain Enter queues behind it.

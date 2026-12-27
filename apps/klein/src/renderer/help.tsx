@@ -40,6 +40,7 @@ function shortcuts(): [string, string][] {
     ["Next chat in the list", shortcutLabel("Ctrl+PageDown")],
     ["Previous chat in the list", shortcutLabel("Ctrl+PageUp")],
     ["Stash or restore a draft", shortcutLabel("CmdOrCtrl+S")],
+    ["Bring back an earlier message, from an empty composer", "↑"],
     ["Send and jump to the next waiting or finished chat", shortcutLabel("CmdOrCtrl+Enter")],
     ["Reload the window", shortcutLabel("CmdOrCtrl+R")],
   ];

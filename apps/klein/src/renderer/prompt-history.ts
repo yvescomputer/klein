@@ -1,8 +1,17 @@
+import type { EarlierPrompt } from "../shared/ipc.js";
 import { getTimelineMeta, type TimelineItem } from "./timeline.js";
 
 /** What the user sent in a chat, oldest first, with a prompt sent twice in a row kept once. */
 export function promptHistory(items: readonly TimelineItem[]): readonly string[] {
   return getTimelineMeta(items).promptHistory;
+}
+
+/** The chat's own prompts, and before them those from the project's other chats (newest first) that it doesn't have. */
+export function withEarlier(history: readonly string[], earlier: readonly EarlierPrompt[]): readonly string[] {
+  if (earlier.length === 0) return history;
+  const own = new Set(history.map((text) => text.trim()));
+  const others = earlier.flatMap(({ text }) => (own.has(text.trim()) ? [] : [text]));
+  return [...others.reverse(), ...history];
 }
 
 /**
