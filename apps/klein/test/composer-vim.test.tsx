@@ -955,10 +955,16 @@ describe("Vim mode in the composer", () => {
     expect(getCM(view())!.state.vim?.insertMode).toBe(false);
   });
 
-  it("keeps textarea behavior and Escape-to-stop when Vim mode is disabled", () => {
+  it("keeps textarea behavior when Vim mode is disabled, and leaves stopping to the Stop button", () => {
     const props = composer({ vimMode: false, running: true });
     expect(container.querySelector("textarea")).not.toBeNull();
     key("Escape");
+    key("Escape");
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+    const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')!;
+    expect(stop.title).toBe("Stop");
+    expect(stop.tabIndex).toBe(0);
+    act(() => stop.click());
     expect(props.onInterrupt).toHaveBeenCalledTimes(1);
   });
 
@@ -1242,5 +1248,98 @@ describe("Composer controls", () => {
     act(() => root.render(<Notice item={{ kind: "notice", level: "info", id: "switch", message, handoff }} />));
     expect(container.querySelector('[data-find="switch"]')?.textContent).toBe("Continued byCodexafter Claude Code");
     expect(container.querySelector("button")).toBeNull();
+  });
+});
+
+describe("Folders dropped on the composer", () => {
+  const src = new File([], "src");
+  const specs = new File([], "old specs");
+  const target = { projectId: "project", chatId: "chat" };
+  const inSrc = { path: "src/", inside: true };
+  const outside = { path: "/shared/old specs/", inside: false };
+  const mention = { kind: "mention", reference: { mention: "file", label: "src/", path: "src/", directory: true } };
+  const field = () => container.querySelector("textarea")!;
+  const notice = () => container.querySelector(".composer-attachment-error")?.textContent;
+
+  function drop(folders: File[], files: File[] = []) {
+    const item = (file: File, isDirectory: boolean) => ({ kind: "file", getAsFile: () => file, webkitGetAsEntry: () => ({ isDirectory, name: file.name }) });
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.assign(event, { dataTransfer: {
+      types: ["Files"], items: [...folders.map((folder) => item(folder, true)), ...files.map((file) => item(file, false))],
+    } });
+    return act(async () => { container.querySelector(".chat")!.dispatchEvent(event); });
+  }
+
+  it("mentions them at the cursor and keeps the words around it", async () => {
+    const placeFolders = vi.fn(async () => [inSrc, outside]);
+    vi.stubGlobal("klein", { placeFolders });
+    const props = composer({ vimMode: false, initialDraft: "Compare with this", fileTarget: target, attachmentsSupported: true });
+    act(() => { field().focus(); field().setSelectionRange(7, 7); });
+    await drop([src, specs]);
+    expect(placeFolders).toHaveBeenCalledWith(target, [src, specs]);
+    expect(field().value).toBe('Compare @src/ "/shared/old specs/" with this');
+    expect(props.onAddContext).toHaveBeenCalledExactlyOnceWith(mention);
+    expect(notice()).toBeUndefined();
+    expect(container.querySelector(".suggest-item")).toBeNull();
+  });
+
+  it.each([false, true])("does the same in Vim mode (inserting: %s)", async (inserting) => {
+    vi.stubGlobal("klein", { placeFolders: async () => [inSrc] });
+    composer({ initialDraft: "Look at and explain", fileTarget: target, attachmentsSupported: true });
+    if (inserting) key("i");
+    act(() => view().dispatch({ selection: { anchor: 7 } }));
+    await drop([src]);
+    expect(view().state.doc.toString()).toBe("Look at @src/ and explain");
+    expect(!!getCM(view())!.state.vim?.insertMode).toBe(inserting);
+  });
+
+  it("leaves the contents of files dropped on the text out of it in Vim mode", async () => {
+    const read = vi.spyOn(FileReader.prototype, "readAsText");
+    composer({ initialDraft: "Look at", fileTarget: target });
+    const notes = new File(["Ship on Friday"], "notes.txt", { type: "text/plain" });
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.assign(event, { dataTransfer: { types: ["Files"], files: [notes], items: [], getData: () => "" } });
+    await act(async () => { view().contentDOM.dispatchEvent(event); });
+    expect(read).not.toHaveBeenCalled();
+    expect(notice()).toContain("doesn't accept attachments");
+  });
+
+  it("attaches the files dropped with them", async () => {
+    const notes = new File(["hi"], "notes.txt", { type: "text/plain" });
+    const attachment = { id: "a", name: "notes.txt", path: "/staged/notes.txt", kind: "file" as const, previewUrl: "", size: 2, mimeType: "text/plain" };
+    // jsdom's File can't be read.
+    Object.assign(notes, { arrayBuffer: async () => new ArrayBuffer(2) });
+    vi.stubGlobal("klein", { placeFolders: async () => [inSrc], stageAttachment: async () => attachment });
+    const props = composer({ vimMode: false, initialDraft: "", fileTarget: target, attachmentsSupported: true });
+    await drop([src], [notes]);
+    expect(field().value).toBe("@src/ ");
+    expect(props.onAddContext).toHaveBeenCalledWith(mention);
+    expect(props.onAddContext).toHaveBeenCalledWith({ kind: "attachment", attachment });
+    expect(notice()).toBeUndefined();
+  });
+
+  it("needs no agent that takes attachments, but still says so about files", async () => {
+    vi.stubGlobal("klein", { placeFolders: async () => [inSrc] });
+    composer({ vimMode: false, initialDraft: "", fileTarget: target });
+    await drop([src]);
+    expect(field().value).toBe("@src/ ");
+    expect(notice()).toBeUndefined();
+    await drop([src], [new File(["hi"], "notes.txt")]);
+    expect(field().value).toBe("@src/ @src/ ");
+    expect(notice()).toContain("doesn't accept attachments");
+  });
+
+  it("says why it can't in a chat on another machine, and when the folder can't be placed", async () => {
+    const placeFolders = vi.fn(async () => { throw new Error("That project no longer exists."); });
+    vi.stubGlobal("klein", { placeFolders });
+    const props = composer({ vimMode: false, initialDraft: "Look at", fileTarget: null, attachmentsSupported: true });
+    await drop([src]);
+    expect(placeFolders).not.toHaveBeenCalled();
+    expect(notice()).toContain("src is a folder on this computer, and this chat runs on another machine.");
+    composer({ ...props, fileTarget: target });
+    await drop([src]);
+    expect(notice()).toContain("That project no longer exists.");
+    expect(field().value).toBe("Look at");
+    expect(props.onAddContext).not.toHaveBeenCalled();
   });
 });

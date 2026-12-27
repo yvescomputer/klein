@@ -167,6 +167,49 @@ function makeChatViewProps(tab: Tab, active: boolean) {
   };
 }
 
+it("puts a chat back where it was being read when anchoring moved it while it was laid out again", () => {
+  setupDomGlobals();
+  const laidOut = new Map<Element, Set<() => void>>();
+  globalThis.ResizeObserver = class {
+    readonly told: () => void;
+    readonly seen = new Set<Element>();
+    constructor(tell: ResizeObserverCallback) { this.told = () => tell([], this); }
+    observe(element: Element) { this.seen.add(element); laidOut.set(element, (laidOut.get(element) ?? new Set()).add(this.told)); }
+    unobserve(element: Element) { this.seen.delete(element); laidOut.get(element)?.delete(this.told); }
+    disconnect() { for (const element of [...this.seen]) this.unobserve(element); }
+  };
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const tab: Tab = { ...draftTab("p1", "local"), chatId: "chat", sessionId: "sess", provider: "codex", status: "live", items: makeMultiTurnTimeline(3) };
+  const show = (active: boolean) => act(() => root.render(<ChatView {...makeChatViewProps(tab, active)} />));
+  try {
+    show(true);
+    const thread = host.querySelector<HTMLElement>(".thread")!;
+    const layOut = () => act(() => { for (const tell of [...(laidOut.get(thread) ?? [])]) tell(); });
+    layOut();
+    Object.defineProperties(thread, { scrollHeight: { value: 5_000 }, clientHeight: { value: 800 } });
+    act(() => {
+      thread.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+      thread.scrollTop = 1_200;
+      thread.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+      thread.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    show(false);
+    show(true);
+    expect(thread.scrollTop).toBe(1_200);
+    thread.scrollTop = 1_228;
+    layOut();
+    expect(thread.scrollTop).toBe(1_200);
+    // Only the once: from here on it moves as the reader and the reply move it.
+    thread.scrollTop = 1_300;
+    layOut();
+    expect(thread.scrollTop).toBe(1_300);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
 it("does not allow a request with a Ctrl+Enter from before the chat was on screen", () => {
   setupDomGlobals();
   const host = document.createElement("div");

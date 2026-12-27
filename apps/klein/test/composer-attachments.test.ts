@@ -3,7 +3,8 @@ import type { Attachment } from "../src/shared/ipc.js";
 import {
   droppedFiles,
   errorText,
-  foldersNotice,
+  foldersElsewhere,
+  folderText,
   looksAttached,
   partitionDuplicates,
   pasteIntent,
@@ -152,15 +153,29 @@ describe("droppedFiles", () => {
     webkitGetAsEntry: () => (folder !== undefined ? { isDirectory: true, name: folder } : { isDirectory: false, name: file?.name ?? "" }),
   }) as unknown as DataTransferItem;
 
-  it("names folders apart from the files dropped with them", () => {
+  it("keeps folders apart from the files dropped with them", () => {
     const text = { kind: "string", getAsFile: () => null, webkitGetAsEntry: () => null } as unknown as DataTransferItem;
-    const items = [entry(png), entry(null, "src"), text, entry(pdf)];
-    expect(droppedFiles({ items })).toEqual({ files: [png, pdf], folders: ["src"] });
+    const src = new File([], "src");
+    const items = [entry(png), entry(src, "src"), text, entry(pdf)];
+    expect(droppedFiles({ items })).toEqual({ files: [png, pdf], folders: [src] });
   });
 
-  it("says why a folder wasn't attached, and what to do instead", () => {
-    expect(foldersNotice(["src"]).message).toBe("src is a folder. Mention it with @ instead.");
-    expect(foldersNotice(["a", "b"]).message).toBe("Folders can't be attached. Mention them with @ instead.");
+  it("mentions a folder of the chat's, and gives the full path of one elsewhere", () => {
+    expect(folderText({ path: "src/", inside: true })).toEqual({
+      text: "@src/", mention: { mention: "file", label: "src/", path: "src/", directory: true },
+    });
+    expect(folderText({ path: "brand assets/", inside: true })).toEqual({
+      text: '@"brand assets/"', mention: { mention: "file", label: '"brand assets/"', path: "brand assets/", directory: true },
+    });
+    expect(folderText({ path: "/shared/specs/", inside: false })).toEqual({ text: '"/shared/specs/"' });
+    expect(folderText({ path: "/shared/old specs/", inside: false })).toEqual({ text: '"/shared/old specs/"' });
+  });
+
+  it("says why a folder can't go to a chat on another machine", () => {
+    expect(foldersElsewhere([{ name: "src" }]).message)
+      .toBe("src is a folder on this computer, and this chat runs on another machine. Drop its files instead.");
+    expect(foldersElsewhere([{ name: "a" }, { name: "b" }]).message)
+      .toBe("Those folders are on this computer, and this chat runs on another machine. Drop their files instead.");
   });
 });
 

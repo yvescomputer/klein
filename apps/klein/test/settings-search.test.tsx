@@ -183,6 +183,7 @@ describe("SettingsPage search UI", () => {
       fetchUsage: vi.fn().mockResolvedValue([]),
       onUsageUpdate: vi.fn().mockReturnValue(() => {}),
       listBackdrops: vi.fn().mockResolvedValue([]),
+      mcpStanding: vi.fn().mockResolvedValue([]),
       readPetSheet: vi.fn().mockResolvedValue(null),
     };
     Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
@@ -318,6 +319,24 @@ describe("SettingsPage search UI", () => {
     expect(input.value).toBe("");
     expect(container.querySelector('.mc-pages [aria-current="page"]')?.textContent).toBe("Changes");
     expect(container.querySelector('.section-link[aria-current="page"]')?.textContent).toBe("Machines");
+  });
+
+  it("notes under an MCP server what keeps it from connecting, until it is edited", async () => {
+    vi.mocked(window.klein.mcpStanding).mockResolvedValue([
+      { server: "acme-docs", provider: "claude", message: "needs you to sign in" },
+      { server: "acme-docs", provider: "codex", account: "Work", message: "failed to start: connection refused" },
+    ]);
+    const { render } = setup();
+    render({ section: "tools", settings: { ...BASE_SETTINGS, mcpServers: [
+      { name: "acme-docs", url: "https://mcp.example.test", enabled: true },
+      { name: "acme-tasks", url: "https://tasks.example.test", enabled: true },
+    ] } });
+    await act(async () => undefined);
+    const notes = () => [...container.querySelectorAll(".mcp-server")].map((row) =>
+      [...row.querySelectorAll(".mcp-standing")].map((note) => note.textContent));
+    expect(notes()).toEqual([["Claude Code: needs you to sign in", "Codex (Work): failed to start: connection refused"], []]);
+    await typeInSearch(container.querySelector<HTMLInputElement>('[aria-label="Server URL"]')!, "https://new.example.test");
+    expect(notes()).toEqual([[], []]);
   });
 
   it("exports only on request and announces completed, cancelled and failed history actions", async () => {

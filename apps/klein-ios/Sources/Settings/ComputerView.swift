@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// One paired computer: how it is reached, and those of its settings that can
-/// be changed from here.
+/// One paired computer: how it is reached, and what phones may let an agent do
+/// there. The rest is set in Klein on that computer; only a server without an
+/// app of its own has all its settings here.
 struct ComputerView: View {
     let connection: ServerConnection
     let onPair: () -> Void
@@ -23,11 +24,18 @@ struct ComputerView: View {
             if let needsUpdate, settings == nil { Text(needsUpdate).foregroundStyle(Theme.secondary) }
             if let settings {
                 Section {
-                    if let desktop = settings.desktop {
-                        NavigationLink("Appearance") { page("Appearance") { DesktopLook(desktop: $0, appearance: connection.appearance, patch: patch) } }
-                        NavigationLink("New Threads") { page("New Threads") { DesktopThreads(desktop: $0, patch: patch) } }
-                        DesktopSystem(desktop: desktop, patch: patch).disabled(!canEdit)
-                    } else {
+                    let enabled = settings.permissionModes?.count ?? ComposerOptions.modes.count
+                    NavigationLink {
+                        ModesPage(enabled: self.settings?.permissionModes, canEdit: canEdit, patch: patch)
+                    } label: {
+                        ValueRow(title: "Permissions", value: enabled == ComposerOptions.modes.count ? "All" : "\(enabled) of \(ComposerOptions.modes.count)")
+                    }
+                    if !settings.isDesktop {
+                        if let mcp {
+                            NavigationLink { McpView(connection: connection, mcp: $mcp) } label: {
+                                ValueRow(title: "Klein MCP", value: mcp.enabled ? "On" : "Off")
+                            }
+                        }
                         NavigationLink("Limits") { LimitsPage(settings: self.settings ?? settings, canEdit: canEdit, patch: patch) }
                         NavigationLink {
                             HostsPage(hosts: self.settings?.attachAllowHosts ?? [], canEdit: canEdit, patch: patch)
@@ -35,27 +43,6 @@ struct ComputerView: View {
                             ValueRow(title: "Attachment Hosts", value: "\(settings.attachAllowHosts?.count ?? 0)")
                         }
                     }
-                } header: {
-                    Header("On \(connection.server.name)")
-                }
-            }
-            if settings != nil || mcp != nil {
-                Section {
-                    if let settings {
-                        let enabled = settings.permissionModes?.count ?? ComposerOptions.modes.count
-                        NavigationLink {
-                            ModesPage(enabled: self.settings?.permissionModes, canEdit: canEdit, patch: patch)
-                        } label: {
-                            ValueRow(title: "Permissions", value: enabled == ComposerOptions.modes.count ? "All" : "\(enabled) of \(ComposerOptions.modes.count)")
-                        }
-                    }
-                    if let mcp {
-                        NavigationLink { McpView(connection: connection, mcp: $mcp) } label: {
-                            ValueRow(title: "Klein MCP", value: mcp.enabled ? "On" : "Off")
-                        }
-                    }
-                } header: {
-                    Header("Access")
                 }
             }
             Section { Button("Forget This Computer", role: .destructive, action: onForget).foregroundStyle(Theme.red) }
@@ -69,28 +56,19 @@ struct ComputerView: View {
         .task(id: connection.status == .connected) { await load() }
     }
 
-    /// A pushed page follows what the computer says, not what it said when opened.
-    @ViewBuilder
-    private func page<Content: View>(_ title: String, @ViewBuilder _ content: @escaping (DesktopRemoteSettings) -> Content) -> some View {
-        if let desktop = settings?.desktop {
-            GroupedList(title: title) {
-                if let problem { ProblemText(message: problem) }
-                content(desktop).disabled(!canEdit)
-            }
-        }
-    }
-
     private var reach: some View {
         Section {
-            ValueRow(title: "Status", value: connection.status.label)
             ValueRow(title: "Address", value: address).textSelection(.enabled)
-            ValueRow(title: "Connection", value: connection.server.isEncrypted ? "Encrypted" : "Not encrypted")
-            if connection.loaded { ValueRow(title: "Open Threads", value: "\(connection.sessions.filter(\.live).count)") }
-            Button("Reconnect") {
-                Haptics.selection()
-                connection.retryNow()
+            // Only what isn't as it should be.
+            if !connection.server.isEncrypted { ValueRow(title: "Connection", value: "Not encrypted") }
+            if connection.status != .connected {
+                ValueRow(title: "Status", value: connection.status.label)
+                Button("Reconnect") {
+                    Haptics.selection()
+                    connection.retryNow()
+                }
+                .foregroundStyle(Theme.tint)
             }
-            .foregroundStyle(Theme.tint)
             if needsPairing { Button("Pair Again…", action: onPair).foregroundStyle(Theme.tint) }
         }
     }
@@ -116,22 +94,17 @@ struct ComputerView: View {
         defer { if loading == id { loading = nil } }
         problem = nil
         needsUpdate = nil
-        async let fetchedSettings: Result<ServerSettings, Error> = {
-            do { return .success(try await connection.getServerSettings()) } catch { return .failure(error) }
-        }()
-        async let fetchedMcp: Result<McpStatus?, Error> = {
-            do { return .success(try await connection.mcpStatus()) } catch { return .failure(error) }
-        }()
-        let (newSettings, newMcp) = await (fetchedSettings, fetchedMcp)
-        guard !Task.isCancelled, loading == id else { return }
-        switch newSettings {
-        case .success(let fresh): settings = fresh
-        case .failure(let error as OlderServerError): needsUpdate = error.localizedDescription
-        case .failure(let error): problem = error.plain
-        }
-        switch newMcp {
-        case .success(let fresh): mcp = fresh
-        case .failure(let error): if problem == nil { problem = error.plain }
+        do {
+            let fresh = try await connection.getServerSettings()
+            guard !Task.isCancelled, loading == id else { return }
+            settings = fresh
+            guard !fresh.isDesktop else { return mcp = nil }
+            let status = try await connection.mcpStatus()
+            guard !Task.isCancelled, loading == id else { return }
+            mcp = status
+        } catch {
+            guard !Task.isCancelled, loading == id else { return }
+            if error is OlderServerError { needsUpdate = error.localizedDescription } else { problem = error.plain }
         }
     }
 
@@ -152,99 +125,9 @@ struct ComputerView: View {
     }
 }
 
-// MARK: - the desktop app's own settings
+// MARK: - access and limits
 
 private typealias Patch = (ServerSettingsPatch) -> Void
-
-/// A setting whose changes go to the computer, one field at a time.
-private func sending<Value>(
-    _ value: Value, _ field: WritableKeyPath<DesktopRemoteSettingsPatch, Value?>, _ patch: @escaping Patch
-) -> Binding<Value> {
-    Binding(get: { value }, set: { next in
-        var change = DesktopRemoteSettingsPatch()
-        change[keyPath: field] = next
-        patch(ServerSettingsPatch(desktop: change))
-    })
-}
-
-private struct DesktopLook: View {
-    let desktop: DesktopRemoteSettings
-    let appearance: AppearanceInfo?
-    let patch: Patch
-
-    var body: some View {
-        let themes = appearance?.themes ?? [], pets = appearance?.pets ?? []
-        Picker("Appearance", selection: sending(desktop.theme, \.theme, patch)) {
-            Text("System").tag("system")
-            Text("Light").tag("light")
-            Text("Dark").tag("dark")
-        }
-        if !themes.isEmpty {
-            Picker("Theme", selection: sending(desktop.colorTheme, \.colorTheme, patch)) {
-                if !themes.contains(where: { $0.id == desktop.colorTheme }) { Text(desktop.colorTheme).tag(desktop.colorTheme) }
-                ForEach(themes) { Text($0.name).tag($0.id) }
-            }
-        }
-        if !pets.isEmpty || !desktop.petId.isEmpty {
-            Picker("Pet", selection: sending(desktop.petId, \.petId, patch)) {
-                Text("None").tag("")
-                if !desktop.petId.isEmpty, !pets.contains(where: { $0.id == desktop.petId }) { Text(desktop.petId).tag(desktop.petId) }
-                ForEach(pets) { Text($0.name).tag($0.id) }
-            }
-        }
-    }
-}
-
-private struct DesktopThreads: View {
-    let desktop: DesktopRemoteSettings
-    let patch: Patch
-
-    var body: some View {
-        Section {
-            Picker("Permissions", selection: sending(desktop.defaultMode, \.defaultMode, patch)) {
-                ForEach(ComposerOptions.modes) { Text($0.label).tag($0.id) }
-            }
-            Picker("Effort", selection: Binding(
-                get: { desktop.defaultEffort ?? "" },
-                set: { patch(ServerSettingsPatch(desktop: DesktopRemoteSettingsPatch(defaultEffort: $0.isEmpty ? .null : .value($0)))) }
-            )) {
-                Text("Automatic").tag("")
-                ForEach(ComposerOptions.defaultEfforts, id: \.self) { Text($0.capitalized).tag($0) }
-                if let own = desktop.defaultEffort, !own.isEmpty, !ComposerOptions.defaultEfforts.contains(own) { Text(own.capitalized).tag(own) }
-            }
-        }
-        Section {
-            Toggle("Titles by the Agent", isOn: sending(desktop.generatedTitles, \.generatedTitles, patch))
-            Toggle("Git Checkpoints", isOn: sending(desktop.checkpoints, \.checkpoints, patch))
-            Toggle("Start in a Worktree", isOn: sending(desktop.worktreeByDefault, \.worktreeByDefault, patch))
-            Toggle("Vim Keys in the Composer", isOn: sending(desktop.composerVimMode, \.composerVimMode, patch))
-        }
-    }
-}
-
-private struct DesktopSystem: View {
-    let desktop: DesktopRemoteSettings
-    let patch: Patch
-
-    var body: some View {
-        if let style = desktop.notificationStyle, style == "island" || style == "system" {
-            Picker("Notifications", selection: Binding(
-                get: { desktop.notifications ? style : "off" },
-                // Off keeps the style for when they are turned on again.
-                set: { patch(ServerSettingsPatch(desktop: DesktopRemoteSettingsPatch(notifications: $0 != "off", notificationStyle: $0 == "off" ? nil : $0))) }
-            )) {
-                Text("Off").tag("off")
-                Text("Island").tag("island")
-                Text("System").tag("system")
-            }
-        } else {
-            Toggle("Notifications", isOn: sending(desktop.notifications, \.notifications, patch))
-        }
-        Toggle("Klein Computer", isOn: sending(desktop.computerEnabled, \.computerEnabled, patch))
-    }
-}
-
-// MARK: - access and limits
 
 private struct ModesPage: View {
     let enabled: [String]?

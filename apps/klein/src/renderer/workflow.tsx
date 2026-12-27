@@ -19,6 +19,7 @@ import { BrandIcon, PROVIDER_BRANDS } from "./brand-icons.js";
 import { FileDiffRow } from "./diff.js";
 import { Markdown, StepTimeline, type PermissionResponder } from "./items.js";
 import { PaneActiveContext } from "./orb.js";
+import { useParkedPane } from "./parked-pane.js";
 import { showMachines } from "./machine-status.js";
 import { StepRail } from "./step-rail.js";
 import { PROVIDER_LABELS } from "./state.js";
@@ -481,6 +482,8 @@ function WorkflowPane({
   const handleOpenFile = useCallback((path: string) => onOpenFile(tabId, path), [onOpenFile, tabId]);
   // A live run is followed like a chat: new steps and output stay in view
   // until the person scrolls up to read something. Hidden panes skip layout.
+  const pane = useRef<HTMLDivElement>(null);
+  useParkedPane(pane, active);
   const thread = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const following = state.phase === "running";
@@ -489,7 +492,7 @@ function WorkflowPane({
     if (node && active && following && pinned.current) node.scrollTop = node.scrollHeight;
   }, [active, following, state.steps, state.log]);
   return (
-    <div className="chat workflow" data-active={active ? "true" : "false"}>
+    <div className="chat workflow" data-active={active ? "true" : "false"} ref={pane}>
       <div
         className="thread"
         ref={thread}

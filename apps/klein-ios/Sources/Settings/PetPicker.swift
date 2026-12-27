@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The pet on the composer: who, how big, and when. The one in use stands on
+/// The pet on the composer: who, and when. The one in use stands on
 /// top, and shows what it can do when tapped.
 struct PetPicker: View {
     private let store = PetStore.shared
@@ -54,7 +54,6 @@ struct PetPicker: View {
                 .padding(.vertical, 6)
             }
             Section {
-                Picker("Size", selection: $store.size) { ForEach(PetStore.Size.allCases) { Text($0.label).tag($0) } }
                 Picker("Show", selection: $store.visibility) { ForEach(PetStore.Visibility.allCases) { Text($0.label).tag($0) } }
             }
             Section {

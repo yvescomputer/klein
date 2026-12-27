@@ -91,6 +91,7 @@ import { DiffStat, DiffView, parsePatch, patchHasPositions, type DiffLine } from
 import type { TimelineItem } from "./timeline.js";
 import { markdownBlocks, toggleCodeWrap, type BlockCache } from "./markdown.js";
 import { isMathReady, onMathReady } from "./math-engine.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { SUMMARY_MIN_CHARS, SummaryCard, useReplySummary } from "./summary.js";
 import { revealId } from "./find.js";
 import { useReveal } from "./find-reveal.js";
@@ -1164,7 +1165,9 @@ export function Folded({
   useLayoutEffect(() => {
     const body = ref.current;
     if (!body || expanded) return;
-    const measure = () => setOverflows(body.scrollHeight > body.clientHeight + 1);
+    const measure = () => {
+      if (!inHiddenPane(body)) setOverflows(body.scrollHeight > body.clientHeight + 1);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(body);
@@ -1819,6 +1822,7 @@ const ClampedList = memo(function ClampedList({
     const list = listRef.current;
     if (!list) return;
     const measure = () => {
+      if (inHiddenPane(list)) return;
       const childrenNodes = list.children;
       const len = childrenNodes.length;
       const visible = Math.min(len, MAX_VISIBLE_GROUP_ITEMS);
@@ -2154,7 +2158,9 @@ export function useTruncated(ref: { current: HTMLElement | null }, text: string 
       setTruncated(false);
       return undefined;
     }
-    const measure = () => setTruncated(element.scrollWidth > element.clientWidth + 1);
+    const measure = () => {
+      if (!inHiddenPane(element)) setTruncated(element.scrollWidth > element.clientWidth + 1);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -2306,7 +2312,7 @@ export const PermissionCard = memo(function Permission({
     <AskLine
       actions={
         <>
-          <Button size="sm" variant="ghost" aria-keyshortcuts="Escape" disabled={item.responding} onClick={() => onRespond(request.id, false, "once")}>
+          <Button size="sm" variant="ghost" disabled={item.responding} onClick={() => onRespond(request.id, false, "once")}>
             Deny
           </Button>
           <span className="split-button">
@@ -2348,12 +2354,6 @@ export const PermissionCard = memo(function Permission({
       )}
       summary={request.command || request.detail || paths.join(", ")}
       title={request.title}
-      onKeyDown={(event) => {
-        // Escape denies only from inside the line, so a stray one elsewhere can't.
-        if (event.key !== "Escape" || item.responding === true || event.nativeEvent.isComposing || event.defaultPrevented) return;
-        event.preventDefault();
-        onRespond(request.id, false, "once");
-      }}
     />
   );
 });

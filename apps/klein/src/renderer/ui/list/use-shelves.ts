@@ -5,15 +5,18 @@
 import { useEffect, useRef, useState } from "react";
 import { attentionOf, attentionQueue, isWaiting, lastTurnEnd, ATTENTION_LABELS, type Attention } from "../../attention.js";
 import { holdOrder, shownTab, sortSidebarTabs } from "../../chat-sort.js";
-import { noteVisits, readyToSettle, useVisits } from "../../chat-visits.js";
+import { hasOwnCopy, noteVisits, readyToSettle, useVisits } from "../../chat-visits.js";
 import { focusAfterTriage, REOPEN_SETTLED_EVENT, SETTLE_CHAT_EVENT } from "../../sidebar-navigation.js";
 import { groupOf } from "../../project-groups.js";
 import { REMOTE_TAB_PREFIX } from "../../remote-workspace.js";
 import { deferChat, familyShelf, loadDeferred, PUT_AWAY_SHELVES, SHELF_KEY, shelfOf, type DeferredChat, type Shelf } from "../../sidebar-shelves.js";
+import { branchKey } from "../../tab-sidebar.js";
 import { awaitingApproval, isCold, subthreadGroups, withSubthreads, type Tab } from "../../state.js";
 import { NO_PROJECT, type ChatFilter, type ChatSummary } from "../../../shared/ipc.js";
 
 export type Destination = "Pinned" | "Active" | "Snoozed" | "Settled";
+/** How long what git said about a chat's own copy of the files holds. */
+const LOOKED_FOR = 3_600_000;
 export type Undo = { label: string; run: () => void; unasked?: boolean };
 
 export function useShelves({
@@ -47,6 +50,9 @@ export function useShelves({
   /** Chats settled by hand, the latest last, for Ctrl+Shift+T. */
   const settledByHand = useRef<{ chatId: string; at: number; run: () => void }[]>([]);
   const visits = useVisits();
+  /** Whether a chat's own copy of the files had uncommitted changes, and when git was asked, by folder. */
+  const [copies, setCopies] = useState<ReadonlyMap<string, { at: number; uncommitted: boolean }>>(new Map());
+  const asking = useRef(false);
   const byId = new Map(tabs.map((tab) => [tab.id, tab]));
 
   // Opening a chat reads it, which would pull its row out from under the
@@ -189,12 +195,37 @@ export function useShelves({
 
   // Quiet chats leave by themselves, a whole conversation at a time, and only
   // while someone is there to see it and take it back.
-  const quiet = busy ? [] : ordered.filter((tab) => {
-    if (tab.chatId === undefined || (tab.startedBy !== undefined && ordered.some((other) => other.chatId === tab.startedBy))) return false;
+  const listed = new Set(ordered.map((tab) => tab.chatId));
+  const due = busy ? [] : ordered.filter((tab) => {
+    if (tab.chatId === undefined || (tab.startedBy !== undefined && listed.has(tab.startedBy))) return false;
     return family(tab).every((member) => member.id !== activeTabId && !saved.has(member.id)
       && shelfById.get(member.id) === "Active"
       && readyToSettle(member, chats.get(member.chatId!), visits.get(member.chatId!), now));
   });
+  // Uncommitted changes in a chat's own copy are easily forgotten with the
+  // chat, so it stays. All of them are asked about before any chat leaves:
+  // one note has to take the whole lot back.
+  const ownCopies = new Map(due.flatMap(family).filter((tab) => tab.local && hasOwnCopy(tab)).map((tab) => [branchKey(tab), tab]));
+  const unasked = [...ownCopies].filter(([folder]) => now - (copies.get(folder)?.at ?? 0) >= LOOKED_FOR);
+  const unaskedKey = unasked.map(([folder]) => folder).join("\n");
+  useEffect(() => {
+    if (unaskedKey === "" || asking.current || !document.hasFocus()) return;
+    asking.current = true;
+    void (async () => {
+      const answers = new Map<string, { at: number; uncommitted: boolean }>();
+      for (const [folder, tab] of unasked) {
+        let uncommitted = true;
+        try {
+          uncommitted = await window.klein.gitUncommitted({ projectId: tab.projectId, chatId: tab.chatId! });
+        } catch { /* It can't be told, so the chat stays. */ }
+        answers.set(folder, { at: Date.now(), uncommitted });
+      }
+      asking.current = false;
+      setCopies((current) => new Map([...current, ...answers]));
+    })();
+  }, [unaskedKey, now]);
+  const quiet = unasked.length > 0 ? [] : due.filter((tab) =>
+    !family(tab).some((member) => ownCopies.has(branchKey(member)) && copies.get(branchKey(member))!.uncommitted));
   const quietKey = quiet.map((tab) => tab.id).join();
   useEffect(() => {
     if (quietKey === "" || !document.hasFocus()) return;

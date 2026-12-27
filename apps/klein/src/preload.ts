@@ -1,5 +1,5 @@
 import { ipcValue } from "./shared/ipc-result.js";
-import { contextBridge, ipcRenderer, webFrame } from "electron";
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import type { PermissionMode, PermissionResponse, ProviderId, ProviderUsageUpdate, ReasoningEffort } from "@klein-kit/core";
 import type {
   AddServerRequest,
@@ -243,6 +243,7 @@ const api: KleinApi = {
   pendingApprovals: (approvals: PendingApproval[]) => invoke("app:pending-approvals", approvals),
 
   gitStatus: (target: DirTarget) => invoke("git:status", { target }),
+  gitUncommitted: (target: DirTarget) => invoke("git:uncommitted", { target }),
   gitBranch: (target: DirTarget) => invoke("git:branch", { target }),
   gitDiff: (target: DirTarget) => invoke("git:diff", { target }),
   gitStage: (target: DirTarget, paths: string[], stage: boolean) =>
@@ -258,6 +259,8 @@ const api: KleinApi = {
   mergePreview: (target: DirTarget) => invoke("git:merge-preview", { target }),
 
   listFiles: (target: DirTarget, query: string) => invoke("files:list", { target, query }),
+  placeFolders: (target: DirTarget | null, folders: File[]) =>
+    invoke("files:place-folders", { target, paths: folders.map((folder) => webUtils.getPathForFile(folder)) }),
   listAllFiles: (target: DirTarget) => invoke("files:all", { target }),
   readPanelFile: (target: DirTarget, path: string) => invoke("files:read", { target, path }),
   panelBrowser: {
@@ -351,6 +354,7 @@ const api: KleinApi = {
   openFeedbackDraft: () => invoke("app:feedback"),
   fetchUsage: () => invoke("usage:fetch"),
   fetchPlans: () => invoke("usage:plans"),
+  mcpStanding: () => invoke("mcp:standing"),
   listProviderAccounts: () => invoke("accounts:list"),
   addProviderAccount: (input) => invoke("accounts:add", input),
   updateProviderAccount: (id, enabled) => invoke("accounts:update", { id, enabled }),

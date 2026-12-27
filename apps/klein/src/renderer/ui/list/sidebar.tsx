@@ -13,11 +13,11 @@ import { ContextMenu, MENU_SEPARATOR, type MenuEntry } from "../../menu.js";
 import { usePets } from "../../pets.js";
 import { groupOf, projectGroups } from "../../project-groups.js";
 import { ProjectIcon } from "../../project-icon.js";
-import { keysFor } from "../../shortcuts.js";
+import { keysFor, useShortcutHeld } from "../../shortcuts.js";
 import { NEXT_CHAT_EVENT, revealActive, tabStopId } from "../../sidebar-navigation.js";
 import { snoozeOptions, wakeLabel } from "../../sidebar-shelves.js";
 import { coldTab, familyCut, formatAge, replaceableDraft, subthreadGroups, subthreadRows, visibleGroupTabs, type Tab } from "../../state.js";
-import { agentMenu, branchKey, describeBranch, groupTitle, showsBranch, useBranches } from "../../tab-sidebar.js";
+import { agentMenu, branchKey, describeBranch, groupTitle, numberRows, showsBranch, useBranches } from "../../tab-sidebar.js";
 import { lastResultLabel } from "../../turn-result.js";
 import type { TabMenuTarget } from "../../sidebar-navigation.js";
 import { DEFAULT_CHAT_FILTER, LOCAL_CONNECTION_ID, NO_PROJECT, type ChatFilter, type ChatSummary, type ConnectionInfo, type Project } from "../../../shared/ipc.js";
@@ -79,7 +79,7 @@ export interface SidebarProps {
   menuTabId: string | undefined;
   menuProjectId: string | undefined;
   filter: ChatFilter;
-  /** Keep the order as drawn (⌃Tab is walking it). */
+  /** Keep the order as drawn (⌃Tab or ⌃PageDown is walking the chats). */
   hold: boolean;
   /** Every project, in the user's order. */
   projectOrder: readonly string[];
@@ -88,6 +88,7 @@ export interface SidebarProps {
   onActivate: (tabId: string) => void;
   onResume: (chat: ChatSummary) => void;
   onClose: (tabId: string) => void;
+  /** Without a project named: the one last used. */
   onNewTab: (projectId?: string) => void;
   /** Move a project-less thread (open tab or saved chat from Recents) into a local project. */
   onMoveToProject?: ((target: { tabId?: string; chatId?: string }, projectId: string) => void) | undefined;
@@ -134,11 +135,13 @@ function NightSky() {
 
 export const Sidebar = memo(function Sidebar({
   nightly, tabs, computerChats, projects, connections, chats, runningProjects, activeTabId, collapsed, openThreads, hidden,
-  menuTabId, menuProjectId, filter, hold, projectOrder, onFilterChange, onReorderProjects, onActivate, onResume, onClose,
+  menuTabId, menuProjectId, filter, hold: walking, projectOrder, onFilterChange, onReorderProjects, onActivate, onResume, onClose,
   onNewTab, onMoveToProject, onToggleCollapse, onToggleSubthreads, onTabMenu, onMarkUnread, onProjectMenu, onTogglePin,
   onPinSaved, onSearch, onAddProject, remoteWorkspace = false, liveUi,
 }: SidebarProps) {
   const nav = useRef<HTMLElement>(null);
+  const numbered = useShortcutHeld();
+  const hold = walking || numbered;
   const scroller = useRef<HTMLDivElement>(null);
   const [scope, setScope] = useState<string>();
   const [drawer, setDrawer] = useState<Drawer | null>(null);
@@ -158,7 +161,6 @@ export const Sidebar = memo(function Sidebar({
   const [snoozeAt, setSnoozeAt] = useState<(At & { id: string }) | null>(null);
   const now = useMinuteClock();
   const pets = usePets();
-  const branches = useBranches(tabs, hidden);
   const byChat = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats]);
   const byProject = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const scoped = scope === undefined ? undefined : byProject.get(scope);
@@ -201,12 +203,16 @@ export const Sidebar = memo(function Sidebar({
     onPin: (tab, closed, pinned) => (closed ? onPinSaved(closed.id, pinned) : onTogglePin(tab.id)),
   });
   const { on, byId, visiting } = shelves;
+  const branches = useBranches({ tabs, hidden, activeTabId, list: nav, tabOf: (id) => byId.get(id) });
 
   // A chat opened from Search or a notification may be outside the filter.
   useLayoutEffect(() => {
     const active = tabs.find((tab) => tab.id === activeTabId);
     if (active) setScope((id) => (id === groupOf(active.projectId) ? id : undefined));
   }, [activeTabId, remoteWorkspace]);
+
+  // Every time the list is drawn, for rows that come or go while the numbers show.
+  useLayoutEffect(() => (numbered ? numberRows() : undefined));
 
   // Hiding makes the list inert, which would drop a focused row's focus on the page.
   useLayoutEffect(() => {
@@ -526,7 +532,7 @@ export const Sidebar = memo(function Sidebar({
             aria-expanded={group.tabs.length > 0 ? !isFolded : undefined}
             aria-label={group.tabs.length === 0 ? `New chat in ${name}` : undefined}
             title={group.tabs.length === 0 ? `New chat in ${project?.path}` : groupTitle(project, projects, serverLabel)}
-            onClick={() => (group.tabs.length === 0 ? onNewTab(project?.id) : onToggleCollapse(group.projectId))}
+            onClick={() => (group.tabs.length === 0 ? onNewTab(group.projectId) : onToggleCollapse(group.projectId))}
             onContextMenu={(event) => {
               if (!project) return;
               event.preventDefault();
@@ -543,7 +549,7 @@ export const Sidebar = memo(function Sidebar({
             {attention ? <span className="row-state" data-kind={attention}>{ATTENTION_LABELS[attention]}</span>
               : group.tabs.length > 0 && <span className="list-count">{isFolded && running > 0 ? `${running} working` : group.tabs.length}</span>}
           </ItemButton>
-          <IconButton size="xs" className="list-new" aria-label={`New chat in ${name}`} title={`New chat in ${name}`} onClick={() => onNewTab(project?.id)}>
+          <IconButton size="xs" className="list-new" aria-label={`New chat in ${name}`} title={`New chat in ${name}`} onClick={() => onNewTab(group.projectId)}>
             <Plus size={14} />
           </IconButton>
         </div>
@@ -802,7 +808,7 @@ export const Sidebar = memo(function Sidebar({
       {newAt && (
         <ContextMenu {...newAt} onClose={() => setNewAt(null)} items={[
           { heading: "New chat in" },
-          ...(remoteWorkspace ? [] : [{ label: "No project", onSelect: () => onNewTab() }]),
+          ...(remoteWorkspace ? [] : [{ label: "No project", onSelect: () => onNewTab(NO_PROJECT) }]),
           ...heads.map((project) => ({
             label: project.name, ...(names.filter((name) => name === project.name).length > 1 ? { hint: project.path } : {}),
             onSelect: () => onNewTab(project.id),

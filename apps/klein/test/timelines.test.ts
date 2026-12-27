@@ -1,6 +1,8 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compactTimeline, MAX_ITEMS } from "../src/shared/timeline.js";
 import type { TranscriptMessage } from "../src/shared/ipc.js";
@@ -251,5 +253,109 @@ describe("timeline recovery during a running session", () => {
     writeFileSync(file(), JSON.stringify(future));
     await expect(store.write(CHAT, [])).rejects.toThrow("newer");
     expect(readJson(file())).toEqual(future);
+  });
+});
+
+describe("saving the same timeline again", () => {
+  const written = () => statSync(file(), { bigint: true }).ino;
+  const text = (value: string) => [{ kind: "assistant", id: "a", text: value }];
+
+  it("leaves the file and its backup alone, also after other chats and in a new session", async () => {
+    const store = new TimelineStore(dir);
+    await store.write(CHAT, timeline(1, 1));
+    await store.write(CHAT, timeline(2, 3));
+    const ino = written();
+    await store.write(CHAT, timeline(2, 3));
+    for (let chat = 10; chat < 40; chat += 1) await store.write(CHAT.replace(/..$/, String(chat)), timeline(2, 3));
+    await store.write(CHAT, timeline(2, 3));
+    await new TimelineStore(dir).write(CHAT, timeline(2, 3));
+    expect(written()).toBe(ino);
+    expect(readJson(`${file()}.bak`).items).toEqual(timeline(1, 1));
+  });
+
+  it("does not hold the text of every chat it has saved", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const store = new TimelineStore(dir);
+    gc();
+    const before = process.memoryUsage().heapUsed;
+    for (let chat = 10; chat < 70; chat += 1) {
+      const output = `${chat} `.repeat(4_000);
+      await store.write(CHAT.replace(/..$/, String(chat)), Array.from({ length: 84 }, (_, row) => ({ kind: "tool", id: `${row}`, output })));
+    }
+    gc();
+    // 60 MB was saved; up to 16 MB of it stays for quick reads.
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(32 * 1024 * 1024);
+  });
+
+  it("saves a change that keeps the length", async () => {
+    const store = new TimelineStore(dir);
+    await store.write(CHAT, text("one"));
+    await store.write(CHAT, text("two"));
+    expect(readJson(file()).items).toEqual(text("two"));
+    expect(readJson(`${file()}.bak`).items).toEqual(text("one"));
+    await new TimelineStore(dir).write(CHAT, text("six"));
+    expect(readJson(file()).items).toEqual(text("six"));
+  });
+
+  it("finds a difference past the first piece it compares", async () => {
+    const store = new TimelineStore(dir);
+    const long = (end: string) => Array.from({ length: 300 }, (_, row) => ({ kind: "assistant", id: `${row}`, text: `${"é".repeat(5_000)}${end}` }));
+    await store.write(CHAT, long("a"));
+    const ino = written();
+    await store.write(CHAT, long("a"));
+    expect(written()).toBe(ino);
+    const changed = [...long("a").slice(0, -1), long("b").at(-1)];
+    await store.write(CHAT, changed);
+    expect(readJson(file()).items).toEqual(changed);
+  });
+
+  it("puts back a file edited from outside, also at the same length", async () => {
+    const store = new TimelineStore(dir);
+    await store.write(CHAT, text("one"));
+    writeFileSync(file(), readFileSync(file(), "utf8").replace("one", "two"));
+    await store.write(CHAT, text("one"));
+    expect(readJson(file()).items).toEqual(text("one"));
+  });
+
+  it("puts back a file cut short, and keeps the good backup", async () => {
+    const store = new TimelineStore(dir);
+    await store.write(CHAT, text("one"));
+    await store.write(CHAT, text("two"));
+    writeFileSync(file(), readFileSync(file(), "utf8").slice(0, -5));
+    await store.write(CHAT, text("two"));
+    expect(readJson(file()).items).toEqual(text("two"));
+    expect(readJson(`${file()}.bak`).items).toEqual(text("one"));
+  });
+
+  it("writes a file that was removed or deleted again", async () => {
+    const store = new TimelineStore(dir);
+    await store.write(CHAT, text("one"));
+    rmSync(file());
+    await store.write(CHAT, text("one"));
+    expect(readJson(file()).items).toEqual(text("one"));
+    const deleting = store.delete(CHAT);
+    await Promise.all([deleting, store.write(CHAT, text("one"))]);
+    expect(readJson(file()).items).toEqual(text("one"));
+  });
+
+  it("tries again after a save that failed", async () => {
+    const store = new TimelineStore(dir);
+    const folder = join(dir, "timelines");
+    await store.write(CHAT, text("one"));
+    renameSync(folder, `${folder}.away`);
+    writeFileSync(folder, "");
+    await expect(store.write(CHAT, text("two"))).rejects.toThrow();
+    rmSync(folder);
+    renameSync(`${folder}.away`, folder);
+    await store.write(CHAT, text("two"));
+    expect(readJson(file()).items).toEqual(text("two"));
+  });
+
+  it("ends on the last of several saves in flight, also when it equals the first", async () => {
+    const store = new TimelineStore(dir);
+    await store.write(CHAT, text("one"));
+    await Promise.all(["two", "one", "two", "one"].map((value) => store.write(CHAT, text(value))));
+    expect(readJson(file()).items).toEqual(text("one"));
   });
 });
