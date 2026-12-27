@@ -9,6 +9,7 @@
     "build": "pnpm -r build",
     "build:packages": "tsc -b --stopBuildOnErrors packages/client packages/computer packages/server",
     "app": "pnpm --filter klein start",
+    "dmg:local": "pnpm --filter klein run dmg:local",
     "typecheck": "tsc -b --stopBuildOnErrors apps/klein packages/computer/tsconfig.test.json",
     "test": "pnpm build:packages && pnpm -r test",
     "lint": "oxlint --quiet packages apps/klein scripts",

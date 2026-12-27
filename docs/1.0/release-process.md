@@ -33,7 +33,7 @@ Manual attempts never use the scheduled allowance. If the branch changes after a
 
 Nightly builds keep the `-next.N` version suffix and `next` updater feeds for compatibility. The number comes from the workflow run. The workflow applies versions during packaging and leaves the source and SDK manifests unchanged.
 
-Both channels rerun CI on Ubuntu and macOS, verify the packaged Linux helpers, verify Mac signatures and notarization, compare installers against the SHA-512 update feeds and sign both SHA-256 manifests. Missing signing credentials or a failed build blocks publication. Once all assets are ready, a nightly is published as a prerelease and never marked latest.
+Both channels rerun CI on Ubuntu and macOS while the installers are packaged, verify the packaged Linux helpers, verify Mac signatures and notarization, compare installers against the SHA-512 update feeds and sign both SHA-256 manifests. Missing signing credentials, failed CI or a failed build blocks publication. Once all assets are ready, a nightly is published as a prerelease and never marked latest.
 
 ## Version numbers
 

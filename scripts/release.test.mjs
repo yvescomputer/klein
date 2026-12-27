@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { stringify } from "yaml";
+import { parse, stringify } from "yaml";
 import { reservedTags, skipReason, stableVersion } from "./daily-release.mjs";
 import nightlyBuild from "../apps/klein/build/nightly.cjs";
 import { nightlyVersion, release, stage } from "./release.mjs";
@@ -22,6 +22,23 @@ test("nightly packages keep the stable app ID and use their own name and icon", 
   assert.ok(!nightlyBuild.mac.extraResources.some(({ to }) => to === "Assets.car"));
   assert.ok(!nightlyBuild.mac.extendInfo.CFBundleIconName);
   assert.ok((await readFile(join(app, nightlyBuild.icon))).length > 0);
+});
+
+test("Mac signing skips Chromium's language files and nothing else", () => {
+  const ignored = new RegExp(nightlyBuild.mac.signIgnore);
+  const framework = "Klein.app/Contents/Frameworks/Electron Framework.framework";
+  assert.ok(ignored.test(framework + "/Versions/A/Resources/de.lproj/locale.pak"));
+  for (const file of [framework, framework + "/Versions/A/Electron Framework", "Klein.app", "pty.node", "spawn-helper"]) {
+    assert.ok(!ignored.test(file), file);
+  }
+});
+
+test("releases package beside CI but publish only after both pass", async () => {
+  const { jobs } = parse(await readFile(join(import.meta.dirname, "../.github/workflows/release.yml"), "utf8"));
+  assert.equal(jobs.package.needs, "validate");
+  assert.match(jobs.package.if, /needs\.validate\.outputs\.tag != ''/);
+  assert.deepEqual(jobs.release.needs, ["validate", "ci", "package"]);
+  assert.doesNotMatch(jobs.release.if, /always|failure|cancelled/);
 });
 
 test("nightly versions use the desktop base and a numeric run number", () => {
