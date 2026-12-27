@@ -24,7 +24,7 @@ mkdir "$scratch/profile" "$scratch/shots" "$scratch/fixture"
 cp -r dist test/ui/machines.cjs test/ui/axe.cjs "$scratch/"
 ln -s "$PWD/node_modules" "$scratch/"
 echo '{"name":"klein-machines-test","type":"module","main":"machines.cjs"}' > "$scratch/package.json"
-node_modules/.bin/esbuild ../../packages/server/test/fake-provider.ts --platform=node --format=esm --outfile="$scratch/fake.mjs"
+node_modules/.bin/esbuild test/fixtures/fake-provider.ts --platform=node --format=esm --outfile="$scratch/fake.mjs"
 timeout 90 bwrap --unshare-all --hostname build --die-with-parent --clearenv \
   --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 \
   --dev /dev --proc /proc --tmpfs /tmp --dir /tmp/.X11-unix --tmpfs /run --dir /var/lib/xkb --dir /home/test \

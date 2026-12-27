@@ -49,7 +49,9 @@ Repeat the key journeys on packaged builds for each supported operating system. 
 
 ## Agent task evaluations
 
-The [rubric](../../packages/core/test/evals/agent-quality.mjs) scores reconciliation, code review, ignoring an instruction embedded in ticket data, and a two-turn revision. Answers must match the expected JSON by value. Tool use, permission requests, file changes, invalid JSON, an incomplete turn or a wrong final step fail the case. The harness never runs generated code.
+The [rubric](https://github.com/yvescomputer/klein-kit/blob/main/packages/core/test/evals/agent-quality.mjs) scores reconciliation, code review, ignoring an instruction embedded in ticket data, and a two-turn revision. Answers must match the expected JSON by value. Tool use, permission requests, file changes, invalid JSON, an incomplete turn or a wrong final step fail the case. The harness never runs generated code.
+
+Run these from a [klein-kit](https://github.com/yvescomputer/klein-kit) checkout.
 
 ```sh
 pnpm --filter @klein-kit/core exec vitest run test/evals
@@ -61,7 +63,7 @@ These offline checks exercise scoring through scripted sessions, including delib
 
 Use a dedicated test account and an isolated environment without personal files or integrations. A live run sends five synthetic requests to a configured provider, which can incur charges and retain its own history. The runner requests read-only mode, denies permission prompts and uses a fresh temporary folder per case. Provider support for these controls varies. The working folder alone provides no isolation from the rest of the host.
 
-From the repository root, set `PROVIDER` and `MODEL` to the test configuration before running.
+From the klein-kit root, set `PROVIDER` and `MODEL` to the test configuration before running.
 
 ```sh
 pnpm --filter @klein-kit/core build

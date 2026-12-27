@@ -8,8 +8,7 @@ Klein desktop. It comes with the Arch package's `klein` command, and with
 serves; `klein <folder>` there says so):
 
 ```sh
-pnpm --filter @klein-kit/server build
-node packages/server/dist/cli.js serve
+npx @klein-kit/server serve
 ```
 
 By default it binds the Tailscale IPv4 address with a self-signed certificate

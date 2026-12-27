@@ -95,7 +95,7 @@ A turn's result lists its `media`: what the agent showed, then the images it loo
 
 ## Files that replies link to
 
-`FileLink` reads a link the way the computer does (`packages/server/src/linked-files.ts`; both have the same test cases). `OpensFiles` makes the links in its content open: put it around anything that shows replies. `FileViewer` picks the view: a page or drawing in `PageView`, a PDF at its page, Markdown, text at its line, and Quick Look for the rest. The computer sends only files a reply of that thread links to, as they are now; `LinkedFiles` keeps the last copy for when the computer is away. Without the `linked-files` capability a path stays plain text.
+`FileLink` reads a link the way the computer does (`klein-kit/packages/server/src/linked-files.ts`; both have the same test cases). `OpensFiles` makes the links in its content open: put it around anything that shows replies. `FileViewer` picks the view: a page or drawing in `PageView`, a PDF at its page, Markdown, text at its line, and Quick Look for the rest. The computer sends only files a reply of that thread links to, as they are now; `LinkedFiles` keeps the last copy for when the computer is away. Without the `linked-files` capability a path stays plain text.
 
 ## Checks
 

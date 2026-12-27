@@ -1,6 +1,6 @@
 // klein-screen: one Wayland screen, driven by a person elsewhere.
 //
-// ScreenHost (packages/computer/src/remote) runs one per open session, or with
+// ScreenHost (klein-kit/packages/computer/src/remote) runs one per open session, or with
 // --status to ask what there is. docs/remote-control-internals.md has the
 // protocol: a JSON object per line on stdin, records of kind, length and
 // payload on stdout, diagnostics (never anything typed) on stderr.

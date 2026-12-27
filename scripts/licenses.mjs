@@ -64,8 +64,8 @@ function notices(dir, id, pkg) {
   }
   const credit = supplementalMIT.get(id);
   if (!credit || pkg.license !== "MIT") throw new Error(`Missing license text for ${id}`);
-  // The root LICENSE adds terms of Klein's own; the packages carry the plain MIT text.
-  const mit = read(join(root, "packages", "core", "LICENSE"));
+  // The root LICENSE adds terms of Klein's own; the SDK carries the plain MIT text.
+  const mit = read(join(desktop, "node_modules", "@klein-kit", "core", "LICENSE"));
   const body = mit.indexOf("Permission is hereby granted");
   if (body < 0 || !mit.startsWith("MIT License")) throw new Error("Review the supplemental MIT terms");
   return `MIT License (supplemental text)\n\n${credit}\n\n${mit.slice(body)}`;
@@ -81,7 +81,7 @@ export function inventory(app = desktop, assets = extraAssets) {
     const manifest = join(dir, "package.json");
     const pkg = JSON.parse(read(manifest));
     const id = pkg.name + "@" + pkg.version;
-    if (dir !== app && dirname(dir) !== join(workspace, "packages")) {
+    if (dir !== app) {
       entries.set(id, { license: pkg.license, text: notices(dir, id, pkg) });
     }
     // For copied assets, the installer/build dependencies aren't distributed.

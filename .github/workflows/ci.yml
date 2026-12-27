@@ -70,7 +70,6 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build:packages
       - name: Check onboarding and both themes in an isolated desktop
         run: |
           sudo apt-get update

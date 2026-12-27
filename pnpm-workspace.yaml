@@ -1,6 +1,8 @@
 packages:
   - apps/*
-  - packages/*
+# Our own SDK: let Klein pick up a release right after it is published.
+minimumReleaseAgeExclude:
+  - '@klein-kit/*'
 allowBuilds:
   "@fugood/llama.node": false
   "@fugood/whisper.node": false

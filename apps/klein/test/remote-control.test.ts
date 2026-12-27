@@ -19,7 +19,7 @@ import { PairedScreens } from "../src/main/remote-peers.js";
 import { WorkspaceStore, removeProfile } from "./stores.js";
 import { createTlsIdentity } from "../src/main/tls-identity.js";
 import { decodeFrame, type RemoteEvent, type RemoteFrame, type RemoteHostMessage, type RemoteLogEntry } from "../src/shared/remote.js";
-import { decodeRemoteVideo, encodeRemoteVideo } from "../../../packages/protocol/src/remote.js";
+import { decodeRemoteVideo, encodeRemoteVideo } from "@klein-kit/protocol";
 import { createScreenHost } from "./fixtures/screen-host.mjs";
 
 const SECRET = "hunter2 correct horse";

@@ -1,13 +1,12 @@
 # Desktop third-party notices
 
-The desktop build generates an index and notice text for each installed production dependency, including transitive dependencies and installed peers. The inventory also covers the Electron runtime, Geist Mono's box-drawing symbols and PDF.js assets copied by the desktop build. Development tools and first-party workspace packages are excluded. Optional dependencies may differ by operating system.
+The desktop build generates an index and notice text for each installed production dependency, including transitive dependencies and installed peers. The inventory also covers the Electron runtime, Geist Mono's box-drawing symbols and PDF.js assets copied by the desktop build. Development tools are excluded. Optional dependencies may differ by operating system.
 
 Run from the repository root with a frozen install.
 
 ```sh
 pnpm install --frozen-lockfile
 node --test scripts/licenses.test.mjs
-pnpm --filter klein run build:sdk
 pnpm --filter klein run build:app
 ```
 

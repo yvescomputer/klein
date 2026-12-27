@@ -47,7 +47,7 @@ case ${1:-restart} in
 esac
 ln -s "$PWD/node_modules" "$scratch/"
 echo '{"name":"klein-test","type":"module","main":"restart.cjs"}' > "$scratch/package.json"
-node_modules/.bin/esbuild ../../packages/server/test/fake-provider.ts --platform=node --format=esm --outfile="$scratch/fake.mjs"
+node_modules/.bin/esbuild test/fixtures/fake-provider.ts --platform=node --format=esm --outfile="$scratch/fake.mjs"
 cat > "$scratch/profile/workspace.json" <<'JSON'
 {"version":2,"projects":[{"id":"test","name":"Test","path":"/work","createdAt":1,"updatedAt":1}],
 "settings":{"onboarded":true,"telemetryEnabled":false,"checkpoints":false,"generatedTitles":false,"notifications":false,"autoPermission":{"enabled":false}},

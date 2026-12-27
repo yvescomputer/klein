@@ -15,7 +15,7 @@
 //   - Embedded asar integrity on, and the app only from app.asar: the code that
 //     runs is the code that was signed.
 //   Only on macOS: the Linux agent desktop's supervisor runs Klein's binary as
-//   Node (packages/computer/src/supervisor.ts), and nothing there relies on
+//   Node (klein-kit/packages/computer/src/supervisor.ts), and nothing there relies on
 //   Klein's code signature.
 import { chmodSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";

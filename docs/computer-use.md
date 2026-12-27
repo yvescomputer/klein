@@ -486,7 +486,7 @@ variables, but not the ones the desktop controls (its display, buses, runtime
 and temporary directories, homes, `PATH`, `BROWSER`, Hyprland's and Klein's own
 markers).
 Arguments are quoted by a
-single escaper (`packages/computer/src/lua-escape.ts`) that has dedicated
+single escaper (`klein-kit/packages/computer/src/lua-escape.ts`) that has dedicated
 tests, including a fuzzed round trip through a real Lua and `/bin/sh` and an
 end-to-end check through Hyprland itself.
 
@@ -1035,7 +1035,7 @@ focus (`APP_SUSPENDED`, with the app's pid and the reason) until you resumed
 it; Klein still keeps such suspensions, hands them to every helper it
 starts, and lists them with *Resume*.
 
-Hard blocks come from `packages/computer/assets/macos-policy.json`, which both
+Hard blocks come from `klein-kit/packages/computer/assets/macos-policy.json`, which both
 the helper and Klein's policy read: Klein itself (also by process id, since a
 development build runs as "Electron"), other agent apps, password managers and
 the keychain, authentication and permission prompts, the lock screen, and the
@@ -1050,7 +1050,7 @@ so `cmd+z` is undo on AZERTY too.
 ### In Klein
 
 The macOS backend sits behind the same `ComputerService` as the agent
-desktop (`packages/computer/src/macos/computer.ts`), so everything around
+desktop (`klein-kit/packages/computer/src/macos/computer.ts`), so everything around
 the tools is shared: the master switch, Klein's own approval cards, Stop,
 Stop All and Pause, read-only and plan mode, `confirm_action` and
 `request_handoff`, the audit log and the action log.
@@ -1194,7 +1194,7 @@ On `macos-latest`, the `macos-helper` job runs:
   meets it is served through the disclaimed re-exec.
 
 The job then runs Klein's macOS backend (`ComputerService`) against that
-built helper (`packages/computer/test/unit/service-mac-real.test.ts`, with
+built helper (`klein-kit/packages/computer/test/unit/service-mac-real.test.ts`, with
 `KLEIN_MAC_HELPER` set): status and permissions, apps by bundle id with the
 policy's verdicts, your windows, and a look at one (or `PERMISSION_REQUIRED`,
 since a helper started by a test has no grants of its own).
@@ -1332,6 +1332,7 @@ fails the build.
 The GUI tests are opt-in and run only on Linux under Hyprland:
 
 ```sh
+# in a klein-kit checkout
 pnpm --filter @klein-kit/computer test:gui
 pnpm --filter klein test:gui
 ```

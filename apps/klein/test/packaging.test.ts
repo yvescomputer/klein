@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
-const pi = join(app, "..", "..", "packages", "core", "src", "providers", "pi");
+const pi = join(app, "node_modules", "@klein-kit", "core", "dist", "providers", "pi");
 
 /** What a module loads at runtime: type-only imports are erased. */
 function runtimeImports(source: string): string[] {
@@ -26,10 +26,10 @@ describe("packaged build", () => {
       if (seen.has(file)) return;
       seen.add(file);
       expect(checked).toContain(`dist/providers/pi/${file}.js`);
-      for (const specifier of runtimeImports(readFileSync(join(pi, `${file}.ts`), "utf8"))) {
+      for (const specifier of runtimeImports(readFileSync(join(pi, `${file}.js`), "utf8"))) {
         if (specifier.startsWith("node:")) continue;
         // The unpack glob covers this directory only, not its neighbours.
-        expect(specifier, `${file}.ts imports ${specifier}`).toMatch(/^\.\/[^/]+\.js$/);
+        expect(specifier, `${file}.js imports ${specifier}`).toMatch(/^\.\/[^/]+\.js$/);
         visit(specifier.slice(2, -3));
       }
     };
