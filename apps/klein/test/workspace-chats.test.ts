@@ -343,6 +343,15 @@ describe("chats in the database", () => {
     }
   });
 
+  it.each(["\0", "\ud800"])("preserves and searches text around a null or unpaired surrogate (%#)", (separator) => {
+    const text = `start${separator}finish`;
+    before({ chats: [record("a", { transcript: [said(text)] })] });
+    open().flush();
+    const again = open();
+    expect(again.chat("a")!.transcript).toEqual([said(text)]);
+    for (const query of ["finish", `t${separator}fi`]) expect(again.searchChats(query)).toMatchObject([{ chatId: "a" }]);
+  });
+
   it("are found by any part of a word, as reading them all would", () => {
     const store = open();
     const projectId = store.ensureProject("/work").id;

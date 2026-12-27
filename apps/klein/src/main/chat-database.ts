@@ -45,6 +45,14 @@ const foldsAlike = (letter: string): boolean =>
   /[\u0000-\u007f\u00e0-\u00fe\u03b1-\u03c1\u03c4-\u03c9\u0430-\u045f]/.test(letter)
   || (letter.toLowerCase() === letter.toUpperCase() && !/\p{M}/u.test(letter));
 
+// Node's SQLite text can stop at a null, and UTF-8 loses unpaired surrogates.
+// Keep the original in the message's JSON too in those cases.
+const needsJson = (text: string): boolean => /[\0\ud800-\udfff]/u.test(text);
+
+function readMessage(row: Record<string, unknown>): TranscriptMessage {
+  return { role: row["role"], text: row["text"], ...(row["more"] !== null ? (JSON.parse(String(row["more"])) as object) : {}) } as TranscriptMessage;
+}
+
 /** Chats and their transcripts, in `chats.db`. */
 export class ChatDatabase {
   readonly db: Database;
@@ -62,7 +70,7 @@ export class ChatDatabase {
 
   transcript(chatId: string): TranscriptMessage[] {
     return this.db.all("SELECT role, text, more FROM messages WHERE chat = (SELECT id FROM chats WHERE chat = ?) ORDER BY place", chatId)
-      .map((row) => ({ role: row["role"], text: row["text"], ...(row["more"] !== null ? (JSON.parse(String(row["more"])) as object) : {}) }) as TranscriptMessage);
+      .map(readMessage);
   }
 
   /** All of it or, when it throws, none of it. */
@@ -84,7 +92,7 @@ export class ChatDatabase {
         if (messages.replace) this.db.run("DELETE FROM messages WHERE chat = ? AND place >= ?", chat, messages.from);
         messages.list.forEach(({ role, text, ...more }, index) => {
           this.db.run("INSERT INTO messages (chat, place, role, text, more, files) VALUES (?, ?, ?, ?, ?, ?)", chat, messages.from + index, role, text,
-            Object.keys(more).length > 0 ? JSON.stringify(more) : null, more.attachments?.length ? 1 : 0);
+            needsJson(text) ? JSON.stringify({ ...more, text }) : Object.keys(more).length > 0 ? JSON.stringify(more) : null, more.attachments?.length ? 1 : 0);
         });
       }
       if (movesIn) this.db.exec(`INSERT INTO found (found) VALUES ('rebuild'); ${INDEX_ADDED}`);
@@ -106,7 +114,7 @@ export class ChatDatabase {
   candidates(needle: string): Map<string, number[]> | undefined {
     // By character, as the index counts them: an emoji is one.
     const letters = [...needle];
-    if (letters.length < 3) return undefined;
+    if (letters.length < 3 || needsJson(needle)) return undefined;
     const parts = new Set(letters.slice(2).map((_, at) => letters.slice(at, at + 3)).filter((three) => three.every(foldsAlike))
       .map((three) => `"${three.join("").replaceAll('"', '""')}"`));
     if (parts.size === 0) return undefined;
@@ -126,8 +134,8 @@ export class ChatDatabase {
   }
 
   message(id: number): { role: TranscriptMessage["role"]; text: string } | undefined {
-    const row = this.db.get("SELECT role, text FROM messages WHERE id = ?", id);
-    return row && { role: row["role"] as TranscriptMessage["role"], text: String(row["text"]) };
+    const row = this.db.get("SELECT role, text, more FROM messages WHERE id = ?", id);
+    return row && readMessage(row);
   }
 
   /**
