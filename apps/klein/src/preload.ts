@@ -243,6 +243,7 @@ const api: KleinApi = {
   pendingApprovals: (approvals: PendingApproval[]) => invoke("app:pending-approvals", approvals),
 
   gitStatus: (target: DirTarget) => invoke("git:status", { target }),
+  gitUncommitted: (target: DirTarget) => invoke("git:uncommitted", { target }),
   gitBranch: (target: DirTarget) => invoke("git:branch", { target }),
   gitDiff: (target: DirTarget) => invoke("git:diff", { target }),
   gitStage: (target: DirTarget, paths: string[], stage: boolean) =>
@@ -351,6 +352,7 @@ const api: KleinApi = {
   openFeedbackDraft: () => invoke("app:feedback"),
   fetchUsage: () => invoke("usage:fetch"),
   fetchPlans: () => invoke("usage:plans"),
+  mcpStanding: () => invoke("mcp:standing"),
   listProviderAccounts: () => invoke("accounts:list"),
   addProviderAccount: (input) => invoke("accounts:add", input),
   updateProviderAccount: (id, enabled) => invoke("accounts:update", { id, enabled }),

@@ -24,7 +24,7 @@ Compare the answer with the README. To give the agent a specific file, type `@` 
 
 For a first edit, try **Ask me first** in a clean Git project. Ask for one small documentation change. Check the actual command or file changes in any approval request. Choose **Deny** if the action looks wrong. Open **Review changes** to inspect the diff. Keep backups of important work, including files outside Git.
 
-Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
+Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed, except messages you send while the agent is still starting. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
 
 ## Dictate a message
 
@@ -45,14 +45,16 @@ for permissions and keyboard shortcuts.
 
 ## Keyboard reference
 
-Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **⌘K** to search chats, projects and commands. Move with the arrow keys, press Enter to select and Escape to dismiss.
+Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **⌘K** to search chats, projects and commands. Move with the arrow keys, press Enter to select and Escape to dismiss. A result under **Found in chats** opens the chat at the matching message, with find in chat ready to step through the other matches: **F3** for the next, **Shift+F3** for the previous.
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
 | Open Settings | Ctrl+, | ⌘, |
 | Open a project folder | Ctrl+O | ⌘O |
-| New chat | Ctrl+T | ⌘T |
+| New chat in the project you last used (press again for the one before) | Ctrl+T | ⌘T |
 | New chat in this project | Ctrl+N | ⌘N |
+| Back to the chat you were in before; hold Ctrl and press Tab again to go further | Ctrl+Tab | ⌃Tab |
+| Next or previous chat in the list | Ctrl+PageDown / PageUp | ⌃PageDown / PageUp |
 | Next chat that needs you | Ctrl+Shift+A | ⇧⌘A |
 | Open a chat by its number in the list. Hold Ctrl or ⌘ to see the numbers; 9 is the last chat | Ctrl+1 to 9 | ⌘1 to 9 |
 | Find in the chat or document | Ctrl+F | ⌘F |
@@ -60,7 +62,6 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Stash or restore a draft | Ctrl+S | ⌘S |
 | Review changes | Ctrl+Shift+D | ⇧⌘D |
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
-| Stop the current turn from the message box | Esc | Esc |
 
 Close open menus or dialogs before using workspace shortcuts. When you take control of a remote desktop, keyboard input can go to that desktop. Return focus to Klein first.
 
@@ -74,13 +75,21 @@ Check the selected computer and agent. Open **Show welcome** and verify the agen
 
 Check for a question or approval using **Next chat that needs you**. Check **Settings → Usage** for account limits. Some agents expose only part of their usage, so verify any billing or reset time with the provider. For a disconnected session, check **Settings → Machines → Connections** and wait for reconnection. The server may still be working. Check its status before submitting the task again.
 
+### Why are an MCP server’s tools missing?
+
+The server may need you to sign in, or may have failed to start. Klein says so in one chat, not in every chat after it. **Settings → Tools and MCP** keeps a note under the server, for each agent that couldn’t connect, until that agent connects to it. Klein tells you again if the server worked in between, has a different problem, or you changed its settings.
+
 ### Does Stop undo a task?
 
 No. Stop interrupts the current turn. Review any edits or external actions that already happened. For a Git project with checkpoints enabled, review the saved diff before choosing **Undo**. A file restore cannot reverse actions like sending a message.
 
+### Can I write before the agent is ready?
+
+Yes. You can type as soon as a chat opens, while its agent is still starting. A message you send then waits above the message box and goes out when the agent is ready. You can edit or remove it until then. If the agent can’t start, your text is back in the box next to the error and **Try again**. Files, the model and permissions can be changed once the agent is running.
+
 ### Where did my chat go?
 
-Closing a chat keeps its history. Search by title in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
+Closing a chat keeps its history. Search by title or by words from its messages in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
 
 ### Can I back up conversations?
 

@@ -1,7 +1,7 @@
 // What the app hands the window's parts. It computes the pieces (with their
 // state, handlers and refs) and the parts only decide where they go.
 
-import type { KeyboardEvent, ReactNode, Ref } from "react";
+import type { KeyboardEvent, ReactNode, Ref, RefObject } from "react";
 import type { Project } from "../../shared/ipc.js";
 import type { Tab } from "../state.js";
 import type { SidebarProps } from "./list/sidebar.js";
@@ -67,7 +67,7 @@ export interface ShellProps {
 
 export interface ChatLayoutProps {
   /** Goes on the root element, with `data-active`. */
-  rootRef: Ref<HTMLDivElement>;
+  rootRef: RefObject<HTMLDivElement>;
   /** On screen; every other open chat stays mounted and hidden. */
   active: boolean;
   hasHistory: boolean;

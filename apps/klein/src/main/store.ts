@@ -26,6 +26,7 @@ import type { PermissionMode, ProviderId, ReasoningEffort, ReplyMedia } from "@k
 import { DEFAULT_SETTINGS, LOCAL_CONNECTION_ID, NO_PROJECT, normalizeAutoPermissionSettings, normalizeModelSelection, normalizeHiddenModels, normalizePinnedModels, PROJECT_COLORS } from "../shared/ipc.js";
 import { normalizePresets } from "../shared/presets.js";
 import { normalizePetSettings } from "../shared/pets.js";
+import { searchSnippet } from "../shared/search-snippet.js";
 import { promptTitle } from "../shared/title.js";
 import type {
   ChatSearchHit,
@@ -924,7 +925,7 @@ export class WorkspaceStore {
         hits.push({
           chatId: chat.id,
           role: message.role,
-          snippet: clip(message.text, at, needle.length),
+          snippet: searchSnippet(message.text, at, needle.length),
         });
         break;
       }
@@ -1851,14 +1852,6 @@ function summarize(chat: ChatRecord): ChatSummary {
     ...(chat.pinned === true ? { pinned: true } : {}),
     ...(chat.archived === true ? { archived: true } : {}),
   };
-}
-
-/** The match with a little room either side, on one line, ellipsed where cut. */
-function clip(text: string, at: number, length: number): string {
-  const start = Math.max(0, at - 36);
-  const end = Math.min(text.length, at + length + 84);
-  const body = text.slice(start, end).replace(/\s+/g, " ").trim();
-  return `${start > 0 ? "…" : ""}${body}${end < text.length ? "…" : ""}`;
 }
 
 type ReadResult =

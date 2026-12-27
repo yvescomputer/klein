@@ -90,6 +90,7 @@ import { countsAsUse, holdsSomething, IDLE_AGENT_MS, IdleAgents, nothingToLose, 
 import { Island, islandSupported } from "./island.js";
 import { rememberableCheck } from "../shared/checks.js";
 import { DraftStore } from "./drafts.js";
+import { McpProblems } from "./mcp-problems.js";
 import { islandToast, notifyKind } from "../shared/island.js";
 import type { IslandActionId } from "../shared/island.js";
 import { ThemeLibrary } from "./themes.js";
@@ -385,6 +386,8 @@ interface Live {
   checklistMcp: boolean;
   /** The agent has the klein-threads tools. */
   threadMcp: boolean;
+  /** The MCP servers a local session was given. */
+  mcpServers?: readonly McpServerConfig[];
   /** When the agent last did, or was asked, anything (see idle-agents.ts). */
   usedAt: number;
   /** It holds something that ends with its process, so it isn't ended for being idle. */
@@ -409,6 +412,7 @@ let analytics: Analytics;
 let waitingForOnboarding = true;
 let timelines: TimelineStore;
 let workflows: Workflows;
+let mcpProblems: McpProblems;
 let autoPermission: AutoPermissionService;
 /** What the user themselves said in each chat, which is what can allow a step without asking them again. */
 const userWords = new UserWords((chatId) => store.chat(chatId));
@@ -1233,6 +1237,7 @@ async function startIn(
     chain: Promise.resolve(),
     checklistMcp: checklistServer !== undefined,
     threadMcp: threadServer !== undefined,
+    ...(local ? { mcpServers } : {}),
     usedAt: Date.now(),
   };
   live.set(session.id, entry);
@@ -1458,6 +1463,7 @@ function pump(owner: Live, resumed = true): void {
       for await (const event of replyMedia.follow(session, chatId, cwd)) {
         if (owner.replaced) break;
         measure?.(event);
+        if (!mcpProblems.tells(event, owner.mcpServers)) continue;
         if (event.type === "notice" && event.handoff && owner.connectionId !== LOCAL_CONNECTION_ID) {
           // Historical notices in the replay don't change the current agent.
           if (event.handoff.to === session.provider) await followHostedSwitch(owner);
@@ -4160,10 +4166,16 @@ function registerIpc(): void {
   ipcMain.handle("git:status", async (_event, { target }: { target: DirTarget }) =>
     gitOps.status(await dirFor(target)),
   );
+  ipcMain.handle("git:uncommitted", async (_event, { target }: { target: DirTarget }) => {
+    // A worktree deleted by hand has nothing left in it to commit.
+    const chat = target.chatId !== undefined ? store.chat(target.chatId) : undefined;
+    if (chat?.worktree !== undefined && chat.execution === undefined && !existsSync(chat.worktree.path)) return false;
+    return gitOps.worktreeDirty(await dirFor(target));
+  });
   ipcMain.handle("git:branch", async (_event, { target }: { target: DirTarget }) => {
     const dir = await dirFor(target).catch(() => undefined);
     if (dir === undefined) return null;
-    // The sidebar asks for every open chat; each `gh pr view` is a GitHub API
+    // The sidebar asks often; each `gh pr view` is a GitHub API
     // call, so only that is cached — a branch switched by the agent shows at once.
     const branch = await gitOps.currentBranch(dir);
     if (branch === undefined) return null;
@@ -5034,7 +5046,11 @@ function registerIpc(): void {
   ipcMain.handle("accounts:list", () => listProviderAccounts());
   ipcMain.handle("accounts:add", (_event, input) => addProviderAccount(input));
   ipcMain.handle("accounts:update", (_event, { id, enabled }: { id: string; enabled: boolean }) => updateProviderAccount(id, enabled));
-  ipcMain.handle("accounts:remove", (_event, { id }: { id: string }) => removeProviderAccount(id));
+  ipcMain.handle("accounts:remove", async (_event, { id }: { id: string }) => {
+    await removeProviderAccount(id);
+    mcpProblems.forgetAccount(id);
+  });
+  ipcMain.handle("mcp:standing", () => mcpProblems.standing());
   ipcMain.handle("usage:fetch", () => {
     analytics.feature("usage");
     // A second ask while one is out (a refresh, a reopened page) joins it.
@@ -5163,8 +5179,8 @@ function buildMenu(): void {
             ]
           : []),
         { type: "separator" },
-        tabItem("Next Chat", "next-tab"),
-        tabItem("Previous Chat", "prev-tab"),
+        tabItem("Back to the Previous Chat", "next-tab"),
+        tabItem("Forward Through Recent Chats", "prev-tab"),
         tabItem("Next Chat That Needs You", "next-attention"),
         { type: "separator" },
         { label: "Reload Window", accelerator: "CmdOrCtrl+R", click: () => void refreshWindow("reload") },
@@ -5727,6 +5743,7 @@ async function startUp(): Promise<void> {
       return impliedByRequest(connections.get(LOCAL_CONNECTION_ID), { provider: settings.textProvider, model: settings.textModel }, request, cwd, said);
     },
   });
+  mcpProblems = new McpProblems(join(userDataDir, "mcp-problems.json"), () => store.settings().mcpServers);
   workflows = new Workflows(
     worktreeRoot(),
     join(userDataDir, "workflows"),
@@ -5746,6 +5763,7 @@ async function startUp(): Promise<void> {
       computerAllowed: () => currentSettings().computer.enabled,
     },
     () => machines,
+    (event, servers) => mcpProblems.tells(event, servers),
   );
   attachments = new AttachmentStore(userDataDir);
   drafts = new DraftStore(join(userDataDir, "drafts.json"));
