@@ -74,7 +74,7 @@ export class TimelineSaves {
   save(tab: Tab): Promise<void> | undefined {
     if (tab.chatId === undefined || tab.status !== "live") return undefined;
     this.#held.delete(tab.chatId);
-    if (this.#saved.get(tab.chatId)?.items === tab.items) return undefined;
+    if (this.#saved.get(tab.chatId)?.items === tab.items) return this.#writing.get(tab.chatId)?.done;
     this.#saved.set(tab.chatId, { items: tab.items, at: performance.now() });
     return this.#write(tab.chatId, tab.items);
   }
@@ -99,6 +99,8 @@ export class TimelineSaves {
         });
       }
       this.#writing.delete(chatId);
+      // Closing a tab can forget it while its final save is still returning rows.
+      if (!this.#saved.has(chatId)) this.#rows.delete(chatId);
     })();
     return entry.done;
   }

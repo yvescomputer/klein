@@ -335,6 +335,28 @@ describe("what a save sends", () => {
     expect(saves.save(app.tab())).toBeUndefined();
   });
 
+  it("waits for the last queued save on quit and releases the rows of a closed chat", async () => {
+    const app = setup();
+    const rows = new Rows();
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => { finish = resolve; });
+    const change = vi.fn(async (chatId: string, change: TimelineChange) => {
+      await wait;
+      return rows.change(chatId, change);
+    });
+    const saves = new TimelineSaves(() => [app.tab()], { change, whole: async () => undefined });
+    void saves.save(app.tab());
+    app.edit((tab) => ({ ...tab, items: [prompt("later")] }));
+    void saves.save(app.tab());
+    const flush = saves.save(app.tab());
+    saves.forget("chat");
+    finish();
+    await flush;
+    expect(rows.items("chat")).toEqual(app.tab().items);
+    await saves.save(app.tab());
+    expect(change).toHaveBeenCalledTimes(3);
+  });
+
   it("sends one save at a time, and of those that wait only the last", async () => {
     const app = setup();
     const rows = new Rows();
