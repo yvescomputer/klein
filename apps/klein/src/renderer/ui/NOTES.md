@@ -104,6 +104,7 @@ they do nothing in the first moment a chat is on screen: a double press must not
 Ctrl+Tab goes by when a chat was last on screen, not by the list, whose rows move: one press is the chat before,
 each further Tab one older until Ctrl is let go (`chat-walk.ts`). Chats passed on the way don't count as opened, and
 one settled or snoozed since isn't gone back to. Ctrl+PageDown and PageUp still go down and up the list.
+
 Up in an empty message box walks the chat's own prompts, then what was typed in the project's other chats, newest
 first and each text once; Down walks back to the empty box. The other chats' prompts come from main, which holds the
 transcripts, and are asked for when Up starts a walk (`earlierPrompts`), never while typing or at launch. Nothing on
@@ -267,6 +268,9 @@ turned down: a wide panel of all agents, a scale for reasoning, options unfoldin
 
 - A box under 400px (`COMPACT_WIDTH`, `data-compact`) has one button for the model and its reasoning, which
   opens from the last row of the model's menu. Queue is only its icon. Permission stays in sight.
+- The microphone is only shown in an empty box with no agent at work; its shortcut works whenever the box takes
+  text. The waveform then stands in Send's place, or in Queue's beside a running agent's Stop, until the words are in.
+  Enter ends the recording and sends nothing.
 - The Vim mode is at the end of the prompt's first line, focused or not: its word, or its first three letters
   in a narrow box. It has a fill in every mode but Insert, where keys are text.
 - A mention in the text is a small button: it lights up and takes the press without moving the caret.

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComposerInput } from "../src/renderer/composer-input.js";
 import type { ComposerInputHandle } from "../src/renderer/composer-input.js";
 import { Composer } from "../src/renderer/composer.js";
+import { DICTATE_EVENT, spaced } from "../src/renderer/dictation.js";
 import { MessageStashProvider } from "../src/renderer/message-stash.js";
 import { focusComposer } from "../src/renderer/hooks.js";
 import { Notice } from "../src/renderer/items.js";
@@ -664,7 +665,7 @@ describe("Composer dictation", () => {
     return { getUserMedia, stream, stop, samples, ...api };
   }
 
-  it("offers dictation only for empty drafts and keeps Stop for active turns", () => {
+  it("shows the microphone only for empty drafts and keeps Stop for active turns", () => {
     const props = composer(blank);
     expect(action().ariaLabel).toBe("Dictate message");
     const attachment = { id: "f", name: "test.txt", path: "/test.txt", kind: "file" as const, previewUrl: "", size: 1, mimeType: "text/plain" };
@@ -787,7 +788,7 @@ describe("Composer dictation", () => {
     expect(transcribe).not.toHaveBeenCalled();
   });
 
-  it("recovers from denied access and ignores a late transcript after typing", async () => {
+  it("recovers from denied access and puts the words beside what was typed meanwhile", async () => {
     const { getUserMedia, transcribe, setDictationRecording } = microphone();
     getUserMedia.mockRejectedValueOnce(new Error("denied"));
     composer(blank);
@@ -804,9 +805,161 @@ describe("Composer dictation", () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "typed");
       field().dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => resolve("stale"));
-    expect(field().value).toBe("typed");
+    await act(async () => resolve("spoken"));
+    expect(field().value).toBe("typed spoken");
     expect(action().ariaLabel).toBe("Send");
+  });
+
+  const shortcut = () => act(async () => { window.dispatchEvent(new Event(DICTATE_EVENT)); });
+  const mic = () => container.querySelector<HTMLElement>(".dictation-glyph")?.closest("button");
+
+  it("dictates into a draft by its shortcut, at the cursor or over a selection, and sends nothing", async () => {
+    const { transcribe } = microphone();
+    transcribe.mockResolvedValue("the login test");
+    const props = composer({ vimMode: false, initialDraft: "Fix now, please" });
+    expect(action().ariaLabel).toBe("Send");
+    act(() => field().setSelectionRange(3, 3));
+    await shortcut();
+    expect(action().ariaLabel).toBe("Stop dictation");
+    expect(field().value).toBe("Fix now, please");
+    await shortcut();
+    expect(field().value).toBe("Fix the login test now, please");
+    expect(action().ariaLabel).toBe("Send");
+    act(() => field().setSelectionRange(0, "Fix the login test now".length));
+    await shortcut();
+    await shortcut();
+    expect(field().value).toBe("the login test, please");
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("shows the recording beside a running agent's Stop, which stays the agent's", async () => {
+    microphone();
+    const props = composer({ vimMode: false, initialDraft: "", running: true });
+    expect(mic()).toBeUndefined();
+    await shortcut();
+    const buttons = () => [...container.querySelectorAll(".pearl-trailing button")].slice(-2).map((button) => button.ariaLabel);
+    expect(buttons()).toEqual(["Stop dictation", "Stop"]);
+    act(() => container.querySelector<HTMLButtonElement>("[data-stop]")!.click());
+    expect(props.onInterrupt).toHaveBeenCalledOnce();
+    // The turn ending meanwhile does not end the recording.
+    composer({ ...props, running: false });
+    expect(mic()?.ariaLabel).toBe("Stop dictation");
+    composer(props);
+    await act(async () => mic()!.click());
+    expect(field().value).toBe("Ask Claude and Codex.");
+    expect(buttons()).toEqual(["Queue message", "Stop"]);
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("discards on a held Escape without reaching the running agent", async () => {
+    const { transcribe } = microphone();
+    const props = composer({ vimMode: false, initialDraft: "Fix", running: true });
+    await shortcut();
+    const press = (repeat: boolean) => act(async () => {
+      field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+    });
+    await press(false);
+    await press(true);
+    await press(true);
+    expect(mic()).toBeUndefined();
+    expect(field().value).toBe("Fix");
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+  });
+
+  it("finishes on Enter instead of sending half a message", async () => {
+    microphone();
+    const props = composer({ vimMode: false, initialDraft: "Fix" });
+    await shortcut();
+    await act(async () => { key("Enter"); });
+    expect(field().value).toBe("Fix Ask Claude and Codex.");
+    expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () => { key("Enter"); });
+    expect(props.onSend).toHaveBeenCalledWith(expect.objectContaining({ text: "Fix Ask Claude and Codex." }));
+  });
+
+  it("neither discards nor flickers when the shortcut is pressed again too soon or held", async () => {
+    const { transcribe } = microphone();
+    let resolve!: (value: string) => void;
+    transcribe.mockReturnValueOnce(new Promise<string>(done => { resolve = done; }));
+    composer({ vimMode: false, initialDraft: "Fix" });
+    const press = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true, ...init });
+      act(() => { field().dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    // The menu runs its command unless the page has handled the key.
+    expect(press({ key: "H", code: "KeyH" })).toBe(false);
+    expect(press({ key: "H", code: "KeyH", repeat: true })).toBe(true);
+    expect(press({ key: "Р", code: "KeyH", repeat: true })).toBe(true);
+    expect(press({ key: "D", code: "KeyH", repeat: true })).toBe(false);
+    await shortcut();
+    await shortcut();
+    expect(mic()?.ariaLabel).toBe("Cancel dictation");
+    await shortcut();
+    await act(async () => resolve("it"));
+    expect(field().value).toBe("Fix it");
+  });
+
+  it("dismisses a dictation error with Escape before anything else, and on typing", async () => {
+    const { getUserMedia } = microphone();
+    getUserMedia.mockRejectedValue(new Error("denied"));
+    const props = composer({ vimMode: false, initialDraft: "Fix", running: true });
+    await shortcut();
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    key("Escape");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+  });
+
+  it("dictates in Vim's Normal, Insert and Visual modes, each undone in one step", async () => {
+    const { transcribe } = microphone();
+    transcribe.mockResolvedValue("three");
+    composer({ initialDraft: "one two" });
+    const doc = () => view().state.doc.toString();
+    // Normal, on the last character: the words go after it.
+    act(() => view().dispatch({ selection: { anchor: 6 } }));
+    await shortcut();
+    expect(doc()).toBe("one two");
+    await shortcut();
+    expect(doc()).toBe("one two three");
+    key("u");
+    expect(doc()).toBe("one two");
+    // Insert, right after something typed.
+    act(() => view().dispatch({ selection: { anchor: 3 } }));
+    key("i");
+    act(() => view().dispatch({ changes: { from: 3, insert: "!" }, selection: { anchor: 4 }, userEvent: "input.type" }));
+    await shortcut();
+    await shortcut();
+    expect(doc()).toBe("one! three two");
+    expect(getCM(view())!.state.vim?.insertMode).toBe(true);
+    key("Escape");
+    key("u");
+    expect(doc()).toBe("one! two");
+    // Visual: the selection is replaced.
+    key("0");
+    key("v");
+    key("l");
+    key("l");
+    await shortcut();
+    await shortcut();
+    expect(doc()).toBe("three! two");
+    expect(getCM(view())!.state.vim?.visualMode).toBe(false);
+    key("u");
+    expect(doc()).toBe("one! two");
+  });
+
+  it.each([
+    ["", "", "words"],
+    ["Fix ", " now", "words"],
+    ["Fix", "now", " words "],
+    ["Fix", ", now", " words"],
+    ["see (", ")", "words"],
+    ['say "', '"', "words"],
+    ['said "so"', "", " words"],
+    ["Fix:\n", "\nthen", "words"],
+  ])("spaces dictated words between %j and %j", (before, after, expected) => {
+    expect(spaced("words", before, after)).toBe(expected);
   });
 });
 

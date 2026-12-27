@@ -2508,6 +2508,7 @@ export type MenuCommand =
   | "run"
   | "checklist"
   | "choose-model"
+  | "dictate"
   | "pin-chat"
   | "settle-chat"
   | "toggle-live-ui";
@@ -2535,6 +2536,8 @@ export const SHORTCUTS: Record<MenuCommand, string> = {
   run: "CmdOrCtrl+J",
   checklist: "CmdOrCtrl+Shift+C",
   "choose-model": "CmdOrCtrl+Shift+M",
+  // Not D (Review), E (emoji in older IBus), K (CodeMirror deletes the line) or Space (1Password).
+  dictate: "CmdOrCtrl+Shift+H",
   "pin-chat": "CmdOrCtrl+Shift+P",
   "settle-chat": "CmdOrCtrl+Shift+S",
   "toggle-live-ui": "CmdOrCtrl+Shift+L",

@@ -19,6 +19,7 @@ const MENU_LABELS: Record<MenuCommand, string> = {
   run: "Toggle terminal panel",
   checklist: "Show the checklist",
   "choose-model": "Choose the agent and model",
+  dictate: "Start or stop dictating a message",
   "pin-chat": "Pin or unpin this chat",
   "settle-chat": "Settle this chat and open the next unread reply",
   "toggle-history": "Toggle the sidebar",

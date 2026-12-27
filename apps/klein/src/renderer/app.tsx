@@ -81,6 +81,7 @@ import {
 import { ThreadChatsContext, type ThreadChats } from "./items.js";
 import { findNamedModel } from "../shared/model-names.js";
 import { CHOOSE_MODEL_EVENT, EFFORT_LEVELS, type BuiltinCommand } from "./composer-extras.js";
+import { DICTATE_EVENT } from "./dictation.js";
 import { markUnread, noteTabs, noteVisits, useReturn } from "./chat-visits.js";
 import { useChatWalk } from "./chat-walk.js";
 import { useWatchedChats, watchChat, watchedChats } from "./chat-watch.js";
@@ -5629,6 +5630,9 @@ export function App() {
             break;
           case "choose-model":
             window.dispatchEvent(new Event(CHOOSE_MODEL_EVENT));
+            break;
+          case "dictate":
+            window.dispatchEvent(new Event(DICTATE_EVENT));
             break;
           case "settle-chat":
             settleActiveChat();

@@ -58,6 +58,16 @@ export function useShortcutHeld(): boolean {
   return held;
 }
 
+/**
+ * A held ⇧⌘ menu shortcut repeating. The menu runs its command on every
+ * repeat, unless the page has handled the key.
+ */
+export function heldShortcut(event: Keys & Pick<KeyboardEvent, "repeat">, command: MenuCommand): boolean {
+  if (!event.repeat || !event.shiftKey || event.altKey || !(event.metaKey || event.ctrlKey)) return false;
+  const letter = SHORTCUTS[command].split("+").at(-1)!;
+  return event.key.toUpperCase() === letter || (event.code === `Key${letter}` && !/^[a-z]$/i.test(event.key));
+}
+
 /** A tab shortcut with no menu item to carry it, read from a keydown. */
 export type TabShortcut =
   | { kind: "new" }

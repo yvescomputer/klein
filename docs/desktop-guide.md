@@ -28,7 +28,9 @@ Above the message box, **Running** shows background tasks and **Queued** shows m
 
 ## Dictate a message
 
-Click the microphone in an empty message box and allow microphone access. The microphone turns into a line that moves with your voice. Speak in English, then click the waveform to stop or wait for the 90-second limit. The line shimmers while Klein transcribes. Press **Esc** to discard the recording. Typing, adding an attachment or switching chats also cancels dictation. Review the draft, especially names and commands, and press **Enter** to send it.
+Click the microphone in an empty message box, or press **Ctrl+Shift+H** (**⇧⌘H** on macOS) whenever the message box can take text: in a message you have begun, or while an agent works. Allow microphone access. The microphone turns into a line that moves with your voice, in Send's place, or beside Stop while an agent works. Speak in English, then click the waveform, press the shortcut again or press **Enter** to stop, or wait for the 90-second limit. The line shimmers while Klein transcribes.
+
+The words go in at the cursor, or replace the selected text, and one undo takes them back. You can keep typing while you dictate. Nothing is sent: review the draft, especially names and commands, and press **Enter** to send it. Press **Esc** to discard the recording. Switching chats also discards it.
 
 On supported devices, Klein briefly lowers the default output volume while recording and fades it back up as soon as you stop. If you adjust the volume yourself, Klein keeps your setting. Microphone gain and mute stay unchanged.
 
@@ -64,6 +66,7 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Bring back an earlier message, from an empty message box | ↑ | ↑ |
 | Review changes | Ctrl+Shift+D | ⇧⌘D |
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
+| Start or stop dictating | Ctrl+Shift+H | ⇧⌘H |
 
 Settling puts a chat under **Settled** at the foot of the list and stops nothing: an agent at work goes on, and the chat comes back when it finishes or has a question. With nothing else open, Klein shows a new chat. Ctrl+W or ⌘W closes what can’t be settled, such as a chat you haven’t sent, and asks first if that would stop an agent.
 
