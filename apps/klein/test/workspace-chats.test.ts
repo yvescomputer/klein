@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -160,19 +160,40 @@ describe("a chat database that can't be used", () => {
     return first;
   };
 
-  it.each(["damaged", "missing"])("falls back to its copy when %s", (how) => {
+  it.each(["damaged", "missing", "truncated"])("falls back to its copy when %s", (how) => {
     const first = copied();
     damage();
     if (how === "missing") rmSync(at("chats.db"));
+    if (how === "truncated") writeFileSync(at("chats.db"), "");
     const store = open();
     expect(store.loadState).toBe("recovered");
     expect(store.writable).toBe(true);
     expect(store.chatRecords().map((chat) => chat.id)).toEqual([first]);
     expect(store.chat(first)!.transcript).toEqual([said("first")]);
-    expect(everyFile().some((name) => name.startsWith("chats.db.corrupt-"))).toBe(how === "damaged");
+    expect(everyFile().some((name) => name.startsWith("chats.db.corrupt-"))).toBe(how !== "missing");
     store.appendMessage(first, said("on we go"));
     store.flush();
     expect(open().loadState).toBe("loaded");
+  });
+
+  it("keeps both damaged files when recovering both backups", () => {
+    const first = copied();
+    damage();
+    writeFileSync(at("workspace.json"), "{");
+    const store = open();
+    expect(store.chat(first)!.transcript).toEqual([said("first")]);
+    for (const file of ["workspace.json", "chats.db"]) {
+      expect(everyFile().some((name) => name.startsWith(`${file}.corrupt-`)), file).toBe(true);
+    }
+  });
+
+  it("holds off saving if the missing database's copy can't be read", () => {
+    copied();
+    damage();
+    rmSync(at("chats.db"));
+    rmSync(at("chats.db.bak"));
+    mkdirSync(at("chats.db.bak"));
+    expect(open().writable).toBe(false);
   });
 
   it("takes the copy, and keeps it, when workspace.json came from its backup too", () => {

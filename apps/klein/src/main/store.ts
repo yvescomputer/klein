@@ -500,8 +500,13 @@ export class WorkspaceStore {
     let stored: ReturnType<ChatDatabase["load"]> | undefined;
     // Without the file either, a copy still says that there were chats.
     const missed = this.#data.version === FILE_VERSION && (this.#loadState === "loaded" || existsSync(`${path}.bak`));
-    if (!existsSync(path) && missed) this.#useCopy(path);
     try {
+      // SQLite opens a truncated file as a brand new database.
+      const file = statSync(path, { throwIfNoEntry: false });
+      if (missed && (file === undefined || (file.isFile() && file.size === 0))) {
+        if (file !== undefined) this.#corruptPath = setAside(path);
+        this.#useCopy(path);
+      }
       stored = this.#openDatabase(path);
     } catch (error) {
       if (!isDamaged(error)) {
@@ -509,7 +514,7 @@ export class WorkspaceStore {
         return;
       }
       try {
-        this.#corruptPath ??= setAside(path);
+        this.#corruptPath = setAside(path);
         this.#useCopy(path);
         stored = this.#openDatabase(path);
       } catch {
@@ -537,7 +542,9 @@ export class WorkspaceStore {
   #useCopy(path: string): void {
     removeDatabase(path);
     this.#loadState = "corrupt";
-    if (!existsSync(`${path}.bak`)) return;
+    const copy = statSync(`${path}.bak`, { throwIfNoEntry: false });
+    if (!copy) return;
+    if (!copy.isFile() || !copy.size) throw new Error("The saved chats' copy can't be read.");
     copyFileSync(`${path}.bak`, path, constants.COPYFILE_EXCL);
     this.#chatsRecovered = true;
     this.#loadState = "recovered";
