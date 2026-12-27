@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parse, stringify } from "yaml";
-import { skipReason, stableVersion } from "./daily-release.mjs";
+import { reservedTags, skipReason, stableVersion } from "./daily-release.mjs";
 import nightlyBuild from "../apps/klein/build/nightly.cjs";
 import { nightlyVersion, release, stage } from "./release.mjs";
 
@@ -188,8 +188,24 @@ test("daily releases skip the same UTC day and identical source trees on later d
   assert.equal(skipReason("2026-12-26", "def", previous), "");
 });
 
+test("only failed builds give their stable version back", () => {
+  const states = { 1: "success", 2: "failure", 3: undefined, 4: "success", 5: "error" };
+  const builds = ["v1.0.0", "v1.0.1", "v1.0.2", "v1.1.0-next.4", "v1.0.3"].map((description, i) => ({ id: i + 1, description }));
+  assert.deepEqual(reservedTags([...builds, { id: 6 }], ({ id }) => states[id]), ["v1.0.0", "v1.0.2"]);
+});
+
+test("versions follow the manifest first, then the newest stable release", () => {
+  assert.equal(stableVersion("1.0.0", ["", "v0.1.0-next.9"], "minor"), "1.0.0");
+  assert.equal(stableVersion("1.0.0", ["v1.0.0"], "minor"), "1.1.0");
+  assert.equal(stableVersion("1.0.0", ["v1.0.0", "v1.0.3"], "minor"), "1.1.0");
+  assert.equal(stableVersion("1.0.0", ["v1.0.3"], "patch"), "1.0.4");
+  assert.equal(stableVersion("1.0.0", ["v1.4.2"], "major"), "2.0.0");
+  assert.equal(stableVersion("2.0.0", ["v1.4.2"], "minor"), "2.0.0");
+  assert.throws(() => stableVersion("1.0.0", ["v1.0.0"], "huge"), /patch, minor or major/);
+});
+
 test("stable drafts advance past previous reservations and tags, respecting explicit version bumps", () => {
-  assert.equal(stableVersion("0.1.0", []), "0.1.1");
+  assert.equal(stableVersion("0.1.0", []), "0.1.0");
   assert.equal(stableVersion("0.1.0", ["v0.1.10", "v0.1.9", "v1.0.0-next.20"]), "0.1.11");
   assert.equal(stableVersion("0.2.0", ["v0.1.10"]), "0.2.0");
   assert.equal(stableVersion("0.2.0", ["v0.2.0"]), "0.2.1");

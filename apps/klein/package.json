@@ -3,7 +3,7 @@
   "productName": "Klein",
   "desktopName": "klein.desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Desktop chat UI for locally installed coding agents, with chats grouped by project in a sidebar.",
   "license": "MIT AND LicenseRef-Klein-Brand",
   "homepage": "https://github.com/yvescomputer/klein",
