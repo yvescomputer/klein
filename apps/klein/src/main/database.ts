@@ -66,7 +66,12 @@ export class Database {
       // What is deleted is overwritten, not only marked as free.
       this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON; PRAGMA cache_size = -4000");
       if (worker) this.#db.exec("PRAGMA wal_autocheckpoint = 0");
-      if (found < version) this.transaction(() => this.#db.exec(`${schema}; PRAGMA user_version = ${version}`));
+      if (found < version) this.transaction(() => {
+        // The worker and window can open a new database together.
+        const current = Number(this.get("PRAGMA user_version")?.["user_version"]);
+        if (current > version) throw new NewerDatabase("The saved chats need a newer version of Klein.");
+        if (current < version) this.#db.exec(`${schema}; PRAGMA user_version = ${version}`);
+      });
     } catch (error) {
       this.#db.close();
       throw error;
@@ -96,9 +101,9 @@ export class Database {
   }
 
   /** All of `work` or, when it throws, none of it. */
-  transaction<T>(work: () => T): T {
+  transaction<T>(work: () => T, mode: "IMMEDIATE" | "DEFERRED" = "IMMEDIATE"): T {
     if (this.#depth > 0) return work();
-    this.#db.exec("BEGIN IMMEDIATE");
+    this.#db.exec(`BEGIN ${mode}`);
     this.#depth += 1;
     try {
       const result = work();

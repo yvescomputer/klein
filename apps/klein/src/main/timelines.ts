@@ -138,15 +138,19 @@ export class TimelineStore {
     return row && { id: Number(row["id"]), userOffset: Number(row["user_offset"]), nextRow: Number(row["next_row"]), saves: Number(row["saves"]) };
   }
 
-  /** The chat's timeline, read in from its file if that's where it still is. */
-  async #find(chatId: string, transcript: readonly TranscriptMessage[]): Promise<Timeline | undefined> {
-    const known = this.#timeline(chatId);
-    if (known !== undefined) return known;
-    const saved = await this.#readFile(chatId);
-    if (saved === undefined) return undefined;
-    const { items, userOffset } = Array.isArray(saved) ? fromLegacy(saved, transcript) : saved;
-    this.#replace(chatId, items, userOffset, true);
-    return this.#timeline(chatId);
+  /** Read the timeline and its rows together. A numeric id can be reused as soon as a chat goes. */
+  async #read<T>(chatId: string, transcript: readonly TranscriptMessage[], read: (timeline: Timeline) => T): Promise<T | undefined> {
+    if (this.#timeline(chatId) === undefined) {
+      const saved = await this.#readFile(chatId);
+      if (saved !== undefined) {
+        const { items, userOffset } = Array.isArray(saved) ? fromLegacy(saved, transcript) : saved;
+        this.#replace(chatId, items, userOffset, true);
+      }
+    }
+    return this.#db.transaction(() => {
+      const timeline = this.#timeline(chatId);
+      return timeline && read(timeline);
+    }, "DEFERRED");
   }
 
   /** What an older Klein saved: the file, or its backup when the file is damaged. */
@@ -170,22 +174,17 @@ export class TimelineStore {
    * trimmed without saying how many turns it dropped.
    */
   read(chatId: string, transcript: readonly TranscriptMessage[] = []): Promise<SavedTimeline | undefined> {
-    return this.#queue(chatId, async () => {
-      const timeline = await this.#find(chatId, transcript);
-      if (timeline === undefined) return undefined;
+    return this.#queue(chatId, () => this.#read(chatId, transcript, (timeline) => {
       const { items, userOffset } = this.#light(timeline);
       const bodies = new Map(this.#db.all("SELECT id, body FROM bodies WHERE timeline = ?", timeline.id)
         .map((row) => [Number(row["id"]), decode(row)]));
       return { items: bodies.size === 0 ? items : items.map((item) => wholeDeep(item, bodies)), userOffset };
-    });
+    }));
   }
 
   /** The saved timeline as a window shows it. */
   readLight(chatId: string, transcript: readonly TranscriptMessage[] = []): Promise<LightTimeline | undefined> {
-    return this.#queue(chatId, async () => {
-      const timeline = await this.#find(chatId, transcript);
-      return timeline && this.#light(timeline);
-    });
+    return this.#queue(chatId, () => this.#read(chatId, transcript, (timeline) => this.#light(timeline)));
   }
 
   /** The long texts cut from rows, by the ids the rows give. One that is gone is left out. */

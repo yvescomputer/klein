@@ -414,6 +414,26 @@ describe("rows and bodies", () => {
     db.close();
   });
 
+  it("reads a chat's rows from the same snapshot as its timeline id", async () => {
+    const store = open();
+    const other = CHAT.replace("0b", "1b");
+    await store.write(CHAT, timeline(1, 1));
+    const db = new Database(join(dir, "timelines.db"), 1, "");
+    const original = Database.prototype.all;
+    const spy = vi.spyOn(Database.prototype, "all").mockImplementationOnce(function (this: InstanceType<typeof Database>, sql, ...args) {
+      db.run("UPDATE timelines SET chat = ?", other);
+      db.run("UPDATE rows SET item = ?", JSON.stringify({ kind: "user", text: "other" }));
+      return original.call(this, sql, ...args);
+    });
+    try {
+      expect((await store.readLight(CHAT))!.items).toEqual(timeline(1, 1));
+      expect(await store.readLight(CHAT)).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+      db.close();
+    }
+  });
+
   it("never writes into another chat that took a deleted timeline's place", async () => {
     const store = open();
     const other = CHAT.replace("0b", "1b");
@@ -535,6 +555,21 @@ describe("timelines from before the database", () => {
 });
 
 describe("the database file", () => {
+  it("opens a database that the worker finished creating while the window waited for the lock", async () => {
+    const path = join(dir, "timelines.db");
+    const schema = "CREATE TABLE sample (id INTEGER)";
+    const original = Database.prototype.transaction;
+    const spy = vi.spyOn(Database.prototype, "transaction").mockImplementationOnce(function (this: InstanceType<typeof Database>, work) {
+      new Database(path, 1, schema).close();
+      return original.call(this, work);
+    });
+    try {
+      new Database(path, 1, schema).close();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("is set aside when damaged, and saving goes on", async () => {
     const store = open();
     await store.write(CHAT, busy());
