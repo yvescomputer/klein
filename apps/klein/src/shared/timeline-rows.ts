@@ -9,6 +9,11 @@ import { testOutcome } from "./checks.js";
 /** On an item whose long text was cut: which stored body has the rest. */
 export interface Cut {
   id: number;
+  /**
+   * The body the row had before the item grew. A window still showing the
+   * item as it loaded it goes on from there, so it stays as long as the row.
+   */
+  was?: number;
   /** What a cut command's test run came to: only the whole command tells. */
   tests?: "passed" | "failed" | "run";
 }
@@ -68,7 +73,7 @@ function commandOf(input: unknown): string | undefined {
  * its id; `load` gives back an earlier body, for a cut item that has grown
  * since. A subagent's steps are cut one by one.
  */
-export function lighten(value: unknown, store: (body: Body) => number, load: (id: number) => Body | undefined): unknown {
+export function lighten(value: unknown, store: (body: Body) => number, load: (id: number) => Body | undefined, was?: number): unknown {
   if (!isObject(value)) return value;
   const item = value as Item;
   if (item.kind === "subagent" && Array.isArray(item.items)) {
@@ -87,7 +92,7 @@ export function lighten(value: unknown, store: (body: Body) => number, load: (id
     for (const field of fields) clip(item[field], grown);
     if (grown.chars === 0) return item;
     const body = load(item.cut.id);
-    if (body !== undefined) return lighten(whole(item, body), store, load);
+    if (body !== undefined) return lighten(whole(item, body), store, load, item.cut.id);
     const { cut: _gone, ...rest } = item;
     return lighten(rest, store, load);
   }
@@ -101,8 +106,8 @@ export function lighten(value: unknown, store: (body: Body) => number, load: (id
     (light ??= { ...item })[field] = next;
     (body ??= {})[field] = item[field];
   }
-  if (light === undefined || body === undefined || saved.chars < MIN_CUT) return item;
-  const cut: Cut = { id: store(body) };
+  if (light === undefined || body === undefined || (saved.chars < MIN_CUT && was === undefined)) return item;
+  const cut: Cut = { id: store(body), ...(was !== undefined ? { was } : {}) };
   if (item["toolKind"] === "shell" && (item["status"] === "success" || item["status"] === "error")) {
     const command = commandOf(item["input"]);
     const tests = command !== undefined ? testOutcome(command, item["status"] === "success") : undefined;
@@ -136,12 +141,13 @@ export function whole<T>(light: T, body: Body): T {
   return item as T;
 }
 
-/** The bodies an item was cut to, its steps' included. */
-export function cutIds(value: unknown, out: number[] = []): number[] {
+/** The bodies an item was cut to, its steps' included; with `earlier`, the ones kept from before they grew too. */
+export function cutIds(value: unknown, earlier = false, out: number[] = []): number[] {
   if (!isObject(value)) return out;
   const item = value as Item;
   if (item.cut !== undefined) out.push(item.cut.id);
-  if (item.kind === "subagent" && Array.isArray(item.items)) for (const step of item.items) cutIds(step, out);
+  if (earlier && item.cut?.was !== undefined) out.push(item.cut.was);
+  if (item.kind === "subagent" && Array.isArray(item.items)) for (const step of item.items) cutIds(step, earlier, out);
   return out;
 }
 

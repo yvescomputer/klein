@@ -315,6 +315,26 @@ describe("what a save sends", () => {
     expect(whole.mock.calls.map(([, items]) => items.length)).toEqual([1, 2]);
   });
 
+  it("is sent again after a failure when nothing else changed, in a chat of any length", async () => {
+    const app = setup();
+    const rows = new Rows();
+    let fail = true;
+    const saves = new TimelineSaves(() => [app.tab()], {
+      change: async (chatId, change) => {
+        if (fail) throw new Error("database is locked");
+        return rows.change(chatId, change);
+      },
+      whole: async () => undefined,
+    });
+    // Past the most that is saved, so what is saved isn't the tab's own list.
+    app.edit((tab) => ({ ...tab, items: [prompt("a"), ...Array.from({ length: 2_500 }, (_, i) => tool(`t${i}`))] }));
+    await saves.save(app.tab());
+    fail = false;
+    await saves.save(app.tab());
+    expect(rows.items("chat").length).toBeGreaterThan(1_000);
+    expect(saves.save(app.tab())).toBeUndefined();
+  });
+
   it("sends one save at a time, and of those that wait only the last", async () => {
     const app = setup();
     const rows = new Rows();

@@ -43,7 +43,7 @@ Versions before the databases kept chats in `workspace.json` and tool activity i
 2. Move `workspace.json`, `workspace.json.bak` and `workspace.journal` out of the profile.
 3. Rename `workspace.json.before-sqlite` to `workspace.json`, and start the older version.
 
-Chats are then as they were when the newer version first started. Saved servers and phone pairing are left out of that file, as it is unencrypted text, and have to be added again. The `timelines` files are removed 30 days after they were read in. When the newer version starts again, it takes the newer of each chat from either side.
+Chats are then as they were when the newer version first started. Saved servers and phone pairing are left out of that file, as it is unencrypted text, and have to be added again. The `timelines` files are removed 30 days after they were read in. When the newer version starts again, it takes the newer of each chat from either side. Chats deleted in the older version come back then, and ones from a project that only the newer version knew are found under no project.
 
 ## Copies of deleted chats
 

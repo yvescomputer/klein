@@ -1,7 +1,8 @@
-import { copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatDatabase } from "../src/main/chat-database.js";
 import { Database } from "../src/main/database.js";
 import { WorkspaceStore, type ChatRecord } from "../src/main/store.js";
 import type { TranscriptMessage } from "../src/shared/ipc.js";
@@ -107,6 +108,19 @@ describe("moving a workspace's chats into their database", () => {
     expect(chats(open())).toEqual(chats(back));
   });
 
+  it("still opens a chat whose project only the newer Klein knew", () => {
+    const old = before();
+    const store = open();
+    const chat = store.createChat({ projectId: store.ensureProject("/made/later").id, connectionId: "local", provider: "claude", transcript: [said("later")] });
+    store.flush();
+    // Back to the older Klein, and here again.
+    writeFileSync(at("workspace.json"), JSON.stringify(old));
+    const back = open();
+    expect(back.chatProject(back.chat(chat.id)!)).toBeDefined();
+    expect(back.chat(chat.id)!.transcript).toEqual([said("later")]);
+    expect(back.chat("a")!.projectId).toBe("p");
+  });
+
   it("carries removed projects over, and gives their chats back", () => {
     const old = before();
     before({ removedProjects: [{ project: { ...old.projects[0], id: "q", path: "/work/beta" }, chats: [record("x", { projectId: "q" })], tabs: [], removedAt: 5 }] });
@@ -159,6 +173,28 @@ describe("a chat database that can't be used", () => {
     store.appendMessage(first, said("on we go"));
     store.flush();
     expect(open().loadState).toBe("loaded");
+  });
+
+  it("takes the copy, and keeps it, when workspace.json came from its backup too", () => {
+    const first = copied();
+    for (const store of stores) store.close();
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(at(`chats.db${suffix}`), { force: true });
+    rmSync(at("workspace.json"));
+    const store = open();
+    expect(store.loadState).toBe("recovered");
+    expect(store.chatRecords().map((chat) => chat.id)).toEqual([first]);
+  });
+
+  it("never replaces the copy with an empty database", () => {
+    copied();
+    const kept = readFileSync(at("chats.db.bak"));
+    utimesSync(at("chats.db.bak"), 1, 1);
+    const empty = new ChatDatabase(join(root, "chats.db"));
+    copyFileSync(at("chats.db.bak"), join(root, "chats.db.bak"));
+    utimesSync(join(root, "chats.db.bak"), 1, 1);
+    empty.copy();
+    empty.close();
+    expect(readFileSync(join(root, "chats.db.bak"))).toEqual(kept);
   });
 
   it("starts without chats when there is no copy, keeping the projects", () => {
@@ -233,6 +269,26 @@ describe("chats in the database", () => {
     store.flush();
     for (const name of everyFile()) expect(readFileSync(at(name), "latin1"), name).not.toContain("SECRETWORDS");
     expect(readJson(at("workspace.json.before-sqlite")).chats).toHaveLength(1);
+  });
+
+  it("are taken out of the copies after the next launch when Klein quit before that was done", () => {
+    before({ chats: [record("a", { transcript: [said("SECRETWORDS")] }), record("b")] });
+    const store = open();
+    store.flush();
+    // The worker never got to it.
+    store.onChatsDeleted = () => undefined;
+    store.deleteChat("a");
+    store.flush();
+    store.close();
+    expect(readFileSync(at("workspace.json.before-sqlite"), "utf8")).toContain("SECRETWORDS");
+    expect(readFileSync(at("workspace.json.bak"), "utf8")).not.toContain("SECRETWORDS");
+    // What the worker does first.
+    const chatsLeft = new ChatDatabase(at("chats.db"));
+    expect(chatsLeft.forgotten()).toEqual(["a"]);
+    chatsLeft.forget(dir, chatsLeft.forgotten());
+    expect(chatsLeft.forgotten()).toEqual([]);
+    chatsLeft.close();
+    for (const name of everyFile()) expect(readFileSync(at(name), "latin1"), name).not.toContain("SECRETWORDS");
   });
 
   it("come back as they were after a crash at any save, however they changed", () => {

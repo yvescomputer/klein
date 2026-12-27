@@ -14,6 +14,7 @@ const INDEX_ADDED = "CREATE TRIGGER messages_added AFTER INSERT ON messages BEGI
 const SCHEMA = `
   CREATE TABLE chats (id INTEGER PRIMARY KEY, chat TEXT NOT NULL UNIQUE, record TEXT NOT NULL);
   CREATE TABLE messages (id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, place INTEGER NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, more TEXT, files INTEGER NOT NULL);
+  CREATE TABLE forgotten (chat TEXT PRIMARY KEY) WITHOUT ROWID;
   CREATE UNIQUE INDEX messages_place ON messages (chat, place);
   CREATE INDEX messages_files ON messages (chat) WHERE files = 1;
   CREATE VIRTUAL TABLE found USING fts5(text, content='messages', content_rowid='id', tokenize='trigram', detail=none);
@@ -74,6 +75,7 @@ export class ChatDatabase {
       for (const id of deleted) {
         this.db.run("DELETE FROM messages WHERE chat = (SELECT id FROM chats WHERE chat = ?)", id);
         this.db.run("DELETE FROM chats WHERE chat = ?", id);
+        this.db.run("INSERT OR IGNORE INTO forgotten VALUES (?)", id);
       }
       for (const { id, record, messages } of chats) {
         const chat = Number(this.db.get(
@@ -136,6 +138,8 @@ export class ChatDatabase {
     const target = `${this.db.path}.bak`;
     const made = statSync(target, { throwIfNoEntry: false })?.mtimeMs ?? 0;
     if (!now && Date.now() - made < COPY_EVERY_MS) return;
+    // Nothing in it, and nobody deleted anything: something is wrong, and the copy may be all there is.
+    if (!now && this.db.get("SELECT 1 FROM chats LIMIT 1") === undefined) return;
     // A damaged database must not replace a good copy.
     if (this.db.get("PRAGMA quick_check(1)")?.["quick_check"] !== "ok") return;
     const temp = `${target}.tmp`;
@@ -144,6 +148,22 @@ export class ChatDatabase {
     writeFileSync(temp, "", { mode: 0o600 });
     this.db.run("VACUUM INTO ?", temp);
     renameSync(temp, target);
+  }
+
+  /** Chats deleted from here that copies of it, the old workspace or a timeline may still have. */
+  forgotten(): string[] {
+    return this.db.all("SELECT chat FROM forgotten WHERE chat NOT IN (SELECT chat FROM chats)").map((row) => String(row["chat"]));
+  }
+
+  /** Take deleted chats out of the old workspace and the copy. They stay noted until that is done. */
+  forget(userDataDir: string, chatIds: readonly string[]): void {
+    if (chatIds.length === 0) return;
+    forgetInOldWorkspace(userDataDir, new Set(chatIds));
+    this.fold();
+    this.copy(true);
+    this.db.transaction(() => {
+      for (const id of chatIds) this.db.run("DELETE FROM forgotten WHERE chat = ?", id);
+    });
   }
 
   /** Fold the log into the database. */

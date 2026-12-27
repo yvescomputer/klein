@@ -76,7 +76,7 @@ export class TimelineSaves {
     this.#held.delete(tab.chatId);
     if (this.#saved.get(tab.chatId)?.items === tab.items) return undefined;
     this.#saved.set(tab.chatId, { items: tab.items, at: performance.now() });
-    return this.#write(tab.chatId, compactTimeline(tab.items));
+    return this.#write(tab.chatId, tab.items);
   }
 
   /** One save at a time per chat, as each builds on the rows of the one before; of those waiting only the last counts. */
@@ -92,7 +92,7 @@ export class TimelineSaves {
       while (entry.next !== undefined) {
         const next = entry.next;
         delete entry.next;
-        await this.#writeRows(chatId, next).catch(() => {
+        await this.#writeRows(chatId, compactTimeline(next)).catch(() => {
           // What is saved is unknown now: the next save sends everything.
           this.#rows.set(chatId, { items: [], rows: [], solid: 0, complete: false });
           if (this.#saved.get(chatId)?.items === next) this.#saved.delete(chatId);

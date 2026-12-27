@@ -1273,7 +1273,7 @@ async function readLightTimeline(chat: ChatRecord): Promise<LightTimeline | unde
   const timeline = await recoverCodexMessages(chat, saved);
   const recovered = await visualizations.recover(chat.id, timeline.items).catch(() => false);
   if (timeline === saved && !recovered) return saved;
-  await timelines.write(chat.id, timeline.items, timeline.userOffset);
+  await timelines.repair(chat.id, saved, timeline);
   return timelines.readLight(chat.id, chat.transcript);
 }
 
@@ -5601,7 +5601,10 @@ async function startUp(): Promise<void> {
   const upkeep = new StorageUpkeep(userDataDir, join(here, "storage-worker.mjs"));
   storage = upkeep;
   store.onLongLog = () => upkeep.run({ kind: "chats" });
-  store.onChatsDeleted = (chatIds) => upkeep.run({ kind: "deleted", chatIds });
+  store.onChatsDeleted = () => upkeep.run({ kind: "deleted" });
+  timelines = new TimelineStore(userDataDir, { worker: true });
+  timelines.onLongLog = () => upkeep.run({ kind: "timelines" });
+  timelines.readAgain(store.continuedElsewhere);
   analytics = new Analytics({
     profile, version: app.getVersion(), packaged: app.isPackaged,
   });
@@ -5741,9 +5744,6 @@ async function startUp(): Promise<void> {
     handoff: promptFromPhone,
   });
   store.onWriteError = (message) => send("klein:store-error", message ?? null);
-  timelines = new TimelineStore(userDataDir, { worker: true });
-  timelines.onLongLog = () => storage?.run({ kind: "timelines" });
-  if (store.continuedElsewhere.length > 0) void timelines.readAgain(store.continuedElsewhere);
   autoPermission = new AutoPermissionService({
     userDataDir,
     defaultModelDirs: [

@@ -282,6 +282,60 @@ describe("rows and bodies", () => {
     expect(whole.filter((_, at) => at !== 1 && at !== 5)).toEqual(busy().filter((_, at) => at !== 1 && at !== 5));
   });
 
+  it("keeps the whole text of an item that grows save after save in a window that loaded it cut", async () => {
+    const store = open();
+    const fork = CHAT.replace("0b", "1b");
+    const start = `BEGIN ${"x".repeat(3_000)} END`;
+    const step = { kind: "tool", id: "n", toolId: "n", name: "Bash", toolKind: "shell", input: { command: `make ${"target ".repeat(60)}` }, output: start, status: "success" };
+    await store.write(CHAT, [{ kind: "subagent", id: "s", status: "success", items: [step] }]);
+    const { items, rows } = (await store.readLight(CHAT))! as { items: any[]; rows: number[] };
+    const { items: _steps, ...card } = items[0];
+    let mine = items[0].items[0];
+    let grown = start;
+    const saved = async (chat: string) => ((await store.read(chat))!.items as any[])[0].items[0];
+    for (const more of [" one", " two", " three"]) {
+      // The window goes on from what it loaded: it is never told of the new text's id.
+      mine = { ...mine, output: mine.output + more };
+      grown += more;
+      await store.change(CHAT, { rows: [{ row: rows[0]!, change: { card, steps: [{ item: mine }] } }] });
+      expect(await saved(CHAT)).toEqual({ ...step, output: grown });
+      await store.write(fork, [{ ...card, items: [mine] }]);
+      expect(await saved(fork)).toEqual({ ...step, output: grown });
+    }
+    // Its end replaces the output with a short one.
+    mine = { ...mine, output: "ok" };
+    await store.change(CHAT, { rows: [{ row: rows[0]!, change: { card, steps: [{ item: mine }] } }] });
+    await store.change(CHAT, { rows: [{ row: rows[0]!, change: { card, steps: [{ item: { ...mine, turnId: "9" } }] } }] });
+    expect(await saved(CHAT)).toEqual({ ...step, output: "ok", turnId: "9" });
+    // A window that loads it again goes on from there, and the texts before it go.
+    const again = (await store.readLight(CHAT))! as { items: any[] };
+    await store.write(CHAT, [{ ...again.items[0], items: [{ ...again.items[0].items[0], output: "z".repeat(900) }] }]);
+    expect(await saved(CHAT)).toEqual({ ...step, output: "z".repeat(900), turnId: "9" });
+    await store.write(fork, []);
+    store.close();
+    const db = new Database(join(dir, "timelines.db"), 1, "");
+    expect(db.get("SELECT count(*) AS n FROM bodies")).toEqual({ n: 2 });
+    db.close();
+  });
+
+  it("repairs what was read, unless it was saved or deleted meanwhile", async () => {
+    const store = open();
+    await store.write(CHAT, timeline(2, 1), 1);
+    const read = (await store.readLight(CHAT))!;
+    await store.repair(CHAT, read, { items: timeline(3, 1), userOffset: 0 });
+    expect(await store.read(CHAT)).toEqual({ items: timeline(3, 1), userOffset: 0 });
+    // Changed in place: the same rows, but not the same timeline.
+    await store.repair(CHAT, read, { items: timeline(1, 1), userOffset: 0 });
+    const { rows } = (await store.readLight(CHAT))!;
+    const later = (await store.readLight(CHAT))!;
+    await store.change(CHAT, { rows: [...rows.slice(0, 2), { row: rows[2]!, item: { kind: "user", id: "u3", text: "edited" } }] });
+    await store.repair(CHAT, later, { items: [], userOffset: 0 });
+    expect((await store.read(CHAT))!.items.at(-1)).toMatchObject({ text: "edited" });
+    await store.delete(CHAT);
+    await store.repair(CHAT, later, { items: timeline(1, 1), userOffset: 0 });
+    expect(await store.read(CHAT)).toBeUndefined();
+  });
+
   it("gives a fork texts of its own", async () => {
     const store = open();
     const fork = CHAT.replace("0b", "1b");
@@ -366,8 +420,22 @@ describe("timelines from before the database", () => {
     const store = open();
     await store.read(CHAT);
     leave(file(), { version: 2, userOffset: 0, items: timeline(2, 1) });
-    await store.readAgain([CHAT, CHAT.replace("0b", "2b")]);
+    store.readAgain([CHAT, CHAT.replace("0b", "2b")]);
     expect((await store.read(CHAT))!.items).toEqual(timeline(2, 1));
+  });
+
+  it("never reads in the file of a chat that is being deleted", async () => {
+    const items = Array.from({ length: 300 }, (_, i) => ({ kind: "user", id: `${i}`, text: "y".repeat(2_000) }));
+    for (let round = 0; round < 12; round += 1) {
+      leave(file(), { version: 2, userOffset: 0, items });
+      const [main, worker] = [open(), open()];
+      await Promise.all([main.read(CHAT.replace("0b", "2b")), worker.read(CHAT.replace("0b", "2b"))]);
+      const reading = worker.readIn(CHAT);
+      await new Promise((resolve) => setTimeout(resolve, round * 0.25));
+      await main.delete(CHAT);
+      await reading;
+      expect(await main.read(CHAT), `round ${round}`).toBeUndefined();
+    }
   });
 
   it("removes files a month after they were read in, never one that wasn't", async () => {

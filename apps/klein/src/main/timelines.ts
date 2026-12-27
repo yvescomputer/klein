@@ -31,6 +31,8 @@ export interface SavedTimeline {
 export interface LightTimeline extends SavedTimeline {
   /** Each item's row, to name it by in the next save. */
   rows: number[];
+  /** Goes up with every save. */
+  saves: number;
 }
 
 /** A body is compressed once it is longer than this; shorter ones hardly shrink. */
@@ -45,7 +47,7 @@ const VERSION = 1;
  * never change: a row whose long text changes gets a new one.
  */
 const SCHEMA = `
-  CREATE TABLE timelines (id INTEGER PRIMARY KEY, chat TEXT NOT NULL UNIQUE, user_offset INTEGER NOT NULL, next_row INTEGER NOT NULL, from_file INTEGER);
+  CREATE TABLE timelines (id INTEGER PRIMARY KEY, chat TEXT NOT NULL UNIQUE, user_offset INTEGER NOT NULL, next_row INTEGER NOT NULL, saves INTEGER NOT NULL DEFAULT 0, from_file INTEGER);
   CREATE TABLE rows (timeline INTEGER NOT NULL, row INTEGER NOT NULL, item TEXT NOT NULL, PRIMARY KEY (timeline, row)) WITHOUT ROWID;
   CREATE TABLE bodies (id INTEGER PRIMARY KEY, timeline INTEGER NOT NULL, body BLOB NOT NULL);
   CREATE INDEX bodies_timeline ON bodies (timeline);
@@ -56,6 +58,7 @@ interface Timeline {
   id: number;
   userOffset: number;
   nextRow: number;
+  saves: number;
 }
 
 /** Chat ids are UUIDs minted here; anything else never reaches the disk. */
@@ -131,8 +134,8 @@ export class TimelineStore {
   }
 
   #timeline(chatId: string): Timeline | undefined {
-    const row = this.#db.get("SELECT id, user_offset, next_row FROM timelines WHERE chat = ?", chatId);
-    return row && { id: Number(row["id"]), userOffset: Number(row["user_offset"]), nextRow: Number(row["next_row"]) };
+    const row = this.#db.get("SELECT id, user_offset, next_row, saves FROM timelines WHERE chat = ?", chatId);
+    return row && { id: Number(row["id"]), userOffset: Number(row["user_offset"]), nextRow: Number(row["next_row"]), saves: Number(row["saves"]) };
   }
 
   /** The chat's timeline, read in from its file if that's where it still is. */
@@ -158,6 +161,7 @@ export class TimelineStore {
       items: JSON.parse(`[${found.map((row) => row["item"]).join(",")}]`) as unknown[],
       rows: found.map((row) => Number(row["row"])),
       userOffset: timeline.userOffset,
+      saves: timeline.saves,
     };
   }
 
@@ -206,6 +210,13 @@ export class TimelineStore {
     return this.#queue(chatId, () => this.#replace(chatId, snapshot, offset));
   }
 
+  /** Save a timeline that was put right after it was `read`, unless it was saved or deleted meanwhile. */
+  repair(chatId: string, read: LightTimeline, { items, userOffset }: SavedTimeline): Promise<void> {
+    return this.#queue(chatId, () => {
+      if (this.#timeline(chatId)?.saves === read.saves) this.#replace(chatId, items, userOffset);
+    });
+  }
+
   /** Save what changed since the rows it names were read or saved. Resolves with the row each of its rows is in now. */
   change(chatId: string, change: TimelineChange): Promise<number[]> {
     if (!Array.isArray(change?.rows)) throw new Error("a timeline is a list of items");
@@ -243,16 +254,19 @@ export class TimelineStore {
     const kept = new Set<number>();
     const settle = (value: unknown, first: number): unknown => {
       if (value === null || typeof value !== "object") return value;
-      const item = value as Record<string, unknown> & { cut?: { id: number }; items?: unknown[] };
+      const item = value as Record<string, unknown> & { cut?: { id: number; was?: number }; items?: unknown[] };
       if (item.kind === "subagent" && Array.isArray(item.items)) {
         return cutIds(item).length === 0 ? item : { ...item, items: item.items.map((step) => settle(step, first)) };
       }
       if (item.cut === undefined) return item;
-      const { id } = item.cut;
-      if (id < 0) return { ...item, cut: { ...item.cut, id: first - id - 1 } };
+      const { was, ...cut } = item.cut;
+      const { id } = cut;
+      const keepsWas = was !== undefined && was !== id && own.has(was) && !kept.has(was);
+      if (keepsWas) kept.add(was);
+      if (id < 0) return { ...item, cut: { ...cut, id: first - id - 1, ...(keepsWas ? { was } : {}) } };
       if (own.has(id) && !kept.has(id)) {
         kept.add(id);
-        return item;
+        return keepsWas || was === undefined ? item : { ...item, cut };
       }
       if (this.#db.get("SELECT 1 FROM bodies WHERE id = ?", id) === undefined) {
         // Its text is lost: what the row shows is all there is.
@@ -261,7 +275,7 @@ export class TimelineStore {
       }
       const at = this.#reserve(1);
       copies.push({ from: id, at });
-      return { ...item, cut: { ...item.cut, id: at } };
+      return { ...item, cut: { ...cut, id: at } };
     };
     const first = this.#reserve(fresh.length);
     return {
@@ -289,7 +303,8 @@ export class TimelineStore {
     const { rows, kept, insert } = this.#encode(compactTimeline(items), own);
     return this.#write(() => {
       // The maintenance worker can have read the same file in meanwhile.
-      if (fromFile && this.#timeline(chatId) !== undefined) return [];
+      // Or the chat was deleted, and its file with it.
+      if (fromFile && (this.#timeline(chatId) !== undefined || !this.#hasFile(chatId))) return [];
       const first = before?.nextRow ?? 1;
       const id = before?.id ?? db.run(
         "INSERT INTO timelines (chat, user_offset, next_row, from_file) VALUES (?, 0, 1, ?)", chatId, fromFile ? Date.now() : null);
@@ -297,7 +312,7 @@ export class TimelineStore {
       db.run("DELETE FROM rows WHERE timeline = ?", id);
       for (const body of own) if (!kept.has(body)) db.run("DELETE FROM bodies WHERE id = ?", body);
       rows.forEach((row, index) => db.run("INSERT INTO rows (timeline, row, item) VALUES (?, ?, ?)", id, first + index, row));
-      db.run("UPDATE timelines SET user_offset = ?, next_row = ? WHERE id = ?", offset, first + rows.length, id);
+      db.run("UPDATE timelines SET user_offset = ?, next_row = ?, saves = saves + 1 WHERE id = ?", offset, first + rows.length, id);
       return rows.map((_, index) => first + index);
     });
   }
@@ -317,7 +332,7 @@ export class TimelineStore {
     // Bodies whose rows go or are written again; the new contents may still use them.
     const loose = new Set<number>();
     const loosen = (item: string) => {
-      if (item.includes('"cut"')) for (const id of cutIds(JSON.parse(item))) loose.add(id);
+      if (item.includes('"cut"')) for (const id of cutIds(JSON.parse(item), true)) loose.add(id);
     };
     const written: unknown[] = [];
     const places: Array<{ was?: number; at?: number }> = changes.map((entry: RowChange) => {
@@ -351,9 +366,7 @@ export class TimelineStore {
         }
         return row;
       });
-      if (next !== timeline.nextRow || timeline.userOffset !== 0) {
-        db.run("UPDATE timelines SET user_offset = 0, next_row = ? WHERE id = ?", next, timeline.id);
-      }
+      db.run("UPDATE timelines SET user_offset = 0, next_row = ?, saves = saves + 1 WHERE id = ?", next, timeline.id);
       return numbers;
     });
   }
@@ -362,33 +375,43 @@ export class TimelineStore {
     // Nothing is saved for anything else.
     if (!isChatId(chatId)) return Promise.resolve();
     return this.#queue(chatId, async () => {
-      const timeline = this.#timeline(chatId);
-      if (timeline !== undefined) {
-        this.#db.transaction(() => {
-          for (const table of ["rows", "bodies"]) this.#db.run(`DELETE FROM ${table} WHERE timeline = ?`, timeline.id);
-          this.#db.run("DELETE FROM timelines WHERE id = ?", timeline.id);
-        });
-        // The log still has what was deleted until it is folded in.
-        this.onLongLog?.();
-      }
       const file = join(this.#files, `${chatId}.json`);
+      // The files first: the worker may be reading one in, and looks whether it is still there.
       // Best effort, as forgetting the chat goes on regardless (Windows can hold a file just written).
       for (const path of [file, `${file}.bak`]) await rm(path, { force: true }).catch(() => undefined);
+      // The log still has what was deleted until it is folded in.
+      if (this.#remove(chatId)) this.onLongLog?.();
     });
   }
 
-  /** An older Klein went on with these chats: their files are newer than what is here. */
-  async readAgain(chatIds: readonly string[]): Promise<void> {
+  #remove(chatId: string): boolean {
+    return this.#db.transaction(() => {
+      const timeline = this.#timeline(chatId);
+      if (timeline === undefined) return false;
+      for (const table of ["rows", "bodies"]) this.#db.run(`DELETE FROM ${table} WHERE timeline = ?`, timeline.id);
+      this.#db.run("DELETE FROM timelines WHERE id = ?", timeline.id);
+      return true;
+    });
+  }
+
+  #hasFile(chatId: string): boolean {
+    const file = join(this.#files, `${chatId}.json`);
+    return existsSync(file) || existsSync(`${file}.bak`);
+  }
+
+  /**
+   * An older Klein went on with these chats: their files are newer than what
+   * is here. Done on the spot, before the chats themselves are saved as taken
+   * over, so a crash in between only means doing it again.
+   */
+  readAgain(chatIds: readonly string[]): void {
     for (const chatId of chatIds) {
-      await this.#queue(chatId, async () => {
-        if (await this.#readFile(chatId) === undefined) return;
-        const timeline = this.#timeline(chatId);
-        if (timeline === undefined) return;
-        this.#db.transaction(() => {
-          for (const table of ["rows", "bodies"]) this.#db.run(`DELETE FROM ${table} WHERE timeline = ?`, timeline.id);
-          this.#db.run("DELETE FROM timelines WHERE id = ?", timeline.id);
-        });
-      }).catch(() => undefined);
+      if (!isChatId(chatId) || !this.#hasFile(chatId)) continue;
+      try {
+        this.#remove(chatId);
+      } catch (error) {
+        console.warn("klein: a saved timeline couldn't be read again.", error);
+      }
     }
   }
 

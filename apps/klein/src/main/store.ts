@@ -21,7 +21,7 @@ import { basename, dirname, join, posix } from "node:path";
 import { promisify } from "node:util";
 import { safeStorage } from "electron";
 import { legacyScratchId } from "./legacy-chat-folders.js";
-import { ChatDatabase, chatDatabasePath, forgetInOldWorkspace, oldWorkspacePath, type ChatSave } from "./chat-database.js";
+import { ChatDatabase, chatDatabasePath, oldWorkspacePath, type ChatSave } from "./chat-database.js";
 import { isDamaged, NewerDatabase, removeDatabase, setAside } from "./database.js";
 import { changeLine, digest, journalHeader, replay, type Pieces } from "./workspace-journal.js";
 import type { PermissionMode, ProviderId, ReasoningEffort, ReplyMedia } from "@klein-kit/core";
@@ -318,7 +318,7 @@ export class WorkspaceStore {
   /** Chats an older Klein went on with after this profile was already converted. */
   readonly continuedElsewhere: string[] = [];
   /** Told once chats are gone from the database, for the copies of it to follow. */
-  onChatsDeleted: ((ids: string[]) => void) | undefined;
+  onChatsDeleted: (() => void) | undefined;
   /** Told when the database's log has grown long enough to fold in. */
   onLongLog: (() => void) | undefined;
 
@@ -497,9 +497,10 @@ export class WorkspaceStore {
   #openChats(): void {
     if (!this.#writable) return;
     const path = chatDatabasePath(this.#dataDir);
-    const converted = this.#loadState === "loaded" && this.#data.chats.length === 0 && this.#data.version === FILE_VERSION;
     let stored: ReturnType<ChatDatabase["load"]> | undefined;
-    if (!existsSync(path) && converted) this.#useCopy(path);
+    // Without the file either, a copy still says that there were chats.
+    const missed = this.#data.version === FILE_VERSION && (this.#loadState === "loaded" || existsSync(`${path}.bak`));
+    if (!existsSync(path) && missed) this.#useCopy(path);
     try {
       stored = this.#openDatabase(path);
     } catch (error) {
@@ -583,14 +584,13 @@ export class WorkspaceStore {
       this.#changedChats.add(chat.id);
     }
     this.#data.chats = [...inFile, ...kept];
-    if (this.#loadState !== "loaded") {
-      // Their project was lost with workspace.json; they can still be read, and moved into another.
-      const projects = new Set(this.#data.projects.map((project) => project.id));
-      for (const chat of this.#data.chats) {
-        if (chat.projectId === NO_PROJECT || projects.has(chat.projectId)) continue;
-        chat.projectId = NO_PROJECT;
-        this.#changedChats.add(chat.id);
-      }
+    // Their project was lost with workspace.json, or made since the one an older
+    // Klein went on with. They can still be read, and moved into another.
+    const projects = new Set(this.#data.projects.map((project) => project.id));
+    for (const chat of this.#data.chats) {
+      if (chat.projectId === NO_PROJECT || projects.has(chat.projectId)) continue;
+      chat.projectId = NO_PROJECT;
+      this.#changedChats.add(chat.id);
     }
     if (this.#changedChats.size > 0) this.save();
   }
@@ -628,18 +628,20 @@ export class WorkspaceStore {
       transcript.list = this.#chatDb!.transcript(chat.id);
       transcript.count = transcript.list.length;
     }
+    if (transcript.unsaved === undefined) this.#keepTranscript(chat);
+    return transcript.list;
+  }
+
+  /** This saved transcript was used just now; the one not used for longest goes when there are too many. */
+  #keepTranscript(chat: ChatRecord): void {
     this.#readChats.delete(chat);
     this.#readChats.add(chat);
-    if (this.#readChats.size > MAX_TRANSCRIPTS) {
-      for (const other of this.#readChats) {
-        const held = transcripts.get(other)!;
-        if (other === chat || held.unsaved !== undefined) continue;
-        delete held.list;
-        this.#readChats.delete(other);
-        break;
-      }
-    }
-    return transcript.list;
+    if (this.#readChats.size <= MAX_TRANSCRIPTS) return;
+    const [oldest] = this.#readChats;
+    this.#readChats.delete(oldest!);
+    const held = transcripts.get(oldest!)!;
+    // One changed since is kept again once that is saved.
+    if (held.unsaved === undefined) delete held.list;
   }
 
   /** Move a damaged file to `<name>.corrupt-<timestamp>` so nothing overwrites it. */
@@ -1775,13 +1777,13 @@ export class WorkspaceStore {
   /** What changed in the chats, into their database. Throws, and keeps it for the next save, when that fails. */
   #saveChats(): void {
     const deleted = [...this.#storedChats].filter((id) => !this.#chatsById.has(id) && !this.#removedChatsById.has(id));
-    const saved: Transcript[] = [];
+    const saved: ChatRecord[] = [];
     const changed = [...this.#changedChats].flatMap((id): ChatSave[] => {
       const chat = this.#writableChat(id);
       if (chat === undefined) return [];
       const transcript = transcripts.get(chat)!;
       const { unsaved, list = [] } = transcript;
-      if (unsaved !== undefined) saved.push(transcript);
+      if (unsaved !== undefined) saved.push(chat);
       return [{
         id,
         record: JSON.stringify(chat),
@@ -1790,16 +1792,19 @@ export class WorkspaceStore {
     });
     this.#chatDb!.save(changed, deleted);
     this.#changedChats.clear();
-    for (const transcript of saved) delete transcript.unsaved;
+    for (const chat of saved) {
+      delete transcripts.get(chat)!.unsaved;
+      this.#keepTranscript(chat);
+    }
     for (const { id } of changed) this.#storedChats.add(id);
     for (const id of deleted) this.#storedChats.delete(id);
     // The file says which worktrees are in use.
     if (!this.#fileDirty) this.#fileDirty = changed.some(({ id }) => this.#chatsById.get(id)?.worktree?.path !== this.#saved?.worktrees.get(id));
     if (deleted.length === 0) return;
-    if (this.onChatsDeleted !== undefined) return this.onChatsDeleted(deleted);
-    forgetInOldWorkspace(this.#dataDir, new Set(deleted));
-    this.#chatDb!.fold();
-    this.#chatDb!.copy(true);
+    // A backup from before the chats had a database still has them.
+    this.#fullWrites = Math.max(this.#fullWrites, 2);
+    if (this.onChatsDeleted !== undefined) return this.onChatsDeleted();
+    this.#chatDb!.forget(this.#dataDir, deleted);
   }
 
   #reportWriteResult(failure: string | undefined): void {
@@ -1841,7 +1846,7 @@ export class WorkspaceStore {
   /** What this save has to write: a journal line, the whole file, or nothing. */
   #change(next: Pieces): Buffer | "full" | undefined {
     const line = this.#saved === undefined ? "full" : changeLine(this.#saved, next);
-    if (line === undefined) return undefined;
+    if (line === undefined) return this.#fullWrites > 0 ? "full" : undefined;
     // A deletion, a secret, or an unknown file: this write and the next, so the backup loses it too.
     if (line === "full") {
       this.#fullWrites = 2;
@@ -1933,7 +1938,7 @@ export class WorkspaceStore {
         let failure: string | undefined;
         try {
           this.#saveChats();
-          const next = this.#fileDirty ? this.#pieces() : undefined;
+          const next = this.#fileDirty || this.#fullWrites > 0 ? this.#pieces() : undefined;
           this.#fileDirty = false;
           const change = next && this.#change(next);
           if (next === undefined) this.#writeCliDefaultsAsync();

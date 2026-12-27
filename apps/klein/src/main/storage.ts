@@ -1,18 +1,24 @@
 import { Worker } from "node:worker_threads";
 
-/** What the worker does: `start` once after launch, `chats` and `timelines` when that database's log is long. */
-export type StorageTask = { kind: "start" | "chats" | "timelines" | "stop" } | { kind: "deleted"; chatIds: string[] };
+/**
+ * What the worker does: `start` once after launch, `chats` and `timelines` when
+ * that database's log is long, `deleted` once chats were deleted (they are
+ * noted in the database, so what a crash or quit cuts short is done after the
+ * next launch).
+ */
+export type StorageTask = { kind: "start" | "chats" | "timelines" | "deleted" | "stop" };
 
 /** The databases' upkeep, on a worker thread (storage-worker.ts). */
 export class StorageUpkeep {
   #worker: Worker | undefined;
   readonly #waiting = new Set<StorageTask["kind"]>();
+  #stopped = false;
 
   constructor(private readonly userDataDir: string, private readonly script: string) {}
 
   run(task: StorageTask): void {
-    // A log stays long until its fold is done: one is enough.
-    if (task.kind !== "deleted" && this.#waiting.has(task.kind)) return;
+    // One that waits does for all: a log stays long until it is folded in. A deletion can follow one just looked at.
+    if (this.#stopped || (task.kind !== "deleted" && this.#waiting.has(task.kind))) return;
     if (this.#worker === undefined) {
       const worker = new Worker(this.script, { workerData: { userDataDir: this.userDataDir } });
       worker.on("message", (kind: StorageTask["kind"]) => this.#waiting.delete(kind));
@@ -37,6 +43,7 @@ export class StorageUpkeep {
   /** Lets what it is doing finish, for a moment: any of it can be done again after the next launch. */
   async stop(): Promise<void> {
     const worker = this.#worker;
+    this.#stopped = true;
     if (worker === undefined) return;
     this.#worker = undefined;
     const ended = new Promise<void>((resolve) => worker.once("exit", () => resolve()));

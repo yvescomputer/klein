@@ -79,6 +79,8 @@ it("comes back exactly as it was after a crash at any save, even with a damaged 
   const { store, chat, ids } = await open();
   let seed = 7;
   let file = 0;
+  let journaled = false;
+  let journalSize = 0;
   let inJournal = 0;
   const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   for (let step = 0; step < 150; step++) {
@@ -95,8 +97,12 @@ it("comes back exactly as it was after a crash at any save, even with a damaged 
     else rename(store, `Project ${step}`);
     await saved(store);
     const copy = crashed();
-    const journaled = statSync(main()).ino === file;
+    // In use from its first line after the file was last written; saves of only chats touch neither.
+    const lines = existsSync(journal()) ? statSync(journal()).size : 0;
+    if (statSync(main()).ino !== file) journaled = false;
+    else if (lines !== journalSize) journaled = true;
     file = statSync(main()).ino;
+    journalSize = lines;
     expect(state(new WorkspaceStore(copy)), `step ${step}`).toEqual(state(store));
     // While the journal is in use, losing workspace.json costs nothing at all.
     if (!journaled) continue;

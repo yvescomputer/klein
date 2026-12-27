@@ -6,7 +6,7 @@
 import { statfsSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { parentPort, workerData } from "node:worker_threads";
-import { ChatDatabase, chatDatabasePath, forgetInOldWorkspace } from "./chat-database.js";
+import { ChatDatabase, chatDatabasePath } from "./chat-database.js";
 import { TimelineStore } from "./timelines.js";
 import type { StorageTask } from "./storage.js";
 
@@ -33,6 +33,16 @@ async function readFilesIn(): Promise<void> {
   timelines.fold();
 }
 
+/** What is left of deleted chats. */
+async function forget(): Promise<void> {
+  const chatIds = chats.forgotten();
+  for (const chatId of chatIds) await timelines.delete(chatId);
+  if (chatIds.length > 0) timelines.fold();
+  if (!stopped) chats.forget(userDataDir, chatIds);
+}
+
+const failed = (error: unknown): void => console.warn("klein: storage upkeep failed.", error);
+
 function run(task: StorageTask): void {
   if (task.kind === "stop") {
     stopped = true;
@@ -41,17 +51,14 @@ function run(task: StorageTask): void {
     parentPort!.close();
     return;
   }
-  if (task.kind === "deleted") {
-    forgetInOldWorkspace(userDataDir, new Set(task.chatIds));
-    chats.fold();
-    chats.copy(true);
-    return;
-  }
-  if (task.kind === "chats") chats.fold();
+  if (task.kind === "deleted") void forget().catch(failed);
+  else if (task.kind === "chats") chats.fold();
   else if (task.kind === "timelines") timelines.fold();
   else {
-    chats.copy();
-    void readFilesIn().catch((error: unknown) => console.warn("klein: storage upkeep failed.", error));
+    void forget().then(() => {
+      if (!stopped) chats.copy();
+      return readFilesIn();
+    }).catch(failed);
   }
 }
 
@@ -59,7 +66,7 @@ parentPort!.on("message", (task: StorageTask) => {
   try {
     run(task);
   } catch (error) {
-    console.warn("klein: storage upkeep failed.", error);
+    failed(error);
   }
   parentPort?.postMessage(task.kind);
 });
