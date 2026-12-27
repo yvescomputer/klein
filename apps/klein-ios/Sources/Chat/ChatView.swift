@@ -2,7 +2,6 @@ import SwiftUI
 
 /// One thread: what was said, and the place to answer.
 struct ChatView: View {
-    @Environment(\.fold) private var fold
     @Environment(AppModel.self) private var model
     let controller: SessionController
     let navigator: Navigator
@@ -37,6 +36,7 @@ struct ChatView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
         }
         .background { BackdropLayer() }
+        .solidBar(BackdropStore.shared.image == nil)
         .title(controller.info?.displayTitle ?? controller.firstPromptTitle ?? "New Thread", subtitle: place)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
@@ -68,12 +68,6 @@ struct ChatView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        if fold.hasVerticalBar && controller.busy {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Stop", systemImage: "stop.fill", action: stop)
-            }
-            .duoAxis(.vertical)
-        }
         ToolbarItem(placement: .topBarTrailing) {
             Menu("Thread", systemImage: "ellipsis") {
                 Section {
@@ -118,6 +112,9 @@ struct ChatView: View {
     private var bar: some View {
         VStack(spacing: 10) {
             if let notice { notice }
+            if ended, !controller.lostContact {
+                Text("This session has ended").font(.klein(.subheadline)).foregroundStyle(Theme.secondary).padding(.bottom, 8)
+            }
             ForEach(screenRequests) { request in
                 HandoffPanel(request: request) {
                     writing = false
@@ -136,7 +133,8 @@ struct ChatView: View {
         .frame(maxWidth: Metrics.readableWidth)
         // The pet sits on whatever is there.
         .overlay(alignment: .topTrailing) {
-            PetPerch(activity: petActivity)
+            // The guide has to be on the outside, or the pet sinks into the panel.
+            Group { if hasSeat { PetPerch(activity: petActivity) } }
                 .alignmentGuide(.top) { $0[.bottom] - 4 }
                 .padding(.trailing, 28)
         }
@@ -148,6 +146,11 @@ struct ChatView: View {
         .animation(.spring(duration: 0.32), value: screenRequests.map(\.id))
     }
 
+    private var ended: Bool { !controller.live }
+
+    /// A notice alone is too small to sit on.
+    private var hasSeat: Bool { notice == nil && (controller.live || waits) }
+
     /// Where this thread's agent waits for someone at a screen.
     private var screenRequests: [ScreenRequest] {
         guard let connection = controller.ownerConnection else { return [] }
@@ -157,7 +160,7 @@ struct ChatView: View {
     /// What the reader should know about the session or the way to it.
     private var notice: Notice? {
         if controller.lostContact { return Notice(text: "No longer running on \(controller.serverName)", symbol: "moon.zzz") }
-        if !controller.live { return Notice(text: "Session ended") }
+        if ended { return nil }
         switch controller.connectionStatus {
         case .connected: return nil
         case .connecting, .reconnecting: return Notice(text: "Reconnecting…", working: true)

@@ -39,7 +39,6 @@ function shortcuts(): [string, string][] {
     ["Jump to the last chat", shortcutLabel("CmdOrCtrl+9")],
     ["Stash or restore a draft", shortcutLabel("CmdOrCtrl+S")],
     ["Send and jump to the next waiting or finished chat", shortcutLabel("CmdOrCtrl+Enter")],
-    ["Stop a turn from the composer", "Esc"],
     ["Reload the window", shortcutLabel("CmdOrCtrl+R")],
   ];
 }

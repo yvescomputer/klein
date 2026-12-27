@@ -4169,7 +4169,7 @@ function registerIpc(): void {
   ipcMain.handle("git:branch", async (_event, { target }: { target: DirTarget }) => {
     const dir = await dirFor(target).catch(() => undefined);
     if (dir === undefined) return null;
-    // The sidebar asks for every open chat; each `gh pr view` is a GitHub API
+    // The sidebar asks often; each `gh pr view` is a GitHub API
     // call, so only that is cached — a branch switched by the agent shows at once.
     const branch = await gitOps.currentBranch(dir);
     if (branch === undefined) return null;
