@@ -47,7 +47,7 @@ export function agentStartProblem(message: string, agent: RecoveryAgent): Proble
   return startProblem(message, agent.machine !== undefined ? { offline: agent.offline === true } : undefined);
 }
 
-/** The whole of it in a line. Installing and signing in go on with their command. */
+/** The whole of it in a line. On a server, installing and signing in go on with their command. */
 function titleOf(problem: Problem, agent: RecoveryAgent, spent: SpentLimit | undefined, message: string | undefined): string {
   const name = PROVIDER_LABELS[agent.provider];
   switch (problem) {
@@ -81,12 +81,12 @@ function titleOf(problem: Problem, agent: RecoveryAgent, spent: SpentLimit | und
   }
 }
 
-/** A disclosure for what someone looking into a failure needs: its button, and the panel it opens. */
+/** A disclosure for what someone looking into a failure needs: its button, and the panel with `text` and `more` it opens. */
 export function useDetails(text: string | undefined, { findId, more }: { findId?: string | undefined; more?: ReactNode } = {}): { toggle: ReactNode; panel: ReactNode } {
   const [open, setOpen] = useState(false);
   const id = useId();
   useReveal(findId !== undefined ? revealId.details(findId) : undefined, () => setOpen(true));
-  if (text === undefined) return { toggle: null, panel: null };
+  if (text === undefined && !more) return { toggle: null, panel: null };
   return {
     toggle: (
       <Button size="sm" variant="ghost" aria-controls={open ? id : undefined} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -95,10 +95,12 @@ export function useDetails(text: string | undefined, { findId, more }: { findId?
     ),
     panel: open && (
       <div className="recovery-details" id={id}>
-        <div className="recovery-raw">
-          <div className="recovery-message" data-find={findId}>{text}</div>
-          <CopyButton size="sm" label="Copy details" text={text} />
-        </div>
+        {text !== undefined && (
+          <div className="recovery-raw">
+            <div className="recovery-message" data-find={findId}>{text}</div>
+            <CopyButton size="sm" label="Copy details" text={text} />
+          </div>
+        )}
         {more}
       </div>
     ),
@@ -133,13 +135,13 @@ function Recheck({ agent }: { agent: RecoveryAgent }) {
   );
 }
 
-/** What to run to install or sign in, as the rest of the line. */
+/** What to run to install or sign in. */
 function Command({ problem, agent }: { problem: "install" | "sign-in"; agent: RecoveryAgent }) {
   // Signed out is what the error said, whatever was found before it.
   const steps = agentSteps({ ...(agent.status ?? { provider: agent.provider }), installed: problem !== "install" });
   return (
     <>
-      {" Run "}
+      {"Run "}
       {steps.map((step, index) => (
         <span key={step}>
           {index > 0 && ", then "}
@@ -178,17 +180,22 @@ export function Recovery({ problem, agent, message, findId, before, title, child
   const setup = shown === "install" || shown === "sign-in" ? shown : undefined;
   const otherModel = shown === "model" || shown === "limit" || shown === "credits" || shown === "context";
   const said = shown === undefined && message !== undefined && isBrief(message);
-  // Trying again finds out by itself; where nothing does, looking again is what helps.
-  const recheck = setup !== undefined && <Recheck agent={agent} />;
-  const canRecheck = setup !== undefined && agent.onRecheck !== undefined;
-  // The welcome lists the agents of this computer only.
-  const canSetUp = setup !== undefined && agent.machine === undefined;
-  const more = (shown === "limit" || canSetUp || (canRecheck && children !== undefined)) && (
-    <div className="recovery-actions">
-      {shown === "limit" && <Button size="sm" onClick={() => window.dispatchEvent(new Event("klein:usage"))}>See usage</Button>}
-      {children !== undefined && recheck}
-      {canSetUp && <Button size="sm" onClick={() => window.dispatchEvent(new Event(SETUP_EVENT))}>Open setup</Button>}
-    </div>
+  // The welcome sets up the agents of this computer only. Elsewhere there is the command.
+  const guided = setup !== undefined && agent.machine === undefined;
+  const command = setup !== undefined && <Command agent={agent} problem={setup} />;
+  const recheck = setup !== undefined && agent.onRecheck !== undefined && <Recheck agent={agent} />;
+  // Setup looks by itself, and trying again finds out; looking again leads only where neither is there.
+  const recheckLeads = !guided && children === undefined;
+  const more = (guided || shown === "limit" || (recheck && !recheckLeads)) && (
+    <>
+      {guided && <p>{command}</p>}
+      {(shown === "limit" || (recheck && !recheckLeads)) && (
+        <div className="recovery-actions">
+          {shown === "limit" && <Button size="sm" onClick={() => window.dispatchEvent(new Event("klein:usage"))}>See usage</Button>}
+          {!recheckLeads && recheck}
+        </div>
+      )}
+    </>
   );
   const details = useDetails(said ? undefined : message, { findId: said ? undefined : findId, more });
   const elsewhere = agent.next !== undefined && agent.next !== agent.provider
@@ -199,7 +206,7 @@ export function Recovery({ problem, agent, message, findId, before, title, child
       <div className="recovery-text">
         <p className="recovery-title" {...(said ? { "data-find": findId } : {})}>
           {said ? message : title ?? (shown !== undefined ? titleOf(shown, agent, spent, message) : `${PROVIDER_LABELS[agent.provider]} stopped with an error.`)}
-          {setup !== undefined && <Command agent={agent} problem={setup} />}
+          {!guided && command && <>{" "}{command}</>}
         </p>
         {before !== undefined && <p className="recovery-note">A retry may repeat its {before}.</p>}
         {elsewhere !== undefined && <p className="recovery-note">{elsewhere}</p>}
@@ -211,7 +218,11 @@ export function Recovery({ problem, agent, message, findId, before, title, child
         {shown === "server" && (
           <Button size="sm" onClick={() => showMachines({ section: "Connections" })}>Open connections</Button>
         )}
-        {children ?? recheck}
+        {guided && (
+          <Button size="sm" onClick={() => window.dispatchEvent(new Event(SETUP_EVENT))}>Open setup</Button>
+        )}
+        {children}
+        {recheckLeads && recheck}
         {details.toggle}
       </div>
       {details.panel}

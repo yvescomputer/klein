@@ -724,12 +724,12 @@ button.message-report:hover {
   color: var(--secondary);
 }
 
-.recovery-title code {
+.recovery p code {
   font-family: var(--mono);
   font-size: var(--text-meta);
 }
 
-.recovery-title .icon-button {
+.recovery p .icon-button {
   margin: -4px 0;
   vertical-align: middle;
 }

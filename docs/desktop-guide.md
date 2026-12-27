@@ -97,7 +97,7 @@ Klein says what went wrong in one line, with a button for what can help. **Show 
 
 | Klein says | What to do |
 | --- | --- |
-| The agent isn’t installed, or needs you to sign in | Run the command shown in a terminal, on the computer named if it isn’t this one. Then choose **Retry** or **Try again**, or send your message again in a new chat. **Check again** looks for the agent without sending anything. **Open setup**, in the details, shows the steps for every agent on this computer. |
+| The agent isn’t installed, or needs you to sign in | Choose **Open setup** and follow the steps for that agent. For a chat on another computer, run the command shown in a terminal there. Then choose **Retry** or **Try again**, or send your message again in a new chat. If you prefer a terminal on this computer, **Show details** has the command, and **Check again** looks for the agent without sending anything. |
 | A limit is used up | Wait for the reset, which Klein shows if the agent reported it, or select **Choose a model**. **See usage**, in the details, opens your limits. |
 | The model isn’t available | Select **Choose a model**, pick another, then choose **Retry**. |
 | The chat is too long | Start a new chat, or choose a model with more room. |

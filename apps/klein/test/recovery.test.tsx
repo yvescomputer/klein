@@ -3,6 +3,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderStatus } from "@klein-kit/core";
+import { agentSteps } from "../src/renderer/agent-setup.js";
 import { ChatView } from "../src/renderer/chat.js";
 import { CHOOSE_MODEL_EVENT } from "../src/renderer/composer-extras.js";
 import { MessageStashProvider } from "../src/renderer/message-stash.js";
@@ -146,6 +147,7 @@ const button = (label: string, within: ParentNode = host) =>
   [...within.querySelectorAll("button")].find((entry) => entry.textContent!.trim() === label);
 const line = () => notice().querySelector(".recovery-title")!.textContent;
 const labels = (within: ParentNode = notice()) => [...within.querySelectorAll("button")].map((entry) => entry.textContent!.trim()).filter(Boolean);
+const commands = (within: ParentNode = notice()) => [...within.querySelectorAll("code")].map((code) => code.textContent);
 const heard = (name: string) => {
   const listener = vi.fn();
   window.addEventListener(name, listener);
@@ -190,18 +192,21 @@ describe("a failed turn", () => {
     expect(notice().textContent).toContain("Retry stays with Claude Code. Your next message goes to Codex.");
   });
 
-  it("gives the sign-in steps, looks again once per press and says what it found", async () => {
+  it("leads to setup when signed out, with the steps, a new look and the agent's words in the details", async () => {
     let done: () => void = noop;
     const onRecheckAgents = vi.fn(() => new Promise<void>((resolve) => { done = () => resolve(); }));
-    const setup = heard(SETUP_EVENT);
+    const onRetry = vi.fn(), setup = heard(SETUP_EVENT);
     const out: ProviderStatus = { provider: "claude", installed: true, authenticated: false };
     const tab = failed("Please run /login", "authentication_failed");
-    show(tab, { onRecheckAgents, providers: [out] });
-    expect(line()).toBe("Claude Code is signed out. Run claude, then /login in a terminal.");
-    expect(labels()).toEqual(["Retry", "Show details"]);
+    show(tab, { onRecheckAgents, onRetry, providers: [out] });
+    expect(line()).toBe("Claude Code is signed out.");
+    expect(labels()).toEqual(["Open setup", "Retry", "Show details"]);
+    act(() => button("Open setup", notice())!.click());
+    expect(setup).toHaveBeenCalledOnce();
+    expect(onRetry).not.toHaveBeenCalled();
     act(() => button("Show details", notice())!.click());
     expect(notice().querySelector(".recovery-message")!.textContent).toBe("Please run /login");
-    expect([...notice().querySelectorAll("code")].map((code) => code.textContent)).toEqual(["claude", "/login"]);
+    expect(commands()).toEqual(agentSteps(out));
     act(() => button("Check again", notice())!.click());
     const checking = button("Checking…", notice())!;
     expect(checking.disabled).toBe(false);
@@ -209,10 +214,18 @@ describe("a failed turn", () => {
     expect(onRecheckAgents).toHaveBeenCalledExactlyOnceWith("local");
     await act(async () => done());
     expect(notice().querySelector(".recovery-found")!.textContent).toBe("Still signed out");
-    show(tab, { onRecheckAgents, providers: [{ ...out, authenticated: true }] });
+    show(tab, { onRecheckAgents, onRetry, providers: [{ ...out, authenticated: true }] });
     expect(notice().querySelector(".recovery-found")!.textContent).toBe("Signed in");
-    act(() => button("Open setup", notice())!.click());
-    expect(setup).toHaveBeenCalledOnce();
+    act(() => button("Retry", notice())!.click());
+    expect(onRetry).toHaveBeenCalledExactlyOnceWith("tab", undefined);
+  });
+
+  it("has the command for a server in the line, where this computer's setup doesn't reach", () => {
+    const connection: ConnectionInfo = { id: "local", kind: "remote", label: "workshop", status: "connected" };
+    const out: ProviderStatus = { provider: "claude", installed: true, authenticated: false };
+    show({ ...failed("Please run /login", "authentication_failed"), local: false }, { connection, providers: [out], onRecheckAgents: async () => undefined });
+    expect(line()).toBe(`Claude Code is signed out. Run ${agentSteps(out).join(", then ")} in a terminal on workshop.`);
+    expect(labels()).toEqual(["Retry", "Show details"]);
   });
 
   it("keeps an unknown error in the agent's words, with what was done before it", () => {
@@ -243,17 +256,21 @@ describe("a failed turn", () => {
 });
 
 describe("a chat that can't start", () => {
-  it("shows the install step beside Try again and keeps the draft", () => {
-    const onRestart = vi.fn();
+  it("leads to setup beside Try again, with the install step in the details, and keeps the draft", () => {
+    const onRestart = vi.fn(), setup = heard(SETUP_EVENT);
     const { sessionId: _none, ...asleep } = live;
     show({
       ...asleep, running: false, status: "error", provider: "codex",
       error: "codex is not installed: install: npm i -g @openai/codex", prefill: { text: "unsent", quiet: true, nonce: 1 },
     }, { onRestart, onRecheckAgents: async () => undefined });
     const alert = host.querySelector(".composer-shell [role=alert]")!;
-    expect(alert.querySelector(".recovery-title")!.textContent).toBe("Codex isn't installed. Run npm i -g @openai/codex in a terminal.");
-    expect(labels(alert)).toEqual(["Try again", "Show details"]);
-    expect(alert.querySelector("code")!.textContent).toBe("npm i -g @openai/codex");
+    expect(alert.querySelector(".recovery-title")!.textContent).toBe("Codex isn't installed.");
+    expect(labels(alert)).toEqual(["Open setup", "Try again", "Show details"]);
+    act(() => button("Open setup", alert)!.click());
+    expect(setup).toHaveBeenCalledOnce();
+    expect(onRestart).not.toHaveBeenCalled();
+    act(() => button("Show details", alert)!.click());
+    expect(commands(alert)).toEqual(agentSteps({ provider: "codex", installed: false }));
     expect(host.querySelector("textarea")!.value).toBe("unsent");
     act(() => button("Try again", alert)!.click());
     expect(onRestart).toHaveBeenCalledExactlyOnceWith("tab");
