@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Box,
   CornerDownRight,
@@ -22,11 +22,12 @@ import {
 } from "./icons/index.js";
 import type { KleinIcon } from "./icons/index.js";
 import type { RateLimit, ReasoningEffort, Usage } from "@klein-kit/core";
-import { Button, IconButton, ItemButton } from "./controls.js";
+import { Button, IconButton, ItemButton, TextArea } from "./controls.js";
 import { PROVIDER_LABELS } from "../shared/ipc.js";
 import type { Attachment, CustomCommand, FileMatch } from "../shared/ipc.js";
 import { referenceText } from "../shared/references.js";
 export { activeToken, expandCommand, findCustomCommand, mentionFor } from "../shared/composer-tokens.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { formatAge, type QueuedPrompt } from "./state.js";
 import type { ThreadOption } from "./thread-mentions.js";
 import type { MachineOption, ModelMention } from "./mention-catalog.js";
@@ -62,7 +63,7 @@ export function useMenuPlacement(
     const measure = () => {
       const wrap = wrapRef.current;
       const menu = menuRef.current;
-      if (!wrap || !menu) return;
+      if (!wrap || !menu || inHiddenPane(wrap)) return;
       const box = wrap.getBoundingClientRect();
       const pane = wrap.closest(".panes, .workspace-scroll")?.getBoundingClientRect();
       const above = box.top - (pane?.top ?? 0) - MENU_MARGIN;
@@ -221,28 +222,228 @@ function QueuedFiles({ files }: { files: readonly Attachment[] }) {
   );
 }
 
-export function QueueList({
-  queue,
-  steering,
-  onCancel,
-  onEdit,
-  onSteer,
-}: {
+/** A queued message being edited in its row. */
+interface QueueEdit {
+  /** As it was when the edit began. */
+  entry: QueuedPrompt;
+  text: string;
+  saving?: boolean;
+  /** Why saving it failed. The words stay here to try again. */
+  error?: string;
+}
+
+/** The message in its row with its words open, like a sent message being edited. */
+function QueueEditor({ edit, onChange, onSave, onCancel }: {
+  edit: QueueEdit;
+  onChange: (text: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  const hint = useId();
+  const saving = edit.saving === true;
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const end = field.current?.value.length ?? 0;
+    field.current?.focus();
+    field.current?.setSelectionRange(end, end);
+  }, []);
+  return (
+    <form className="message-editor" aria-busy={saving} onSubmit={(event) => {
+      event.preventDefault();
+      onSave();
+    }}>
+      <TextArea
+        inline
+        ref={field}
+        aria-label="Edit queued message"
+        aria-describedby={hint}
+        value={edit.text}
+        readOnly={saving}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          event.stopPropagation();
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onCancel();
+          }
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            if (!event.repeat) onSave();
+          }
+        }}
+      />
+      <div>
+        {edit.entry.attachments.length > 0 && <QueuedFiles files={edit.entry.attachments} />}
+        <small id={hint} role={edit.error !== undefined ? "alert" : undefined}>
+          {edit.error !== undefined ? `Couldn't save: ${edit.error}` : "It waits while you edit."}
+        </small>
+        <Button disabled={saving} onClick={onCancel}>Cancel</Button>
+        <Button variant="primary" type="submit" disabled={saving || !canSave(edit)}>Save</Button>
+      </div>
+    </form>
+  );
+}
+
+/** Files or quotes alone are a message too, if that is what it was. */
+function canSave({ entry, text }: QueueEdit): boolean {
+  return text.trim() !== "" || entry.text.trim() === "";
+}
+
+interface QueueListProps {
   queue: readonly QueuedPrompt[];
+  /** A turn is running, which a message can be sent into. */
+  running?: boolean;
+  /** The agent the messages wait for while it starts: they were just sent and show nowhere else, so the list opens. */
+  waitingFor?: string | undefined;
   /** How the agent takes a steered prompt: mid-turn, or by stopping the turn for it. */
   steering?: "native" | "emulated";
   onCancel: (turnId: string) => void;
-  /** Takes the prompt back into the composer, off the queue. */
-  onEdit?: (turnId: string) => void;
-  /** Sends the prompt now, into the running turn, instead of after it. */
+  /** Keeps the prompt from starting while it is edited, or lets it go. False when it can't be edited here. */
+  onHold?: (turnId: string, held: boolean) => Promise<boolean>;
+  /** Gives the prompt new words at its place. False when it had left the queue. */
+  onEdit?: (entry: QueuedPrompt, text: string) => Promise<boolean>;
+  /** The prompt left the queue before its new words were saved. */
+  onEditMissed?: (entry: QueuedPrompt, text: string) => void;
+  /** An edit was saved or dropped, and its row is a row again. `rejoin`: it was on its way into the running turn, and nothing stopped that. */
+  onEditDone?: (entry: QueuedPrompt, rejoin: boolean) => void;
+  /** Sends the prompt now, into the running turn if there is one. */
   onSteer?: (turnId: string) => void;
+}
+
+/** What is up next, and apart from it what a Stop left waiting for the user. */
+export function QueueList({
+  queue,
+  running,
+  waitingFor,
+  steering,
+  onCancel,
+  onHold,
+  onEdit,
+  onEditMissed,
+  onEditDone,
+  onSteer,
+}: QueueListProps) {
+  const [edits, setEdits] = useState<Readonly<Record<string, QueueEdit>>>({});
+  const patch = (turnId: string, change: Partial<QueueEdit>) =>
+    setEdits((current) => (current[turnId] === undefined ? current : { ...current, [turnId]: { ...current[turnId], ...change } }));
+  const close = (turnId: string) => setEdits(({ [turnId]: _closed, ...rest }) => rest);
+
+  const begin = async (entry: QueuedPrompt) => {
+    if (!(await onHold?.(entry.turnId, true))) return;
+    if (gone.current) void onHold?.(entry.turnId, false);
+    else setEdits((current) => ({ ...current, [entry.turnId]: current[entry.turnId] ?? { entry, text: entry.text } }));
+  };
+  const done = (entry: QueuedPrompt) =>
+    onEditDone?.(entry, entry.joining === true && latest.current.queue.some((now) => now.turnId === entry.turnId && !now.held));
+  const cancel = (entry: QueuedPrompt) => {
+    close(entry.turnId);
+    void onHold?.(entry.turnId, false);
+    done(entry);
+  };
+  const save = async (edit: QueueEdit) => {
+    const { entry: { turnId }, saving } = edit;
+    if (saving || !canSave(edit) || onEdit === undefined) return;
+    if (edit.text.trim() === edit.entry.text.trim()) return cancel(edit.entry);
+    patch(turnId, { saving: true });
+    try {
+      const saved = await onEdit(edit.entry, edit.text.trim());
+      close(turnId);
+      if (saved) done(edit.entry);
+      else onEditMissed?.(edit.entry, edit.text);
+    } catch (error) {
+      patch(turnId, { saving: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  // Held or not, a message can go while it's edited: sent from another device,
+  // or its server let go of it when the connection dropped.
+  useEffect(() => {
+    for (const edit of Object.values(edits)) {
+      if (edit.saving || queue.some((entry) => entry.turnId === edit.entry.turnId)) continue;
+      close(edit.entry.turnId);
+      if (edit.text.trim() !== edit.entry.text.trim()) onEditMissed?.(edit.entry, edit.text);
+    }
+  }, [queue, edits]);
+
+  // The chat's tab closed mid-edit: nobody is left to let go of it.
+  const gone = useRef(false);
+  const latest = useRef({ queue, edits, onHold });
+  latest.current = { queue, edits, onHold };
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      for (const turnId of Object.keys(latest.current.edits)) void latest.current.onHold?.(turnId, false);
+    };
+  }, []);
+
+  const lists = [
+    { label: waitingFor === undefined ? "Queued" : `Queued until ${waitingFor} starts`, name: "Queued messages", rows: queue.filter((entry) => !entry.held) },
+    { label: "Queued for after your next message", name: "Messages queued for after your next one", rows: queue.filter((entry) => entry.held) },
+  ].filter(({ rows }) => rows.length > 0);
+  // Keyed by place: a list the user opened stays open when Stop, or their next message, changes what it waits for.
+  return lists.map(({ rows, ...names }, index) => (
+    <QueueRows
+      {...names}
+      key={index}
+      queue={rows}
+      {...(running !== undefined ? { running } : {})}
+      {...(steering !== undefined ? { steering } : {})}
+      {...(onSteer !== undefined ? { onSteer } : {})}
+      onCancel={onCancel}
+      {...(onEdit !== undefined ? { onBegin: (entry: QueuedPrompt) => void begin(entry) } : {})}
+      startOpen={waitingFor !== undefined}
+      editor={(entry) => {
+        const edit = edits[entry.turnId];
+        return edit !== undefined && (
+          <QueueEditor
+            edit={edit}
+            onChange={(text) => patch(entry.turnId, { text })}
+            onSave={() => void save(edit)}
+            onCancel={() => cancel(edit.entry)}
+          />
+        );
+      }}
+    />
+  ));
+}
+
+/** One of the queue's lists. A message being edited has its editor in place of its row. */
+function QueueRows({
+  queue,
+  label,
+  name,
+  running,
+  steering,
+  startOpen,
+  editor,
+  onCancel,
+  onBegin,
+  onSteer,
+}: Pick<QueueListProps, "queue" | "running" | "steering" | "onCancel" | "onSteer"> & {
+  label: string;
+  name: string;
+  startOpen: boolean;
+  editor: (entry: QueuedPrompt) => ReactNode;
+  onBegin?: (entry: QueuedPrompt) => void;
 }) {
-  if (queue.length === 0) return null;
+  const steer = running === false
+    ? { label: "Send this message now", hint: queue.length > 1 ? "Send now — the others follow" : "Send now", effect: queue.length > 1 ? "The others follow it." : "" }
+    : steering === "native"
+      ? { label: "Steer with this message now", hint: "Steer — the agent reads it at its next step", effect: "The agent reads it at its next step." }
+      : { label: "Steer with this message now", hint: "Steer — stops the current reply and sends this now", effect: "Stops the current reply and sends this now." };
   return (
     <div className="queue-tray">
-      <DockSection label="Queued" title={`${queue.length} queued ${queue.length === 1 ? "message" : "messages"}`}>
-        <div className="queue-tray-list" role="list" aria-label="Queued messages">
-          {queue.map((entry, index) => (
+      <DockSection
+        label={label}
+        startOpen={startOpen}
+        title={`${queue.length} queued ${queue.length === 1 ? "message" : "messages"}`}
+      >
+        <div className="queue-tray-list" role="list" aria-label={name}>
+          {queue.map((entry, index) => editor(entry) ? (
+            <div role="listitem" key={entry.turnId}>{editor(entry)}</div>
+          ) : (
             <div className="queue-row" role="listitem" key={entry.turnId}>
               <span className="queue-text">
                 {entry.text
@@ -250,26 +451,25 @@ export function QueueList({
                   || (entry.references?.[0] !== undefined ? referenceText(entry.references[0]).replace(/\s+/g, " ") : "")}
               </span>
               {entry.attachments.length > 0 && <QueuedFiles files={entry.attachments} />}
-              {onSteer !== undefined && (
+              {entry.joining && <span className="queue-joining">At the next step</span>}
+              {onSteer !== undefined && !entry.joining && (
                 <IconButton
                   size="xs"
-                  aria-label="Steer with this message now"
-                  aria-description={`Message ${index + 1}. ${steering === "native" ? "The agent reads it at its next step." : "Stops the current reply and sends this now."}`}
+                  aria-label={steer.label}
+                  aria-description={`Message ${index + 1}. ${steer.effect}`.trim()}
                   onClick={() => onSteer(entry.turnId)}
-                  title={steering === "native"
-                    ? "Steer — the agent reads it at its next step"
-                    : "Steer — stops the current reply and sends this now"}
+                  title={steer.hint}
                 >
                   <CornerDownRight size={12} />
                 </IconButton>
               )}
-              {onEdit !== undefined && (
+              {onBegin !== undefined && (
                 <IconButton
                   size="xs"
                   aria-label="Edit queued message"
-                  aria-description={`Move message ${index + 1} back into the composer`}
-                  onClick={() => onEdit(entry.turnId)}
-                  title="Edit — back into the composer"
+                  aria-description={`Message ${index + 1}. It waits while you edit.`}
+                  onClick={() => onBegin(entry)}
+                  title="Edit"
                 >
                   <Pencil size={12} />
                 </IconButton>

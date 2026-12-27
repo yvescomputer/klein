@@ -28,7 +28,8 @@ import type {
 } from "@klein-kit/computer";
 import { DEFAULT_COMPUTER_SETTINGS } from "@klein-kit/computer/settings";
 import type { ComputerSettings } from "@klein-kit/computer/settings";
-import type { Mention, Reference } from "./references.js";
+import type { Body, TimelineChange } from "./timeline-rows.js";
+import type { Mention, PassageReference, Reference } from "./references.js";
 import type { SitesApi } from "./sites.js";
 import type { LiveUiApi, LiveUiState } from "./live-ui.js";
 import type { ChatChecklist, ChecklistApi } from "./checklists.js";
@@ -171,6 +172,8 @@ export interface TranscriptMessage {
   sent?: string;
   /** User messages: sent by another thread or by Klein, not typed by the user. */
   from?: MessageOrigin;
+  /** User messages: when it went to the agent. Older and imported ones don't have it. */
+  at?: number;
 }
 
 // ---- settings -----------------------------------------------------------------
@@ -179,6 +182,16 @@ export type ThemeSetting = "system" | "light" | "dark";
 
 export interface McpServerSetting extends McpServerConfig {
   enabled: boolean;
+}
+
+/** An MCP server that didn't connect when an agent last started it. */
+export interface McpStanding {
+  server: string;
+  provider: ProviderId;
+  /** The added account it ran on, by name. */
+  account?: string;
+  /** What is wrong, after the server's name: "needs you to sign in". */
+  message: string;
 }
 
 
@@ -322,7 +335,7 @@ export interface Settings {
   hiddenModels: Partial<Record<ProviderId, string[]>>;
   /** Models at the top of the model menu, whichever agent runs them, in the order they were pinned. */
   pinnedModels: PinnedModel[];
-  /** Allow anonymous usage counts and PostHog feature flag checks. */
+  /** Allow pseudonymous usage counts and PostHog feature flag checks. */
   telemetryEnabled: boolean;
   /** The first-run welcome was finished or skipped; it shows again only when asked for. */
   onboarded: boolean;
@@ -384,7 +397,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSummaries: false,
   composerVimMode: false,
   censorSwearWords: true,
-  defaultMode: "ask",
+  defaultMode: "accept-edits",
   defaultEffort: null,
   editorCommand: "",
   terminalCommand: "",
@@ -883,6 +896,12 @@ export interface FileMatch {
   directory: boolean;
 }
 
+/** A folder dropped on a message box: its path in the chat's folder, as `@` has it, or its full path. */
+export interface DroppedFolder {
+  path: string;
+  inside: boolean;
+}
+
 /** A custom slash command found on disk (Claude commands/skills, Codex prompts). */
 export interface CustomCommand {
   name: string;
@@ -1222,6 +1241,13 @@ export interface ChatSearchHit {
   snippet: string;
 }
 
+/** Something the user typed in another chat, for Up in the message box to bring back. */
+export interface EarlierPrompt {
+  text: string;
+  /** The passages its text quotes. */
+  passages?: PassageReference[];
+}
+
 /** The always-present connection that runs agents in the Electron main process. */
 export const LOCAL_CONNECTION_ID = "local";
 
@@ -1539,6 +1565,12 @@ export interface StartSessionRequest {
   chatId?: string;
   /** Replace this exact idle session with a different provider in the same chat. */
   handoff?: { sessionId: string; hasAttachments: boolean };
+  /**
+   * How the window takes a saved timeline: "rows", with the long texts cut
+   * (timeline-rows.ts), or "read" when it is reading a local chat's history
+   * itself. Whole without it, for older windows.
+   */
+  timeline?: "rows" | "read";
   /** Initial model for a new session; saved with the chat for subsequent resumes. */
   model?: string;
   /** New chats only: run in a fresh git worktree cut from the project's HEAD. */
@@ -1629,6 +1661,10 @@ export interface ChatHistory {
   transcript: TranscriptMessage[];
   /** The full timeline as last saved, when there is one; otherwise seed from `transcript`. */
   timeline?: unknown[];
+  /** The saved row each item of `timeline` is in; its items then have their long texts cut. */
+  timelineRows?: number[];
+  /** Save count when these rows were read. */
+  timelineSaves?: number;
   /** Prompts trimmed off the front of `timeline`; those turns come from `transcript`, as text. */
   timelineOffset?: number;
 }
@@ -1645,6 +1681,12 @@ export interface StartSessionResult {
   transcript: TranscriptMessage[];
   /** The full timeline as last saved, when there is one; otherwise seed from `transcript`. */
   timeline?: unknown[];
+  /** As `ChatHistory.timelineRows`. */
+  timelineRows?: number[];
+  /** Save count when these rows were read. */
+  timelineSaves?: number;
+  /** There may be a timeline, left out as the request said. */
+  timelineRead?: boolean;
   /** Prompts trimmed off the front of `timeline`; those turns come from `transcript`, as text. */
   timelineOffset?: number;
   model?: string;
@@ -1657,6 +1699,8 @@ export interface StartSessionResult {
   effortSupported: boolean;
   /** How the agent takes a steered prompt: mid-turn ("native"), or by stopping the turn for it. */
   steering: "native" | "emulated";
+  /** A prompt can go into the running turn without any risk of stopping it; an older server can't promise that. */
+  joinsTurns: boolean;
   /** Runs on this machine, so git, files and checkpoints are reachable. */
   local: boolean;
   worktree?: WorktreeInfo;
@@ -1912,6 +1956,8 @@ export interface SessionRestored {
   activeTurnId?: string;
   /** Prompts the server still holds in its queue. */
   queuedTurnIds: string[];
+  /** Those of them a Stop left waiting for the user. */
+  heldTurnIds?: string[];
   /** Turns the server finished recently, some perhaps while detached. */
   settledTurnIds: string[];
   /** Prompts the server steered into a running or settled turn while detached. */
@@ -2042,6 +2088,8 @@ export interface KleinApi {
   listChats(): Promise<ChatSummary[]>;
   /** Full-text search over stored transcripts; titles are matched in the renderer. */
   searchChats(query: string): Promise<ChatSearchHit[]>;
+  /** What the user typed in the project's chats other than `chatId`, newest first, each text once. */
+  earlierPrompts(projectId: string, chatId: string): Promise<EarlierPrompt[]>;
   /** Claude Code and Codex chats saved on this computer that Klein can import. */
   listImportableChats(): Promise<ImportList>;
   /** Import chats as Klein chats that go on in the same agent session. */
@@ -2082,6 +2130,8 @@ export interface KleinApi {
   /** Mints a new token, disconnecting every paired device. Returns the new pairing. */
   revokeMobileDevices(): Promise<MobilePairing | null>;
 
+  analyticsLink(action: "status" | "create" | "join" | "unlink", code?: string):
+    Promise<{ available: boolean; linked: boolean; code?: string }>;
   saveSettings(settings: Settings): Promise<Settings>;
   /** Applies a partial settings update atomically against current settings in main (deep-merges backdrop/pet/computer). */
   patchSettings(
@@ -2147,7 +2197,15 @@ export interface KleinApi {
   retry(sessionId: string, turnId: string, effort?: ReasoningEffort | null, fastMode?: boolean): Promise<void>;
   cancelQueued(sessionId: string, turnId: string): Promise<void>;
   /**
-   * Takes a queued prompt back to edit: its files are staged again for the
+   * Keeps a queued prompt (and those behind it) from starting while its words
+   * are edited, or lets it go. False when it is no longer queued. Rejects
+   * where the server or background service is too old to.
+   */
+  holdQueued(sessionId: string, turnId: string, held: boolean): Promise<boolean>;
+  /** Gives a queued prompt new words at its place, and lets it go. False when it is no longer queued. */
+  replaceQueued(sessionId: string, turnId: string, input: PromptInput): Promise<boolean>;
+  /**
+   * Takes a queued prompt back to edit where it can't be held: its files are staged again for the
    * composer, or `problem` says why they couldn't be. Null when its turn
    * started first.
    */
@@ -2155,9 +2213,13 @@ export interface KleinApi {
   /**
    * Sends a queued prompt now: into the running turn where the agent can
    * take it mid-turn, otherwise by stopping that turn so this one runs next.
-   * Returns false when the turn was no longer queued (e.g. already started).
+   * With `join` it never stops the turn: the prompt stays queued instead.
+   * With nothing running it starts, and the others a Stop left waiting follow.
+   * Returns false when the turn was no longer queued (e.g. already started),
+   * or stays there.
    */
-  steerQueued(sessionId: string, turnId: string): Promise<boolean>;
+  steerQueued(sessionId: string, turnId: string, join?: boolean): Promise<boolean>;
+  /** The user's Stop. What is queued stays there until they send something. */
   interrupt(sessionId: string): Promise<void>;
   closeSession(sessionId: string): Promise<void>;
   /** Answers onAgentIdle. True once an idle agent whose chat the window let go of has ended; false while it still runs. */
@@ -2178,6 +2240,10 @@ export interface KleinApi {
 
   /** Persist a chat's rendered timeline so a restored chat shows its tool calls and diffs. */
   saveTimeline(chatId: string, timeline: unknown[]): Promise<void>;
+  /** Persist what changed in a timeline since its rows were read or saved; resolves with the row each sent row is in now. */
+  changeTimeline(chatId: string, change: TimelineChange): Promise<number[]>;
+  /** The long texts cut from saved timeline items, by the ids those give. */
+  timelineBodies(ids: number[]): Promise<Map<number, Body>>;
   /** Boil a reply down with the text model, on this computer. */
   summarizeReply(text: string): Promise<ReplySummary>;
   suggestFollowUp(prompt: string, reply: string): Promise<string | null>;
@@ -2205,6 +2271,8 @@ export interface KleinApi {
 
   /** Git status for the folder a chat runs in (its worktree, or the project). */
   gitStatus(target: DirTarget): Promise<GitStatus>;
+  /** Whether a chat's own copy of the files (its worktree) holds uncommitted work; true when git can't tell. */
+  gitUncommitted(target: DirTarget): Promise<boolean>;
   /** The branch the chat works on and its PR; null when that isn't a git repo or isn't reachable. */
   gitBranch(target: DirTarget): Promise<BranchInfo | null>;
   /** Working-tree diff against HEAD, untracked files included. */
@@ -2222,6 +2290,8 @@ export interface KleinApi {
   mergePreview(target: DirTarget): Promise<MergePreview>;
 
   listFiles(target: DirTarget, query: string): Promise<FileMatch[]>;
+  /** How a message names folders dropped on it; without a target, the chat has no folder of its own. */
+  placeFolders(target: DirTarget | null, folders: File[]): Promise<DroppedFolder[]>;
   /** Every file of the target's folder, for the side panel's Files tree. */
   listAllFiles(target: DirTarget): Promise<PanelFileList>;
   /** A file inside the target's folder, as text for the side panel's viewer. */
@@ -2360,6 +2430,8 @@ export interface KleinApi {
   fetchUsage(): Promise<ProviderUsage[]>;
   /** The same without reading any logs: only how much of each plan is used. */
   fetchPlans(): Promise<ProviderUsage[]>;
+  /** The MCP servers in Settings that don't connect, per agent. */
+  mcpStanding(): Promise<McpStanding[]>;
   listProviderAccounts(): Promise<ProviderAccount[]>;
   addProviderAccount(input: AddProviderAccount): Promise<ProviderAccount>;
   updateProviderAccount(id: string, enabled: boolean): Promise<void>;
@@ -2452,6 +2524,7 @@ export type MenuCommand =
   | "run"
   | "checklist"
   | "choose-model"
+  | "dictate"
   | "pin-chat"
   | "settle-chat"
   | "toggle-live-ui";
@@ -2479,6 +2552,8 @@ export const SHORTCUTS: Record<MenuCommand, string> = {
   run: "CmdOrCtrl+J",
   checklist: "CmdOrCtrl+Shift+C",
   "choose-model": "CmdOrCtrl+Shift+M",
+  // Not D (Review), E (emoji in older IBus), K (CodeMirror deletes the line) or Space (1Password).
+  dictate: "CmdOrCtrl+Shift+H",
   "pin-chat": "CmdOrCtrl+Shift+P",
   "settle-chat": "CmdOrCtrl+Shift+S",
   "toggle-live-ui": "CmdOrCtrl+Shift+L",

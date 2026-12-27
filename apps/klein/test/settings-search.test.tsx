@@ -183,6 +183,7 @@ describe("SettingsPage search UI", () => {
       fetchUsage: vi.fn().mockResolvedValue([]),
       onUsageUpdate: vi.fn().mockReturnValue(() => {}),
       listBackdrops: vi.fn().mockResolvedValue([]),
+      mcpStanding: vi.fn().mockResolvedValue([]),
       readPetSheet: vi.fn().mockResolvedValue(null),
     };
     Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
@@ -320,6 +321,51 @@ describe("SettingsPage search UI", () => {
     expect(container.querySelector('.section-link[aria-current="page"]')?.textContent).toBe("Machines");
   });
 
+  it("notes under an MCP server what keeps it from connecting, until it is edited", async () => {
+    vi.mocked(window.klein.mcpStanding).mockResolvedValue([
+      { server: "acme-docs", provider: "claude", message: "needs you to sign in" },
+      { server: "acme-docs", provider: "codex", account: "Work", message: "failed to start: connection refused" },
+    ]);
+    const { render } = setup();
+    render({ section: "tools", settings: { ...BASE_SETTINGS, mcpServers: [
+      { name: "acme-docs", url: "https://mcp.example.test", enabled: true },
+      { name: "acme-tasks", url: "https://tasks.example.test", enabled: true },
+    ] } });
+    await act(async () => undefined);
+    const notes = () => [...container.querySelectorAll(".mcp-server")].map((row) =>
+      [...row.querySelectorAll(".mcp-standing")].map((note) => note.textContent));
+    expect(notes()).toEqual([["Claude Code: needs you to sign in", "Codex (Work): failed to start: connection refused"], []]);
+    await typeInSearch(container.querySelector<HTMLInputElement>('[aria-label="Server URL"]')!, "https://new.example.test");
+    expect(notes()).toEqual([[], []]);
+  });
+
+  it("links analytics only by explicit request and hides the controls after opting out", async () => {
+    const analyticsLink = vi.fn().mockResolvedValueOnce({ available: true, linked: false })
+      .mockResolvedValueOnce({ available: true, linked: true })
+      .mockResolvedValueOnce({ available: true, linked: false });
+    Object.assign(window.klein, { analyticsLink });
+    const { render } = setup();
+    expect(analyticsLink).not.toHaveBeenCalled();
+    const details = [...container.querySelectorAll("details")].find(el => el.textContent.includes("Link analytics across computers"))!;
+    await act(async () => {
+      details.open = true;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    });
+    expect(analyticsLink).toHaveBeenCalledWith("status", undefined);
+    const input = details.querySelector<HTMLInputElement>('input[aria-label="Analytics code"]')!;
+    await typeInSearch(input, " example ");
+    const click = (label: string) => act(async () => {
+      [...details.querySelectorAll("button")].find(button => button.textContent === label)!.click();
+    });
+    await click("Link");
+    expect(analyticsLink).toHaveBeenLastCalledWith("join", "example");
+    expect(details.contains(input)).toBe(false);
+    await click("Unlink this computer");
+    expect(analyticsLink).toHaveBeenLastCalledWith("unlink", undefined);
+    render({ settings: { ...BASE_SETTINGS, telemetryEnabled: false } });
+    expect(container.contains(details)).toBe(false);
+  });
+
   it("exports only on request and announces completed, cancelled and failed history actions", async () => {
     const exportChatHistory = vi.fn().mockResolvedValue({ count: 3, name: "Klein-chats.json" });
     const restoreChatHistory = vi.fn().mockResolvedValueOnce(null)
@@ -342,6 +388,19 @@ describe("SettingsPage search UI", () => {
     expect(container.textContent).toContain("Added 2 chats to Archived");
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(restoreChatHistory.mock.calls).toEqual([[], [], []]);
+  });
+
+  it("offers only Auto and Full access for new chats", async () => {
+    const { render } = setup("chats");
+    const onChange = vi.fn();
+    await act(async () => render({ onChange }));
+    const trigger = container.querySelector<HTMLButtonElement>('.settings-section [role="combobox"]')!;
+    expect(trigger.textContent).toBe("Auto");
+    act(() => trigger.click());
+    const options = [...document.querySelectorAll<HTMLButtonElement>('.select-menu [role="option"]')];
+    expect(options.map((button) => button.textContent)).toEqual(["Auto", "Full access"]);
+    act(() => options[1]!.click());
+    expect(onChange).toHaveBeenCalledWith({ defaultMode: "full-auto" });
   });
 
   it("chooses one default across providers and offers only its reasoning levels", async () => {

@@ -1,7 +1,7 @@
 # Remote control internals
 
-`packages/protocol/src/remote.ts` is the wire, `packages/server/src/remote-control.ts`
-what an application plugs into the server, `packages/computer/src/remote/`
+`klein-kit/packages/protocol/src/remote.ts` is the wire, `klein-kit/packages/server/src/remote-control.ts`
+what an application plugs into the server, `klein-kit/packages/computer/src/remote/`
 the part that runs a screen. This page covers what those types don't: how the
 native helper talks, how video is paced, and what must stay true.
 What only a person at a Mac can check is in

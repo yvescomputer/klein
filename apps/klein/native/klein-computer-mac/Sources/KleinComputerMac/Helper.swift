@@ -21,7 +21,7 @@ import CoreGraphics
 import Foundation
 import KleinComputerCore
 
-public let helperVersion = "0.1.0"
+public let helperVersion = "1.0.0"
 
 struct ListedApp {
     let identity: AppIdentity

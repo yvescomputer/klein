@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, resolve, sep, win32 } from "node:path";
 import type { PermissionMode, ProviderId, ReasoningEffort } from "@klein-kit/core";
+import { defaultChatMode } from "../shared/chat-modes.js";
 import { isPermissionMode, LOCAL_CONNECTION_ID, normalizeModelSelection } from "../shared/ipc.js";
 import { isEffort, isProvider } from "./args.js";
 
@@ -56,7 +57,7 @@ function readFastCliDefaults(folder: string, dataDir: string): DesktopDefaults |
   }
   if (raw === null || typeof raw !== "object" || raw.version !== 1) return undefined;
   const defaults: DesktopDefaults = {};
-  if (typeof raw.mode === "string" && isPermissionMode(raw.mode)) defaults.mode = raw.mode;
+  if (typeof raw.mode === "string" && isPermissionMode(raw.mode)) defaults.mode = defaultChatMode(raw.mode);
   if (typeof raw.effort === "string" && isEffort(raw.effort)) defaults.effort = raw.effort;
 
   const here = resolve(folder);
@@ -97,7 +98,7 @@ export function readDesktopDefaults(folder: string, dataDir = kleinDataDir()): D
   }
   const defaults: DesktopDefaults = {};
   const settings = (data.settings ?? {}) as { defaultMode?: unknown; defaultEffort?: unknown; defaultModel?: unknown };
-  if (typeof settings.defaultMode === "string" && isPermissionMode(settings.defaultMode)) defaults.mode = settings.defaultMode;
+  if (typeof settings.defaultMode === "string" && isPermissionMode(settings.defaultMode)) defaults.mode = defaultChatMode(settings.defaultMode);
   if (typeof settings.defaultEffort === "string" && isEffort(settings.defaultEffort)) defaults.effort = settings.defaultEffort;
 
   const selected = normalizeModelSelection(settings.defaultModel);

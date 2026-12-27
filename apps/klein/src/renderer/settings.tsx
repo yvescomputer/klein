@@ -26,7 +26,7 @@ import {
   Wrench,
   X,
 } from "./icons/index.js";
-import type { PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
+import type { ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { TEXT_MODEL_DEFAULTS } from "../shared/text-model.js";
 import { releaseChannel, RELEASES_URL } from "../shared/releases.js";
 import { CLASS_SETTING, normalizeSite, withAppAccess, withSiteAccess } from "@klein-kit/computer/settings";
@@ -46,6 +46,7 @@ import {
   type ComputerSettings,
   type ConnectionInfo,
   type McpServerSetting,
+  type McpStanding,
   type MobileStatus,
   type Project,
   type Settings,
@@ -67,7 +68,7 @@ import { Select, type SelectOption } from "./select.js";
 import { ConnectionsSection, remoteAccessHint } from "./servers.js";
 import { MachinesSection } from "./machines.js";
 import { MACHINE_PAGES, showMachines, type MachineSection } from "./machine-status.js";
-import { MODE_LABELS } from "./state.js";
+import { MODE_OPTIONS, defaultChatMode } from "../shared/chat-modes.js";
 import { UsageSection } from "./usage.js";
 import { SITES_BLURB, SitesIcon, SitesSection } from "./sites.js";
 import { backdropActive } from "../shared/presets.js";
@@ -82,10 +83,58 @@ import type { UiActionRunner } from "./live-ui-frame.js";
 
 const NOTIFICATIONS_HINT = "Alerts for background chat requests, errors and limits.";
 const AUTO_SUMMARY_HINT = "Sends long replies to the selected agent.";
-const PRIVACY_HINT = "Sends usage and crash data to PostHog. Excludes prompts, replies and files.";
-const PRIVACY_MORE = "Includes a random installation ID, app version, platform, feature use, crash counts, agent outcomes, token counts and reported cost.";
+const PRIVACY_HINT = "Shares usage, crashes and system country or region with PostHog. Excludes prompts, replies and files.";
+const PRIVACY_MORE = "Includes random installation and session IDs, app version, platform, prompt counts, feature use, agent outcomes, token counts and reported cost. Opting out clears local analytics IDs and pending retries.";
 const HISTORY_HINT = "Exports are unencrypted. Keep them private.";
 const HISTORY_MORE = "JSON exports include titles and messages from all chats. Restore adds text copies to Archived, excluding files, settings and sessions. Only restore trusted exports.";
+
+function AnalyticsLinkSettings() {
+  const [linked, setLinked] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const manage = async (action: "status" | "create" | "join" | "unlink") => {
+    setError("");
+    setBusy(true);
+    try {
+      const result = await window.klein.analyticsLink(action, action === "join" ? code.trim() : undefined);
+      if (!result.available) {
+        setLinked(undefined);
+        setError("Analytics are unavailable for this session.");
+        return;
+      }
+      setLinked(result.linked);
+      setCode("");
+      return result.code;
+    } catch {
+      setError(action === "join" ? "Couldn’t link. Check the analytics code and try again." : "Couldn’t access analytics settings.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Disclosure title="Link analytics across computers" hint={linked ? "Code active" : "Optional"}
+      onToggle={(event) => {
+        if (event.currentTarget.open) void manage("status");
+        else setCode("");
+      }}>
+      <p className="settings-note">Count your computers as one user in future usage reports. Copy a code here and enter it on your other computer. This gives no access to chats or devices.</p>
+      {linked !== undefined && <>
+        <div className="computer-buttons">
+          <CopyButton appearance="text" label={linked ? "Copy code" : "Create and copy code"}
+            disabled={busy} text={() => manage("create")} />
+          {linked && <Button disabled={busy} onClick={() => void manage("unlink")}>Unlink this computer</Button>}
+        </div>
+        {!linked && <div className="computer-buttons">
+          <TextField aria-label="Analytics code" placeholder="Analytics code from another computer"
+            autoComplete="off" spellCheck={false} value={code} onChange={(e) => setCode(e.currentTarget.value)} />
+          <Button disabled={busy || !code.trim()} onClick={() => void manage("join")}>Link</Button>
+        </div>}
+      </>}
+      {error && <p role="alert" className="dialog-error">{error}</p>}
+    </Disclosure>
+  );
+}
 
 function ChatHistorySettings() {
   const [busy, setBusy] = useState(false);
@@ -226,12 +275,14 @@ function parseEnv(text: string): Record<string, string> {
 function McpEditor({
   server,
   problem,
+  standing,
   autoFocus,
   onChange,
   onRemove,
 }: {
   server: McpServerSetting;
   problem: McpProblem | undefined;
+  standing: McpStanding[];
   autoFocus: boolean;
   onChange: (server: McpServerSetting) => void;
   onRemove: () => void;
@@ -341,6 +392,11 @@ function McpEditor({
           {problem.message}
         </div>
       )}
+      {standing.map((entry) => (
+        <div className="mcp-standing" key={`${entry.provider} ${entry.account ?? ""}`}>
+          {PROVIDER_LABELS[entry.provider]}{entry.account !== undefined && ` (${entry.account})`}: {entry.message}
+        </div>
+      ))}
     </div>
   );
 }
@@ -1005,6 +1061,18 @@ function McpServersSection({
   const list = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const problems = checked ? mcpProblems(draft) : [];
+  // What agents ran into, for the servers as they were on opening: an edited one hasn't been tried yet.
+  const [opened] = useState(() => new Set(servers.map((server) => JSON.stringify(server))));
+  const [standing, setStanding] = useState<McpStanding[]>([]);
+  useEffect(() => {
+    let live = true;
+    window.klein.mcpStanding().then((found) => {
+      if (live) setStanding(found);
+    }, () => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
   const change = (next: McpServerSetting[]) => {
     setDraft(next);
     if (mcpProblems(next).length === 0) onChange(next);
@@ -1028,6 +1096,7 @@ function McpServersSection({
           key={keys[index]}
           problem={problems.find((problem) => problem.index === index)}
           server={server}
+          standing={opened.has(JSON.stringify(server)) ? standing.filter((entry) => entry.server === server.name.trim()) : []}
           onChange={(next) => change(draft.map((entry, at) => (at === index ? next : entry)))}
           onRemove={() => {
             setKeys((current) => current.filter((_key, at) => at !== index));
@@ -1139,6 +1208,7 @@ export function settingsSearchEntries({
     { section: "general", title: "Export chat history", text: `${HISTORY_HINT} ${HISTORY_MORE} Backup` },
     { section: "general", title: "Restore chat history", text: "Import backup" },
     { section: "general", title: "Share usage data and check feature flags", text: `Privacy telemetry analytics diagnostics ${PRIVACY_HINT} ${PRIVACY_MORE}` },
+    ...(settings.telemetryEnabled ? [{ section: "general" as const, title: "Link analytics across computers", text: "Optional analytics code" }] : []),
     { section: "general", title: "Notifications", text: NOTIFICATIONS_HINT },
     ...(settings.notifications ? [{ section: "general" as const, title: "Notify when chats finish", text: "Ready to review. Right-click a chat for Tell me when it’s done." }] : []),
     { section: "general", title: "Notification style", text: "Choose Island to approve requests at the bottom of your screen. Island or system." },
@@ -1215,7 +1285,7 @@ export function settingsSearchEntries({
       title: "Mask swear words before sending",
       text: "Filter swear words. Replaces swear words in your prompt with stars (*) before sending. Profanity censor.",
     },
-    { section: "chats", title: "Permission mode", text: Object.values(MODE_LABELS).join(" ") },
+    { section: "chats", title: "Permission mode", text: MODE_OPTIONS.map((mode) => mode.label).join(" ") },
     {
       section: "chats",
       title: "Work in a git worktree",
@@ -1289,7 +1359,7 @@ export function settingsSearchEntries({
     {
       section: "tools",
       title: "MCP servers",
-      text: "Attached to new Claude Code and Codex chats on this computer. Chats already open keep the servers they started with. A server that fails to start is reported in the chat. Add MCP server",
+      text: "Attached to new Claude Code and Codex chats on this computer. Chats already open keep the servers they started with. A server that can’t connect or needs you to sign in is reported in one chat, then stays noted here until it works. Add MCP server",
     },
     ...settings.mcpServers.map((server) => ({
       section: "tools" as const,
@@ -1959,6 +2029,7 @@ export function SettingsPage({
                     <Toggle {...label} checked={settings.telemetryEnabled} onChange={(value) => update("telemetryEnabled", value)} />
                   )}
                 </Row>
+                {settings.telemetryEnabled && <AnalyticsLinkSettings />}
                 <ChatHistorySettings />
               </div>
             </section>
@@ -2038,11 +2109,8 @@ export function SettingsPage({
                     <Select
                       {...label}
                       shield
-                      options={(Object.keys(MODE_LABELS) as PermissionMode[]).map((mode) => ({
-                        value: mode,
-                        label: MODE_LABELS[mode],
-                      }))}
-                      value={settings.defaultMode}
+                      options={MODE_OPTIONS}
+                      value={defaultChatMode(settings.defaultMode)}
                       onChange={(mode) => update("defaultMode", mode)}
                     />
                   )}
@@ -2141,7 +2209,7 @@ export function SettingsPage({
               </div>
             </section>
             <h3 className="settings-subhead" id="settings-mcp">MCP servers</h3>
-            <p className="settings-blurb">Applies only to new local Claude Code and Codex chats.</p>
+            <p className="settings-blurb">Applies only to new local Claude Code and Codex chats. A server that can’t connect is reported in one chat, then stays noted here until it works.</p>
             <McpServersSection servers={settings.mcpServers} onChange={(next) => update("mcpServers", next)} />
             {servers.connections.some((connection) => connection.kind === "remote") && (
               <>

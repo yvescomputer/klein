@@ -138,9 +138,9 @@ final class PolicyTests: XCTestCase {
         XCTAssertNil(Policy.appClass(AppIdentity(bundleId: "com.apple.TextEdit", name: "TextEdit")))
     }
 
-    /// The same cases packages/computer/test/unit/macos-policy.test.ts runs through Klein's TypeScript policy.
+    /// The same cases apps/klein/test/macos-policy.test.ts runs through Klein's TypeScript policy.
     func testDecidesTheSharedCasesLikeKleinsTypeScriptSide() throws {
-        let file = repositoryRoot().appendingPathComponent("packages/computer/test/fixtures/macos-policy-cases.json")
+        let file = fixture("macos-policy-cases.json")
         let cases = try XCTUnwrap(try JSON.parse(String(contentsOf: file, encoding: .utf8))["cases"]?.array)
         XCTAssertGreaterThan(cases.count, 20)
         for entry in cases {
@@ -155,15 +155,13 @@ final class PolicyTests: XCTestCase {
         }
     }
 
-    func repositoryRoot() -> URL {
-        var url = URL(fileURLWithPath: #filePath)
-        for _ in 0..<7 { url.deleteLastPathComponent() }
-        return url
+    func fixture(_ name: String) -> URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/\(name)")
     }
 
-    /// The compiled tables are generated from the JSON Klein's TypeScript side reads; they must agree.
+    /// The compiled tables must match a copy of @klein-kit/computer's policy; macos-policy.test.ts keeps that copy current.
     func testMatchesTheSharedPolicyFile() throws {
-        let file = repositoryRoot().appendingPathComponent("packages/computer/assets/macos-policy.json")
+        let file = fixture("macos-policy.json")
         let policy = try JSON.parse(String(contentsOf: file, encoding: .utf8))
         let blocks = try XCTUnwrap(policy["hardBlocks"]?.array)
         XCTAssertEqual(blocks.count, Policy.hardBlocks.count)

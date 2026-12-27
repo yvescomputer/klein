@@ -4,7 +4,7 @@ import type { PermissionMode, ProviderId } from "@klein-kit/core";
 import { ItemButton } from "../controls.js";
 import { Shield, ShieldCheck, ShieldOff } from "../icons/index.js";
 import { LiveUiShield } from "../live-ui-shield.js";
-import { MODE_LABELS } from "../state.js";
+import { MODE_OPTIONS, modeLabel } from "../../shared/chat-modes.js";
 import { ChoiceMenu, useChoice } from "./choice-menu.js";
 
 interface Props {
@@ -17,17 +17,19 @@ interface Props {
   onModeChange: (mode: PermissionMode) => void;
 }
 
-const MODES = [
-  { value: "accept-edits", label: "Auto", hint: "Asks first if risky", icon: ShieldCheck },
-  { value: "full-auto", label: "Full Access", hint: "Never asks", icon: ShieldOff },
-] as const;
+const MODES = MODE_OPTIONS.map((option) => ({
+  ...option,
+  ...(option.value === "accept-edits"
+    ? { hint: "Asks first if risky", icon: ShieldCheck }
+    : { hint: "Never asks", icon: ShieldOff }),
+}));
 
 export function ModeMenu({ mode, disabled, modes, onModeChange }: Props) {
   const { wrapRef, open, show, close } = useChoice();
   const available = MODES.filter((option) => modes === undefined || modes.includes(option.value));
   // Older chats and restricted machines can have a stricter policy than Auto.
   const active = MODES.find((option) => option.value === mode);
-  const label = active?.label ?? MODE_LABELS[mode];
+  const label = modeLabel(mode);
   const Icon = active?.icon ?? Shield;
   return (
     <div className="mode-wrap" ref={wrapRef}>
@@ -35,7 +37,7 @@ export function ModeMenu({ mode, disabled, modes, onModeChange }: Props) {
         kind="trigger"
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={`Permissions: ${label}`}
+        aria-label={disabled ? "Permissions" : `Permissions: ${label}`}
         className="mode-trigger mode-trigger-icon-only permission-trigger"
         data-mode={mode}
         disabled={disabled || available.length === 0}

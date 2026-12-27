@@ -189,7 +189,7 @@ export function Hosting({ data, save, onConnections }: {
             <>
               Paired devices can open terminals, run jobs and sync projects. Requires{" "}
               <Button size="sm" variant="link" onClick={onConnections}>Remote Access</Button>
-              {" "}and full-auto permission here. Only pair trusted devices.
+              {" "}and Full access here. Only pair trusted devices.
             </>
           }
         >

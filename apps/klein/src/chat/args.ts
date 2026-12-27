@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { PROVIDER_IDS } from "@klein-kit/core";
 import type { PermissionMode, ProviderId, ReasoningEffort } from "@klein-kit/core";
-import { isPermissionMode, parseConnectLink, PERMISSION_MODES } from "../shared/ipc.js";
+import { MODE_OPTIONS, parseChatMode } from "../shared/chat-modes.js";
+import { parseConnectLink } from "../shared/ipc.js";
 
 export const CHAT_USAGE = `Usage: klein chat [options] [folder]
 
@@ -17,7 +18,7 @@ Options:
   -a, --agent <id>       ${PROVIDER_IDS.join(", ")}
   -m, --model <id>       Model to start with (/model lists them)
   -e, --effort <level>   Reasoning effort: low, medium, high, xhigh, max…
-      --mode <mode>      ${PERMISSION_MODES.join(", ")}
+      --mode <mode>      ${MODE_OPTIONS.map((mode) => mode.command).join(", ")}
                          (default: Klein's default for new chats)
   -r, --resume <id>      Go on with an agent session (its id is printed on exit)
   -p, --prompt <text>    Send this first
@@ -100,10 +101,11 @@ export function parseChatArgs(args: readonly string[], cwd: string, env: NodeJS.
     options.effort = values.effort;
   }
   if (values.mode !== undefined) {
-    if (!isPermissionMode(values.mode)) {
-      return { kind: "error", message: `no mode "${values.mode}"; pick one of ${PERMISSION_MODES.join(", ")}` };
+    const mode = parseChatMode(values.mode);
+    if (!mode) {
+      return { kind: "error", message: `no mode "${values.mode}"; pick one of ${MODE_OPTIONS.map((mode) => mode.command).join(", ")}` };
     }
-    options.mode = values.mode;
+    options.mode = mode;
   }
   if (values.resume !== undefined && values.resume.trim()) options.resume = values.resume.trim();
   if (values.prompt !== undefined && values.prompt.trim()) options.prompt = values.prompt;

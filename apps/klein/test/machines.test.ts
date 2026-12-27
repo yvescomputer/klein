@@ -12,7 +12,8 @@ import { executionHint, machineTool } from "../src/main/machine-tools.js";
 import { machineHandlers } from "../src/main/machines-ipc.js";
 import { checkedSettings, MachineState } from "../src/main/machine-state.js";
 import type { FleetOptions } from "../src/main/machine-fleet.js";
-import { WorkspaceStore, type ChatRecord } from "../src/main/store.js";
+import type { ChatRecord } from "../src/main/store.js";
+import { WorkspaceStore, closeStores } from "./stores.js";
 
 vi.mock("electron", () => ({ safeStorage: { isEncryptionAvailable: () => false } }));
 let base: string;
@@ -58,6 +59,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await fleet?.close();
   store?.flush();
+  closeStores();
   await remote?.close();
   await server?.close();
   // Windows keeps a closed shell's folder busy for a moment.

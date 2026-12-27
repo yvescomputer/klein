@@ -1,17 +1,23 @@
 # Building Klein
 
-The packages under `packages/` come from [klein-kit](https://github.com/yvescomputer/klein-kit) and are bundled into the app at build time.
+The agent SDK comes from npm: the `@klein-kit/*` packages, developed and published in [klein-kit](https://github.com/yvescomputer/klein-kit). See [Changing the SDK](#changing-the-sdk).
 
 ## Development
 
 ```sh
 pnpm install
 pnpm app        # build + launch Electron app
-pnpm build      # build all packages + app
+pnpm build      # build the app
 pnpm typecheck
 ```
 
-`pnpm typecheck` builds the SDK packages and checks the desktop and computer tests. TypeScript reuses unchanged projects across this command, `pnpm build:packages` and the desktop's `pnpm build:sdk`. When adding a workspace dependency, include it in the consuming project's `tsconfig.json` references. If you remove individual generated files, run `pnpm build:packages --force` to regenerate all outputs. Removing a package's entire `dist` directory also removes its build cache.
+### Changing the SDK
+
+1. Change and release it in [klein-kit](https://github.com/yvescomputer/klein-kit/blob/main/AGENTS.md#releasing). Publish a `-next.N` version to try it first.
+2. Here, run `pnpm --filter klein update "@klein-kit/*@1.2.3"` with the new version and commit the lockfile.
+3. Run `node apps/klein/native/gen-macos-policy.mjs`, which updates the Mac helper if the blocked app list changed.
+
+To try unpublished changes, run `pnpm build` in a klein-kit checkout next to this one, then `pnpm --filter klein link ../../../klein-kit/packages/core` (or another package). Don't commit the link.
 
 `pnpm app` keeps its data in a `Klein-dev` profile next to the installed app's
 (`~/.config/Klein-dev` on Linux), so it runs alongside an installed Klein
@@ -30,16 +36,22 @@ Installers are built with electron-builder (config in `apps/klein/package.json` 
 ```sh
 pnpm --filter klein dist        # current platform
 pnpm --filter klein dist:mac    # dmg + zip
+pnpm dmg:local                  # quick nightly dmg for this Mac
 pnpm --filter klein dist:win    # nsis installer
 pnpm --filter klein dist:linux  # AppImage + pacman package
 pnpm --filter klein dist:pacman # pacman package only
 ```
 
-On Arch, `./build.sh` builds the pacman package from the latest `origin/main`
-and installs it over the current one with `sudo pacman -U`. It builds in its own
+`./build.sh` builds the latest `origin/main` for this computer and installs it
+over the current one: the pacman package on Arch (with `sudo pacman -U`),
+`Klein.app` in `/Applications` on macOS. It builds in its own
 worktree (`../klein-wt/release`), never in the checkout it runs from, so a stale
 or half-edited checkout can't end up installed. `./build.sh <branch>` builds a
 branch instead, and `--build-only` prints the install command instead of running it.
+
+On macOS, quit Klein first. The app it replaces goes to the Trash.
+`KLEIN_APP_DIR=~/Applications ./build.sh` installs somewhere other than
+`/Applications`. To give the build to someone else, [sign and notarize it](#code-signing).
 
 The Arch package owns `/usr/bin/klein`, the command line described under [Opening folders from a terminal](command-line.md#opening-folders-from-a-terminal); builds before it left that path to an install script, so replacing one of those takes `pacman -U --overwrite /usr/bin/klein` once.
 

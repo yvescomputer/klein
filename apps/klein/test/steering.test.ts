@@ -24,6 +24,12 @@ function runningTab(): Tab {
 }
 
 describe("steering a queued prompt", () => {
+  it("stops offering to join turns once the agent turns out to stop for a message", () => {
+    const tab: Tab = { ...runningTab(), steering: "native", joinsTurns: true };
+    expect(applyToTab(tab, event({ type: "session.started" }), true)).toMatchObject({ steering: "native", joinsTurns: true });
+    expect(applyToTab(tab, event({ type: "session.started", steering: "emulated" }), true)).toMatchObject({ steering: "emulated", joinsTurns: false });
+  });
+
   it("moves it from the queue into the running turn where the agent took it", () => {
     const tab = applyToTab(runningTab(), event({ type: "turn.steered", turnId: "t2", intoTurnId: "t1", timestamp: 2_000 }), true);
     expect(tab.queue.map((entry) => entry.turnId)).toEqual(["t3"]);
@@ -108,6 +114,20 @@ describe("steering a queued prompt", () => {
       references: ["1, 2, 3"],
       at: 2_500,
     });
+  });
+
+  it("shows a queued prompt's new words at its place, and starts its turn with them", () => {
+    const tab: Tab = { ...runningTab(), queue: [
+      { turnId: "t2", text: "before", attachments: [], references: ["1, 2, 3"] },
+      { turnId: "t3", text: "last", attachments: [] },
+    ] };
+    const queued = event({ type: "turn.queued", turnId: "t2", position: 1 });
+    expect(applyToTab(tab, queued, true, { role: "user", text: "before", references: ["1, 2, 3"] }).queue).toEqual(tab.queue);
+    const edited = applyToTab(tab, queued, true, { role: "user", text: "after" });
+    expect(edited.queue).toEqual([{ turnId: "t2", text: "after", attachments: [] }, tab.queue[1]]);
+    const started = applyToTab(edited, event({ type: "turn.started", turnId: "t2" }), true);
+    expect(started.items.at(-1)).toMatchObject({ kind: "user", text: "after", turnId: "t2" });
+    expect(started.queue).toEqual([tab.queue[1]]);
   });
 
   it("keeps the sending thread's origin when another thread steers a running turn", () => {

@@ -25,7 +25,7 @@ export function Select<T extends string | number>({
   "aria-describedby": ariaDescribedBy,
 }: {
   value: T;
-  options: SelectOption<T>[];
+  options: readonly SelectOption<T>[];
   onChange: (value: T) => void;
   className?: string;
   /**

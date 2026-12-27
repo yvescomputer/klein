@@ -28,20 +28,20 @@ import {
   imageSize,
   listDesktopEntries,
   reapOrphans,
-} from "../../../../packages/computer/src/index.js";
-import type { ComputerPrompt, ComputerSettings, DesktopEntry, PromptAnswer, ToolResult } from "../../../../packages/computer/src/index.js";
-import { runFile } from "../../../../packages/computer/src/proc.js";
+} from "@klein-kit/computer";
+import type { ComputerPrompt, ComputerSettings, DesktopEntry, PromptAnswer, ToolResult } from "@klein-kit/computer";
+import { runFile } from "@klein-kit/computer";
 // Klein's own copy of the package, as KleinComputer sees it.
 import type { Hypr as KleinHypr } from "@klein-kit/computer";
 import { KleinComputer } from "../../src/main/computer.js";
-import { buildHelper, guiEnabled, has, seatState, startTestHost, waitFor } from "../../../../packages/computer/test/gui/harness.js";
-import type { TestHost } from "../../../../packages/computer/test/gui/harness.js";
-import { HostGuard } from "../../../../packages/computer/test/gui/host-guard.js";
+import { buildHelper, guiEnabled, has, seatState, startTestHost, waitFor } from "./support/harness.js";
+import type { TestHost } from "./support/harness.js";
+import { HostGuard } from "./support/host-guard.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(here, "../..");
-const inputLog = resolve(appDir, "../../packages/computer/test/gui/apps/input-log.py");
-const a11yApp = resolve(appDir, "../../packages/computer/test/gui/apps/a11y-app.py");
+const inputLog = resolve(appDir, "test/gui/support/apps/input-log.py");
+const a11yApp = resolve(appDir, "test/gui/support/apps/a11y-app.py");
 const metrics: Record<string, string> = {};
 const ms = (start: bigint) => Number(process.hrtime.bigint() - start) / 1e6;
 

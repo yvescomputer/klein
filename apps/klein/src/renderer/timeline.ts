@@ -10,6 +10,8 @@ import type { Reference } from "../shared/references.js";
 import { sessionGone } from "../shared/sessions.js";
 import { setupMessage } from "../shared/worktree-setup.js";
 import { isChecklistTool } from "../shared/checklists.js";
+import type { Cut } from "../shared/timeline-rows.js";
+import { keepRow } from "./saved-rows.js";
 
 /**
  * The failure code a remote session's mirror gives its turns when Klein lets
@@ -87,6 +89,8 @@ export type TimelineItem =
       input: unknown;
       output: string;
       status: RunStatus;
+      /** Loaded without its long texts: these are their starts, and `useWhole` reads the rest. */
+      cut?: Cut;
     }
   | {
       kind: "subagent";
@@ -146,6 +150,8 @@ export type TimelineItem =
       continuable?: boolean;
       /** One changing status (e.g. retry progress): a notice with the same key replaces it. */
       key?: string;
+      /** An MCP server that didn't connect, by name. Told in this chat only, so it isn't folded away with the turn's work. */
+      mcp?: string;
       /** The turn an error belongs to, so a retry's failure gets its own row. */
       turnId?: string;
       /** A new worktree's setup: what it did, and whether its command still runs. */
@@ -163,6 +169,8 @@ export type TimelineItem =
       restorable: boolean;
       /** The files were put back to how they were before this turn. */
       reverted?: boolean;
+      /** Loaded without its long patches, as a tool call's `cut`. */
+      cut?: Cut;
     };
 
 const KINDS = new Set([
@@ -215,8 +223,12 @@ export function restoreTimeline(saved: unknown[]): TimelineItem[] {
       const legacy = legacyOrigin(fresh.text);
       if (legacy !== undefined) Object.assign(fresh, legacy);
     }
+    // A save names a subagent's steps by their place, so one that loses a step here is saved whole.
+    let steady = true;
     if (fresh.kind === "subagent") {
-      fresh.items = restoreTimeline(Array.isArray(fresh.items) ? fresh.items : []);
+      const steps = Array.isArray(fresh.items) ? fresh.items : [];
+      fresh.items = restoreTimeline(steps);
+      steady = fresh.items.length === steps.length;
       if (fresh.status === "running") fresh.status = "canceled";
     }
     if (fresh.kind === "tool" && fresh.status === "running") fresh.status = "canceled";
@@ -237,6 +249,7 @@ export function restoreTimeline(saved: unknown[]): TimelineItem[] {
         fresh.expired = true;
       }
     }
+    if (steady) keepRow(item, fresh);
     out.push(fresh);
   }
   return out;
@@ -1147,6 +1160,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         level: event.level,
         message: event.message,
         ...(event.key !== undefined ? { key: event.key } : {}),
+        ...(event.mcp !== undefined ? { mcp: event.mcp.server } : {}),
       };
       // Only within this turn: an older turn's status stays where it was.
       for (let i = items.length - 1; i >= 0 && event.key !== undefined; i -= 1) {

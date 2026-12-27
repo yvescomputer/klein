@@ -19,7 +19,7 @@ in **Connections**. Check the computer name above the prompt before typing.
 
 A local shell works without enabling incoming connections. A paired host
 needs a version of Klein that supports terminals, background compute enabled
-and full-auto allowed. Follow steps 1 and 2 below to connect a new host.
+and **Full access** allowed. Follow steps 1 and 2 below to connect a new host.
 A terminal counts toward any configured task limit. It opens in the current project if the
 project is on that computer. Otherwise it uses the first allowed project
 or the host account's home directory on an unrestricted host.
@@ -44,7 +44,7 @@ in background job history. The host shell can still save its own history.
 
 1. Get both desktops online in the same Tailscale network. On your build
    computer, open **Settings → Machines → Connections** and set up **Remote Access**.
-   Go to **More → Compute**, select **This computer** and enable **Allow background compute**. The host must allow the full-auto permission mode.
+   Go to **More → Compute**, select **This computer** and enable **Allow background compute**. The host must allow the **Full access** permission mode.
    For a machine without the desktop app, use the server command below.
 2. On your laptop, open **Machines → Connections**. Choose **Add computer** if you already have a saved computer. Pair
    with the computer code or the host's URL, token and certificate
@@ -75,7 +75,7 @@ Without a restriction, Klein can provision a copy on a computer with no
 clone. An ordinary paired server can report health with compute turned off.
 
 **Only grant compute to trusted devices.** A holder of the pairing token
-with compute enabled and full-auto available can run arbitrary shell commands
+with compute enabled and **Full access** available can run arbitrary shell commands
 as the host account and read files and output. Project restrictions check
 the working directory. They do not confine a shell process. Each isolated
 copy is a separate working directory and branch under that same account.
@@ -147,7 +147,7 @@ Desktop agents with Klein's thread tools can use the following operations.
 | `remote_changes` | Preview edits from this chat's jobs or child threads. The owner can apply them in Changes. |
 
 Read-only chats cannot start shell jobs. In other modes Klein asks before an
-agent runs a command unless the chat has full-auto access. Compute on the
+agent runs a command unless the chat has **Full access**. Compute on the
 host and the chat's own permission mode are separate decisions. Klein does not
 move running work or tell agents to when a computer is under load.
 
@@ -207,7 +207,7 @@ A saved chat, running task or dependent copy can keep it in use.
   step. Multi-computer workflows use a private coordinating copy. Successful
   implementation steps return patches to it. Verify steps run against the
   assigned copy. Keep the controller running for distributed or interactive
-  runs. A single remote full-auto run or a verification-only run without
+  runs. A single remote **Full access** run or a verification-only run without
   repairs can be hosted entirely on the worker. Resume that run to reattach.
   After live replay expires, the worker keeps up to 100 background workflow
   records with step outcomes and a total output allowance of 64 Ki characters

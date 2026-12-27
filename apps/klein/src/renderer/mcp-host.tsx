@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound, Loader2, Plus, Server } from "./icons/index.js";
-import type { PermissionMode } from "@klein-kit/core";
 import { Button, Row, Segmented, TextField, Toggle } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
 import { Facts } from "./facts.js";
 import type { ConnectionInfo, McpHostAction, McpHostStatus, McpKeyInfo } from "../shared/ipc.js";
 import { Select } from "./select.js";
-import { MODE_LABELS } from "./state.js";
+import { MODE_OPTIONS, modeLabel, type ChatMode } from "../shared/chat-modes.js";
 
 const HOST_KEY = "klein.mcpHost";
 
@@ -109,7 +108,7 @@ function KeyRow({ entry, onRevoke }: { entry: McpKeyInfo; onRevoke: () => Promis
       <div className="settings-label">
         <span>{entry.name}</span>
         <small>
-          <code>{entry.prefix}…</code><Facts text={` · ${MODE_LABELS[entry.maxMode]} · created ${relative(entry.createdAt)} · `} />
+          <code>{entry.prefix}…</code><Facts text={` · ${modeLabel(entry.maxMode)} · created ${relative(entry.createdAt)} · `} />
           {entry.lastUsedAt !== undefined ? `used ${relative(entry.lastUsedAt)}` : "never used"}
         </small>
       </div>
@@ -154,7 +153,7 @@ export function KleinMcpSection({
   const [error, setError] = useState<string | null>(null);
   const [publicUrl, setPublicUrl] = useState("");
   const [keyName, setKeyName] = useState("");
-  const [keyMode, setKeyMode] = useState<PermissionMode>("accept-edits");
+  const [keyMode, setKeyMode] = useState<ChatMode>("accept-edits");
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<{ secret: string } | null>(null);
 
@@ -213,10 +212,12 @@ export function KleinMcpSection({
 
   const address = status?.publicUrl ?? status?.url ?? "";
 
+  const canIssue = (value: ChatMode) => host.permissionModes?.includes(value) ?? true;
+  const ceiling = canIssue(keyMode) ? keyMode : MODE_OPTIONS.find(({ value }) => canIssue(value))?.value;
   const createKey = async () => {
-    if (!keyName.trim() || creating) return;
+    if (!keyName.trim() || creating || !ceiling) return;
     setCreating(true);
-    const result = await run({ kind: "create-key", name: keyName.trim(), maxMode: keyMode });
+    const result = await run({ kind: "create-key", name: keyName.trim(), maxMode: ceiling });
     setCreating(false);
     if (result?.created !== undefined) {
       setCreated({ secret: result.created.secret });
@@ -312,33 +313,35 @@ export function KleinMcpSection({
                 }}
               />
             ))}
-            <div className="settings-row mcp-new-key">
-              <TextField
-                placeholder="New key, e.g. Claude on my laptop"
-                value={keyName}
-                onChange={(event) => setKeyName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void createKey();
-                }}
-              />
-              <Select
-                aria-label="Highest permission mode"
-                shield
-                options={(Object.keys(MODE_LABELS) as PermissionMode[]).map((mode) => ({
-                  value: mode,
-                  label: `Up to ${MODE_LABELS[mode]}`,
-                }))}
-                value={keyMode}
-                onChange={setKeyMode}
-              />
-              <Button
-                variant="primary"
-                disabled={creating || !keyName.trim()}
-                onClick={() => void createKey()}
-              >
-                {creating ? <Loader2 className="spin" size={14} /> : <Plus size={14} />} Create
-              </Button>
-            </div>
+            {ceiling === undefined ? <p className="settings-note">Key creation is restricted on this server.</p> : (
+              <div className="settings-row mcp-new-key">
+                <TextField
+                  placeholder="New key, e.g. Claude on my laptop"
+                  value={keyName}
+                  onChange={(event) => setKeyName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void createKey();
+                  }}
+                />
+                <Select
+                  aria-label="Highest permission mode"
+                  shield
+                  options={MODE_OPTIONS.filter(({ value }) => canIssue(value)).map(({ value, label }) => ({
+                    value,
+                    label: `Up to ${label}`,
+                  }))}
+                  value={ceiling}
+                  onChange={setKeyMode}
+                />
+                <Button
+                  variant="primary"
+                  disabled={creating || !keyName.trim()}
+                  onClick={() => void createKey()}
+                >
+                  {creating ? <Loader2 className="spin" size={14} /> : <Plus size={14} />} Create
+                </Button>
+              </div>
+            )}
           </div>
         </section>
       )}

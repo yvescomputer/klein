@@ -1,5 +1,5 @@
-// Generated from packages/computer/assets/macos-policy.json by
-// packages/computer/scripts/gen-macos-policy.mjs. Do not edit by hand.
+// Generated from @klein-kit/computer's assets/macos-policy.json by
+// apps/klein/native/gen-macos-policy.mjs. Do not edit by hand.
 
 enum PolicyData {
     static let hardBlocks: [BlockRule] = [

@@ -60,7 +60,7 @@ and whole pastes, and keeps the usual line-editing keys. `/` opens a menu of
 Klein's commands and your own Claude Code commands and skills and Codex
 prompts; `@` finds files in the folder; `/model`, `/effort`, `/mode` and
 `/agent` open pickers. ↑ brings back earlier messages (kept across runs),
-Shift+Tab switches mode, and `?` lists the keys. Messages sent while a turn
+Shift+Tab switches between **Auto** and **Full access**, and `?` lists the keys. Messages sent while a turn
 runs wait under it (`/steer` sends one in now). Esc stops a turn, Ctrl+D
 quits, and on the way out it prints the command that goes on with the
 session. The line under the box shows the mode, model, effort, how full the
@@ -74,5 +74,5 @@ in one), or the address with `--token` (or `KLEIN_TOKEN`) and
 With input or output piped, `klein chat` sends one message (`-p`, then
 what's piped in) and writes the reply to stdout as plain markdown, with the
 tool lines on stderr. Nobody is there to approve, so pick `--mode
-accept-edits` or `full-auto` for an agent that has to act. The exit code is
+auto` or `--mode full-access` for an agent that has to act. The exit code is
 0, 1 if the turn failed, or 130 if it was stopped.

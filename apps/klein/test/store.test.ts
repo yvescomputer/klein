@@ -25,7 +25,8 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { WorkspaceStore, writeAtomic } = await import("../src/main/store.js");
+const { writeAtomic } = await import("../src/main/store.js");
+const { WorkspaceStore, removeProfile } = await import("./stores.js");
 
 let dir: string;
 const file = () => join(dir, "workspace.json");
@@ -39,9 +40,7 @@ beforeEach(() => {
   keyring.asked = 0;
 });
 
-afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
+afterEach(() => removeProfile(dir));
 
 /** A store with one project, flushed twice so both the file and its backup exist. */
 function seeded(): void {
@@ -158,6 +157,25 @@ describe("WorkspaceStore appearance presets", () => {
     saved.settings.presets = [preset, { id: "night", name: "Duplicate" }, { name: "Missing id" }, null];
     writeFileSync(file(), JSON.stringify(saved));
     expect(new WorkspaceStore(dir).settings().presets).toEqual([preset]);
+  });
+});
+
+describe("WorkspaceStore permission defaults", () => {
+  it("uses Auto for new chats and legacy defaults, preserves Full access and leaves saved chats alone", () => {
+    const store = new WorkspaceStore(dir);
+    expect(store.settings().defaultMode).toBe("accept-edits");
+    const project = store.ensureProject("/work/alpha");
+    const chat = store.createChat({ projectId: project.id, connectionId: "local", provider: "claude" });
+    store.updateChat(chat.id, { mode: "read-only" });
+    for (const defaultMode of ["read-only", "ask", "accept-edits", "full-auto"] as const) {
+      store.saveSettings({ ...store.settings(), defaultMode });
+      store.flush();
+      const expected = defaultMode === "full-auto" ? "full-auto" : "accept-edits";
+      const reopened = new WorkspaceStore(dir);
+      expect(reopened.settings().defaultMode).toBe(expected);
+      expect(readJson(join(dir, "cli-defaults.json")).mode).toBe(expected);
+      expect(reopened.chat(chat.id)?.mode).toBe("read-only");
+    }
   });
 });
 
@@ -966,7 +984,7 @@ describe("WorkspaceStore moving project-less chats", () => {
 
 
 describe("workspace recovery boundaries", () => {
-  it.each([{}, { chats: [null] }, { projects: {} }, { layout: { tabs: [null] } }, { removedProjects: [{}] }, { servers: [null] }])(
+  it.each([{}, { version: 2, chats: [null] }, { projects: {} }, { layout: { tabs: [null] } }, { removedProjects: [{}] }, { servers: [null] }])(
     "recovers from a structurally damaged workspace %j", (invalid) => {
       seeded();
       const value = Object.keys(invalid).length ? { ...readJson(file()), ...invalid } : invalid;
@@ -982,7 +1000,7 @@ describe("workspace recovery boundaries", () => {
 
   it("leaves a newer workspace and its older backup in place across an attempted downgrade", () => {
     seeded();
-    const future = { ...readJson(file()), version: 3 };
+    const future = { ...readJson(file()), version: 4 };
     const prior = readJson(backup());
     writeFileSync(file(), JSON.stringify(future));
     const store = new WorkspaceStore(dir);
