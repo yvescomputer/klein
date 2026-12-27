@@ -46,6 +46,7 @@ import {
   type ComputerSettings,
   type ConnectionInfo,
   type McpServerSetting,
+  type McpStanding,
   type MobileStatus,
   type Project,
   type Settings,
@@ -274,12 +275,14 @@ function parseEnv(text: string): Record<string, string> {
 function McpEditor({
   server,
   problem,
+  standing,
   autoFocus,
   onChange,
   onRemove,
 }: {
   server: McpServerSetting;
   problem: McpProblem | undefined;
+  standing: McpStanding[];
   autoFocus: boolean;
   onChange: (server: McpServerSetting) => void;
   onRemove: () => void;
@@ -389,6 +392,11 @@ function McpEditor({
           {problem.message}
         </div>
       )}
+      {standing.map((entry) => (
+        <div className="mcp-standing" key={`${entry.provider} ${entry.account ?? ""}`}>
+          {PROVIDER_LABELS[entry.provider]}{entry.account !== undefined && ` (${entry.account})`}: {entry.message}
+        </div>
+      ))}
     </div>
   );
 }
@@ -1053,6 +1061,18 @@ function McpServersSection({
   const list = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const problems = checked ? mcpProblems(draft) : [];
+  // What agents ran into, for the servers as they were on opening: an edited one hasn't been tried yet.
+  const [opened] = useState(() => new Set(servers.map((server) => JSON.stringify(server))));
+  const [standing, setStanding] = useState<McpStanding[]>([]);
+  useEffect(() => {
+    let live = true;
+    window.klein.mcpStanding().then((found) => {
+      if (live) setStanding(found);
+    }, () => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
   const change = (next: McpServerSetting[]) => {
     setDraft(next);
     if (mcpProblems(next).length === 0) onChange(next);
@@ -1076,6 +1096,7 @@ function McpServersSection({
           key={keys[index]}
           problem={problems.find((problem) => problem.index === index)}
           server={server}
+          standing={opened.has(JSON.stringify(server)) ? standing.filter((entry) => entry.server === server.name.trim()) : []}
           onChange={(next) => change(draft.map((entry, at) => (at === index ? next : entry)))}
           onRemove={() => {
             setKeys((current) => current.filter((_key, at) => at !== index));
@@ -1338,7 +1359,7 @@ export function settingsSearchEntries({
     {
       section: "tools",
       title: "MCP servers",
-      text: "Attached to new Claude Code and Codex chats on this computer. Chats already open keep the servers they started with. A server that fails to start is reported in the chat. Add MCP server",
+      text: "Attached to new Claude Code and Codex chats on this computer. Chats already open keep the servers they started with. A server that can’t connect or needs you to sign in is reported in one chat, then stays noted here until it works. Add MCP server",
     },
     ...settings.mcpServers.map((server) => ({
       section: "tools" as const,
@@ -2191,7 +2212,7 @@ export function SettingsPage({
               </div>
             </section>
             <h3 className="settings-subhead" id="settings-mcp">MCP servers</h3>
-            <p className="settings-blurb">Applies only to new local Claude Code and Codex chats.</p>
+            <p className="settings-blurb">Applies only to new local Claude Code and Codex chats. A server that can’t connect is reported in one chat, then stays noted here until it works.</p>
             <McpServersSection servers={settings.mcpServers} onChange={(next) => update("mcpServers", next)} />
             {servers.connections.some((connection) => connection.kind === "remote") && (
               <>

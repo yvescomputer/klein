@@ -62,6 +62,9 @@ start something in Settings are neutral, even when Klein marks them primary. The
 takes focus so the arrow keys scroll it; a line along the page's top shows it. Settings
 is an overlay: a click beside it, the X and Escape close it.
 
+A standing problem is told once, in the chat that met it, and then stays where it is set
+right: an MCP server that needs a sign-in is an amber line under its own row, no badge.
+
 Klein joins facts with " · ". `Facts` (`src/renderer/facts.tsx`) wraps that dot, and
 the look hides it and leaves space. Its parent must not be a flex row, or the row's gap adds to the space; put it in a span there.
 
