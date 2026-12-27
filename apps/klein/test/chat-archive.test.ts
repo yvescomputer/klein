@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmdirSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,11 +6,11 @@ import { exportHistory, readHistory } from "../src/main/chat-archive.js";
 import { NO_PROJECT } from "../src/shared/ipc.js";
 
 vi.mock("electron", () => ({ safeStorage: { isEncryptionAvailable: () => false } }));
-const { WorkspaceStore } = await import("../src/main/store.js");
+const { WorkspaceStore, removeProfile } = await import("./stores.js");
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "klein-history-")); });
-afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { removeProfile(dir); });
 
 describe("local chat history archive", () => {
   it("uses a field allowlist in both directions and restores into Archived without modifying existing chats", async () => {
@@ -51,7 +51,7 @@ describe("local chat history archive", () => {
     expect(restored.chat(chat.id)).toEqual(chat);
     const copy = restored.chatRecords()[1]!;
     expect(copy.id).not.toBe(chat.id);
-    expect(copy).toEqual({
+    expect({ ...copy, transcript: copy.transcript }).toEqual({
       ...payload.chats[0], id: copy.id, projectId: NO_PROJECT, connectionId: "local", archived: true, mode: "ask",
     });
     expect(restored.projects()).toEqual([project]);
@@ -66,6 +66,8 @@ describe("local chat history archive", () => {
     }])).toThrow("couldn't save");
     expect(store.chatRecords()).toEqual([]);
     expect(store.chats()).toEqual([]);
+    rmdirSync(join(dir, "workspace.json"));
+    expect(new WorkspaceStore(dir).chatRecords()).toEqual([]);
   });
 
   it("refuses damaged, oversized and unrecognized exports without returning any message text in errors", async () => {

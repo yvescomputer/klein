@@ -1,7 +1,7 @@
 // Remote control's rules, against a screen that isn't there and real TLS
 // servers on loopback. No real display, input or user data.
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +16,7 @@ import { ConnectionRegistry } from "../src/main/connections.js";
 import { RemoteControls, type RemoteControlsOptions } from "../src/main/remote-control.js";
 import { loadScreenHost, registerRemoteIpc, remoteLog, RemoteViewers } from "../src/main/remote-ipc.js";
 import { PairedScreens } from "../src/main/remote-peers.js";
-import { WorkspaceStore } from "../src/main/store.js";
+import { WorkspaceStore, removeProfile } from "./stores.js";
 import { createTlsIdentity } from "../src/main/tls-identity.js";
 import { decodeFrame, type RemoteEvent, type RemoteFrame, type RemoteHostMessage, type RemoteLogEntry } from "../src/shared/remote.js";
 import { decodeRemoteVideo, encodeRemoteVideo } from "../../../packages/protocol/src/remote.js";
@@ -92,7 +92,7 @@ describe("the owner's consent", () => {
 
   it("survives a restart, and no settings patch reaches it", () => {
     const dir = mkdtempSync(join(tmpdir(), "klein-remote-"));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    cleanups.push(() => removeProfile(dir));
     const store = new WorkspaceStore(dir);
     expect(store.remoteControl()).toBe(false);
     // What klein-ui, a paired phone's settings.update and imports all end in.
@@ -223,7 +223,7 @@ describe("the person at this computer", () => {
 
   it("keeps when and which device, never what", async () => {
     const dir = mkdtempSync(join(tmpdir(), "klein-remote-"));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    cleanups.push(() => removeProfile(dir));
     const file = join(dir, "remote-control.json");
     const { remote } = controls({ log: remoteLog(file) });
     const opened = await open(remote, device().client);
