@@ -69,6 +69,15 @@ await Promise.all([
     },
     sourcemap: true,
   }),
+  // The databases' upkeep, a worker thread of the main process.
+  build({
+    entryPoints: ["src/main/storage-worker.ts"],
+    outfile: "dist/storage-worker.mjs",
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    sourcemap: true,
+  }),
   // The klein-computer MCP server: self-contained (agents run it with Klein's
   // binary as Node, from outside the asar), so nothing is external.
   build({
