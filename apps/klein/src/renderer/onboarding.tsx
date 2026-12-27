@@ -41,6 +41,8 @@ export interface OnboardingProps {
   agentSetup: AgentSetupApi;
   /** Where to begin: at the accounts, for someone who came to connect one. */
   initialStep?: StepName;
+  /** Opened over a chat that goes on afterwards: finishing leads back to it, not to a new one. */
+  resume?: boolean;
   settings: Settings;
   onTheme: (theme: ThemeSetting) => void;
   onTelemetry: (enabled: boolean) => void;
@@ -90,9 +92,11 @@ export function Onboarding(props: OnboardingProps) {
     setIndex(next);
   };
   // Straight from the first step only for a sign-in Klein is sure of.
-  const chat = step === "Welcome" && confirmed.length === 0 ? undefined : chosen?.provider;
-  const next = () => step === "Welcome" && chat === undefined ? go(index + 1) : finish(chat);
-  const primary = chat !== undefined ? `Chat with ${accountName(chat)}` : step === "Welcome" ? "Get started" : "Set up later";
+  const first = step === "Welcome" && confirmed.length === 0;
+  const chat = first || props.resume ? undefined : chosen?.provider;
+  const next = () => first ? go(index + 1) : finish(chat);
+  const primary = first ? "Get started" : props.resume ? "Back to chat"
+    : chat !== undefined ? `Chat with ${accountName(chat)}` : "Set up later";
 
   useEffect(() => {
     stageRef.current?.focus({ preventScroll: true });
@@ -164,7 +168,7 @@ export function Onboarding(props: OnboardingProps) {
           <AccountStep
             accounts={accounts}
             startable={startable}
-            chosen={chosen?.provider}
+            chosen={props.resume ? undefined : chosen?.provider}
             onChoose={setPicked}
             onRecheck={props.onRecheck}
             head={(title, muted) => <StepHead eyebrow="Step 2 · Account" title={title} muted={muted} />}
@@ -184,7 +188,7 @@ export function Onboarding(props: OnboardingProps) {
             </Button>
           )}
         </div>
-        {step === "Welcome" && chat !== undefined && (
+        {step === "Welcome" && !first && (
           <Button size="lg" variant="ghost" onClick={() => go(1)}>Accounts</Button>
         )}
         {step === "Account" && (

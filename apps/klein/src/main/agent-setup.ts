@@ -89,7 +89,7 @@ export class AgentSetup {
       const status = await this.#look(provider);
       if (action === "signIn" && !status.installed) throw new Error(`${PROVIDER_LABELS[provider]} isn't installed yet.`);
       if (setupCommand(action, status, this.options.platform) !== command) {
-        throw new Error("The command for this step has changed. Check it, then try again.");
+        throw new Error("The command changed. Check it and try again.");
       }
       this.#state = null;
       this.#set({ provider, action, command, status: "running", output: "" });
@@ -176,7 +176,7 @@ export class AgentSetup {
       clearTimeout(this.#timer);
       this.#child = undefined;
       if (this.#stopped) return this.#end({ status: "stopped" });
-      if (timedOut) return this.#end({ status: "failed", error: "This took too long, so Klein stopped it." });
+      if (timedOut) return this.#end({ status: "failed", error: "This took too long." });
       if (failure !== undefined || code !== 0) {
         return this.#end({ status: "failed", error: failure ?? this.#explain(code) });
       }
@@ -189,9 +189,9 @@ export class AgentSetup {
   #explain(code: number | null): string {
     const { action, command } = this.#state!;
     if (command.startsWith("npm ") && (code === 127 || code === 9009)) {
-      return "This needs Node.js. Install it from nodejs.org, then try again.";
+      return "Install Node.js from nodejs.org first.";
     }
-    return action === "install" ? "The installer stopped with an error." : "Sign-in didn't finish.";
+    return action === "install" ? "The install failed." : "Sign-in didn't finish.";
   }
 
   /** The command said it worked. Say so only once Klein can see that it did. */
@@ -207,8 +207,8 @@ export class AgentSetup {
           status: "failed",
           // A failed download leaves the shell behind the pipe with nothing to do, which it does well.
           error: /^curl: \(\d+\)/m.test(this.#state!.output)
-            ? "The download didn't work. Check your connection, then try again."
-            : `The installer finished, but Klein can't find ${PROVIDER_LABELS[provider]}. Restart Klein, then check again.`,
+            ? "The download failed. Check your connection."
+            : `Klein can't find ${PROVIDER_LABELS[provider]}. Try restarting Klein.`,
         });
       }
       const known = status.authenticated
@@ -216,7 +216,7 @@ export class AgentSetup {
       if (action === "signIn" && known === false) return this.#end({ status: "failed", error: "Sign-in didn't finish." });
       this.#end({ status: "done", output: "" });
     } catch {
-      this.#end({ status: "failed", error: "Klein couldn't check whether that worked. Check again." });
+      this.#end({ status: "failed", error: "Klein couldn't check that. Check again." });
     }
   }
 

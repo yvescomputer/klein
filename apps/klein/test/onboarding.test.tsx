@@ -131,6 +131,20 @@ describe("desktop onboarding", () => {
     expect(props.onFinish).toHaveBeenCalledExactlyOnceWith("codex");
   });
 
+  it("leads back to the chat it was opened over, from either step", () => {
+    const out = { provider: "codex", installed: true, authenticated: false } as const;
+    render({ resume: true, providers: [out] });
+    act(() => button("Get started").click());
+    expect(button("Back to chat")).toBeDefined();
+    render({ providers: [{ ...out, authenticated: true }, { provider: "cursor", installed: true, authenticated: true }] });
+    expect(container.textContent).toContain("Go back, or connect another account.");
+    expect(container.querySelector('input[type="radio"]')).toBeNull();
+    act(() => button("Back").click());
+    act(() => button("Back to chat").click());
+    act(() => vi.advanceTimersByTime(0));
+    expect(props.onFinish).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
   it("offers no shortcut for a sign-in it can't confirm, and says so", async () => {
     render({ providers: [{ provider: "claude", installed: true }, { provider: "codex", installed: false }] });
     act(() => button("Get started").click());

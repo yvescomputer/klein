@@ -107,7 +107,7 @@ export function AccountStep({ accounts, startable, chosen, onChoose, onRecheck, 
   accounts: Accounts;
   /** The accounts a first chat may start with. */
   startable: readonly ProviderStatus[];
-  /** The account the first chat starts with. */
+  /** The account the first chat starts with; undefined when this leads back to a chat that has one. */
   chosen: ProviderId | undefined;
   onChoose: (provider: ProviderId) => void;
   onRecheck: () => Promise<void>;
@@ -140,7 +140,7 @@ export function AccountStep({ accounts, startable, chosen, onChoose, onRecheck, 
   return (
     <div className="onb-body">
       {ready
-        ? head("You’re ready to chat.", "Start now, or connect another account.")
+        ? head("You’re ready to chat.", chosen === undefined ? "Go back, or connect another account." : "Start now, or connect another account.")
         : head("Which account do you use?", "Pick one to start. You can add others at any time.")}
       <div className="onb-list onb-rise" style={{ "--rise": 1 } as React.CSSProperties}>
         <div className="onb-row onb-row-muted">
@@ -161,7 +161,7 @@ export function AccountStep({ accounts, startable, chosen, onChoose, onRecheck, 
             key={status.provider}
             accounts={accounts}
             // One choice is no choice: the button below already names it.
-            chosen={startable.length > 1 && startable.includes(status) ? chosen === status.provider : undefined}
+            chosen={chosen !== undefined && startable.length > 1 && startable.includes(status) ? chosen === status.provider : undefined}
             main={!ready}
             open={open === status.provider && !agentConfirmed(status)}
             rise={at}

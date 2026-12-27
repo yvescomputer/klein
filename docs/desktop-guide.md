@@ -26,7 +26,7 @@ Klein brings your coding agents into a single desktop window. You need one suppo
 
 Klein can’t always confirm a sign-in in advance. An account marked **sign-in not confirmed** may still work, and your first message will tell.
 
-**Extras** has things you can do now or never: open a folder, import past chats from Claude Code or Codex, pick a code editor, or add the `klein` command to PATH. Chats work without any of them. To see setup again, press **Ctrl+K** (**⌘K** on macOS) and choose **Show welcome**.
+**Extras** has things you can do now or never: open a folder, import past chats from Claude Code or Codex, pick a code editor, or add the `klein` command to PATH. Chats work without any of them. To see setup again, press **Ctrl+K** (**⌘K** on macOS) and choose **Show welcome**. Your open chat and anything typed in it stay as they are.
 
 In **Settings → Models**, choose a default model and reasoning effort for new chats. **Automatic** follows the last available provider you used. Expand a provider to show or hide individual models. Hiding your default switches it to **Automatic**. Existing chats keep their model.
 

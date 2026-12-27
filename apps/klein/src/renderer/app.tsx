@@ -5547,11 +5547,15 @@ export function App() {
   }, []);
   const finishOnboarding = (provider?: ProviderId) => {
     setOnboarding(false);
-    // The account picked in the welcome: a new chat with it, or the blank one already behind it.
     if (provider !== undefined) {
       // From the ref: a closure over this render's tab would keep its chat in memory after it closes.
       const front = tabsRef.current.find((entry) => entry.id === activeRef.current);
-      newTab(front?.status === "draft" && front.connectionId === LOCAL_CONNECTION_ID ? front.projectId : NO_PROJECT, provider);
+      if (front?.status === "draft" && front.workflow === undefined && front.connectionId === LOCAL_CONNECTION_ID) {
+        // The page behind the welcome goes on with this account, and what is typed there stays.
+        updateTab(front.id, ({ error: _solved, ...current }) => (provider === current.provider ? current
+          : { ...current, provider, model: null, effort: settingsRef.current.defaultEffort, fastMode: undefined }));
+        select(front.id, front.projectId);
+      } else newTab(NO_PROJECT, provider);
     }
     if (!settingsRef.current.onboarded) patchSettings({ onboarded: true });
   };
@@ -7507,6 +7511,7 @@ export function App() {
           }}
           agentSetup={window.klein.agentSetup}
           initialStep={onboarding === "account" ? "Account" : "Welcome"}
+          resume={activeTab !== undefined && (activeTab.status !== "draft" || activeTab.connectionId !== LOCAL_CONNECTION_ID)}
           settings={settings}
           onTheme={(theme) => patchSettings({ theme })}
           onTelemetry={(telemetryEnabled) => patchSettings({ telemetryEnabled })}
