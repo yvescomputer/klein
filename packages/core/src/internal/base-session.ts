@@ -154,6 +154,12 @@ export abstract class BaseSession implements AgentSession {
     return this.capabilities.steering === "native";
   }
 
+  /**
+   * Ask the agent, without waiting, for a steered turn's input it hasn't read.
+   * Call steerDropped() once it has let go: the turn waits in the queue again.
+   */
+  protected recallSteer(_turnId: string): void {}
+
   /** Only providers that target an existing turn and acknowledge it synchronously can opt in. */
   protected get acceptsAdvice(): boolean { return false; }
 
@@ -641,6 +647,8 @@ export abstract class BaseSession implements AgentSession {
     if (this.#closed) return;
     const holds = options.holdQueue === true && (this.turnActive || this.#steering.length > 0);
     const held = holds ? this.#holdQueue() : [];
+    // Asked ahead of the interrupt, which would leave the agent to run them next.
+    if (holds) for (const turn of this.#steering) this.recallSteer(turn.turnId);
     try {
       await this.#interruptTurn();
     } catch (error) {

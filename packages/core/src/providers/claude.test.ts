@@ -517,6 +517,38 @@ describe("Claude stream-json translation", () => {
       await session.close();
     });
 
+    it.each(["lifecycle", "answer"])("takes a steered prompt it hasn't read back when Stop holds the queue (%s)", async (reply) => {
+      const { child, session, written, events, first, second, third } = await steering();
+      await session.steer(second.turnId);
+      const uuid = userMessages(written())[1]!.uuid;
+      void session.interrupt({ holdQueue: true });
+      await nextTick();
+      const [recall, stop] = (written() as { request_id: string; request?: { subtype: string; message_uuid?: string } }[])
+        .filter((message) => ["cancel_async_message", "interrupt"].includes(message.request?.subtype ?? ""));
+      // Ahead of the interrupt, or the CLI goes on with it.
+      expect([recall!.request, stop!.request]).toEqual([{ subtype: "cancel_async_message", message_uuid: uuid }, { subtype: "interrupt" }]);
+      if (reply === "lifecycle") child.send({ type: "command_lifecycle", command_uuid: uuid, state: "cancelled" });
+      child.send({ type: "control_response", response: { subtype: "success", request_id: recall!.request_id, response: { cancelled: true } } });
+      child.send({ type: "control_response", response: { subtype: "success", request_id: stop!.request_id, response: {} } });
+      child.send({ type: "result", subtype: "error_during_execution", is_error: false, terminal_reason: "aborted_streaming", result: "1", usage: {} });
+      await expect(first).resolves.toMatchObject({ stopReason: "interrupted" });
+      await nextTick();
+      expect(userMessages(written())).toHaveLength(2);
+      expect(session.queuedTurns).toMatchObject([{ turnId: second.turnId, held: true }, { turnId: third.turnId, held: true }]);
+      expect(events).toContainEqual(expect.objectContaining({ type: "turn.queued", turnId: second.turnId, position: 1, held: true }));
+
+      // The next message goes first, and the one given back can be steered into it.
+      const next = session.prompt("in French");
+      Promise.resolve(next).catch(() => undefined);
+      await nextTick();
+      expect(userMessages(written()).at(-1)!.message.content).toEqual([{ type: "text", text: "in French" }]);
+      await session.steer(second.turnId);
+      child.send({ type: "command_lifecycle", command_uuid: userMessages(written()).at(-1)!.uuid, state: "started" });
+      await nextTick();
+      expect(events).toContainEqual(expect.objectContaining({ type: "turn.steered", turnId: second.turnId, intoTurnId: next.turnId }));
+      await session.close();
+    });
+
     const sendNowRequests = (written: unknown[]) =>
       written.filter((message): message is { request_id: string; request: { message_uuid?: string } } =>
         (message as { request?: { send_now?: boolean } }).request?.send_now === true);
