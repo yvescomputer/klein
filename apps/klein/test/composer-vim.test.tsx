@@ -18,6 +18,7 @@ import { AsideHost } from "../src/renderer/ui/aside-host.js";
 import { ContextButton } from "../src/renderer/ui/context.js";
 import { BackgroundDock } from "../src/renderer/ui/thread/dock.js";
 import { ContextHandoff } from "../src/renderer/ui/thread/work.js";
+import type { EarlierPrompt } from "../src/shared/ipc.js";
 import { findMentions } from "../src/shared/mentions.js";
 import { passageReference } from "../src/shared/passages.js";
 
@@ -1108,10 +1109,16 @@ describe("Vim mode in the composer", () => {
     expect(getCM(view())!.state.vim?.insertMode).toBe(false);
   });
 
-  it("keeps textarea behavior and Escape-to-stop when Vim mode is disabled", () => {
+  it("keeps textarea behavior when Vim mode is disabled, and leaves stopping to the Stop button", () => {
     const props = composer({ vimMode: false, running: true });
     expect(container.querySelector("textarea")).not.toBeNull();
     key("Escape");
+    key("Escape");
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+    const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')!;
+    expect(stop.title).toBe("Stop");
+    expect(stop.tabIndex).toBe(0);
+    act(() => stop.click());
     expect(props.onInterrupt).toHaveBeenCalledTimes(1);
   });
 
@@ -1134,6 +1141,100 @@ describe("Vim mode in the composer", () => {
     expect(view().state.doc.toString()).toBe("first prompt");
     key("ArrowDown");
     expect(view().state.doc.toString()).toBe("second prompt");
+  });
+});
+
+describe.each([["with Vim", true], ["without Vim", false]])("Up into the project's other chats, %s", (_, vimMode) => {
+  const text = () => vimMode ? view().state.doc.toString() : container.querySelector("textarea")!.value;
+  const settle = () => act(async () => {});
+  const open = (patch: Partial<ComponentProps<typeof Composer>> = {}, prompts: EarlierPrompt[] = [{ text: "newest there" }, { text: "mine" }, { text: "oldest there" }]) => {
+    const earlierPrompts = vi.fn(async () => prompts);
+    vi.stubGlobal("klein", { earlierPrompts });
+    const props = composer({ vimMode, initialDraft: "", projectId: "project", ...patch });
+    if (vimMode) key("i");
+    return { props, earlierPrompts };
+  };
+  const type = (value: string) => act(() => {
+    if (vimMode) {
+      view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: value } });
+      return;
+    }
+    const field = container.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("walks this chat first, then the others, and back to the empty box", async () => {
+    const { earlierPrompts } = open({ history: ["older", "mine"] });
+    // Its own come at once, before the others are here.
+    key("ArrowUp");
+    expect(text()).toBe("mine");
+    await settle();
+    const walk = ["older", "newest there", "oldest there"];
+    for (const prompt of walk) {
+      expect(key("ArrowUp").defaultPrevented).toBe(true);
+      expect(text()).toBe(prompt);
+    }
+    // Nowhere further: the key is the text's again.
+    key("ArrowUp");
+    expect(text()).toBe("oldest there");
+    for (const prompt of ["newest there", "older", "mine", ""]) {
+      key("ArrowDown");
+      expect(text()).toBe(prompt);
+    }
+    expect(earlierPrompts).toHaveBeenCalledTimes(1);
+    expect(earlierPrompts).toHaveBeenCalledWith("project", "chat");
+  });
+
+  it("starts there in a new chat, and asks once for a held key", async () => {
+    const { earlierPrompts } = open();
+    key("ArrowUp");
+    key("ArrowUp");
+    expect(text()).toBe("");
+    await settle();
+    expect(text()).toBe("newest there");
+    expect(earlierPrompts).toHaveBeenCalledTimes(1);
+    key("ArrowDown");
+    expect(text()).toBe("");
+    // A new walk looks again: more may have been said since.
+    key("ArrowUp");
+    await settle();
+    expect(text()).toBe("newest there");
+    expect(earlierPrompts).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps what was typed while the prompts were on their way", async () => {
+    open();
+    key("ArrowUp");
+    type("hello");
+    await settle();
+    expect(text()).toBe("hello");
+    key("ArrowUp");
+    expect(text()).toBe("hello");
+  });
+
+  it("does nothing without a project, or when they can't be read", async () => {
+    const { earlierPrompts } = open({ projectId: "" });
+    key("ArrowUp");
+    expect(earlierPrompts).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.stubGlobal("klein", { earlierPrompts: async () => { throw new Error("gone"); } });
+    composer({ vimMode, initialDraft: "", projectId: "project" });
+    if (vimMode) key("i");
+    key("ArrowUp");
+    await settle();
+    expect(text()).toBe("");
+  });
+
+  it("brings the passages a prompt from another chat quotes", async () => {
+    const passage = passageReference("held until 18:00", "make it noon");
+    const onAddContext = vi.fn();
+    open({ onAddContext }, [{ text: `Change ${passage.label}`, passages: [passage] }]);
+    key("ArrowUp");
+    await settle();
+    expect(text()).toBe(`Change ${passage.label}`);
+    expect(onAddContext).toHaveBeenCalledWith({ kind: "message-reference", ...passage });
   });
 });
 
@@ -1395,5 +1496,98 @@ describe("Composer controls", () => {
     act(() => root.render(<Notice item={{ kind: "notice", level: "info", id: "switch", message, handoff }} />));
     expect(container.querySelector('[data-find="switch"]')?.textContent).toBe("Continued byCodexafter Claude Code");
     expect(container.querySelector("button")).toBeNull();
+  });
+});
+
+describe("Folders dropped on the composer", () => {
+  const src = new File([], "src");
+  const specs = new File([], "old specs");
+  const target = { projectId: "project", chatId: "chat" };
+  const inSrc = { path: "src/", inside: true };
+  const outside = { path: "/shared/old specs/", inside: false };
+  const mention = { kind: "mention", reference: { mention: "file", label: "src/", path: "src/", directory: true } };
+  const field = () => container.querySelector("textarea")!;
+  const notice = () => container.querySelector(".composer-attachment-error")?.textContent;
+
+  function drop(folders: File[], files: File[] = []) {
+    const item = (file: File, isDirectory: boolean) => ({ kind: "file", getAsFile: () => file, webkitGetAsEntry: () => ({ isDirectory, name: file.name }) });
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.assign(event, { dataTransfer: {
+      types: ["Files"], items: [...folders.map((folder) => item(folder, true)), ...files.map((file) => item(file, false))],
+    } });
+    return act(async () => { container.querySelector(".chat")!.dispatchEvent(event); });
+  }
+
+  it("mentions them at the cursor and keeps the words around it", async () => {
+    const placeFolders = vi.fn(async () => [inSrc, outside]);
+    vi.stubGlobal("klein", { placeFolders });
+    const props = composer({ vimMode: false, initialDraft: "Compare with this", fileTarget: target, attachmentsSupported: true });
+    act(() => { field().focus(); field().setSelectionRange(7, 7); });
+    await drop([src, specs]);
+    expect(placeFolders).toHaveBeenCalledWith(target, [src, specs]);
+    expect(field().value).toBe('Compare @src/ "/shared/old specs/" with this');
+    expect(props.onAddContext).toHaveBeenCalledExactlyOnceWith(mention);
+    expect(notice()).toBeUndefined();
+    expect(container.querySelector(".suggest-item")).toBeNull();
+  });
+
+  it.each([false, true])("does the same in Vim mode (inserting: %s)", async (inserting) => {
+    vi.stubGlobal("klein", { placeFolders: async () => [inSrc] });
+    composer({ initialDraft: "Look at and explain", fileTarget: target, attachmentsSupported: true });
+    if (inserting) key("i");
+    act(() => view().dispatch({ selection: { anchor: 7 } }));
+    await drop([src]);
+    expect(view().state.doc.toString()).toBe("Look at @src/ and explain");
+    expect(!!getCM(view())!.state.vim?.insertMode).toBe(inserting);
+  });
+
+  it("leaves the contents of files dropped on the text out of it in Vim mode", async () => {
+    const read = vi.spyOn(FileReader.prototype, "readAsText");
+    composer({ initialDraft: "Look at", fileTarget: target });
+    const notes = new File(["Ship on Friday"], "notes.txt", { type: "text/plain" });
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.assign(event, { dataTransfer: { types: ["Files"], files: [notes], items: [], getData: () => "" } });
+    await act(async () => { view().contentDOM.dispatchEvent(event); });
+    expect(read).not.toHaveBeenCalled();
+    expect(notice()).toContain("doesn't accept attachments");
+  });
+
+  it("attaches the files dropped with them", async () => {
+    const notes = new File(["hi"], "notes.txt", { type: "text/plain" });
+    const attachment = { id: "a", name: "notes.txt", path: "/staged/notes.txt", kind: "file" as const, previewUrl: "", size: 2, mimeType: "text/plain" };
+    // jsdom's File can't be read.
+    Object.assign(notes, { arrayBuffer: async () => new ArrayBuffer(2) });
+    vi.stubGlobal("klein", { placeFolders: async () => [inSrc], stageAttachment: async () => attachment });
+    const props = composer({ vimMode: false, initialDraft: "", fileTarget: target, attachmentsSupported: true });
+    await drop([src], [notes]);
+    expect(field().value).toBe("@src/ ");
+    expect(props.onAddContext).toHaveBeenCalledWith(mention);
+    expect(props.onAddContext).toHaveBeenCalledWith({ kind: "attachment", attachment });
+    expect(notice()).toBeUndefined();
+  });
+
+  it("needs no agent that takes attachments, but still says so about files", async () => {
+    vi.stubGlobal("klein", { placeFolders: async () => [inSrc] });
+    composer({ vimMode: false, initialDraft: "", fileTarget: target });
+    await drop([src]);
+    expect(field().value).toBe("@src/ ");
+    expect(notice()).toBeUndefined();
+    await drop([src], [new File(["hi"], "notes.txt")]);
+    expect(field().value).toBe("@src/ @src/ ");
+    expect(notice()).toContain("doesn't accept attachments");
+  });
+
+  it("says why it can't in a chat on another machine, and when the folder can't be placed", async () => {
+    const placeFolders = vi.fn(async () => { throw new Error("That project no longer exists."); });
+    vi.stubGlobal("klein", { placeFolders });
+    const props = composer({ vimMode: false, initialDraft: "Look at", fileTarget: null, attachmentsSupported: true });
+    await drop([src]);
+    expect(placeFolders).not.toHaveBeenCalled();
+    expect(notice()).toContain("src is a folder on this computer, and this chat runs on another machine.");
+    composer({ ...props, fileTarget: target });
+    await drop([src]);
+    expect(notice()).toContain("That project no longer exists.");
+    expect(field().value).toBe("Look at");
+    expect(props.onAddContext).not.toHaveBeenCalled();
   });
 });

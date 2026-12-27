@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { ProviderId } from "@klein-kit/core";
 import { NO_PROJECT, type BranchInfo, type ChatFilter, type ChatSummary, type DirTarget, type PrState, type Project } from "../shared/ipc.js";
+import { BranchLookups, type Branches } from "./branch-lookups.js";
 import { MENU_SEPARATOR, type MenuEntry } from "./menu.js";
 import { groupOf } from "./project-groups.js";
 import {
@@ -46,54 +47,140 @@ export function branchKey(tab: Tab): string {
   return tab.execution?.cwd ?? tab.worktree?.path ?? `project:${tab.projectId}`;
 }
 
-const BRANCH_REFRESH_MS = 60_000;
+/** Rows this close to the edge count as in sight, so a badge is there before its row is. */
+const NEAR_PX = 120;
+
+/** The rows of the list that can be seen. Measured when asked: watching them would cost something in every frame. */
+function rowsInSight(list: HTMLElement): HTMLElement[] {
+  return [...list.querySelectorAll<HTMLElement>("[data-tab-list]")].flatMap((scroller) => {
+    // A drawer that is opening shows less of its rows than it will.
+    const box = scroller.getBoundingClientRect();
+    const around = scroller.parentElement!.getBoundingClientRect();
+    const top = Math.max(box.top, around.top), bottom = Math.min(box.bottom, around.bottom);
+    if (bottom <= top) return [];
+    return [...scroller.querySelectorAll<HTMLElement>("[data-shelf-id]")].filter((row) => {
+      const at = row.getBoundingClientRect();
+      return at.bottom > top - NEAR_PX && at.top < bottom + NEAR_PX;
+    });
+  });
+}
+
+/** Badges wait this long for the restored chat, should its history never come. */
+const FIRST_CHAT_MS = 4_000;
+
+let showFirstChat: () => void;
+const firstChat = new Promise<void>((resolve) => { showFirstChat = resolve; });
+
+/** The window's first chat has its messages: work that only decorates the list may start. */
+export function firstChatShown(): void {
+  showFirstChat();
+}
+
+const whenIdle = () => new Promise<void>((resolve) => {
+  if (typeof requestIdleCallback === "function") requestIdleCallback(() => resolve(), { timeout: 1_000 });
+  else setTimeout(resolve, 0);
+});
 
 /**
- * Branch and PR state for every local chat, one lookup per working tree.
- * Refreshed each minute, when the window regains focus, when a turn ends —
- * that's when an agent may have pushed or opened a PR — and when the Changes
- * panel commits, pushes, opens a PR or merges. Paused while the sidebar is
- * hidden, and read afresh when it comes back.
+ * Branch and PR state for the folders of the chats in sight, and of the active
+ * one: one lookup per working tree, a few at a time. Refreshed each minute, as
+ * a row comes into view, when the window regains focus, when a turn starts or
+ * ends there (that's when an agent may have pushed or opened a PR) and when
+ * the Changes panel commits, pushes, opens a PR or merges. Paused while the
+ * sidebar or the window is hidden, and read afresh when it comes back.
  */
-export function useBranches(tabs: Tab[], hidden: boolean): ReadonlyMap<string, BranchInfo | null> {
-  const [byKey, setByKey] = useState<ReadonlyMap<string, BranchInfo | null>>(new Map());
-  const targets = new Map<string, DirTarget>();
-  for (const tab of tabs) {
-    if (!tab.local || tab.projectId === NO_PROJECT || tab.status === "draft" || tab.workflow !== undefined) continue;
-    const key = branchKey(tab);
-    if (targets.has(key)) continue;
-    targets.set(key, (tab.execution || tab.worktree) && tab.chatId ? { projectId: tab.projectId, chatId: tab.chatId } : { projectId: tab.projectId });
-  }
-  const targetsRef = useRef(targets);
-  targetsRef.current = targets;
-  const signature = [...targets.keys(), "|", ...tabs.filter((tab) => tab.running).map((tab) => tab.id)].join("\n");
+export function useBranches({ tabs, hidden, activeTabId, list, tabOf }: {
+  tabs: readonly Tab[];
+  hidden: boolean;
+  activeTabId: string | undefined;
+  /** Where the rows are, each with its `data-shelf-id`, in `data-tab-list` boxes. */
+  list: RefObject<HTMLElement | null>;
+  /** The chat a row stands for. */
+  tabOf: (rowId: string) => Tab | undefined;
+}): Branches {
+  const [branches, setBranches] = useState<Branches>(new Map());
+  const targets = useMemo(() => {
+    const targets = new Map<string, DirTarget>();
+    for (const tab of tabs) {
+      if (!tab.local || tab.projectId === NO_PROJECT || tab.status === "draft" || tab.workflow !== undefined) continue;
+      const key = branchKey(tab);
+      if (targets.has(key)) continue;
+      targets.set(key, (tab.execution || tab.worktree) && tab.chatId ? { projectId: tab.projectId, chatId: tab.chatId } : { projectId: tab.projectId });
+    }
+    return targets;
+  }, [tabs]);
+  const active = tabs.find((tab) => tab.id === activeTabId);
+  const activeKey = active && branchKey(active);
+  const latest = useRef({ targets, tabOf, activeKey });
+  latest.current = { targets, tabOf, activeKey };
+
+  const lookups = useRef<BranchLookups>();
+  lookups.current ??= new BranchLookups({
+    ask: (target) => window.klein.gitBranch(target),
+    target: (key) => latest.current.targets.get(key),
+    seen: () => {
+      const { tabOf, activeKey } = latest.current;
+      const keys = new Set(activeKey !== undefined ? [activeKey] : []);
+      for (const row of list.current ? rowsInSight(list.current) : []) {
+        const tab = tabOf(row.dataset["shelfId"]!);
+        if (tab?.local) keys.add(branchKey(tab));
+      }
+      return keys;
+    },
+    publish: setBranches,
+  });
 
   useEffect(() => {
     if (hidden) return;
+    const asking = lookups.current!;
     let live = true;
-    const load = () => {
-      for (const [key, target] of targetsRef.current) {
-        window.klein.gitBranch(target).then(
-          (info) => {
-            if (live) setByKey((current) => new Map(current).set(key, info));
-          },
-          () => undefined,
-        );
-      }
+    const start = () => { if (live && document.visibilityState !== "hidden") asking.start(); };
+    void Promise.race([firstChat, new Promise((resolve) => setTimeout(resolve, FIRST_CHAT_MS))]).then(whenIdle).then(start);
+    const onVisibility = () => (document.visibilityState === "hidden" ? asking.stop() : start());
+    const onFocus = () => asking.refresh();
+    const onGitChanged = () => {
+      const { activeKey } = latest.current;
+      if (activeKey !== undefined) asking.askNow(activeKey);
+      asking.refresh();
     };
-    load();
-    const timer = window.setInterval(load, BRANCH_REFRESH_MS);
-    window.addEventListener("focus", load);
-    window.addEventListener("klein:git-changed", load);
+    const onMoved = () => asking.seenChanged();
+    const onOpened = (event: TransitionEvent) => { if (event.propertyName === "height") onMoved(); };
+    const nav = list.current;
+    // Scrolling doesn't bubble. A drawer has all its rows in sight once it has opened.
+    nav?.addEventListener("scroll", onMoved, { capture: true, passive: true });
+    nav?.addEventListener("transitionend", onOpened);
+    window.addEventListener("resize", onMoved);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("klein:git-changed", onGitChanged);
     return () => {
       live = false;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", load);
-      window.removeEventListener("klein:git-changed", load);
+      asking.stop();
+      nav?.removeEventListener("scroll", onMoved, { capture: true });
+      nav?.removeEventListener("transitionend", onOpened);
+      window.removeEventListener("resize", onMoved);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("klein:git-changed", onGitChanged);
     };
-  }, [signature, hidden]);
+  }, [hidden]);
 
-  return byKey;
+  // Rows come and go with every drawing of the list.
+  useEffect(() => lookups.current!.seenChanged());
+
+  const running = useRef<ReadonlyMap<string, string>>();
+  useEffect(() => {
+    const before = running.current;
+    const now = new Map(tabs.filter((tab) => tab.running).map((tab) => [tab.id, branchKey(tab)]));
+    running.current = now;
+    if (before === undefined) return;
+    const turned = [...now].filter(([id]) => !before.has(id)).concat([...before].filter(([id]) => !now.has(id)));
+    for (const key of new Set(turned.map(([, key]) => key))) lookups.current!.askNow(key);
+  }, [tabs]);
+
+  useEffect(() => () => lookups.current?.dispose(), []);
+
+  return branches;
 }
 
 /** Which agent's chats to list. Only worth asking with more than one to choose from (or one chosen before). */
@@ -114,14 +201,32 @@ export function agentMenu(filter: ChatFilter, providers: ProviderId[], onChange:
 
 /**
  * The chats the sidebar lists, top to bottom, leaving out those in collapsed
- * groups (as the keyboard does): ⌘1–9 and ⌃Tab go by what is shown.
+ * groups (as the keyboard does): ⌘1–9 and ⌃PageDown go by what is shown.
  */
 export function listedTabIds(): string[] {
-  const rows = document.querySelectorAll<HTMLElement>('#chats-sidebar [data-tab-list] [role="tab"]');
-  // With the projects open, a chat can be listed twice; where it comes first counts.
-  return [...new Set([...rows].flatMap((row) =>
-    row.closest('[aria-hidden="true"], [inert]') === null && row.dataset["tabId"] !== undefined ? [row.dataset["tabId"]] : [],
-  ))];
+  return [...listedRows().keys()];
+}
+
+function listedRows(): Map<string, HTMLElement> {
+  const rows = new Map<string, HTMLElement>();
+  for (const row of document.querySelectorAll<HTMLElement>('#chats-sidebar [data-tab-list] [role="tab"]')) {
+    const id = row.dataset["tabId"];
+    // With the projects open, a chat can be listed twice; where it comes first counts.
+    if (id !== undefined && !rows.has(id) && row.closest('[aria-hidden="true"], [inert]') === null) rows.set(id, row);
+  }
+  return rows;
+}
+
+/**
+ * Write on each row the digit that opens it with ⌘ or Ctrl: 1 to 8 from the
+ * top, 9 on the last. On the rows themselves, so that what is shown is what
+ * the keys count.
+ */
+export function numberRows(): () => void {
+  const rows = [...listedRows().values()];
+  const numbered = rows.length > 8 ? [...rows.slice(0, 8), rows.at(-1)!] : rows;
+  numbered.forEach((row, index) => { row.dataset["digit"] = String(index + 1); });
+  return () => { for (const row of numbered) delete row.dataset["digit"]; };
 }
 
 /** The projects open at the sidebar's foot, top to bottom. */

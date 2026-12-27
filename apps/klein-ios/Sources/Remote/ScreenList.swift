@@ -59,6 +59,7 @@ private struct ScreenRow: View {
             Image(systemName: symbol)
                 .font(.klein(.title2))
                 .fontWeight(.light)
+                .symbolRenderingMode(.monochrome)
                 .foregroundStyle(entry.available ? Theme.label : Theme.faint)
                 .frame(width: 34)
                 .accessibilityHidden(true)
@@ -107,23 +108,20 @@ struct HandoffRow: View {
         let canAnswer = request.connection.status == .connected
         Button(action: onOpen) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Circle().fill(Theme.tint).frame(width: 10, height: 10).padding(.leading, 4)
-                    .frame(width: Metrics.gutter, alignment: .leading)
-                    .accessibilityLabel("Needs you")
                 VStack(alignment: .leading, spacing: 3) {
                     Text(request.handoff.reason).fontWeight(.semibold).foregroundStyle(Theme.label).lines(3)
                     Text(origin).font(.klein(.subheadline)).foregroundStyle(Theme.secondary).lines(1)
                 }
                 Spacer(minLength: 12)
-                Image(systemName: "display").foregroundStyle(Theme.secondary).accessibilityHidden(true)
+                Image(systemName: "display").symbolRenderingMode(.monochrome).foregroundStyle(Theme.secondary).accessibilityHidden(true)
             }
             .padding(.vertical, 5)
             .contentShape(Rectangle())
+            .dividerUnderText()
         }
         .disabled(!canAnswer)
-        .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: Metrics.margin))
+        .listRowInsets(EdgeInsets(top: 6, leading: Metrics.margin, bottom: 6, trailing: Metrics.margin))
         .listRowBackground(Color.clear)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in Metrics.gutter }
         .swipeActions { Button("I Can’t") { decline() }.tint(.gray).disabled(!canAnswer) }
         .contextMenu {
             Button("Open Screen", systemImage: "display", action: onOpen).disabled(!canAnswer)
@@ -137,8 +135,8 @@ struct HandoffRow: View {
 
     private var origin: String {
         let place = request.place.name
-        guard let title = request.handoff.chatTitle, !title.isEmpty else { return "On \(place)" }
-        return "\(title), on \(place)"
+        guard let title = request.handoff.chatTitle, !title.isEmpty else { return place }
+        return "\(title) on \(place)"
     }
 
     private func decline() {

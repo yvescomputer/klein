@@ -693,6 +693,12 @@ body[data-resizing="w-resize"] * {
   visibility: hidden;
 }
 
+/* Kept out of layout, which would otherwise cost more with every chat
+   visited. Set by parked-pane.ts, which also knows the panes that can't be. */
+:is(.chat, .start)[data-active="false"][data-parked] {
+  display: none;
+}
+
 /* Nothing in a hidden pane may be a size container. Chromium leaves a
    container's contents unstyled until it has been laid out, which a hidden
    pane never is, so any script that then reads a style or position in there
@@ -3268,6 +3274,11 @@ button.image-board-more:hover {
   transform: none;
 }
 
+/* Back from being parked (parked-pane.ts), what was open is simply open. */
+[data-back] :is(.expand, .expand-fade) {
+  transition: none;
+}
+
 /* A panel that mounts already open still eases from shut, instead of
    popping in at full height. */
 @starting-style {
@@ -4984,6 +4995,21 @@ button.image-board-more:hover {
 .tray-menu-divider {
   border-top: 1px solid var(--border);
   margin: 4px -4px;
+}
+
+.tray-menu-search {
+  flex: none;
+  font-size: var(--text-ui);
+  height: var(--item-height);
+  margin-bottom: 4px;
+  /* The caret says where typing goes. */
+  outline: none;
+  padding: 0 10px;
+}
+
+/* The one Enter picks while typing. */
+.tray-menu .mode-option[data-active="true"] {
+  background: var(--row-highlight);
 }
 
 .tray-menu-empty {
@@ -9627,10 +9653,16 @@ body[data-easing] .side-panel {
   font-weight: 500;
 }
 
-.mcp-error {
+.mcp-error,
+.mcp-standing {
   color: var(--p-rose);
   font-size: var(--text-meta);
+  overflow-wrap: anywhere;
   padding: 0 2px;
+}
+
+.mcp-standing {
+  color: var(--p-amber);
 }
 
 .dialog-body {

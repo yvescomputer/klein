@@ -313,6 +313,16 @@ body[data-platform="darwin"] .night-sky {
   position: relative;
 }
 
+/* The digit that opens it, while Ctrl or Command is held: in the margin before
+   the title, where nothing has to make room. Not read out, it comes and goes. */
+.row[data-digit]::before {
+  color: var(--secondary);
+  content: attr(data-digit) / "";
+  font-size: 10px;
+  left: 3px;
+  position: absolute;
+}
+
 /* A long title fades out rather than ending in dots, which gives it two more
    letters and keeps the column quiet. */
 .row-title {
