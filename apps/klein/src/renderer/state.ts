@@ -716,7 +716,7 @@ export function selectionOutside(
 }
 
 /**
- * The tabs keyboard navigation (⌃Tab, ⌘1–9) moves through: those you can
+ * The tabs keyboard navigation (⌃PageDown, ⌘1–9) moves through: those you can
  * see. Tabs inside collapsed groups are passed over, as Chrome does, so
  * cycling neither springs groups open nor lands on hidden tabs.
  */

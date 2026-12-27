@@ -53,6 +53,8 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Open a project folder | Ctrl+O | ⌘O |
 | New chat | Ctrl+T | ⌘T |
 | New chat in this project | Ctrl+N | ⌘N |
+| Back to the chat you were in before; hold Ctrl and press Tab again to go further | Ctrl+Tab | ⌃Tab |
+| Next or previous chat in the list | Ctrl+PageDown / PageUp | ⌃PageDown / PageUp |
 | Next chat that needs you | Ctrl+Shift+A | ⇧⌘A |
 | Find in the chat or document | Ctrl+F | ⌘F |
 | Restore a closed chat | Ctrl+Shift+T | ⇧⌘T |

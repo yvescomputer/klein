@@ -79,7 +79,7 @@ export interface SidebarProps {
   menuTabId: string | undefined;
   menuProjectId: string | undefined;
   filter: ChatFilter;
-  /** Keep the order as drawn (⌃Tab is walking it). */
+  /** Keep the order as drawn (⌃Tab or ⌃PageDown is walking the chats). */
   hold: boolean;
   /** Every project, in the user's order. */
   projectOrder: readonly string[];
