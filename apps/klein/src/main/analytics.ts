@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROVIDER_IDS, type AgentEvent, type ProviderId } from "@klein-kit/core";
@@ -16,7 +16,12 @@ const features = [
   "retry", "interrupt", "handoff", "cancel_queued", "steer",
 ] as const;
 type Feature = typeof features[number];
-type Metric = "app_opened" | "onboarding_completed" | "renderer_crashed" | "feature_used"
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const linkPrefix = "klein-analytics-";
+const retryDelays = [30_000, 120_000, 600_000];
+const maxPending = 100;
+
+type Metric = "user_prompt_submitted" | "app_opened" | "onboarding_completed" | "renderer_crashed" | "feature_used"
   | "agent_turn_started" | "agent_turn_finished" | "agent_session_failed" | "$feature_flag_called";
 
 interface Options {
@@ -24,6 +29,7 @@ interface Options {
   version: string;
   packaged: boolean;
   request?: typeof fetch;
+  country?: string;
 }
 
 export class Analytics {
@@ -31,6 +37,9 @@ export class Analytics {
   readonly #options: Options;
   readonly #allowed: boolean;
   #id: string | undefined;
+  #link: string | undefined;
+  #run: string | undefined;
+  readonly #pending = new Set<NodeJS.Timeout>();
   #active: AbortController | undefined;
   #flags = new Map<Flag, boolean>();
   #exposed = new Map<Flag, boolean>();
@@ -41,14 +50,17 @@ export class Analytics {
     this.#options = options;
     // pnpm app is a supported way to run Klein. Keep automated source runs out of usage data.
     const env = process.env;
-    this.#allowed = env["KLEIN_DISABLE_TELEMETRY"] !== "1" && env["DO_NOT_TRACK"] !== "1"
+    this.#allowed = env["KLEIN_INTERNAL"] !== "1" && env["KLEIN_DISABLE_TELEMETRY"] !== "1" && env["DO_NOT_TRACK"] !== "1"
       && (options.packaged || (!env["CI"] && env["NODE_ENV"] !== "test"));
     this.#file = join(options.profile, "analytics-preference");
     try {
       const value = readFileSync(this.#file, "utf8");
       // A damaged preference must never turn collection back on.
-      if (/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)) this.#id = value;
-      else this.#optedOut = true;
+      const [id, link, extra] = value.split(":");
+      if (id && uuid.test(id) && extra === undefined && (link === undefined || uuid.test(link))) {
+        this.#id = id;
+        this.#link = link;
+      } else this.#optedOut = true;
     } catch (error) {
       this.#optedOut = (error as NodeJS.ErrnoException).code !== "ENOENT";
     }
@@ -68,6 +80,7 @@ export class Analytics {
       this.stop();
       this.#optedOut = true;
       this.#id = undefined;
+      this.#link = undefined;
       this.#persist("off");
     } else if (this.#optedOut) {
       const id = randomUUID();
@@ -75,6 +88,27 @@ export class Analytics {
       this.#id = id;
       this.#optedOut = false;
     }
+  }
+
+  // Separate from pairing, provider credentials and workspace backups. A code
+  // only groups future analytics. Never send the code itself to PostHog.
+  link(action: "status" | "create" | "join" | "unlink", code?: string) {
+    if (!this.#active || !this.#id) return { available: false, linked: false };
+    if (action === "status") return { available: true, linked: !!this.#link };
+    let link: string | undefined;
+    if (action === "create") link = this.#link ?? randomUUID();
+    else if (action === "join") {
+      if (typeof code !== "string" || !code.startsWith(linkPrefix)) throw new Error("Invalid analytics code.");
+      link = code.slice(linkPrefix.length);
+      if (!uuid.test(link) || link[14] !== "4" || !/[89ab]/.test(link[19]!)) throw new Error("Invalid analytics code.");
+    } else if (action !== "unlink") throw new Error("Unknown analytics action.");
+    if (link !== this.#link) {
+      this.#persist(link ? this.#id + ":" + link : this.#id);
+      this.#link = link;
+      this.#run = randomUUID();
+      this.#clearRetries();
+    }
+    return { available: true, linked: !!link, ...(action === "create" ? { code: linkPrefix + link } : {}) };
   }
 
   start(onboarding = false): void {
@@ -85,6 +119,7 @@ export class Analytics {
       this.#id = id;
     }
     this.#active = new AbortController();
+    this.#run = randomUUID();
     this.#capture("app_opened");
     if (onboarding) this.#capture("onboarding_completed");
     void this.#refresh();
@@ -95,6 +130,8 @@ export class Analytics {
   stop(): void {
     this.#active?.abort();
     this.#active = undefined;
+    this.#run = undefined;
+    this.#clearRetries();
     clearInterval(this.#timer);
     this.#flags.clear();
     this.#exposed.clear();
@@ -113,20 +150,49 @@ export class Analytics {
     try {
       return await request(host + path, options);
     } catch {
-      // Drop failed requests. Never retry, queue or redirect analytics.
+      // The event sender handles transient failures. Flags are never queued.
       return;
     }
   }
 
+  #clearRetries(): void {
+    for (const timer of this.#pending) clearTimeout(timer);
+    this.#pending.clear();
+  }
+
+  // Hold only already-sanitized events in memory. Keep the original timestamp
+  // and UUID so retrying after an ambiguous timeout cannot move a user's day.
+  async #deliver(body: object, run: string, attempt = 0): Promise<void> {
+    if (run !== this.#run) return;
+    const response = await this.#post("/i/v0/e/", body);
+    void response?.body?.cancel().catch(() => undefined);
+    if (response && response.status !== 408 && response.status !== 429 && response.status < 500) return;
+    const delay = retryDelays[attempt];
+    if (run !== this.#run || delay === undefined || this.#pending.size >= maxPending) return;
+    const timer = setTimeout(() => {
+      this.#pending.delete(timer);
+      void this.#deliver(body, run, attempt + 1);
+    }, delay);
+    timer.unref();
+    this.#pending.add(timer);
+  }
+
   #capture(event: Metric, fields: Record<string, string | boolean | number> = {}): void {
-    if (!this.#active) return;
-    const { version } = this.#options;
+    if (!this.#active || !this.#run || !this.#id) return;
+    const { version, country } = this.#options;
     const channel = releaseChannel(version);
-    void this.#post("/i/v0/e/", { event, properties: {
+    const user = this.#link ? createHash("sha256").update(linkPrefix + this.#link).digest("hex") : this.#id;
+    void this.#deliver({ event, uuid: randomUUID(), timestamp: new Date().toISOString(), properties: {
       $process_person_profile: false, $geoip_disable: true, $ip: null,
+      analytics_user_id: user, analytics_linked: !!this.#link, app_run_id: this.#run,
+      ...(country && /^[A-Z]{2}$/.test(country) && country !== "ZZ" ? { device_country: country } : {}),
       platform: process.platform, app_version: channel ? version : "development",
       channel: !this.#options.packaged ? "source" : channel === "latest" ? "stable" : channel ?? "development", ...fields,
-    } }).then((response) => response?.body?.cancel()).catch(() => undefined);
+    } }, this.#run);
+  }
+
+  submitted(source: "desktop" | "mobile"): void {
+    if (source === "desktop" || source === "mobile") this.#capture("user_prompt_submitted", { source });
   }
 
   async #refresh(): Promise<void> {
