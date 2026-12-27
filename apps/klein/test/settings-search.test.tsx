@@ -320,6 +320,33 @@ describe("SettingsPage search UI", () => {
     expect(container.querySelector('.section-link[aria-current="page"]')?.textContent).toBe("Machines");
   });
 
+  it("links analytics only by explicit request and hides the controls after opting out", async () => {
+    const analyticsLink = vi.fn().mockResolvedValueOnce({ available: true, linked: false })
+      .mockResolvedValueOnce({ available: true, linked: true })
+      .mockResolvedValueOnce({ available: true, linked: false });
+    Object.assign(window.klein, { analyticsLink });
+    const { render } = setup();
+    expect(analyticsLink).not.toHaveBeenCalled();
+    const details = [...container.querySelectorAll("details")].find(el => el.textContent.includes("Link analytics across computers"))!;
+    await act(async () => {
+      details.open = true;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    });
+    expect(analyticsLink).toHaveBeenCalledWith("status", undefined);
+    const input = details.querySelector<HTMLInputElement>('input[aria-label="Analytics code"]')!;
+    await typeInSearch(input, " example ");
+    const click = (label: string) => act(async () => {
+      [...details.querySelectorAll("button")].find(button => button.textContent === label)!.click();
+    });
+    await click("Link");
+    expect(analyticsLink).toHaveBeenLastCalledWith("join", "example");
+    expect(details.contains(input)).toBe(false);
+    await click("Unlink this computer");
+    expect(analyticsLink).toHaveBeenLastCalledWith("unlink", undefined);
+    render({ settings: { ...BASE_SETTINGS, telemetryEnabled: false } });
+    expect(container.contains(details)).toBe(false);
+  });
+
   it("exports only on request and announces completed, cancelled and failed history actions", async () => {
     const exportChatHistory = vi.fn().mockResolvedValue({ count: 3, name: "Klein-chats.json" });
     const restoreChatHistory = vi.fn().mockResolvedValueOnce(null)
