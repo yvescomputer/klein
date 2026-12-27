@@ -120,6 +120,7 @@ export interface DesktopSessionsOptions {
   create: SessionSource["create"];
   warmSession?: NonNullable<SessionSource["warmSession"]>;
   prompt: NonNullable<SessionSource["prompt"]>;
+  replaceQueued?: NonNullable<SessionSource["replaceQueued"]>;
   handoff?: NonNullable<SessionSource["handoff"]>;
   setModel: NonNullable<SessionSource["setModel"]>;
   setPermissionMode: NonNullable<SessionSource["setPermissionMode"]>;
@@ -293,6 +294,8 @@ export class DesktopSessions implements SessionSource {
     this.#options.used?.(host.id);
     return this.#options.prompt(host, params);
   };
+  replaceQueued: NonNullable<SessionSource["replaceQueued"]> = (host, turnId, input) =>
+    this.#options.replaceQueued ? this.#options.replaceQueued(host, turnId, input) : host.replaceQueued(turnId, input);
 
   handoff: NonNullable<SessionSource["handoff"]> = async (host, params) => {
     if (!this.#options.handoff || !this.threadActions.includes("handoff")) {

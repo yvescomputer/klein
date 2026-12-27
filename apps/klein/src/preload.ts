@@ -209,6 +209,8 @@ const api: KleinApi = {
     invoke("session:retry", { sessionId, turnId, effort, fastMode }),
   cancelQueued: (sessionId: string, turnId: string) =>
     invoke("session:cancel-queued", { sessionId, turnId }),
+  holdQueued: (sessionId, turnId, held) => invoke("session:hold-queued", { sessionId, turnId, held }),
+  replaceQueued: (sessionId, turnId, input) => invoke("session:replace-queued", { sessionId, turnId, input }),
   editQueued: (sessionId, turnId) => invoke("session:edit-queued", { sessionId, turnId }),
   steerQueued: (sessionId, turnId) => invoke("session:steer-queued", { sessionId, turnId }),
   interrupt: (sessionId: string) => invoke("session:interrupt", { sessionId }),

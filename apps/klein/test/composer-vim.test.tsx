@@ -413,6 +413,117 @@ describe("Queued messages", () => {
     expect(container.querySelector(".queue-row")).toBeNull();
   });
 
+  describe("edited in their row", () => {
+    const quote = "The header is blue.";
+    const model = { mention: "model", label: "Astra", agent: "codex", name: "GPT-6 Astra" } as const;
+    const first = { turnId: "a", text: "Ask @Astra to check", attachments: [image, file], references: [quote, model] };
+    const second = { turnId: "b", text: "Then ship", attachments: [] };
+    const editor = () => container.querySelector<HTMLTextAreaElement>(".message-editor textarea");
+    const draft = () => container.querySelector(".pearl .cm-content, .pearl textarea")!;
+    const words = () => { const field = draft(); return field instanceof HTMLTextAreaElement ? field.value : field.textContent; };
+    const type = (text: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor(), text);
+      editor()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const press = async (value: string, options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true, ...options });
+      await act(async () => { editor()!.dispatchEvent(event); });
+      return event;
+    };
+    const open = async (patch: Partial<ComponentProps<typeof Composer>> = {}) => {
+      vi.stubGlobal("requestAnimationFrame", (run: () => void) => { run(); return 0; });
+      const props = composer({
+        running: true, queue: [first, second],
+        onHoldQueued: vi.fn(async () => true), onEditQueued: vi.fn(async () => true), onQueuedEditMissed: vi.fn(),
+        ...patch,
+      });
+      act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Edit queued message"]')!.click());
+      return props;
+    };
+
+    it.each([true, false])("saves with Enter, with its files, mentions and quotes, and leaves the draft alone (Vim %s)", async (vimMode) => {
+      const props = await open({ vimMode });
+      expect(props.onHoldQueued).toHaveBeenCalledWith("a", true);
+      expect(document.activeElement).toBe(editor());
+      expect(editor()!.value).toBe(first.text);
+      expect(container.querySelector(".message-editor .queue-files")!.getAttribute("aria-label")).toBe("Attached: shot.png, notes.txt");
+      expect(container.querySelector(".queue-row")!.textContent).toBe("Then ship");
+
+      type("Ask @Astra to check twice");
+      expect((await press("Enter", { shiftKey: true })).defaultPrevented).toBe(false);
+      expect(props.onEditQueued).not.toHaveBeenCalled();
+      await press("Enter");
+      expect(props.onEditQueued).toHaveBeenCalledExactlyOnceWith("a", {
+        text: "> The header is blue.\n\nAsk @Astra to check twice",
+        shown: "Ask @Astra to check twice", attachments: [image, file], references: [quote, model],
+      });
+      expect(editor()).toBeNull();
+      expect(words()).toBe("one two");
+      expect(document.activeElement).toBe(draft());
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(props.onAddContext).not.toHaveBeenCalled();
+    });
+
+    it("drops a mention whose words are gone", async () => {
+      const props = await open();
+      type("Check it yourself");
+      await press("Enter");
+      expect(vi.mocked(props.onEditQueued!).mock.calls[0]![1].references).toEqual([quote]);
+    });
+
+    it("lets go of it as it was with Esc, without stopping the agent", async () => {
+      const props = await open();
+      type("Something else");
+      await press("Escape");
+      expect(props.onHoldQueued).toHaveBeenLastCalledWith("a", false);
+      expect(props.onEditQueued).not.toHaveBeenCalled();
+      expect(props.onInterrupt).not.toHaveBeenCalled();
+      expect(container.querySelector(".queue-text")!.textContent).toBe(first.text);
+      expect(document.activeElement).toBe(draft());
+      expect(words()).toBe("one two");
+    });
+
+    it("keeps the words when saving fails", async () => {
+      await open({ onEditQueued: vi.fn(async () => { throw new Error("The server is out of reach."); }) });
+      type("Changed");
+      await press("Enter");
+      expect(editor()!.value).toBe("Changed");
+      expect(container.querySelector(".message-editor [role=alert]")!.textContent).toBe("Couldn't save: The server is out of reach.");
+    });
+
+    it("hands over changed words when the message left the queue first, and nothing when they weren't changed", async () => {
+      const props = await open();
+      composer({ ...props, queue: [second] });
+      expect(editor()).toBeNull();
+      expect(props.onQueuedEditMissed).not.toHaveBeenCalled();
+
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Edit queued message"]')!.click());
+      type("Then ship it");
+      composer({ ...props, queue: [] });
+      expect(props.onQueuedEditMissed).toHaveBeenCalledExactlyOnceWith("Then ship it", []);
+    });
+
+    it("hands over the words when the server says it had started", async () => {
+      const props = await open({ onEditQueued: vi.fn(async () => false) });
+      type("Ask @Astra later");
+      await press("Enter");
+      expect(props.onQueuedEditMissed).toHaveBeenCalledExactlyOnceWith("Ask @Astra later", [quote, model]);
+    });
+
+    it("lets go of it when the chat closes", async () => {
+      const props = await open();
+      act(() => root.render(null));
+      expect(props.onHoldQueued).toHaveBeenLastCalledWith("a", false);
+    });
+
+    it("stays a row where it can't be held", async () => {
+      await open({ onHoldQueued: vi.fn(async () => false) });
+      expect(editor()).toBeNull();
+      expect(container.querySelectorAll(".queue-row")).toHaveLength(2);
+    });
+  });
+
   it("name their files where nothing was typed", () => {
     composer({ running: true, queue: [{ turnId: "a", text: "", attachments: [file] }] });
     act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());

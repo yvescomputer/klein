@@ -261,6 +261,8 @@ const QUICK_OPS: ReadonlySet<OpName> = new Set<OpName>([
   "session.list",
   "session.close",
   "cancelQueued",
+  "holdQueued",
+  "replaceQueued",
   "steer",
   "interrupt",
   "respond",

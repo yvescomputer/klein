@@ -655,6 +655,102 @@ describe("BaseSession", () => {
     await session.close();
   });
 
+  describe("editing a queued turn", () => {
+    /** Turns run until finish(). */
+    class QueueSession extends TestSession {
+      protected override async sendNative(input: UserInput): Promise<void> {
+        this.sent.push(input as string);
+      }
+
+      override prompt(input: UserInput, options?: TurnOptions): Turn {
+        const turn = super.prompt(input, options);
+        Promise.resolve(turn).catch(() => undefined);
+        return turn;
+      }
+
+      finish(): void {
+        this.completeTurn();
+      }
+    }
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it("changes its words at its place in the queue", async () => {
+      const session = new QueueSession();
+      session.prompt("one");
+      const second = session.prompt("two");
+      const third = session.prompt("three");
+      const said: unknown[] = [];
+      session.on("turn.queued", (event) => said.push([event.turnId, event.position]));
+      expect(await session.replaceQueued(second.turnId, "two, edited")).toBe(true);
+      expect(session.queuedTurns).toEqual([
+        { turnId: second.turnId, input: "two, edited" },
+        { turnId: third.turnId, input: "three" },
+      ]);
+      expect(said).toEqual([[second.turnId, 1]]);
+      for (let i = 0; i < 3; i++) {
+        session.finish();
+        await tick();
+      }
+      expect(session.sent).toEqual(["one", "two, edited", "three"]);
+      expect(await session.replaceQueued(second.turnId, "late")).toBe(false);
+      expect(await session.holdQueued(second.turnId, true)).toBe(false);
+      await session.close();
+    });
+
+    it("holds it and what is behind it when its turn comes, then runs all of it in order", async () => {
+      const session = new QueueSession();
+      session.prompt("one");
+      const second = session.prompt("two");
+      session.prompt("three");
+      expect(await session.holdQueued(second.turnId, true)).toBe(true);
+      session.finish();
+      await tick();
+      expect(session.sent).toEqual(["one"]);
+      // Sent with nothing running, but still behind the held one.
+      session.prompt("four");
+      await tick();
+      expect(session.sent).toEqual(["one"]);
+      await session.replaceQueued(second.turnId, "two, edited");
+      for (let i = 0; i < 3; i++) {
+        await tick();
+        session.finish();
+      }
+      expect(session.sent).toEqual(["one", "two, edited", "three", "four"]);
+      await session.close();
+    });
+
+    it("runs it as it was when it is let go, and the next one when it is canceled", async () => {
+      const session = new QueueSession();
+      session.prompt("one");
+      const second = session.prompt("two");
+      const third = session.prompt("three");
+      session.prompt("four");
+      await session.holdQueued(second.turnId, true);
+      await session.holdQueued(third.turnId, true);
+      session.finish();
+      await tick();
+      expect(session.sent).toEqual(["one"]);
+      await session.holdQueued(second.turnId, false);
+      await tick();
+      session.finish();
+      await tick();
+      expect(session.sent).toEqual(["one", "two"]);
+      expect(session.cancelQueued(third.turnId)).toBe(true);
+      await tick();
+      expect(session.sent).toEqual(["one", "two", "four"]);
+      await session.close();
+    });
+
+    it("retries the new words", async () => {
+      const session = new QueueSession();
+      session.prompt("one");
+      const second = session.prompt("two");
+      await session.replaceQueued(second.turnId, "two, edited");
+      expect(session.lastInput).toBe("two, edited");
+      await session.close();
+    });
+  });
+
   describe("steer", () => {
     /** Turns run until finish(); steered input waits until take() or drop(). */
     class SteerSession extends BaseSession {

@@ -129,6 +129,46 @@ describe("klein-remote/1 integration", () => {
     expect(await session.steer(second.turnId)).toBe(false);
   });
 
+  it("holds a queued prompt while it is edited, and tells other clients the new words", async () => {
+    const server = await makeServer();
+    const client = await makeClient(server);
+    const session = await client.createAgent({ provider: "pi" });
+    const watching = await makeClient(server);
+    const other = await watching.attach(session.id);
+
+    const first = session.prompt("slow:60");
+    const second = session.prompt("second");
+    const third = session.prompt("third");
+    expect(await session.holdQueued(second.turnId, true)).toBe(true);
+    await first;
+    await sleep(30);
+    expect(session.queuedTurns.map((turn) => turn.turnId)).toEqual([second.turnId, third.turnId]);
+
+    const started = eventPromise(other, "turn.started");
+    expect(await session.replaceQueued(second.turnId, "second, edited")).toBe(true);
+    expect((await second).text).toBe("echo: second, edited");
+    expect((await third).text).toBe("echo: third");
+    expect((await started).turnId).toBe(second.turnId);
+    expect((other as unknown as { inputFor(turnId: string): unknown }).inputFor(second.turnId)).toBe("second, edited");
+    expect(await session.replaceQueued(second.turnId, "late")).toBe(false);
+  });
+
+  it("lets go of a held prompt when the client that held it leaves", async () => {
+    const server = await makeServer();
+    const client = await makeClient(server);
+    const session = await client.createAgent({ provider: "pi" });
+    const watching = await makeClient(server);
+    const other = await watching.attach(session.id);
+    const first = session.prompt("slow:40");
+    const second = session.prompt("second");
+    for (const turn of [first, second]) void Promise.resolve(turn).catch(() => undefined);
+    await session.holdQueued(second.turnId, true);
+    await eventPromise(other, "turn.completed");
+    const started = eventPromise(other, "turn.started");
+    await client.close();
+    expect((await started).turnId).toBe(second.turnId);
+  });
+
   it("routes permission requests through a client-side handler", async () => {
     const server = await makeServer();
     const client = await makeClient(server);

@@ -167,6 +167,9 @@ notice, the checklist, what is running, the queue. "Running" and "Queued" start 
 is a muted word followed by a caret and opens its own list. Counts stay in the tooltip. A queued
 message has its files at the end of its line.
 
+A queued message is edited in its row, in a sent message's editor at the row's text size. The draft in
+the box stays as it is, and the message box has the keyboard again afterwards.
+
 The checklist has no word: its line is the step at hand, behind a ring for how far along it is (a tick
 when all is done, amber when it is stuck). Opened, the line has the list's name and the steps stand under
 it on the same two edges; a long list opens at the step at hand. Hidden once finished, it stays away

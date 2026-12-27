@@ -365,6 +365,8 @@ interface Live {
   approvals: Map<string, AgentEvent>;
   /** Remote prompts currently uploading attachments before reaching the server. */
   preparing: Map<string, { done: Promise<void>; canceled: boolean }>;
+  /** Queued prompts whose words are being changed in the window: they wait for that. */
+  held?: Set<string>;
   /** Snapshot taken as each turn started, numbered in the order the turns started. */
   before: Map<string, { seq: number; snapshot: Promise<string | undefined> }>;
   /** Turns started so far, numbering `before`. */
@@ -3306,6 +3308,15 @@ async function promptFromPhone(host: SessionHost, params: MobilePrompt) {
   }
 }
 
+/** A paired computer changes the words of a prompt it queued here. */
+async function replaceFromPhone(host: SessionHost, turnId: string, input: UserInput): Promise<boolean> {
+  const entry = [...live.values()].find((item) => item.session === host.session);
+  const before = entry?.pending.get(turnId);
+  if (entry === undefined || before === undefined) return false;
+  const text = typeof input === "string" ? input : input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  return replaceQueued(entry, turnId, { text, attachments: before.attachments ?? [] });
+}
+
 /** Whether something needs an agent that has had nothing to do for a while. */
 function agentNeeded(entry: Live): boolean {
   const { session, chatId } = entry;
@@ -3359,6 +3370,82 @@ const idleAgents = new IdleAgents<Live>({
   idleMs: idleAgentMs,
 });
 
+/** The checklist a prompt took along: it is given only once, so a queued prompt with new words still needs it. */
+const checklistSent = new WeakMap<TranscriptMessage, string>();
+
+/** A prompt as the agent gets it (`told`), and as the transcript keeps it. */
+function writePrompt(
+  entry: Live,
+  prompt: Pick<PromptInput, "text" | "attachments">,
+  extra: PromptInput,
+  checklist: string | undefined,
+): { told: string; message: TranscriptMessage } {
+  const references = Array.isArray(extra.references)
+    ? extra.references.filter(isReference)
+    : [];
+  // Threads it refers to go ahead of it, as their latest messages.
+  const threads = threadContext(references.filter(isThreadReference), store, entry.chatId);
+  const mentions = mentionContext(references, entry.threadMcp && store.chat(entry.chatId)?.startedBy === undefined);
+  const prefix = [threads, mentions, checklist].filter(Boolean).join("\n\n");
+  const told = prefix ? `${prefix}\n\n${prompt.text}` : prompt.text;
+  // The transcript keeps what was typed; quoted replies ride alongside, not as `> ` lines.
+  const shown = typeof extra.shown === "string" ? extra.shown.trim() : prompt.text;
+  const message: TranscriptMessage = {
+    role: "user",
+    text: shown,
+    ...(prompt.attachments.length > 0 ? { attachments: prompt.attachments } : {}),
+    ...(references.length > 0 ? { references } : {}),
+    // A command typed as `/name args` reached the agent expanded; a fork needs that.
+    ...(told !== withQuotes(shown, references) ? { sent: told } : {}),
+    ...(isMessageOrigin(extra.from) ? { from: { ...(extra.from.chatId !== undefined ? { chatId: extra.from.chatId } : {}), title: extra.from.title.slice(0, 200), ...(extra.from.report === true ? { report: true } : {}) } } : {}),
+  };
+  if (checklist !== undefined) checklistSent.set(message, checklist);
+  return { told, message };
+}
+
+/** Keep a queued prompt from starting while its words are changed in the window, or let it go. False: not queued any more. */
+async function holdQueued(sessionId: string, turnId: string, held: boolean): Promise<boolean> {
+  const entry = requireLive(sessionId);
+  // Its files may still be on their way to the server; it is queued after them.
+  if (held) await entry.preparing.get(turnId)?.done;
+  const queued = await entry.session.holdQueued(turnId, held);
+  if (held && queued) (entry.held ??= new Set()).add(turnId);
+  else entry.held?.delete(turnId);
+  return queued;
+}
+
+/** Give a queued prompt other words at its place in the queue; its files go as they were. False: not queued any more. */
+async function replaceQueued(entry: Live, turnId: string, input: unknown): Promise<boolean> {
+  const { session, chatId } = entry;
+  const prompt = await attachments.validatePrompt(chatId, input);
+  const queued = session.queuedTurns.find((turn) => turn.turnId === turnId);
+  if (queued === undefined) return false;
+  const before = entry.pending.get(turnId);
+  const { told, message } = writePrompt(entry, prompt, input as PromptInput, before && checklistSent.get(before));
+  // Files keep the paths they were queued with: on a server those are its own copies.
+  const files = typeof queued.input === "string" ? [] : queued.input.filter((part) => part.type !== "text");
+  const native: UserInput = files.length === 0 ? told : [...(told ? [{ type: "text" as const, text: told }] : []), ...files];
+  // First, so the turn.queued that says it changed already carries the new words.
+  entry.pending.set(turnId, message);
+  const restore = () => {
+    if (entry.pending.get(turnId) !== message) return;
+    if (before !== undefined) entry.pending.set(turnId, before);
+    else entry.pending.delete(turnId);
+  };
+  try {
+    const host = mobileSessions.get(chatId);
+    const replaced = await (host?.session === session
+      ? host.replaceQueued(turnId, native, transcriptInput(message))
+      : session.replaceQueued(turnId, native));
+    if (replaced) entry.held?.delete(turnId);
+    else restore();
+    return replaced;
+  } catch (error) {
+    restore();
+    throw error;
+  }
+}
+
 async function promptSession(sessionId: string, input: unknown, host?: SessionHost) {
   const entry = requireLive(sessionId);
   const { session, chatId } = entry;
@@ -3379,27 +3466,8 @@ async function promptSession(sessionId: string, input: unknown, host?: SessionHo
     sendWorkspace();
   }
   const speed = chatSpeed(chat, extra.fastMode);
-  const references = Array.isArray(extra.references)
-    ? extra.references.filter(isReference)
-    : [];
-  // Threads it refers to go ahead of it, as their latest messages.
-  const threads = threadContext(references.filter(isThreadReference), store, chatId);
-  const mentions = mentionContext(references, entry.threadMcp && chat?.startedBy === undefined);
   // Checklist context: injected for non-MCP providers (Cursor/remote) or when the user edited the checklist.
-  const checklistContext = checklists.promptContextFor(chatId, { hasMcp: entry.checklistMcp });
-  const prefix = [threads, mentions, checklistContext].filter(Boolean).join("\n\n");
-  const told = prefix ? `${prefix}\n\n${prompt.text}` : prompt.text;
-  // The transcript keeps what was typed; quoted replies ride alongside, not as `> ` lines.
-  const shown = typeof extra.shown === "string" ? extra.shown.trim() : prompt.text;
-  const pendingMessage: TranscriptMessage = {
-    role: "user",
-    text: shown,
-    ...(prompt.attachments.length > 0 ? { attachments: prompt.attachments } : {}),
-    ...(references.length > 0 ? { references } : {}),
-    // A command typed as `/name args` reached the agent expanded; a fork needs that.
-    ...(told !== withQuotes(shown, references) ? { sent: told } : {}),
-    ...(isMessageOrigin(extra.from) ? { from: { ...(extra.from.chatId !== undefined ? { chatId: extra.from.chatId } : {}), title: extra.from.title.slice(0, 200), ...(extra.from.report === true ? { report: true } : {}) } } : {}),
-  };
+  const { told, message: pendingMessage } = writePrompt(entry, prompt, extra, checklists.promptContextFor(chatId, { hasMcp: entry.checklistMcp }));
   const connection = connections.get(entry.connectionId);
   let remotePaths: string[] | undefined;
   let finishPrep: (() => void) | undefined;
@@ -4801,6 +4869,19 @@ function registerIpc(): void {
   );
 
   ipcMain.handle(
+    "session:hold-queued",
+    (_event, { sessionId, turnId, held }: { sessionId: string; turnId: string; held: boolean }) =>
+      holdQueued(sessionId, turnId, held === true),
+  );
+
+  ipcMain.handle(
+    "session:replace-queued",
+    (_event, { sessionId, turnId, input }: { sessionId: string; turnId: string; input: unknown }) =>
+      replaceQueued(requireLive(sessionId), turnId, input),
+  );
+
+  // Back into the message box: how a prompt is edited where its server can't hold it.
+  ipcMain.handle(
     "session:edit-queued",
     async (
       _event,
@@ -5705,6 +5786,7 @@ async function startUp(): Promise<void> {
       return fork;
     },
     prompt: promptFromPhone,
+    replaceQueued: replaceFromPhone,
     handoff: promptFromPhone,
   });
   store.onWriteError = (message) => send("klein:store-error", message ?? null);
@@ -6604,6 +6686,10 @@ function pauseWindow(): void {
   sessionEvents.flush();
   workflowUpdates.flush();
   handoff.pause();
+  // What was being edited went with the page: those prompts take their turn as they were.
+  for (const [sessionId, entry] of live) {
+    for (const turnId of entry.held ?? []) void holdQueued(sessionId, turnId, false).catch(() => undefined);
+  }
 }
 
 function hostMessage(method: string, data: any): unknown {

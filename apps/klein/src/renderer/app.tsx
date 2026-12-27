@@ -1,6 +1,6 @@
 import { compactTimeline } from "../shared/timeline.js";
 import { referencesAfterEdit } from "../shared/passages.js";
-import { withQuotes } from "../shared/references.js";
+import { withQuotes, type Reference } from "../shared/references.js";
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -2497,8 +2497,9 @@ export function App() {
       const optimisticTitle = promptTitle(shown, input.attachments, references);
       const titledOptimistically = tab.title === "New chat";
       // While a turn runs the prompt waits in the queue; it joins the
-      // conversation when its own turn starts.
-      const queued = tab.running;
+      // conversation when its own turn starts. One held for an edit keeps the
+      // ones behind it waiting too, with nothing running.
+      const queued = tab.running || tab.queue.length > 0;
       const optimisticId = nextId();
       // Offline, the prompt is held and sent when the server is back; say so.
       const waiting =
@@ -3199,8 +3200,8 @@ export function App() {
     [addNotice],
   );
 
-  /** Take a queued prompt off the queue and back into the composer, files and quotes too. */
-  const editQueued = useCallback(
+  /** Take a queued prompt off the queue and back into the composer, files and quotes too, where it can't be edited in its row. */
+  const takeBackQueued = useCallback(
     (tabId: string, queuedTurnId: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
       const entry = tab?.queue.find((queued) => queued.turnId === queuedTurnId);
@@ -3226,6 +3227,56 @@ export function App() {
         },
         (error: unknown) => addNotice(tabId, describeError(error), "warning"),
       );
+    },
+    [addNotice, updateTab],
+  );
+
+  /**
+   * Edit a queued prompt in its row: hold it there until it's saved or let go.
+   * A server too old for that hands it back to the message box instead.
+   */
+  const holdQueued = useCallback(
+    async (tabId: string, queuedTurnId: string, held: boolean): Promise<boolean> => {
+      const tab = tabsRef.current.find((entry) => entry.id === tabId);
+      if (!tab?.sessionId) return false;
+      try {
+        return await window.klein.holdQueued(tab.sessionId, queuedTurnId, held);
+      } catch {
+        if (held) takeBackQueued(tabId, queuedTurnId);
+        return false;
+      }
+    },
+    [takeBackQueued],
+  );
+
+  const editQueued = useCallback(
+    async (tabId: string, queuedTurnId: string, input: PromptInput): Promise<boolean> => {
+      const tab = tabsRef.current.find((entry) => entry.id === tabId);
+      if (!tab?.sessionId) throw new Error("This chat isn't running.");
+      const saved = await window.klein.replaceQueued(tab.sessionId, queuedTurnId, input);
+      if (saved) {
+        updateTab(tabId, (current) => ({
+          ...current,
+          queue: current.queue.map((entry) => {
+            if (entry.turnId !== queuedTurnId) return entry;
+            const { references: _before, ...rest } = entry;
+            return { ...rest, text: input.shown ?? input.text, ...(input.references !== undefined ? { references: input.references } : {}) };
+          }),
+        }));
+      }
+      return saved;
+    },
+    [updateTab],
+  );
+
+  /** Its turn started, or it was taken off the queue, before its new words were saved. */
+  const queuedEditMissed = useCallback(
+    (tabId: string, text: string, references: readonly Reference[]) => {
+      addNotice(tabId, "The queued message you were editing left the queue before you saved it. Your edited text is in the message box.", "warning");
+      updateTab(tabId, (current) => ({
+        ...current,
+        prefill: { text, ...(references.length > 0 ? { references: [...references] } : {}), nonce: Date.now() },
+      }));
     },
     [addNotice, updateTab],
   );
@@ -6956,7 +7007,9 @@ export function App() {
           tab={tab}
           onBuiltin={runBuiltin}
           onCancelQueued={cancelQueued}
+          onHoldQueued={holdQueued}
           onEditQueued={editQueued}
+          onQueuedEditMissed={queuedEditMissed}
           onSteerQueued={steerQueued}
           onPrefillApplied={clearPrefill}
           onEdit={editMessage}

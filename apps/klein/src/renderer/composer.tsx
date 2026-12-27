@@ -50,8 +50,10 @@ import {
   ComposerContextStack,
   inlineReference,
   itemReference,
+  itemReferences,
   itemsInText,
   referenceItem,
+  withContextItem,
   type ComposerContextDraft,
   type ComposerContextItem,
 } from "./composer-context.js";
@@ -59,8 +61,8 @@ import { AGENT_SETUP } from "./agent-setup.js";
 import { matchThreads, threadLabel, threadSource } from "./thread-mentions.js";
 import { matchMachines, matchModels, useMentionCatalog } from "./mention-catalog.js";
 import { findMentions, mentionsIn } from "../shared/mentions.js";
-import { findPassages, isPassage, passageReference, replacePassages } from "../shared/passages.js";
-import { isThreadReference, type InlineReference, type PassageReference } from "../shared/references.js";
+import { findPassages, isPassage, passageReference, referencesAfterEdit, replacePassages } from "../shared/passages.js";
+import { isThreadReference, type InlineReference, type PassageReference, type Reference } from "../shared/references.js";
 import type { SelectedPassage } from "./annotate.js";
 import { PassageEditor } from "./passage-editor.js";
 import {
@@ -406,6 +408,18 @@ function VimMode({ name }: { name: string }) {
   );
 }
 
+/** A message that starts with a command: its name and what follows. */
+const COMMAND = /^\/(\S+)(?:\s+([\s\S]*))?$/;
+
+/** What goes with a queued message once its words read `text`: a mention or passage only while it's still in them. */
+function queuedItems(entry: QueuedPrompt, text: string): readonly ComposerContextItem[] {
+  const drafts: ComposerContextDraft[] = [
+    ...referencesAfterEdit(text, entry.references ?? []).map(referenceItem),
+    ...entry.attachments.map((attachment) => ({ kind: "attachment" as const, attachment })),
+  ];
+  return itemsInText(drafts.reduce(withContextItem, []), text);
+}
+
 /** Narrower than this the box groups its controls: the reasoning joins the model, and Queue is an icon. */
 export const COMPACT_WIDTH = 400;
 
@@ -462,7 +476,9 @@ export const Composer = memo(function Composer({
   onEffortChange,
   onFastModeChange,
   onCancelQueued,
+  onHoldQueued,
   onEditQueued,
+  onQueuedEditMissed,
   onSteerQueued,
   onBuiltin,
   onPrefillApplied,
@@ -554,8 +570,12 @@ export const Composer = memo(function Composer({
   onEffortChange: (effort: ReasoningEffort | null) => void;
   onFastModeChange: (enabled: boolean) => void;
   onCancelQueued: (turnId: string) => void;
-  /** Takes a queued prompt back into the composer to change it. */
-  onEditQueued?: (turnId: string) => void;
+  /** Keeps a queued prompt from starting while it is edited in its row, or lets it go. */
+  onHoldQueued?: (turnId: string, held: boolean) => Promise<boolean>;
+  /** Gives a queued prompt new words at its place. False when it had left the queue. */
+  onEditQueued?: (turnId: string, input: PromptInput) => Promise<boolean>;
+  /** A queued prompt left the queue before its edit was saved. */
+  onQueuedEditMissed?: (text: string, references: readonly Reference[]) => void;
   /** Sends a queued prompt now, into the running turn. */
   onSteerQueued?: (turnId: string) => void;
   /**
@@ -1124,11 +1144,62 @@ export const Composer = memo(function Composer({
     event.stopPropagation();
   };
 
+  /** `typed` with one of the project's own commands written out, unless the agent runs it itself. */
+  const expandTyped = (typed: string, list: readonly CustomCommand[] | null): string => {
+    const [, name = "", args = ""] = COMMAND.exec(typed.trim()) ?? [];
+    const custom = findCustomCommand(list ?? NO_COMMANDS, name);
+    // A namespaced one is expanded too: under its bare name Claude Code may
+    // run its own built-in of that name instead.
+    return custom && (provider !== "claude" || !custom.readByClaude || custom.name !== name)
+      ? expandCommand(custom, args.trim())
+      : typed;
+  };
+
+  /** What goes out for `typed`, `text` being that with its command written out, and what goes with it. */
+  const payloadFor = (
+    typed: string,
+    text: string,
+    items: readonly ComposerContextItem[],
+    picked: readonly InlineReference[],
+  ): PromptInput => {
+    const words = censorSwearWords ? filterSwearWords : (part: string) => part;
+    // A passage's comment is in its label too; the passage itself is the agent's.
+    const cleaned = new Map<string, PassageReference>();
+    const payloadItems = censorSwearWords
+      ? items.map((item) => {
+          if (item.kind !== "message-reference" || item.note === undefined) return item;
+          const note = words(item.note);
+          if (item.label === undefined) return { ...item, note };
+          const passage = passageReference(item.text, note, [...cleaned.values()]);
+          cleaned.set(item.label, passage);
+          return { ...item, ...passage };
+        })
+      : items;
+    const relabel = (part: string) =>
+      replacePassages(part, items.flatMap((item) => itemReference(item) ?? []), ({ label }) => cleaned.get(label)?.label ?? label, words);
+    const payloadText = relabel(text);
+    const payloadTyped = relabel(typed);
+    // Names typed out in full count as much as picked ones.
+    const written = mentionsIn(typed, [...picked, ...catalog.models, ...catalog.machines.map((machine) => machine.mention)])
+      .filter((reference) => !picked.includes(reference));
+    return buildComposerPayload(payloadItems, payloadText, payloadTyped, written);
+  };
+
+  const saveQueued = async (entry: QueuedPrompt, typed: string): Promise<boolean> => {
+    let list = projectCommands;
+    if (list === null && commandProject !== undefined && COMMAND.test(typed)) {
+      list = await window.klein.listCommands(commandProject).catch(() => []);
+    }
+    const items = queuedItems(entry, typed);
+    const input = payloadFor(typed, expandTyped(typed, list), items, items.flatMap((item) => inlineReference(item) ?? []));
+    return (await onEditQueued?.(entry.turnId, { ...input, ...(entry.from !== undefined ? { from: entry.from } : {}) })) ?? false;
+  };
+
   /** `away` (Ctrl/Cmd+Enter): send at once, into a running turn too, and leave for the next chat. */
   const submit = async (away = false) => {
     // Klein's own commands never reach the agent; custom ones are expanded
     // unless the agent runs them itself (Claude Code reads its own commands and skills).
-    const command = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(value.trim());
+    const command = COMMAND.exec(value.trim());
     let text = value;
     if (command) {
       const [, name = "", rawArgs = ""] = command;
@@ -1153,34 +1224,9 @@ export const Composer = memo(function Composer({
         }
         setCommands({ project: commandProject, list });
       }
-      const custom = findCustomCommand(list ?? NO_COMMANDS, name);
-      // A namespaced one is expanded too: under its bare name Claude Code may
-      // run its own built-in of that name instead.
-      if (custom && (provider !== "claude" || !custom.readByClaude || custom.name !== name)) {
-        text = expandCommand(custom, args);
-      }
+      text = expandTyped(value, list);
     }
-    const words = censorSwearWords ? filterSwearWords : (part: string) => part;
-    // A passage's comment is in its label too; the passage itself is the agent's.
-    const cleaned = new Map<string, PassageReference>();
-    const payloadItems = censorSwearWords
-      ? contextItems.map((item) => {
-          if (item.kind !== "message-reference" || item.note === undefined) return item;
-          const note = words(item.note);
-          if (item.label === undefined) return { ...item, note };
-          const passage = passageReference(item.text, note, [...cleaned.values()]);
-          cleaned.set(item.label, passage);
-          return { ...item, ...passage };
-        })
-      : contextItems;
-    const relabel = (part: string) =>
-      replacePassages(part, contextItems.flatMap((item) => itemReference(item) ?? []), ({ label }) => cleaned.get(label)?.label ?? label, words);
-    const payloadText = relabel(text);
-    const payloadTyped = relabel(value);
-    // Names typed out in full count as much as picked ones.
-    const typed = mentionsIn(value, [...picked, ...catalog.models, ...catalog.machines.map((machine) => machine.mention)])
-      .filter((reference) => !picked.includes(reference));
-    const input = buildComposerPayload(payloadItems, payloadText, payloadTyped, typed);
+    const input = payloadFor(value, text, contextItems, picked);
     if (
       (!input.text && input.attachments.length === 0)
       || disabled
@@ -1487,7 +1533,10 @@ export const Composer = memo(function Composer({
               queue={queue}
               onCancel={onCancelQueued}
               {...(steering !== undefined ? { steering } : {})}
-              {...(onEditQueued !== undefined ? { onEdit: onEditQueued } : {})}
+              {...(onEditQueued !== undefined ? { onEdit: saveQueued } : {})}
+              {...(onHoldQueued !== undefined ? { onHold: onHoldQueued } : {})}
+              onEditMissed={(entry, text) => onQueuedEditMissed?.(text, itemReferences(queuedItems(entry, text)))}
+              onEditDone={backToPrompt}
               {...(onSteerQueued !== undefined ? { onSteer: onSteerQueued } : {})}
             />}
       tray={setup !== undefined && <ComposerTray setup={setup} onPicked={backToPrompt} />}

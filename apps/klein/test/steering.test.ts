@@ -110,6 +110,20 @@ describe("steering a queued prompt", () => {
     });
   });
 
+  it("shows a queued prompt's new words at its place, and starts its turn with them", () => {
+    const tab: Tab = { ...runningTab(), queue: [
+      { turnId: "t2", text: "before", attachments: [], references: ["1, 2, 3"] },
+      { turnId: "t3", text: "last", attachments: [] },
+    ] };
+    const queued = event({ type: "turn.queued", turnId: "t2", position: 1 });
+    expect(applyToTab(tab, queued, true, { role: "user", text: "before", references: ["1, 2, 3"] }).queue).toEqual(tab.queue);
+    const edited = applyToTab(tab, queued, true, { role: "user", text: "after" });
+    expect(edited.queue).toEqual([{ turnId: "t2", text: "after", attachments: [] }, tab.queue[1]]);
+    const started = applyToTab(edited, event({ type: "turn.started", turnId: "t2" }), true);
+    expect(started.items.at(-1)).toMatchObject({ kind: "user", text: "after", turnId: "t2" });
+    expect(started.queue).toEqual([tab.queue[1]]);
+  });
+
   it("keeps the sending thread's origin when another thread steers a running turn", () => {
     const origin = { chatId: "main", title: "Lead thread" };
     const fromThread: Tab = {

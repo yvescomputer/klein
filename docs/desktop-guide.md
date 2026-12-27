@@ -26,6 +26,8 @@ For a first edit, try **Ask me first** in a clean Git project. Ask for one small
 
 Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
 
+To change a queued message, open **Queued** and click the pencil on its row. Press **Enter** to save it at the same place, or **Esc** to leave it as it was. Its files, mentions and quotes stay with it, and what you are typing in the message box is untouched. If its turn comes while you edit, it waits for you, and so do the messages behind it. On a server with an older Klein, the pencil moves the message into the message box instead.
+
 ## Dictate a message
 
 Click the microphone in an empty message box and allow microphone access. The microphone turns into a line that moves with your voice. Speak in English, then click the waveform to stop or wait for the 90-second limit. The line shimmers while Klein transcribes. Press **Esc** to discard the recording. Typing, adding an attachment or switching chats also cancels dictation. Review the draft, especially names and commands, and press **Enter** to send it.

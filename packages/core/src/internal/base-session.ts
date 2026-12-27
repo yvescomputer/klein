@@ -101,6 +101,8 @@ export abstract class BaseSession implements AgentSession {
   #settlingTurn: { id: string; cancel: () => void; flushNow: () => void } | undefined;
   readonly #history = new RetryHistory();
   #queue: PendingTurn[] = [];
+  /** Queued turns that don't start yet, nor anything behind them: someone is changing their words. */
+  #held = new Set<string>();
   /**
    * Steered turns the agent has been sent but hasn't taken in yet, in order.
    * Nothing else starts meanwhile: the agent may yet run them as turns of
@@ -397,6 +399,26 @@ export abstract class BaseSession implements AgentSession {
       error: { message: "canceled while queued", code: "QUEUE_CANCELED" },
       turnId,
     });
+    // It may have been all that kept the ones behind it from starting.
+    if (this.#held.delete(turnId)) this.#startNext();
+    return true;
+  }
+
+  async holdQueued(turnId: string, held: boolean): Promise<boolean> {
+    if (this.#closed || !this.#queue.some((turn) => turn.turnId === turnId)) return false;
+    if (held) this.#held.add(turnId);
+    else if (this.#held.delete(turnId)) this.#startNext();
+    return true;
+  }
+
+  async replaceQueued(turnId: string, input: UserInput): Promise<boolean> {
+    const index = this.#queue.findIndex((turn) => turn.turnId === turnId);
+    if (this.#closed || index < 0) return false;
+    this.#queue[index] = { ...this.#queue[index]!, input };
+    this.#history.replace(turnId, input);
+    // Said again, so whoever shows the queue has the new words before the turn starts.
+    this.emit({ type: "turn.queued", position: index + 1, turnId });
+    if (this.#held.delete(turnId)) this.#startNext();
     return true;
   }
 
@@ -428,6 +450,7 @@ export abstract class BaseSession implements AgentSession {
     const index = this.#queue.findIndex((turn) => turn.turnId === turnId);
     if (this.#closed || index < 0) return false;
     const [turn] = this.#queue.splice(index, 1) as [PendingTurn];
+    this.#held.delete(turnId);
     if (this.#activeTurn === undefined || !this.steerable) {
       this.#queue.unshift(turn);
       if (this.#activeTurn === undefined) this.#startNext();
@@ -565,6 +588,7 @@ export abstract class BaseSession implements AgentSession {
   #startNext(): void {
     queueMicrotask(() => {
       if (this.#closed || this.#activeTurn || this.#settlingTurn || this.#steering.length > 0) return;
+      if (this.#queue[0] !== undefined && this.#held.has(this.#queue[0].turnId)) return;
       const next = this.#queue.shift();
       if (next) this.#beginTurn(next.turnId, next.input, next.options);
     });

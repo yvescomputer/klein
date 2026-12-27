@@ -786,6 +786,16 @@ export interface Ops extends PairedComputerOps, MachineOps, RemoteOps {
     params: { sessionId: string; turnId: string };
     result: { canceled: boolean };
   };
+  /** Keep a queued prompt from starting, until released or the client detaches; see AgentSession.holdQueued. */
+  holdQueued: {
+    params: { sessionId: string; turnId: string; held: boolean };
+    result: { queued: boolean };
+  };
+  /** Give a queued prompt other input at its place; see AgentSession.replaceQueued. */
+  replaceQueued: {
+    params: { sessionId: string; turnId: string; input: UserInput };
+    result: { replaced: boolean };
+  };
   /** Send a queued prompt into the running turn now; see AgentSession.steer. */
   steer: {
     params: { sessionId: string; turnId: string };

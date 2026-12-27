@@ -828,6 +828,16 @@ export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?:
   }
   const next: Tab = { ...tab, items: applyEvent(tab.items, event) };
   switch (event.type) {
+    case "turn.queued":
+      // Queued again under the same id: its words were edited, here or on another device.
+      if (input !== undefined) {
+        next.queue = tab.queue.map((entry) => {
+          if (entry.turnId !== event.turnId || entry.text === input.text) return entry;
+          const { references: _before, ...rest } = entry;
+          return { ...rest, text: input.text, ...(input.references !== undefined ? { references: input.references } : {}) };
+        });
+      }
+      break;
     case "session.started":
       if (event.model !== undefined) next.model = event.model;
       // An older remote server still sends the agent's native mode names.
