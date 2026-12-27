@@ -216,14 +216,14 @@ describe("a chat that can't start", () => {
 
 describe("a chat whose server is out of reach", () => {
   const server: ConnectionInfo = { id: "local", kind: "remote", label: "workshop", status: "reconnecting" };
-  const working: Tab = { ...live, local: false, items: [...live.items, tool("s", "shell", { command: "pnpm test" }, "running")] };
+  const working: Tab = { ...live, local: false, items: [...live.items, tool("s", "shell", { command: "pnpm sync" }, "running")] };
 
   it("says what its agent was last seen doing, and dials again when asked", () => {
     const onReconnect = vi.fn();
     show(working, { connection: server, onReconnect });
     const bar = host.querySelector(".connection-notice")!;
     expect(bar.textContent).toContain("workshop is reconnecting… Messages will send when it's back.");
-    expect(bar.textContent).toContain("Last seen: Running pnpm test. It may still be working there.");
+    expect(bar.textContent).toContain("Last seen: Running pnpm sync. It may still be working there.");
     act(() => button("Reconnect now", bar)!.click());
     expect(onReconnect).toHaveBeenCalledExactlyOnceWith("local");
     show(working, { connection: { ...server, status: "connecting" }, onReconnect });
@@ -235,7 +235,7 @@ describe("a chat whose server is out of reach", () => {
     show({ ...working, running: false, ended: true, lost: { reason: "", reattaching: true } }, { connection: { ...server, status: "blocked" }, onReconnect: noop });
     const bar = host.querySelector(".ended-bar")!;
     expect(bar.textContent).toContain("Connection to workshop lost.");
-    expect(bar.textContent).toContain("Running pnpm test");
+    expect(bar.textContent).toContain("Running pnpm sync");
     act(() => button("Open connections", bar)!.click());
     expect((opens.mock.calls[0]![0] as CustomEvent).detail).toEqual({ section: "Connections" });
   });
