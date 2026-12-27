@@ -1,7 +1,6 @@
 # Background UI checks
 
-Run from `apps/klein` on Linux with the workspace dependencies installed. Run
-`pnpm build:sdk` after a fresh install or a change to a workspace package.
+Run from `apps/klein` on Linux with the workspace dependencies installed.
 The runner needs Bubblewrap with user namespaces, Xvfb, xvfb-run and xauth.
 It also looks for extracted Xvfb binaries in
 `$XDG_CACHE_HOME/klein-ui/usr/bin` (default `~/.cache/klein-ui/usr/bin`).

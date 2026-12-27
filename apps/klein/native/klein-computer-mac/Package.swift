@@ -20,7 +20,7 @@ import PackageDescription
 var products: [Product] = []
 var targets: [Target] = [
     .target(name: "KleinComputerCore"),
-    .testTarget(name: "KleinComputerCoreTests", dependencies: ["KleinComputerCore"]),
+    .testTarget(name: "KleinComputerCoreTests", dependencies: ["KleinComputerCore"], exclude: ["Fixtures"]),
 ]
 
 #if os(macOS)

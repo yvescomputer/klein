@@ -123,7 +123,7 @@ private enum ComponentChecks {
         return 1.05 / (light + 0.05)
     }
 
-    /// The same cases as `packages/server/test/linked-files.test.ts`: both
+    /// The same cases as `klein-kit/packages/server/test/linked-files.test.ts`: both
     /// ends must read a link alike.
     private static func checkFileLinks() {
         for (link, path, line, page) in [

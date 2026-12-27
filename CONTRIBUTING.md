@@ -8,7 +8,6 @@ Use Node 24 and the pnpm version pinned in the root `package.json`. From the rep
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm build:packages
 pnpm app
 ```
 
@@ -18,9 +17,9 @@ The development app uses a separate Klein-dev profile. It can still use real pro
 | --- | --- |
 | Desktop UI or settings | [Renderer](apps/klein/src/renderer), [desktop tests](apps/klein/test) |
 | Window or desktop service | [Main process](apps/klein/src/main), [preload](apps/klein/src/preload.ts), [IPC contracts](apps/klein/src/shared/ipc.ts) |
-| Agent behavior | [Providers](packages/core/src/providers), [orchestration](packages/orchestrate) |
-| Remote sessions | [Protocol](packages/protocol), [client](packages/client), [server](packages/server) |
-| Desktop control | [Computer](packages/computer), [user guide](docs/computer-use.md) |
+| Agent behavior | [Providers](https://github.com/yvescomputer/klein-kit/tree/main/packages/core/src/providers), [orchestration](https://github.com/yvescomputer/klein-kit/tree/main/packages/orchestrate) |
+| Remote sessions | [Protocol](https://github.com/yvescomputer/klein-kit/tree/main/packages/protocol), [client](https://github.com/yvescomputer/klein-kit/tree/main/packages/client), [server](https://github.com/yvescomputer/klein-kit/tree/main/packages/server) |
+| Desktop control | [Computer](https://github.com/yvescomputer/klein-kit/tree/main/packages/computer), [user guide](docs/computer-use.md) |
 | Mobile | [iOS app](apps/klein-ios), [build instructions](docs/ios.md#build-it) |
 
 ## Develop and verify
@@ -32,7 +31,7 @@ Start a topic branch from `nightly` and target the pull request there. Stable fi
 - Keep prompts, replies, paths, credentials and tool arguments out of logging and analytics. Test opt-out behavior when changing telemetry or flag checks.
 - Update the appropriate guide when controls, requirements or user-visible behavior change.
 
-For a quick desktop test, run `pnpm --filter klein exec vitest run test/settings-search.test.tsx` with the relevant test path. Rebuild packages after SDK changes. To match the [CI workflow](.github/workflows/ci.yml), run the following from the root.
+For a quick desktop test, run `pnpm --filter klein exec vitest run test/settings-search.test.tsx` with the relevant test path. SDK changes go to [klein-kit](docs/building.md#changing-the-sdk). To match the [CI workflow](.github/workflows/ci.yml), run the following from the root.
 
 ```sh
 pnpm lint

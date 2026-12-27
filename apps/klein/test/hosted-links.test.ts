@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { memoryMcpStore, startServer } from "@klein-kit/server";
 import type { KleinServer } from "@klein-kit/server";
-import { installFakeProvider } from "../../../packages/server/test/fake-provider.js";
+import { installFakeProvider } from "./fixtures/fake-provider.js";
 import { ConnectionRegistry } from "../src/main/connections.js";
 import { historyTranscript } from "../src/main/deep-links.js";
 import type { ServerRecord, WorkspaceStore } from "../src/main/store.js";

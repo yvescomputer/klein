@@ -542,7 +542,7 @@ describe("the Computer pane and the desktop around it", () => {
 
 describe("on macOS", () => {
   // The same fake helper the service's own macOS tests run against: a small Mac that speaks the real protocol.
-  const FAKE_MAC = fileURLToPath(new URL("../../../packages/computer/test/fixtures/fake-mac.mjs", import.meta.url));
+  const FAKE_MAC = fileURLToPath(new URL("./fixtures/fake-mac.mjs", import.meta.url));
 
   async function mac(settings: Partial<ComputerSettings> = { enabled: true }, env: Record<string, string> = {}) {
     const dir = await mkdtemp(join(tmpdir(), "klein-computer-mac-"));
