@@ -499,7 +499,7 @@ export class WorkspaceStore {
     const path = chatDatabasePath(this.#dataDir);
     let stored: ReturnType<ChatDatabase["load"]> | undefined;
     // Without the file either, a copy still says that there were chats.
-    const missed = this.#data.version === FILE_VERSION && (this.#loadState === "loaded" || existsSync(`${path}.bak`));
+    const missed = (this.#data.version === FILE_VERSION && this.#loadState === "loaded") || existsSync(`${path}.bak`);
     try {
       // SQLite opens a truncated file as a brand new database.
       const file = statSync(path, { throwIfNoEntry: false });
@@ -691,7 +691,8 @@ export class WorkspaceStore {
     let entries: LegacyEntry[];
     try {
       entries = JSON.parse(text) as LegacyEntry[];
-      if (!Array.isArray(entries) || !entries.every((entry) => validHistory(entry) && typeof entry.cwd === "string")) {
+      if (!Array.isArray(entries) || !entries.every((entry) => validHistory(entry) && typeof entry.cwd === "string")
+        || new Set(entries.map((entry) => entry.id)).size !== entries.length) {
         throw new Error("Invalid legacy history");
       }
     } catch {
@@ -2266,6 +2267,9 @@ function readWorkspace(path: string, journal: string): ReadResult {
           && Array.isArray(entry.chats) && entry.chats.every(validChat))))) {
       return { ok: false, missing: false };
     }
+    // SQLite has one record per id. Never collapse two old transcripts into one.
+    const ids = [...parsed.chats, ...(parsed.removedProjects ?? []).flatMap((entry) => entry.chats)].map((chat) => chat.id);
+    if (new Set(ids).size !== ids.length) return { ok: false, missing: false };
     return {
       ok: true,
       data: { ...parsed, servers: parsed.servers ?? [], layout: parsed.layout ? checkedLayout(parsed.layout) : { tabs: [] } },

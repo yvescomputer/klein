@@ -93,6 +93,31 @@ describe("moving a workspace's chats into their database", () => {
     expect(chats(again)).toEqual(Object.fromEntries(old.chats.map((chat) => [chat.id, chat])));
   });
 
+  it("keeps the original and tries its backup when two imported chats have the same id", () => {
+    const old = before();
+    copyFileSync(at("workspace.json"), at("workspace.json.bak"));
+    writeFileSync(at("workspace.json"), JSON.stringify({ ...old, chats: [record("a"), record("a", { title: "another" })] }));
+    const store = open();
+    expect(store.loadState).toBe("recovered");
+    expect(readJson(store.corruptPath!).chats).toHaveLength(2);
+    expect(store.chatRecords().map((chat) => chat.id)).toEqual(["a", "b", "empty"]);
+  });
+
+  it("keeps chats from the database copy when the older workspace returns without the database", () => {
+    const old = before();
+    const store = open();
+    store.createChat({ id: "later", projectId: "p", connectionId: "local", provider: "claude", transcript: [said("later")] });
+    store.flush();
+    store.deleteChat("empty");
+    store.flush();
+    store.close();
+    rmSync(at("chats.db"));
+    writeFileSync(at("workspace.json"), JSON.stringify(old));
+    const again = open();
+    expect(again.chat("later")?.transcript).toEqual([said("later")]);
+    expect(again.chat("empty")).toBeUndefined();
+  });
+
   it("takes the newer of each chat after an older Klein was used again", () => {
     const old = before();
     const store = open();
