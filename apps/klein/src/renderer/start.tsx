@@ -168,9 +168,6 @@ export const StartPage = memo(
 }) {
   const connection = connections.find((entry) => entry.id === connectionId);
   const local = connection?.kind !== "remote";
-  // A server that limits modes runs a stricter one, never one with more access than was picked.
-  const runsIn = allowedMode(connection?.permissionModes, mode);
-  const raised = allowsMore(runsIn, mode);
   // Only a folder on the machine the chat runs on counts as picked.
   const project = projects.find(
     (entry) => entry.id === projectId && entry.connectionId === (local ? undefined : connectionId),
@@ -183,6 +180,10 @@ export const StartPage = memo(
     chat.projectId === projectId ? chat.connectionId === connectionId : group !== undefined && groupOf(chat.projectId) === group
   ));
   const [archiveOpen, setArchiveOpen] = useState(false);
+
+  // A server that limits modes runs a stricter one, never one with more access than was picked.
+  const runsIn = allowedMode(connection?.permissionModes, mode);
+  const raised = allowsMore(runsIn, mode);
 
   const startingLabel = `Starting ${provider !== undefined ? PROVIDER_LABELS[provider] : "the agent"}…`;
 
