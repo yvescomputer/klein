@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The computers, how the app looks, and where to turn when something is off.
+/// The computers, how the app looks, and where to turn when something is off:
+/// what belongs to this phone, on one page that needs no scrolling.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("selected-server") private var selectedServer = ""
@@ -15,7 +16,8 @@ struct SettingsView: View {
                 Section {
                     ForEach(model.connections) { connection in
                         NavigationLink(value: connection.server.id) {
-                            ValueRow(title: connection.server.name, value: connection.status.label)
+                            // One that works needs no word for it.
+                            ValueRow(title: connection.server.name, value: connection.status == .connected ? "" : connection.status.label)
                         }
                         .swipeActions(allowsFullSwipe: false) {
                             Button("Forget") { forgetting = connection }.tint(.red)
@@ -23,22 +25,10 @@ struct SettingsView: View {
                     }
                     Button("Pair a Computer…") { pairs = true }
                         .foregroundStyle(Theme.tint)
-                } header: {
-                    Header("Computers")
                 }
                 Section {
-                    AppearanceRows()
-                } header: {
-                    Header("Appearance")
-                }
-                Section {
-                    Toggle("Ask for \(ScreenGate.method)", isOn: Binding(get: { screenAsks }, set: setScreenAsks))
-                } header: {
-                    Header("Screens")
-                } footer: {
-                    Footer {
-                        Text("Before anyone controls a computer from this phone.")
-                    }
+                    NavigationLink { AppearanceView() } label: { ValueRow(title: "Appearance", value: ThemeStore.shared.palette.name) }
+                    Toggle("\(ScreenGate.method) for Screens", isOn: Binding(get: { screenAsks }, set: setScreenAsks))
                 }
                 IssueSection()
             }
@@ -81,45 +71,35 @@ struct SettingsView: View {
     }
 }
 
-private struct AppearanceRows: View {
-    var body: some View {
-        let backdrop = BackdropStore.shared
-        NavigationLink { ThemePicker() } label: { ValueRow(title: "Theme", value: ThemeStore.shared.palette.name) }
-        NavigationLink { PetPicker() } label: { ValueRow(title: "Pet", value: PetStore.shared.selected?.name ?? "None") }
-        NavigationLink { BackdropPicker() } label: {
-            ValueRow(title: "Background", value: backdrop.currentId == nil ? "None" : backdrop.style.label)
-        }
-    }
-}
-
 private struct IssueSection: View {
     @Environment(\.openURL) private var openURL
+    @State private var asks = false
     @State private var failed = false
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
 
     var body: some View {
         Section {
-            Button("Report an Issue…") {
-                guard let url = IssueReport.draftURL(version: version) else { return failed = true }
-                openURL(url) { failed = !$0 }
-            }
-            .foregroundStyle(Theme.tint)
-            .accessibilityHint("Opens a draft on GitHub")
+            Button("Report an Issue…") { asks = true }
+                .foregroundStyle(Theme.tint)
+                .confirmationDialog("Report an Issue", isPresented: $asks, titleVisibility: .visible) {
+                    Button("Open a Draft on GitHub") { open(IssueReport.draftURL(version: version)) }
+                    Button("Write an Email") { open(URL(string: "mailto:\(IssueReport.supportEmail)")) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Anyone can read what is on GitHub. For something private, write to \(IssueReport.supportEmail).")
+                }
+                // The list's grey tint would make the two choices look disabled.
+                .tint(Theme.label)
+            // Nothing on this phone opens it.
             if failed { CopyButton(title: "Copy Support Address", value: IssueReport.supportEmail, look: .row) }
         } footer: {
-            Footer {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(note).tint(Theme.tint)
-                    Text("Klein \(version ?? "?") (\(build ?? "?"))")
-                }
-            }
+            Footer { Text("Klein \(version ?? "?") (\(build ?? "?"))") }
         }
     }
 
-    private var note: AttributedString {
-        var address = AttributedString(IssueReport.supportEmail)
-        address.link = URL(string: "mailto:\(IssueReport.supportEmail)")
-        return AttributedString(failed ? "GitHub didn’t open. Write to " : "It opens a draft on GitHub. For something private, write to ") + address + AttributedString(".")
+    private func open(_ url: URL?) {
+        guard let url else { return failed = true }
+        openURL(url) { failed = !$0 }
     }
 }

@@ -1,12 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// A new thread, written like a mail: where, with whom, and what to do.
+/// A new thread: a page to write on. Its title says where it will run and
+/// changes that; who answers and how is under the text, as in a running thread.
 struct NewThreadView: View {
-    let connection: ServerConnection
     let onCreated: (SessionController) -> Void
 
+    @Environment(AppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
+    /// The list's computer, until another is chosen here.
+    @State private var connection: ServerConnection
     @State private var path: String
     @State private var provider: String?
     @State private var model: String?
@@ -26,14 +29,12 @@ struct NewThreadView: View {
 
     @State private var showsOptions = false
     @State private var browses = false
-    @State private var asksForPath = false
-    @State private var typedPath = ""
     @State private var asksToDiscard = false
     @State private var asksToDrop = false
     @FocusState private var writing: Bool
 
     init(connection: ServerConnection, path: String, onCreated: @escaping (SessionController) -> Void) {
-        self.connection = connection
+        _connection = State(initialValue: connection)
         self.onCreated = onCreated
         _path = State(initialValue: path)
         _projects = State(initialValue: connection.projects)
@@ -47,10 +48,6 @@ struct NewThreadView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    place
-                    Divider()
-                    agent
-                    Divider()
                     if let problem { problemRow(problem) }
                     AttachmentStrip(basket: basket).padding(.top, basket.isEmpty ? 0 : 14)
                     TextField("What should it do?", text: $text, axis: .vertical)
@@ -68,7 +65,8 @@ struct NewThreadView: View {
             .scrollDismissesKeyboard(.interactively)
             // Anywhere below the last line is still the page to write on.
             .background { Theme.screen.ignoresSafeArea().onTapGesture { writing = true } }
-            .title("New Thread", subtitle: connection.server.name)
+            .floatingBar { bar }
+            .navigationTitle("New Thread")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
         }
@@ -80,13 +78,6 @@ struct NewThreadView: View {
         }
         .confirmationDialog(AttachmentBasket.dropTitle(basket.failedCount), isPresented: $asksToDrop, titleVisibility: .visible) {
             Button(basket.failedCount == 1 ? "Start Without It" : "Start Without Them") { start(dropFailed: true) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Folder on \(connection.server.name)", isPresented: $asksForPath) {
-            TextField("Path", text: $typedPath)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("Use") { path = typedPath.trimmingCharacters(in: .whitespaces) }
             Button("Cancel", role: .cancel) {}
         }
         .modifier(AttachmentPickers(basket: basket, serverName: connection.server.name, picker: $picker))
@@ -130,37 +121,77 @@ struct NewThreadView: View {
         ToolbarItem(placement: .cancellationAction) {
             Button("Cancel", systemImage: "xmark", action: cancel).labelStyle(.iconOnly)
         }
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .principal) { place }
+    }
+
+    /// The last line of the composer in a running thread, in the same order.
+    private var bar: some View {
+        HStack(spacing: 0) {
             AttachMenu(serverName: connection.server.name, picker: $picker)
-        }
-        ToolbarItem(placement: .confirmationAction) {
+                .buttonStyle(.klein(.plain, size: .icon))
+                .font(.klein(.title3))
+            Button { showsOptions = true } label: {
+                if let provider {
+                    let named = model.map { models.named($0)?.label ?? ModelList.formatModelName($0) } ?? list?.fallback?.label
+                    OptionsLabel(model: named ?? ProviderStyle.name(provider), effort: levels.isEmpty ? nil : effort)
+                } else {
+                    Text(connection.detecting ? "Looking for agents…" : "No agent").foregroundStyle(Theme.secondary)
+                }
+            }
+            .buttonStyle(.klein(.plain, size: .small))
+            .accessibilityHint(ComposerOptions.modeLabel(allowedMode))
+            .accessibilityIdentifier("options")
+            Spacer(minLength: 8)
             Button("Start", systemImage: "arrow.up") { start() }
                 .labelStyle(.iconOnly)
+                .buttonStyle(.klein(.primary, size: .icon))
                 .disabled(!canStart)
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityIdentifier("start")
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .frame(maxWidth: Metrics.readableWidth)
+        .frame(maxWidth: .infinity)
     }
 
-    // MARK: - where and with whom
+    // MARK: - where
 
-    private func line(_ title: String, _ value: String, busy: Bool = false) -> some View {
-        HStack(spacing: 8) {
-            Text(title).foregroundStyle(Theme.secondary)
-            Text(value).foregroundStyle(Theme.label).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 8)
-            if busy {
-                ProgressView()
-            } else {
-                Image(systemName: "chevron.up.chevron.down").font(.klein(.footnote).weight(.medium)).foregroundStyle(Theme.faint).accessibilityHidden(true)
-            }
+    /// What is written stays. The rest is that computer's: its projects, its
+    /// agents and what was chosen there last.
+    private func move(to next: ServerConnection) {
+        let project = projects.first { $0.path == folder }?.name, old = connection.server.name
+        connection = next
+        projects = next.projects
+        // The same project over there, if it has one.
+        path = projects.first { $0.name == project }?.path ?? projects.first?.path ?? ""
+        hasChosen = false
+        recents = Remembered.paths(on: next.server.id)
+        mode = ComposerOptions.clampedMode(Remembered.mode(on: next.server.id) ?? "ask", allowed: next.permissionModes)
+        provider = nil
+        model = nil
+        effort = nil
+        models = []
+        list = nil
+        basket.move(from: old, limit: { next.uploadLimit }) { name, data in try await next.upload(name: name, data: data) }
+        Task {
+            await prepare()
+            // The same agent as before is no change to hear about.
+            await findModels()
         }
-        .frame(minHeight: 52)
-        .contentShape(Rectangle())
     }
 
+    /// "almanac on Studio": the page's title, and the menu to change it.
     private var place: some View {
         Menu {
+            if appModel.connections.count > 1 {
+                Menu {
+                    ComputerChoices(selected: connection, needsConnection: true, onSelect: move)
+                } label: {
+                    Text("Computer")
+                    Text(connection.server.name)
+                }
+            }
             Picker("Project", selection: Binding(get: { path }, set: { path = $0; hasChosen = true })) {
                 ForEach(projects) { Text($0.name).tag($0.path) }
                 Text("Default Folder").tag("")
@@ -176,48 +207,28 @@ struct NewThreadView: View {
                 .pickerStyle(.inline)
             }
             Section {
-                Button("Browse…", systemImage: "folder") {
+                Button("Other Folder…") {
                     // The folders' own button would stay above this page's keyboard.
                     writing = false
                     browses = true
                 }
-                Button("Enter a Path…", systemImage: "character.cursor.ibeam") {
-                    typedPath = path
-                    asksForPath = true
-                }
             }
         } label: {
-            line("In", folderName)
-        }
-        .buttonStyle(.kleinContent)
-        .accessibilityIdentifier("project")
-    }
-
-    private var agent: some View {
-        Button { showsOptions = true } label: {
-            HStack(spacing: 8) {
-                Text("With").foregroundStyle(Theme.secondary)
-                if let provider {
-                    Text(ProviderStyle.name(provider)).foregroundStyle(Theme.label).layoutPriority(1)
-                    OptionsLabel(model: model.map { models.named($0)?.label ?? ModelList.formatModelName($0) } ?? list?.fallback?.label ?? "", effort: effort, mode: nil)
-                        .opacity(0.6)
-                } else {
-                    Text(connection.detecting ? "Looking for agents…" : "No agent").foregroundStyle(Theme.label)
-                }
-                Spacer(minLength: 8)
-                if provider == nil && connection.detecting {
-                    ProgressView()
-                } else {
-                    Image(systemName: ComposerOptions.modeIcon(mode)).foregroundStyle(Theme.secondary).accessibilityLabel(ComposerOptions.modeLabel(mode))
-                    Chevron()
-                }
+            HStack(spacing: 5) {
+                Text(appModel.connections.count > 1 ? "\(folderName) on \(connection.server.name)" : folderName)
+                    .font(.klein(.headline))
+                    .foregroundStyle(Theme.label)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down").font(.klein(.caption2).weight(.bold)).foregroundStyle(Theme.secondary)
             }
             .lineLimit(1)
-            .frame(minHeight: 52)
+            // The bar keeps its height at every text size.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .contentShape(Rectangle())
         }
         .buttonStyle(.kleinContent)
-        .accessibilityIdentifier("options")
+        .accessibilityHint("Picks a project or a computer")
+        .accessibilityIdentifier("place")
     }
 
     private var options: some View {
@@ -226,7 +237,7 @@ struct NewThreadView: View {
             onModel: { model = $0 },
             onFindModels: { await findModels() },
             levels: levels, effort: $effort,
-            modes: connection.allowedPermissionModes, mode: mode,
+            modes: connection.allowedPermissionModes, mode: allowedMode,
             onMode: { next in
                 mode = next
                 Remembered.set(mode: next, on: connection.server.id)
@@ -323,17 +334,23 @@ struct NewThreadView: View {
     }
 
     private func findProjects() async {
-        if projects.isEmpty { projects = connection.projects.isEmpty ? await connection.listProjects() : connection.projects }
+        if projects.isEmpty {
+            let asked = connection
+            let found = asked.projects.isEmpty ? await asked.listProjects() : asked.projects
+            guard asked === connection else { return }
+            projects = found
+        }
         if !hasChosen, folder == nil, let first = projects.first { path = first.path }
     }
 
     private func findModels() async {
         guard let provider else { return }
+        let asked = connection
         models = connection.cachedModels(provider: provider)
         list = models.isEmpty ? nil : ModelList.organize(models)
         guard models.isEmpty else { return }
         let found = await connection.discoverModels(provider: provider)
-        guard self.provider == provider else { return }
+        guard asked === connection, self.provider == provider else { return }
         models = found
         list = ModelList.organize(found)
     }
