@@ -22,16 +22,17 @@ unpairs them. The token, QR code and pairing link are printed only to a
 terminal (or with `--show-token`), so a service's log never holds them;
 `klein token` prints the token. `--idle-timeout <min>` (default 30, 0 never)
 closes an agent nobody has used for that long, and `--retain <min>` keeps a
-closed session's history (default 5). `--local`, `--port`, `--host`,
-`--modes`, `--no-tls` and the attachment options below are available too; see
-`klein serve --help`.
+closed session's history (default 5).
+
+Use `--modes auto` to limit clients to Auto or `--modes auto,full-access` to allow both.
+Run `klein serve --help` for network, TLS and attachment options.
 
 ### Offloading work
 
 Open **Settings → Machines** on desktop to check computer health and route
 agents, commands and workflows to approved computers. Start a trusted worker with
 `klein serve --compute` or turn on background compute in the desktop app.
-This grants shell access to paired devices with full-auto access.
+This grants shell access to paired devices with **Full access**.
 Open **Terminal** for an interactive shell on the selected computer or
 **More → Background jobs** for a command with retained output. See
 [Running work on other computers](remote-compute.md) for limits,
@@ -48,11 +49,11 @@ clients authenticate with API keys, never the pairing token:
   create and revoke keys. A new key is shown once, with a ready-made
   `claude mcp add` command and JSON config.
 - Or on the server: `klein mcp on`, `klein mcp create-key "laptop"
-  [--max-mode ask]`, `klein mcp keys`, `klein mcp revoke-key <id>`,
+  [--max-mode auto]`, `klein mcp keys`, `klein mcp revoke-key <id>`,
   `klein mcp public-url <url|none>`. Changes reach a running server at once.
 
 Keys live hashed in `~/.config/klein-serve/mcp.json`. Each key has a highest
-permission mode (`read-only` < `ask` < `accept-edits` < `full-auto`): sessions
+permission mode, **Auto** or **Full access**. Sessions
 it starts can't exceed it, and sessions started elsewhere in a wider mode can
 be read but not driven. The server's `--project` and `--modes` limits apply
 too.

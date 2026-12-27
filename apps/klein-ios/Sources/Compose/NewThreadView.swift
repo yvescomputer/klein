@@ -38,7 +38,7 @@ struct NewThreadView: View {
         self.onCreated = onCreated
         _path = State(initialValue: path)
         _projects = State(initialValue: connection.projects)
-        _mode = State(initialValue: ComposerOptions.clampedMode(Remembered.mode(on: connection.server.id) ?? "ask", allowed: connection.permissionModes))
+        _mode = State(initialValue: ComposerOptions.clampedMode(Remembered.mode(on: connection.server.id) ?? "accept-edits", allowed: connection.permissionModes))
         _basket = State(initialValue: AttachmentBasket(limit: { connection.uploadLimit }) { name, data in
             try await connection.upload(name: name, data: data)
         })
@@ -167,7 +167,7 @@ struct NewThreadView: View {
         path = projects.first { $0.name == project }?.path ?? projects.first?.path ?? ""
         hasChosen = false
         recents = Remembered.paths(on: next.server.id)
-        mode = ComposerOptions.clampedMode(Remembered.mode(on: next.server.id) ?? "ask", allowed: next.permissionModes)
+        mode = ComposerOptions.clampedMode(Remembered.mode(on: next.server.id) ?? "accept-edits", allowed: next.permissionModes)
         provider = nil
         model = nil
         effort = nil

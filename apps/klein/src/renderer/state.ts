@@ -41,14 +41,6 @@ export { awaitingApproval } from "./attention.js";
 export { titleFrom };
 export { PROVIDER_LABELS };
 
-/** Permission modes as the composer, Settings and workflows all name them. */
-export const MODE_LABELS: Record<PermissionMode, string> = {
-  "read-only": "Just looking",
-  ask: "Ask me first",
-  "accept-edits": "Edit freely",
-  "full-auto": "Full access",
-};
-
 // Vendor words are carried by the brand mark rendered beside the name, so
 // repeating them in the label just costs width. "gemini" and "gpt" stay —
 // there they name the model family, not only who made it.
@@ -300,7 +292,7 @@ export function draftTab(projectId: string, connectionId: string): Tab {
     running: false,
     ended: false,
     unread: false,
-    mode: "ask",
+    mode: "accept-edits",
     model: null,
     modelChangeSupported: false,
     attachmentsSupported: false,
@@ -329,7 +321,7 @@ export function coldTab(persisted: PersistedTab, chat: ChatSummary | undefined):
     ended: false,
     unread,
     ...(unread && persisted.unreadEnd ? { unreadEnd: persisted.unreadEnd } : {}),
-    mode: "ask",
+    mode: chat ? "ask" : "accept-edits",
     model: chat?.model ?? null,
     modelChangeSupported: false,
     attachmentsSupported: false,

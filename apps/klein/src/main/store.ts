@@ -25,6 +25,7 @@ import { ChatDatabase, chatDatabasePath, oldWorkspacePath, type ChatSave } from 
 import { isDamaged, NewerDatabase, removeDatabase, setAside } from "./database.js";
 import { changeLine, digest, journalHeader, replay, type Pieces } from "./workspace-journal.js";
 import type { PermissionMode, ProviderId, ReasoningEffort, ReplyMedia } from "@klein-kit/core";
+import { defaultChatMode } from "../shared/chat-modes.js";
 import { DEFAULT_SETTINGS, LOCAL_CONNECTION_ID, NO_PROJECT, normalizeAutoPermissionSettings, normalizeModelSelection, normalizeHiddenModels, normalizePinnedModels, PROJECT_COLORS } from "../shared/ipc.js";
 import { isChecklistPrompt } from "../shared/checklists.js";
 import { isPassage } from "../shared/passages.js";
@@ -1704,6 +1705,7 @@ export class WorkspaceStore {
         ...DEFAULT_SETTINGS,
         ...this.#data.settings,
         backdrop: { ...DEFAULT_SETTINGS.backdrop, ...this.#data.settings?.backdrop },
+        defaultMode: defaultChatMode(this.#data.settings?.defaultMode),
         defaultModel: normalizeModelSelection(this.#data.settings?.defaultModel),
         hiddenModels: normalizeHiddenModels(this.#data.settings?.hiddenModels),
         pinnedModels: normalizePinnedModels(this.#data.settings?.pinnedModels),

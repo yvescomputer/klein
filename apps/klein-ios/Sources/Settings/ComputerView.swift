@@ -24,7 +24,7 @@ struct ComputerView: View {
             if let needsUpdate, settings == nil { Text(needsUpdate).foregroundStyle(Theme.secondary) }
             if let settings {
                 Section {
-                    let enabled = settings.permissionModes?.count ?? ComposerOptions.modes.count
+                    let enabled = ComposerOptions.allowedModes(settings.permissionModes).count
                     NavigationLink {
                         ModesPage(enabled: self.settings?.permissionModes, canEdit: canEdit, patch: patch)
                     } label: {
@@ -135,7 +135,7 @@ private struct ModesPage: View {
     let patch: Patch
 
     var body: some View {
-        let on = Set(enabled ?? ComposerOptions.modes.map(\.id))
+        let on = Set(ComposerOptions.allowedModes(enabled).map(\.id))
         GroupedList(title: "Permissions") {
             Section {
                 ForEach(ComposerOptions.modes) { mode in

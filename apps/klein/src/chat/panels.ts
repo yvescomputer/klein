@@ -1,5 +1,6 @@
 // What the approval and question panels offer, and what each choice answers.
 import type { PermissionMode, PermissionQuestion, PermissionRequest, PermissionResponse } from "@klein-kit/core";
+import { MODE_OPTIONS, modeLabel } from "../shared/chat-modes.js";
 import { shortPath } from "../renderer/workgroups.js";
 import type { PathBase } from "../renderer/workgroups.js";
 
@@ -89,17 +90,15 @@ export function typedOnly(question: PermissionQuestion): boolean {
 }
 
 export const MODE_INFO: Record<PermissionMode, { label: string; detail: string }> = {
-  ask: { label: "ask", detail: "Ask before edits and commands" },
-  "accept-edits": { label: "accept edits", detail: "Edit files without asking; ask before commands" },
-  "full-auto": { label: "full auto", detail: "Do anything without asking" },
-  "read-only": { label: "read only", detail: "Read and answer; change nothing" },
+  ask: { label: modeLabel("ask"), detail: "Approval required for edits and commands" },
+  "accept-edits": { label: modeLabel("accept-edits"), detail: "Asks first if risky" },
+  "full-auto": { label: modeLabel("full-auto"), detail: "Runs without approval" },
+  "read-only": { label: modeLabel("read-only"), detail: "Changes blocked" },
 };
 
-/** Shift+Tab's order. */
-export const MODE_CYCLE: readonly PermissionMode[] = ["ask", "accept-edits", "full-auto", "read-only"];
-
 export function nextMode(mode: PermissionMode, allowed: readonly PermissionMode[] | undefined): PermissionMode {
-  const usable = MODE_CYCLE.filter((candidate) => allowed === undefined || allowed.includes(candidate));
+  const usable: PermissionMode[] = MODE_OPTIONS.map((entry) => entry.value).filter((value) => allowed?.includes(value) ?? true);
+  if (!usable.length) return mode;
   const index = usable.indexOf(mode);
   return usable[(index + 1) % usable.length] ?? mode;
 }

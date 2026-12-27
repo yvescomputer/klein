@@ -1,3 +1,4 @@
+import { defaultChatMode } from "../shared/chat-modes.js";
 import { DictationAudio } from "./dictation-audio.js";
 import { Dictation, microphoneAllowed } from "./dictation.js";
 import { ipcReply } from "../shared/ipc-result.js";
@@ -2939,9 +2940,7 @@ function validSettings(input: unknown): Settings {
     notificationStyle: pick("notificationStyle", (candidate) => candidate === "island" || candidate === "system"),
     composerVimMode: pick("composerVimMode", isBoolean),
     censorSwearWords: pick("censorSwearWords", isBoolean),
-    defaultMode: pick("defaultMode", (candidate) =>
-      ["read-only", "ask", "accept-edits", "full-auto"].includes(candidate as string),
-    ),
+    defaultMode: defaultChatMode(value.defaultMode),
     defaultEffort: pick("defaultEffort", (candidate) => candidate === null || isString(candidate)),
     editorCommand: pick("editorCommand", isString),
     terminalCommand: pick("terminalCommand", isString),

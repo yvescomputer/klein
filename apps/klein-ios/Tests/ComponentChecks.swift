@@ -151,7 +151,13 @@ private enum ComponentChecks {
     private static func checkModeChanges() throws {
         let ids = ComposerOptions.modes.map(\.id)
         let all = Set(ids)
-        precondition(all.count == ids.count)
+        precondition(ids == ["accept-edits", "full-auto"])
+        precondition(ComposerOptions.modes.map(\.label) == ["Auto", "Full access"])
+        precondition(ComposerOptions.allowedModes(["ask", "read-only"]).isEmpty)
+        precondition(ComposerOptions.allowedModes(["ask", "accept-edits"]).map(\.id) == ["accept-edits"])
+        precondition(ComposerOptions.clampedMode("ask", allowed: nil) == "accept-edits")
+        precondition(ComposerOptions.clampedMode("full-auto", allowed: ["accept-edits"]) == "accept-edits")
+        precondition(ComposerOptions.clampedMode("accept-edits", allowed: ["ask", "full-auto"]) == "ask")
         for id in ids {
             let last = ComposerOptions.permissionPatch(for: id, isOn: false, enabled: [id])
             precondition(last == nil, "At least one mode must remain available")

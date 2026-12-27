@@ -476,8 +476,11 @@ describe("threads that report back", () => {
   it("starts no thread with more permissions than the caller's, and narrower when asked", async () => {
     const { call, requests } = await reporting();
     expect(resultError(await call("start_thread", { prompt: "x", mode: "full-auto" }, "accept-edits"))).toBe("NOT_ALLOWED");
-    json(await call("start_thread", { prompt: "x", mode: "read-only" }, "accept-edits"));
-    expect(requests.at(-1)).toMatchObject({ mode: "read-only" });
+    json(await call("start_thread", { prompt: "x", mode: "accept-edits" }, "full-auto"));
+    expect(requests.at(-1)).toMatchObject({ mode: "accept-edits" });
+    for (const mode of ["ask", "read-only"]) {
+      expect(resultError(await call("start_thread", { prompt: "x", mode }))).toBe("INVALID_ARGUMENT");
+    }
     expect(resultError(await call("start_thread", { prompt: "x", mode: "sideways" }))).toBe("INVALID_ARGUMENT");
   });
 

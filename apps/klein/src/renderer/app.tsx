@@ -247,6 +247,7 @@ import { ComposerPet, PetContext, petIcon, usePetEnvironment, type PetEnvironmen
 import { HatchPetDialog, hatchPrompt } from "./pet-settings.js";
 import { applyTheme } from "./theme.js";
 import { bumpLiveUiEpoch, getLiveUiEpoch, liveUiShieldHeld, useLiveUiShieldCount } from "./live-ui-shield.js";
+import { MODE_OPTIONS, parseChatMode } from "../shared/chat-modes.js";
 import { createSettingsFlusher, mergeSettingsPatch, patchDelta, type SettingsPatch } from "./settings-patch.js";
 import { EMPTY_LIVE_UI_STATE, validateAction, type LiveUiState, type UiAction } from "../shared/live-ui.js";
 import {
@@ -346,7 +347,7 @@ const BUILTINS: BuiltinCommand[] = [
   { name: "run", description: "Run a command in this folder", argument: "[command]" },
   { name: "checklist", description: "Open or plan a live checklist for this chat", argument: "[goal]" },
   { name: "model", description: "Choose the agent and model", argument: "[name]" },
-  { name: "mode", description: "Permission mode", argument: "<read-only|ask|accept-edits|full-auto>" },
+  { name: "mode", description: "Permission mode", argument: "<auto|full-access>" },
   { name: "effort", description: "Reasoning effort", argument: "<level|auto>" },
   { name: "fast", description: "Toggle Codex Fast mode (may use more credits)" },
   { name: "retry", description: "Run the last message again" },
@@ -358,7 +359,6 @@ const DRAFT_BUILTINS = BUILTINS.filter((command) =>
   ["new", "checklist", "model", "mode", "effort", "fast", "settings"].includes(command.name),
 );
 
-const MODES: PermissionMode[] = ["read-only", "ask", "accept-edits", "full-auto"];
 
 function turnId(): string {
   return crypto.randomUUID();
@@ -4036,8 +4036,10 @@ export function App() {
           return true;
         }
         case "mode": {
-          const mode = MODES.find((entry) => entry === args);
-          if (!mode) return `Usage: /mode ${MODES.join("|")}`;
+          const mode = parseChatMode(args);
+          if (!mode) return `Usage: /mode ${MODE_OPTIONS.map((option) => option.command).join("|")}`;
+          const allowed = connectionsRef.current.find((entry) => entry.id === tab.connectionId)?.permissionModes;
+          if (allowed && !allowed.includes(mode)) return "This machine doesn’t allow that mode.";
           changeMode(tabId, mode);
           return true;
         }

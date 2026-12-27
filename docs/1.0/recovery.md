@@ -6,7 +6,7 @@ Open **Settings → General → Chat history → Export…** and choose a privat
 
 The export contains each saved conversation with messages, including archived chats. It includes titles, provider names, creation and update times, and the role and text of each message. Attachments, quoted references, expanded commands, tool results, session identifiers, connection details, project folders, settings and analytics identifiers are excluded. Unsaved drafts and unfinished output may be missing. The size limit is 128 MiB per file.
 
-To recover conversations, choose **Settings → General → Chat history → Restore…**, select a trusted Klein export and review the count before confirming. Restored conversations appear under **Archived** in the command palette. Each gets a fresh ID, no project and the **Ask me first** permission mode. Restore leaves existing conversations in place and starts no agents. Restoring twice creates duplicates. These copies preserve the text for reference. A new agent session does not automatically inherit the original provider session or its context.
+To recover conversations, choose **Settings → General → Chat history → Restore…**, select a trusted Klein export and review the count before confirming. Restored conversations appear under **Archived** in the command palette. Each gets a fresh ID, no project and restricted permissions. Restore leaves existing conversations in place and starts no agents. Restoring twice creates duplicates. These copies preserve the text for reference. A new agent session does not automatically inherit the original provider session or its context.
 
 ## Back up the full workspace
 
