@@ -2,6 +2,26 @@
 
 Open the private dashboard in PostHog with access to the Klein project. This dashboard covers desktop installations that share usage data. One person can have several installations. Opt-outs, offline use and failed requests can all reduce the counts.
 
+## Prompt activity and country
+
+Keep installation trends for release health. For the new activity metric, use this PostHog SQL insight on [Klein project 4](https://ph.yves.computer/project/4/dashboard/5). Select only builds that emit the new event. Older builds have no comparable history.
+
+```sql
+SELECT toDate(timestamp) AS day,
+       uniqExact(properties.analytics_user_id) AS active_identities,
+       uniqExact(distinct_id) AS active_installations,
+       count() AS submitted_prompts
+FROM events
+WHERE event = 'user_prompt_submitted'
+  AND timestamp >= toStartOfDay(now()) - INTERVAL 14 DAY
+  AND timestamp < toStartOfDay(now())
+  AND properties.analytics_user_id IS NOT NULL
+GROUP BY day
+ORDER BY day
+```
+
+For a country breakdown, add `coalesce(properties.device_country, 'Unknown') AS country` to the selection and group by `day, country`. This describes system regions. A linked identity may appear in more than one region. Compute the overall total separately. Use `KLEIN_INTERNAL=1` when starting the desktop service on internal test machines to keep those machines out of future counts.
+
 ## Reviewing a release
 
 1. Filter by the `next` channel and the candidate's `app_version`. Confirm that launches and turn starts are arriving before interpreting an empty crash chart. Compare the same number of complete days with `stable`. Match the platform when investigating an OS-specific regression.

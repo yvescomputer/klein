@@ -3318,7 +3318,7 @@ async function promptFromPhone(host: SessionHost, params: MobilePrompt) {
     }
     const accepted = await promptSession(sessionId, {
       text, attachments: files, turnId: params.turnId, effort: params.options?.reasoningEffort, fastMode: params.options?.fastMode,
-    }, host);
+    }, "mobile", host);
     // A workspace snapshot updates search, but only tabs appear in the sidebar.
     // Reveal accepted prompts, including follow-ups to previously closed chats.
     const chat = store.chatSummary(host.id);
@@ -3388,7 +3388,7 @@ const idleAgents = new IdleAgents<Live>({
   idleMs: idleAgentMs,
 });
 
-async function promptSession(sessionId: string, input: unknown, host?: SessionHost) {
+async function promptSession(sessionId: string, input: unknown, source?: "desktop" | "mobile", host?: SessionHost) {
   const entry = requireLive(sessionId);
   const { session, chatId } = entry;
   const prompt = await attachments.validatePrompt(chatId, input);
@@ -3484,6 +3484,9 @@ async function promptSession(sessionId: string, input: unknown, host?: SessionHo
     store.updateChat(chatId, { effort: effort ?? null, ...speed });
     if (context !== undefined) store.clearForkContext(chatId);
     attachments.commit(chatId, prompt);
+    // Only the desktop composer and paired mobile entry points supply a source.
+    // Agent-created threads and automatic machine resumes share this function.
+    if (source && !accepted?.deduped) analytics.submitted(source);
     return accepted ?? { turnId };
   } catch (error) {
     entry.pending.delete(turnId);
@@ -4001,6 +4004,8 @@ function registerIpc(): void {
     applyTheme(saved);
     return saved;
   };
+  ipcMain.handle("analytics:link", (_event, action: Parameters<Analytics["link"]>[0], code?: string) =>
+    analytics.link(action, code));
   ipcMain.handle("settings:save", (_event, input: unknown): Settings => commitSettings(input));
   ipcMain.handle("settings:patch", (_event, patch: unknown): Settings => {
     const delta = patch !== null && typeof patch === "object" && !Array.isArray(patch)
@@ -4709,7 +4714,7 @@ function registerIpc(): void {
           requireAttachments(result.sessionId);
           adopted = await attachments.adopt(request.draftId, result.chatId, request.input.attachments);
         }
-        await promptSession(result.sessionId, { ...request.input, turnId, attachments: adopted });
+        await promptSession(result.sessionId, { ...request.input, turnId, attachments: adopted }, "desktop");
         return { result, ...(adopted.length > 0 ? { adopted } : {}) };
       } catch (error) {
         if (hasAttachments && request.draftId !== undefined) {
@@ -4783,7 +4788,7 @@ function registerIpc(): void {
   ipcMain.handle(
     "session:prompt",
     async (_event, { sessionId, input }: { sessionId: string; input: unknown }) => {
-      await promptSession(sessionId, input);
+      await promptSession(sessionId, input, "desktop");
     },
   );
 
@@ -5646,6 +5651,7 @@ async function startUp(): Promise<void> {
   timelines.readAgain(store.continuedElsewhere);
   analytics = new Analytics({
     profile, version: app.getVersion(), packaged: app.isPackaged,
+    country: app.getLocaleCountryCode().toUpperCase(),
   });
   // The opt-out survives restoring an older workspace or a damaged settings file.
   const preferences = store.settings();
