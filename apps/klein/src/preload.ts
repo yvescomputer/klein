@@ -226,9 +226,11 @@ const api: KleinApi = {
 
   saveTimeline: (chatId: string, timeline: unknown[]) =>
     invoke("timeline:save", { chatId, timeline }),
+  changeTimeline: (chatId, change) => invoke("timeline:change", { chatId, change }),
+  timelineBodies: (ids) => invoke("timeline:bodies", { ids }),
   summarizeReply: (text: string) => invoke("reply:summarize", { text }),
   suggestFollowUp: (prompt, reply) => invoke("reply:suggest", { prompt, reply }),
-  chatHistory: (chatId: string) => invoke("chats:history", { chatId }),
+  chatHistory: (chatId: string) => invoke("chats:history", { chatId, light: true }),
   forkChat: (request: ForkRequest) => invoke("chats:fork", request),
   openSide: (sideId: string, chatId: string) => invoke("side:open", { sideId, chatId }),
   askSide: (sideId: string, text: string) => invoke("side:ask", { sideId, text }),
