@@ -20,7 +20,7 @@ in **Connections**. Check the computer name above the prompt before typing.
 A local shell works without enabling incoming connections. A paired host
 needs a version of Klein that supports terminals, background compute enabled
 and full-auto allowed. Follow steps 1 and 2 below to connect a new host.
-A terminal consumes one task slot. It opens in the current project if the
+A terminal counts toward any configured task limit. It opens in the current project if the
 project is on that computer. Otherwise it uses the first allowed project
 or the host account's home directory on an unrestricted host.
 
@@ -113,8 +113,9 @@ Provider limits can be requested in Overview or through the agent tools.
 A known exhausted plan can rule out a computer Klein picks. Some providers and
 platforms expose only a subset of these measurements.
 
-- **More → Compute** on the worker controls new background tasks. By default the
-  cap is the smaller of eight and the logical CPU count. Set a CPU threshold,
+- **More → Compute** on the worker controls new background tasks. By default
+  there is no limit on concurrent tasks. Set **Concurrent tasks** to cap them
+  or clear the field to remove the cap. You can also set a CPU threshold,
   memory reserve, minimum battery, hours in the host's local time, idle-only
   operation (two minutes), or apps that take priority. These checks happen
   at admission. Running commands continue until they finish, time out or

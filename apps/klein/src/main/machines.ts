@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PermissionMode } from "@klein-kit/core";
 import { copyWorkspace, receiveChanges, type CommandRequest, type CommandResult, type CommandSummary, type WorkspaceReview } from "@klein-kit/server";
 import { LOCAL_CONNECTION_ID as LOCAL, NO_PROJECT, type Project, type StartSessionRequest } from "../shared/ipc.js";
-import { pickedMachine, type BrowseLocation, type MachineCalls, type MachineJob, type MachineResult, type MachineRun, type WorkspaceLink } from "../shared/machines.js";
+import { pickedMachine, taskSlotLabel, type BrowseLocation, type MachineCalls, type MachineJob, type MachineResult, type MachineRun, type WorkspaceLink } from "../shared/machines.js";
 import { familyMemberOn, projectFamilies } from "../shared/project-families.js";
 import { MachineFleet, message } from "./machine-fleet.js";
 import { observe, rankMachines, timingKey } from "./machine-routing.js";
@@ -75,7 +75,7 @@ export class Machines extends MachineFleet {
         ...(id !== source.connectionId && origin?.pressure === "overloaded" ? ["Source under load"] : []),
         ...(id !== source.connectionId && origin?.onBattery ? ["Source on battery"] : []),
         ...(id === source.connectionId && !params.isolate ? ["No transfer"] : []),
-        ...(health ? [health.pressure, health.slots + " slots free", ...health.specialties] : []),
+        ...(health ? [health.pressure, taskSlotLabel(health.slots), ...health.specialties] : []),
         ...(view?.latencyMs !== undefined ? [view.latencyMs + " ms"] : []),
       ];
       return { id, reason: reasons.join(" · "), ...(blocked && { blocked }), ...(estimateMs !== undefined && { estimateMs }) };
