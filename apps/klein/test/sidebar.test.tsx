@@ -6,7 +6,7 @@ import { DEFAULT_CHAT_FILTER, NO_PROJECT, type ChatFilter, type ChatSummary, typ
 import { draftTab, type Tab } from "../src/renderer/state.js";
 import { noteVisits, resetVisits } from "../src/renderer/chat-visits.js";
 import { SHELF_KEY } from "../src/renderer/sidebar-shelves.js";
-import { closeTargets, goToNextChat, settleActiveChat } from "../src/renderer/sidebar-navigation.js";
+import { goToNextChat, putAwayActiveChat, reopenSettled, settleActiveChat, type TabMenuTarget } from "../src/renderer/sidebar-navigation.js";
 import { listedProjectIds, listedTabIds } from "../src/renderer/tab-sidebar.js";
 import { Sidebar } from "../src/renderer/ui/list/sidebar.js";
 
@@ -122,6 +122,8 @@ describe("Sidebar", () => {
     onToggleCollapse?: (projectId: string) => void;
     onToggleSubthreads?: (chatId: string) => void;
     onNewTab?: (projectId?: string) => void;
+    onClose?: (tabId: string) => void;
+    onTabMenu?: (target: TabMenuTarget) => void;
   }) {
     act(() => {
       root.render(
@@ -148,13 +150,13 @@ describe("Sidebar", () => {
           filter={props.filter ?? DEFAULT_CHAT_FILTER}
           onActivate={props.onActivate ?? (() => undefined)}
           onAddProject={() => undefined}
-          onClose={() => undefined}
+          onClose={props.onClose ?? (() => undefined)}
           onNewTab={props.onNewTab ?? (() => undefined)}
           onProjectMenu={() => undefined}
           onMoveToProject={props.onMoveToProject}
           onReorderProjects={props.onReorderProjects ?? (() => undefined)}
           onSearch={() => undefined}
-          onTabMenu={() => undefined}
+          onTabMenu={props.onTabMenu ?? (() => undefined)}
           onToggleCollapse={props.onToggleCollapse ?? (() => undefined)}
           onToggleSubthreads={props.onToggleSubthreads ?? (() => undefined)}
           onFilterChange={props.onFilterChange ?? (() => undefined)}
@@ -618,6 +620,131 @@ describe("Sidebar", () => {
       expect(drawer("Snoozed")).toBeUndefined();
     });
 
+    describe("putting a chat away", () => {
+      const unsent: Tab = { ...draftTab("a", "local"), id: "unsent", typed: true };
+      const settleOpen = () => { let handled = false; act(() => { handled = putAwayActiveChat(); }); return handled; };
+      const reopen = (after = 0) => { let handled = false; act(() => { handled = reopenSettled(after); }); return handled; };
+      const deferred = () => Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!));
+
+      it("offers Settle and Snooze in a row's menu, and the way back once it is away", () => {
+        const onActivate = vi.fn();
+        let menu: TabMenuTarget | undefined;
+        const tabs = [makeTab("front", "a"), makeTab("other", "a"), approval, makeTab("child", "a", { startedBy: "chat-front" }),
+          unsent];
+        const shown = { ...base, tabs, onActivate, openThreads: new Set(["chat-front"]), onTabMenu: (target: TabMenuTarget) => { menu = target; } };
+        renderSidebar(shown);
+        const open = (id: string) => {
+          act(() => { row(id)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 9, clientY: 9 })); });
+          return menu!.shelving!.map((item) => ("label" in item ? `${item.label}${item.disabled ? " (off)" : ""}` : ""));
+        };
+        const pick = (label: string) => act(() => { for (const item of menu!.shelving!) if ("label" in item && item.label === label) item.onSelect(); });
+        expect(open("other")).toEqual(["Settle", "Snooze…"]);
+        // Neither hides a question, and a chat not sent yet or a subthread has neither.
+        expect(open("ask")).toEqual(["Settle (off)", "Snooze… (off)"]);
+        expect(open("child")).toEqual([]);
+        expect(open("unsent")).toEqual([]);
+
+        open("other");
+        pick("Snooze…");
+        expect(document.querySelector(".menu-heading")?.textContent).toBe("Snooze until");
+        click(".menu-item", "In 1 hour");
+        openDrawer("Snoozed");
+        expect(open("other")).toEqual(["Wake", "Settle"]);
+        pick("Settle");
+        openDrawer("Settled");
+        expect(open("other")).toEqual(["Reopen", "Snooze…"]);
+        pick("Reopen");
+        expect(deferred()).toEqual([]);
+        expect(onActivate).toHaveBeenLastCalledWith("other");
+      });
+
+      it("tells Ctrl+W what it can't settle, so that closes instead", () => {
+        const child = makeTab("child", "a", { startedBy: "chat-front" });
+        const tabs = [makeTab("front", "a"), child, approval, unsent];
+        for (const id of ["child", "ask", "unsent"]) {
+          renderSidebar({ ...base, tabs, activeTabId: id });
+          expect(settleOpen()).toBe(false);
+        }
+        renderSidebar({ ...base, tabs, activeTabId: "front" });
+        expect(settleOpen()).toBe(true);
+        expect(deferred()).toEqual(["chat-front", "chat-child"]);
+      });
+
+      it("leaves the chat Ctrl+W settled: for the next one, or a new chat when there is none", () => {
+        const onActivate = vi.fn();
+        const onNewTab = vi.fn();
+        const last = { ...base, tabs: [makeTab("front", "a"), approval], onActivate, onNewTab };
+        renderSidebar({ ...last, tabs: [...last.tabs, makeTab("idle", "a")] });
+        settleOpen();
+        expect(onActivate).toHaveBeenCalledExactlyOnceWith("idle");
+        expect(onNewTab).not.toHaveBeenCalled();
+        undo();
+        onActivate.mockClear();
+        renderSidebar(last);
+        // Ctrl+Shift+S stays, as it did, and Ctrl+W on a chat that is away already only leaves.
+        act(settleActiveChat);
+        expect(onNewTab).not.toHaveBeenCalled();
+        expect(settleOpen()).toBe(true);
+        expect(onNewTab).toHaveBeenCalledExactlyOnceWith("a");
+        expect(onActivate).not.toHaveBeenCalled();
+      });
+
+      it("says a settled chat still works, and brings it back when it is done", () => {
+        const busy = makeTab("busy", "a", { running: true });
+        const tabs = [makeTab("front", "a"), busy];
+        renderSidebar({ ...base, tabs, activeTabId: "busy" });
+        expect(settleOpen()).toBe(true);
+        expect(host.querySelector(".list-undo span")?.textContent).toBe("Settled, still working");
+        renderSidebar({ ...base, tabs, activeTabId: "front" });
+        openDrawer("Settled");
+        expect(place("busy")).toBe("Settled");
+        renderSidebar({ ...base, tabs: [tabs[0]!, { ...busy, running: false, unread: true }], activeTabId: "front" });
+        expect(place("busy")).toBe("Done");
+      });
+
+      it("settles on middle click and Delete, and closes only what can't be settled", () => {
+        const onClose = vi.fn();
+        const tabs = [makeTab("front", "a"), makeTab("one", "a"), makeTab("two", "a"),
+          unsent];
+        renderSidebar({ ...base, tabs, onClose });
+        const middle = (id: string) => act(() => { row(id)!.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 })); });
+        middle("one");
+        triage("two", "Delete");
+        expect(onClose).not.toHaveBeenCalled();
+        expect(deferred()).toEqual(["chat-one", "chat-two"]);
+        middle("unsent");
+        expect(onClose).toHaveBeenCalledExactlyOnceWith("unsent");
+      });
+
+      it("reopens what was settled by hand, the latest first, with its pin", () => {
+        const onActivate = vi.fn();
+        const front = makeTab("front", "a");
+        const one = makeTab("one", "a");
+        let pinned = true;
+        const draw = () => renderSidebar({ ...base, tabs: [front, one, makeTab("two", "a", { pinned })], onActivate, onTogglePin });
+        // As in the app, the pin is gone in the same step as the chat.
+        const onTogglePin = () => { pinned = !pinned; draw(); };
+        const before = Date.now() - 1;
+        draw();
+        press("one", "Settle");
+        press("two", "Settle");
+        expect(pinned).toBe(false);
+        // A chat closed since comes back first.
+        expect(reopen(Date.now() + 1)).toBe(false);
+        expect(reopen(before)).toBe(true);
+        expect(onActivate).toHaveBeenLastCalledWith("two");
+        expect(pinned).toBe(true);
+        expect(reopen(before)).toBe(true);
+        expect(onActivate).toHaveBeenLastCalledWith("one");
+        expect(deferred()).toEqual([]);
+        expect(reopen(before)).toBe(false);
+        // One brought back another way is not brought back twice.
+        press("one", "Settle");
+        undo();
+        expect(reopen(before)).toBe(false);
+      });
+    });
+
     it("lists a new chat once something is typed in it", () => {
       const draft = draftTab("a", "local");
       renderSidebar({ ...base, tabs: [makeTab("b", "a"), draft], activeTabId: draft.id });
@@ -840,7 +967,6 @@ describe("Sidebar", () => {
     expect(listedTabIds()).toEqual(["a", "newer", "older"]);
     const saved = host.querySelector<HTMLElement>('[data-saved-chat="chat-closed"]')!;
     expect(saved.querySelector('[aria-label="Close chat"]')).toBeNull();
-    expect([...closeTargets(section("project").querySelector<HTMLElement>('[data-tab-id="a"]')!).others]).toEqual(["newer", "older"]);
     act(() => saved.click());
     expect(onResume).toHaveBeenCalledWith(closed);
   });
@@ -859,19 +985,6 @@ describe("Sidebar", () => {
     act(() => more()!.click());
     expect(names(section("a"))).toHaveLength(10);
     expect(more()?.textContent).toBe("Show fewer");
-  });
-
-  it("takes bulk-close targets from visible row order and leaves pinned and folded chats alone", () => {
-    const projects = ["a", "b", "c"].map(id => makeProject(id, id));
-    const tabs = [makeTab("last", "a"), makeTab("hidden", "b"), makeTab("first", "c"),
-      makeTab("pinned", "a", { pinned: true })];
-    renderSidebar({ projects, tabs, order: ["c", "b", "a"], collapsed: new Set(["b"]) });
-    openDrawer("Projects");
-    const shown = (id: string) => host.querySelector<HTMLElement>(`.drawer-body [data-tab-id="${id}"]`)!;
-    const targets = closeTargets(shown("first"));
-    expect([...targets.below]).toEqual(["last"]);
-    expect([...targets.others]).toEqual(["last"]);
-    expect(closeTargets(shown("last")).below.size).toBe(0);
   });
 
   const section = (id: string) => host.querySelector<HTMLElement>(`[data-group-key="${id}"]`)!;

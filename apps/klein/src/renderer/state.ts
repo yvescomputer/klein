@@ -667,17 +667,20 @@ export function freshDraft(projects: Project[], prefer?: string): Tab {
  * staying in the closed tab's own group when it has tabs left, then
  * preferring open groups and tabs that are live or drafts — like collapsing,
  * closing shouldn't open a shut group or resume a chat nobody asked for.
+ * Chats in `away`, settled or snoozed, are never selected.
  */
 export function afterClose(
   tabs: Tab[],
   closing: ReadonlySet<string>,
   activeId: string | undefined,
   collapsed: ReadonlySet<string> = new Set(),
+  away: ReadonlySet<string> = new Set(),
 ): { survivors: Tab[]; select?: Tab } {
   const survivors = tabs.filter((tab) => !closing.has(tab.id));
   if (activeId === undefined || !closing.has(activeId)) return { survivors };
   const at = tabs.findIndex((tab) => tab.id === activeId);
-  const nearest = [...tabs.slice(at + 1), ...tabs.slice(0, at).reverse()].filter((tab) => !closing.has(tab.id));
+  const nearest = [...tabs.slice(at + 1), ...tabs.slice(0, at).reverse()]
+    .filter((tab) => !closing.has(tab.id) && (tab.chatId === undefined || !away.has(tab.chatId)));
   const closed = tabs[at];
   const group = closed !== undefined ? groupOf(closed.projectId) : undefined;
   const select =

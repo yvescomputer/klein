@@ -97,6 +97,14 @@ describe("closing tabs", () => {
     expect(afterClose(cold, new Set(["a2", "a3"]), "a3").select?.id).toBe("a1");
   });
 
+  it("never goes to a chat that is settled or snoozed", () => {
+    const chats = [tab("a1", "a", { chatId: "one" }), tab("a2", "a"), tab("a3", "a", { chatId: "three" })];
+    expect(afterClose(chats, new Set(["a2"]), "a2", new Set(), new Set(["three"])).select?.id).toBe("a1");
+    const { survivors, select } = afterClose(chats, new Set(["a2"]), "a2", new Set(), new Set(["one", "three"]));
+    expect(ids(survivors)).toEqual(["a1", "a3"]);
+    expect(select).toBeUndefined();
+  });
+
   it("leaves nothing to select when every tab goes", () => {
     const { survivors, select } = afterClose(tabs, new Set(ids(tabs)), "a1");
     expect(survivors).toEqual([]);

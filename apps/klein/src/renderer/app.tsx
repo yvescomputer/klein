@@ -153,7 +153,8 @@ import { CHAT_MIN, documentPanelDefault, paneLayout, restoredWidth, SIDE_PANEL_M
 import { easePanes } from "./pane-drag.js";
 import { listedProjectIds, listedTabIds } from "./tab-sidebar.js";
 import { moveProject, projectOrder as orderProjects, restoredFilter } from "./chat-sort.js";
-import { goToNextChat, settleActiveChat, type TabMenuTarget } from "./sidebar-navigation.js";
+import { loadDeferred } from "./sidebar-shelves.js";
+import { goToNextChat, putAwayActiveChat, reopenSettled, settleActiveChat, type TabMenuTarget } from "./sidebar-navigation.js";
 import { keysFor, shortcutLabel, tabShortcut } from "./shortcuts.js";
 import {
   addChanges,
@@ -1998,10 +1999,10 @@ export function App() {
         discardClosed(dropped);
       }
       if (closing.length === 0) return;
-      const { survivors, select: fallback } = afterClose(current, ids, activeRef.current, collapsedRef.current);
-      if (survivors.length === 0) {
+      const { survivors, select: fallback } = afterClose(current, ids, activeRef.current, collapsedRef.current, new Set(loadDeferred().keys()));
+      if (survivors.length === 0 || (fallback === undefined && activeRef.current !== undefined && ids.has(activeRef.current))) {
         const fresh = { ...freshDraft(projectsRef.current, closing[0]?.projectId), effort: settingsRef.current.defaultEffort };
-        commitTabs([fresh]);
+        commitTabs([...survivors, fresh]);
         select(fresh.id, fresh.projectId);
         ensureProviders(fresh.connectionId);
         return;
@@ -5424,10 +5425,11 @@ export function App() {
             }
             break;
           case "close-tab":
-            if (activeRef.current !== undefined) closeTab(activeRef.current);
+            // Only what can't be settled closes: a page not sent yet, a workflow, a chat that waits for an answer.
+            if (!putAwayActiveChat() && activeRef.current !== undefined) closeTab(activeRef.current);
             break;
           case "reopen-tab":
-            void reopenClosed();
+            if (!reopenSettled(closedRef.current.at(-1)?.closedAt ?? 0)) void reopenClosed();
             break;
           case "search":
             openPalette();
@@ -5982,7 +5984,7 @@ export function App() {
               id: "cmd-settle-chat",
               group: "Commands",
               label: "Settle chat",
-              hint: keysFor("settle-chat"),
+              hint: keysFor("close-tab"),
               keywords: "done inbox",
               run: settleActiveChat,
             },
@@ -7338,6 +7340,7 @@ export function App() {
             { label: "Mark as unread", onSelect: () => markChatUnread(tabMenu.tabId, savedChat.id) },
             { label: "Rename…", onSelect: () => setDialog({ kind: "rename-chat", chatId: savedChat.id, initial: savedChat.title }) },
             { label: "Archive chat", onSelect: () => archiveChat(savedChat.id, true) },
+            ...(tabMenu.shelving?.length ? [MENU_SEPARATOR, ...tabMenu.shelving] : []),
             MENU_SEPARATOR,
             { label: "Delete chat…", danger: true, onSelect: () => deleteChat(savedChat.id, savedChat.title) },
           ]}
@@ -7410,23 +7413,7 @@ export function App() {
               },
             },
             MENU_SEPARATOR,
-            { label: "Close", onSelect: () => closeTab(menuTab.id) },
-            {
-              label: "Close others",
-              disabled: tabMenu.others.size === 0,
-              onSelect: () =>
-                closeMany((tab) => tab.pinned === true || !tabMenu.others.has(tab.id), undefined, undefined, {
-                  cause: "Closed others",
-                }),
-            },
-            {
-              label: "Close below",
-              disabled: tabMenu.below.size === 0,
-              onSelect: () =>
-                closeMany((tab) => tab.pinned === true || !tabMenu.below.has(tab.id), undefined, undefined, {
-                  cause: "Closed below",
-                }),
-            },
+            ...(tabMenu.shelving?.length ? tabMenu.shelving : [{ label: "Close", onSelect: () => closeTab(menuTab.id) }]),
             MENU_SEPARATOR,
             {
               label: "Delete chat…",

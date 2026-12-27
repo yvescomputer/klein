@@ -10,8 +10,8 @@ const MENU_LABELS: Record<MenuCommand, string> = {
   find: "Find in chat or document",
   "open-project": "Open a project folder",
   "new-tab": "Start a new chat",
-  "close-tab": "Close this chat",
-  "reopen-tab": "Reopen the last closed chat",
+  "close-tab": "Settle this chat, or close one not sent yet",
+  "reopen-tab": "Reopen the last settled or closed chat",
   "next-tab": "Next chat",
   "prev-tab": "Previous chat",
   "next-attention": "Next chat that needs you",
@@ -48,7 +48,7 @@ const TROUBLESHOOTING = [
   ["My agent is missing", "Choose Show welcome, install or sign in, then select Check again. For remote chats, check the host."],
   ["My chat is waiting", "Check for pending questions or approvals. Deny unexpected requests. If disconnected, check Machines → Connections before retrying."],
   ["I need to interrupt a task", "Choose Stop in the composer. Earlier edits remain, so review them before retrying."],
-  ["I closed a chat", "On the same computer or server, search by title or reopen the last closed chat."],
+  ["I closed a chat", "On the same computer or server, search by title or reopen the last settled or closed chat."],
   ["My account hit a limit", "Check Usage or your provider’s account page for the reset time."],
 ] as const;
 

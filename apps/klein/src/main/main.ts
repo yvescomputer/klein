@@ -5085,8 +5085,8 @@ function buildMenu(): void {
       label: "File",
       submenu: [
         tabItem("New Chat", "new-tab"),
-        tabItem("Close Chat", "close-tab"),
-        tabItem("Reopen Closed Chat", "reopen-tab"),
+        tabItem("Settle or Close Chat", "close-tab"),
+        tabItem("Reopen Last Chat", "reopen-tab"),
         { type: "separator" },
         tabItem("Search Chats…", "search"),
         tabItem("Open Folder…", "open-project"),
