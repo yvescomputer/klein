@@ -15,7 +15,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
 mkdir profile
 # Port 443 belongs to this private user and network namespace. The test has
 # no route to the internet, host workspace, desktop, secrets or user profile.
-for mode in enabled first disabled restored override; do
+for mode in enabled first disabled restored override internal; do
   mkdir "$mode"
   timeout 20 bwrap --unshare-all --uid 0 --gid 0 --cap-add CAP_NET_BIND_SERVICE --die-with-parent --clearenv \
     --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/lib /lib --ro-bind-try /lib64 /lib64 \

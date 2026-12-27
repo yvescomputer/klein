@@ -113,7 +113,7 @@ Use `UI_THEME=light` or `UI_THEME=dark` to choose the appearance and
 
 Build the desktop and unpack it with `pnpm exec electron-builder --linux --dir --publish never`. Run `bash test/ui/privacy.sh` from the app directory, optionally passing the unpacked Linux directory. This check also requires OpenSSL and Node on the system path.
 
-Each run has a private home and a loopback HTTPS receiver. Only the test namespace resolves the analytics host to that receiver and trusts the temporary certificate. The packaged app runs unchanged. The test checks for one launch event and one flag request with sharing enabled. It requires zero connections during setup, with sharing disabled, after an old workspace is restored over an opt-out, and with DO_NOT_TRACK set. A synthetic marker in the project and chat must stay out of requests and process output. This exercises startup. The analytics unit tests cover events during a turn.
+Each run has a private home and a loopback HTTPS receiver. Only the test namespace resolves the analytics host to that receiver and trusts the temporary certificate. The packaged app runs unchanged. The test checks for one launch event and one flag request with sharing enabled. It requires zero connections during setup, with sharing disabled, after an old workspace is restored over an opt-out, with DO_NOT_TRACK set, and in internal mode. A synthetic marker in the project and chat must stay out of requests and process output. This exercises startup. The analytics unit tests cover events during a turn.
 
 `bash test/ui/restart.sh attention` checks Needs you, a project-wide approval, the line shown after
 days away, and an unsent message and stash across a quit. Set `UI_CAPTURE=1` for screenshots.
