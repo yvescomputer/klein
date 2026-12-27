@@ -313,6 +313,13 @@ struct CodeBlock: View, Equatable {
                 .padding(.vertical, 14)
                 .padding(.trailing, 48)
         }
+        // A long line fades out: there is more of it to the side.
+        .mask {
+            HStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+            }
+        }
         .background(Theme.quieter, in: RoundedRectangle(cornerRadius: Metrics.inner, style: .continuous))
         .overlay(alignment: .topTrailing) { CopyButton(title: "Copy Code", value: code) }
         .clipShape(RoundedRectangle(cornerRadius: Metrics.inner, style: .continuous))

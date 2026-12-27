@@ -62,6 +62,9 @@ start something in Settings are neutral, even when Klein marks them primary. The
 takes focus so the arrow keys scroll it; a line along the page's top shows it. Settings
 is an overlay: a click beside it, the X and Escape close it.
 
+A standing problem is told once, in the chat that met it, and then stays where it is set
+right: an MCP server that needs a sign-in is an amber line under its own row, no badge.
+
 Klein joins facts with " · ". `Facts` (`src/renderer/facts.tsx`) wraps that dot, and
 the look hides it and leaves space. Its parent must not be a flex row, or the row's gap adds to the space; put it in a span there.
 
@@ -81,13 +84,26 @@ icon. An open one never replaces the list: its row rises and its chats unfold un
 over half the height at most, or more where the list above leaves it free. The list above keeps its place and
 only gets shorter.
 
+A chat settles by itself three quiet days after it was read. Its changed files don't keep it: that they had to
+be opened first kept chats that change files in the list for good. What must not be forgotten is uncommitted
+work in a chat's own worktree, so git is asked about that, for every chat that could go, before any goes. They
+leave together because the note's Undo only takes back the last lot.
+
 Rows don't move while the pointer or the focus is in the list. What finishes meanwhile joins the end of Done,
 and while the pointer is moving it waits even with that. A reply that was opened stays under Done until another
 chat is opened.
 
+Holding Ctrl (Cmd on a Mac) for half a second writes the digits of Ctrl+1 to 9 in the margin before the titles, 1 to 8
+from the top and 9 on the last row (`useShortcutHeld`, `numberRows`). Nothing makes room for them and no row moves
+until the key is let go.
+
 Ctrl/Cmd+Enter in the message box sends and goes on to the next row under Needs you, else under Done (`nextUp`),
 and stays put when there is none or the message didn't go out. On an approval the same keys allow it once, so
 they do nothing in the first moment a chat is on screen: a double press must not allow what nobody read.
+
+Ctrl+Tab goes by when a chat was last on screen, not by the list, whose rows move: one press is the chat before,
+each further Tab one older until Ctrl is let go (`chat-walk.ts`). Chats passed on the way don't count as opened, and
+one settled or snoozed since isn't gone back to. Ctrl+PageDown and PageUp still go down and up the list.
 
 Unread is said by weight, not by a word or a dot. What runs is as quiet as what was read. A title fades where
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
@@ -143,6 +159,14 @@ or an offer to help (the user asked for that gone). Behind it a
 curve of light crosses the whole window, in focus at one point and blurred away from it.
 `start-line-draw.ts` has its motion and shader, `start-line.tsx` when it runs.
 
+- It opens on the project last used (`recent-projects.ts`): where the user last was, not where an agent
+  last wrote. Ctrl+T on the page moves the page to the project before that, with everything on it. The
+  New chat button never steps, so a double click can't. "No project" comes last, and first only when
+  there are no folders.
+- The project list has a field to filter it; its rows are the ones it always had.
+
+The curve of light:
+
 - It enters quickly, lingers in the middle and leaves again (`travel`), then rests in the dark; each
   crossing takes another curve. Never let it move at one speed.
 - It is WebGL at a capped size. Without WebGL, or with a wallpaper, the page is simply without it.
@@ -166,6 +190,11 @@ Everything that appears there is one tab joined to the composer, the same as on 
 notice, the checklist, what is running, the queue. "Running" and "Queued" start closed. Each heading
 is a muted word followed by a caret and opens its own list. Counts stay in the tooltip. A queued
 message has its files at the end of its line.
+
+A chat has its composer from the first frame, before its agent is up, and it doesn't move when the agent is.
+The placeholder says who is starting; a row over the box would move the conversation as it left. What is sent
+meanwhile waits in the queue, which then starts open and says what it waits for. If the agent doesn't start, the
+reason and Try again are in the box, over the text that came back. Only an ended chat has a bar instead.
 
 The checklist has no word: its line is the step at hand, behind a ring for how far along it is (a tick
 when all is done, amber when it is stuck). Opened, the line has the list's name and the steps stand under
@@ -217,6 +246,8 @@ moves rows. Reduced motion turns all of it off.
 - A `:has()` rule whose last part names no element or class (`> :first-child`, `> *`)
   doubles the style work while a reply streams. Run `perf.cjs` after adding a `:has()`.
 - Never put `container-type` above the panes: it crashes the renderer.
+- A chat behind the open one has no layout (`parked-pane.ts`): everything in it measures 0. What measures
+  in a pane from an observer or a timer asks `inHiddenPane` first, and keeps what it had.
 
 ## The composer's menus (`choice-menu.tsx`)
 

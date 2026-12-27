@@ -955,10 +955,16 @@ describe("Vim mode in the composer", () => {
     expect(getCM(view())!.state.vim?.insertMode).toBe(false);
   });
 
-  it("keeps textarea behavior and Escape-to-stop when Vim mode is disabled", () => {
+  it("keeps textarea behavior when Vim mode is disabled, and leaves stopping to the Stop button", () => {
     const props = composer({ vimMode: false, running: true });
     expect(container.querySelector("textarea")).not.toBeNull();
     key("Escape");
+    key("Escape");
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+    const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')!;
+    expect(stop.title).toBe("Stop");
+    expect(stop.tabIndex).toBe(0);
+    act(() => stop.click());
     expect(props.onInterrupt).toHaveBeenCalledTimes(1);
   });
 
