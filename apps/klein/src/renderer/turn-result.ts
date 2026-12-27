@@ -38,7 +38,8 @@ export function turnResult(rows: Iterable<TimelineItem | TimelineRow>): TurnResu
     }
     if (row.toolKind !== "shell" || (row.status !== "success" && row.status !== "error")) return;
     const command = commandOf(row.input);
-    const tests = command !== undefined ? testOutcome(command, row.status === "success") : undefined;
+    // A cut command was looked at while it was whole.
+    const tests = row.cut !== undefined ? row.cut.tests : command !== undefined ? testOutcome(command, row.status === "success") : undefined;
     if (tests !== undefined) result.tests = tests;
   };
   for (const row of rows) visit(row);
