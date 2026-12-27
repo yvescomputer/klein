@@ -1,17 +1,17 @@
 {
   "name": "klein-monorepo",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "license": "MIT AND LicenseRef-Klein-Brand",
   "author": "Yves Computer Company",
   "packageManager": "pnpm@11.21.0",
   "scripts": {
     "build": "pnpm -r build",
-    "build:packages": "pnpm -r --filter \"./packages/**\" build",
     "app": "pnpm --filter klein start",
-    "typecheck": "pnpm build:packages && pnpm -r typecheck",
-    "test": "pnpm build:packages && pnpm -r test",
-    "lint": "oxlint --quiet packages apps/klein scripts",
+    "dmg:local": "pnpm --filter klein run dmg:local",
+    "typecheck": "pnpm --filter klein run typecheck",
+    "test": "pnpm -r test",
+    "lint": "oxlint --quiet apps/klein scripts",
     "test:release": "node --test scripts/release.test.mjs scripts/daily-release.test.mjs scripts/licenses.test.mjs"
   },
   "devDependencies": {

@@ -52,6 +52,7 @@ import {
   MAX_REPORTING_THREADS,
   MAX_THREAD_GENERATIONS,
   THREAD_AGENTS,
+  THREAD_MODES,
   THREAD_TOOLS,
   THREADS_ACCESS_ENDED,
   THREADS_INSTRUCTIONS,
@@ -401,6 +402,16 @@ export class ThreadHost {
   /** The cards a chat's started threads show; for a window that opens it again. */
   reportsOf(chatId: string): ThreadReport[] {
     return [...this.#reports.values()].filter((report) => report.info.parentChatId === chatId).map((report) => report.info);
+  }
+
+  /** A thread has yet to report to this chat, or this chat to the one that started it. */
+  expects(chatId: string): boolean {
+    if (this.#pendingStarts.has(chatId) || this.#due.has(chatId)) return true;
+    for (const { info, reportBack, delivered } of this.#reports.values()) {
+      if (info.chatId === chatId && info.status === "running") return true;
+      if (info.parentChatId === chatId && (info.status === "running" || (reportBack && !delivered))) return true;
+    }
+    return false;
   }
 
   async close(): Promise<void> {
@@ -1062,11 +1073,12 @@ export class ThreadHost {
   #mode(args: Record<string, unknown>, ceiling: PermissionMode): PermissionMode {
     const asked = text(args, "mode");
     if (asked === undefined) return ceiling;
-    if (!isPermissionMode(asked)) throw new ThreadError("INVALID_ARGUMENT", `mode must be one of ${PERMISSION_MODES.join(", ")}.`);
-    if (rank(asked) > rank(ceiling)) {
+    const mode = THREAD_MODES.find((value) => value === asked);
+    if (!mode) throw new ThreadError("INVALID_ARGUMENT", `mode must be one of ${THREAD_MODES.join(", ")}.`);
+    if (rank(mode) > rank(ceiling)) {
       throw new ThreadError("NOT_ALLOWED", `a thread can't start with more permissions than this one (${ceiling}).`);
     }
-    return asked;
+    return mode;
   }
 
   /** The agents installed and signed in, or undefined when Klein can't tell. */

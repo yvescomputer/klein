@@ -8,7 +8,7 @@ import { Analytics } from "../src/main/analytics.js";
 const active: Analytics[] = [];
 const profiles: string[] = [];
 const canary = "PROMPT_DO_NOT_EXPORT";
-function setup(reply = async () => Response.json({ flags: {} }), packaged = true) {
+function setup(reply = async () => Response.json({ flags: {} }), packaged = true, country = "CH") {
   const profile = mkdtempSync(join(tmpdir(), "klein-metrics-"));
   profiles.push(profile);
   const calls: { url: string; body: Record<string, any>; signal: AbortSignal }[] = [];
@@ -17,18 +17,19 @@ function setup(reply = async () => Response.json({ flags: {} }), packaged = true
     return reply();
   };
   const open = () => {
-    const analytics = new Analytics({ profile, version: "0.3.0-next.2", request, packaged });
+    const analytics = new Analytics({ profile, version: "0.3.0-next.2", request, packaged, country });
     active.push(analytics);
     return analytics;
   };
   return { analytics: open(), open, calls, profile };
 }
 beforeEach(() => {
-  for (const key of ["KLEIN_DISABLE_TELEMETRY", "DO_NOT_TRACK", "CI", "NODE_ENV"]) vi.stubEnv(key, undefined);
+  for (const key of ["KLEIN_INTERNAL", "KLEIN_DISABLE_TELEMETRY", "DO_NOT_TRACK", "CI", "NODE_ENV"]) vi.stubEnv(key, undefined);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
   for (const client of active.splice(0)) client.stop();
+  vi.useRealTimers();
   for (const path of profiles.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
@@ -58,7 +59,8 @@ describe("PostHog privacy boundary", () => {
     ]);
     expect(calls.at(-1)?.body.properties).toEqual({
       $process_person_profile: false, $geoip_disable: true, $ip: null,
-      platform: process.platform, app_version: "0.3.0-next.2", channel: "next",
+      analytics_user_id: calls[0]!.body.distinct_id, analytics_linked: false, app_run_id: expect.any(String),
+      device_country: "CH", platform: process.platform, app_version: "0.3.0-next.2", channel: "next",
       provider: "codex", outcome: "completed", tools_used: 1, approval_requests: 1, tool_errors: 1,
       input_tokens: 45, output_tokens: 8, cached_input_tokens: 10, reasoning_tokens: 4, cost_usd: 0.3,
     });
@@ -107,7 +109,7 @@ describe("PostHog privacy boundary", () => {
     expect(calls).toHaveLength(4);
   });
 
-  it.each(["KLEIN_DISABLE_TELEMETRY", "DO_NOT_TRACK"])("respects %s on all builds", key => {
+  it.each(["KLEIN_INTERNAL", "KLEIN_DISABLE_TELEMETRY", "DO_NOT_TRACK"])("respects %s on all builds", key => {
     vi.stubEnv(key, "1");
     for (const packaged of [true, false]) {
       const { analytics, calls } = setup(undefined, packaged);
@@ -183,11 +185,89 @@ describe("PostHog privacy boundary", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("keeps local defaults offline and never queues failed requests", async () => {
+  it("sends only the configured region on events and suppresses internal builds", () => {
+    for (const country of ["", "ZZ", "en-US", canary]) {
+      const { analytics, calls } = setup(undefined, true, country);
+      analytics.start();
+      expect(calls[0]?.body.properties).not.toHaveProperty("device_country");
+      expect(calls[1]?.body).toMatchObject({ geoip_disable: true });
+      expect(JSON.stringify(calls)).not.toContain(canary);
+    }
+    vi.stubEnv("KLEIN_INTERNAL", "1");
+    const internal = setup();
+    internal.analytics.start();
+    internal.analytics.submitted("desktop");
+    expect(internal.calls).toHaveLength(0);
+  });
+
+  it("links only future usage across installations without sending the code or changing flag identity", () => {
+    const a = setup(), b = setup();
+    expect(a.analytics.link("create").available).toBe(false);
+    a.analytics.start();
+    b.analytics.start();
+    expect(() => b.analytics.link("join", canary)).toThrow();
+    const { code } = a.analytics.link("create");
+    expect(code).toBeTruthy();
+    b.analytics.link("join", code);
+    a.analytics.submitted("mobile");
+    b.analytics.submitted("desktop");
+    const user = a.calls[2]!.body.properties.analytics_user_id;
+    expect(user).toMatch(/^[0-9a-f]{64}$/);
+    expect(b.calls[2]?.body).toMatchObject({
+      event: "user_prompt_submitted", distinct_id: b.calls[0]!.body.distinct_id,
+      properties: { analytics_user_id: user, analytics_linked: true, source: "desktop" },
+    });
+    expect(a.calls[2]?.body.distinct_id).not.toBe(b.calls[2]?.body.distinct_id);
+    expect(a.calls[2]?.body.properties.source).toBe("mobile");
+    expect(JSON.stringify([...a.calls, ...b.calls])).not.toContain(code!.slice("klein-analytics-".length));
+    b.analytics.stop();
+    const resumed = b.open();
+    resumed.start();
+    expect(b.calls[3]?.body.properties.analytics_user_id).toBe(user);
+    resumed.link("unlink");
+    resumed.submitted("desktop");
+    expect(b.calls.at(-1)?.body.properties.analytics_user_id).toBe(b.calls[0]!.body.distinct_id);
+    a.analytics.choose(false);
+    a.analytics.choose(true);
+    a.analytics.start();
+    expect(a.analytics.link("status").linked).toBe(false);
+    expect(a.calls.at(-2)?.body.properties.analytics_user_id).not.toBe(user);
+  });
+
+  it("retries transient failures with stable timestamps and IDs but never retries flags or permanent errors", async () => {
+    vi.useFakeTimers();
     const { analytics, calls } = setup(async () => { throw new Error(canary); });
     analytics.start();
-    await new Promise(r => setImmediate(r));
     expect(analytics.allows("klein-generated-titles")).toBe(true);
+    await vi.advanceTimersByTimeAsync(29_999);
     expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls[2]?.body).toEqual(calls[0]?.body);
+    expect(calls[2]?.body.uuid).toBeTruthy();
+    expect(calls[2]?.body.timestamp).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(800_000);
+    expect(calls).toHaveLength(5);
+    analytics.stop();
+    const bad = setup(async () => new Response(null, { status: 400 }));
+    bad.analytics.start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(bad.calls).toHaveLength(2);
+  });
+
+  it("bounds pending events and drops them on identity changes or opt-out", async () => {
+    vi.useFakeTimers();
+    const { analytics, calls } = setup(async () => new Response(null, { status: 503 }));
+    analytics.start();
+    for (let i = 0; i < 110; i++) analytics.submitted("desktop");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(calls).toHaveLength(212);
+    analytics.link("create");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(calls).toHaveLength(212);
+    analytics.crash();
+    await vi.advanceTimersByTimeAsync(1);
+    analytics.choose(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(213);
   });
 });

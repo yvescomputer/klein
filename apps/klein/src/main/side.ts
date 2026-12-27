@@ -1,6 +1,8 @@
 import type { AgentEvent, AgentSession, PermissionMode, ProviderId, ReasoningEffort } from "@klein-kit/core";
+import { resultOnly } from "@klein-kit/core";
 import type { SideOpened, TranscriptMessage } from "../shared/ipc.js";
 import { PROVIDER_LABELS, allowedMode } from "../shared/ipc.js";
+import { unseen } from "../shared/unseen-events.js";
 import type { Connection } from "./connections.js";
 import { withDeadline } from "./deadline.js";
 import { conversationBlock } from "./handoff.js";
@@ -170,7 +172,7 @@ export class SideQuestions {
     side.context = undefined;
     // A failed turn says so through its events; the rejection itself goes nowhere.
     const options = side.fastMode !== undefined ? { fastMode: side.fastMode } : undefined;
-    void Promise.resolve(side.session.prompt(prompt, options)).catch(() => undefined);
+    void resultOnly(side.session.prompt(prompt, options)).catch(() => undefined);
   }
 
   async stop(sideId: string): Promise<void> {
@@ -223,7 +225,7 @@ export class SideQuestions {
             }
             continue;
           }
-          if (this.#sides.get(sideId) === side) this.deps.send(sideId, event);
+          if (this.#sides.get(sideId) === side && !unseen(event)) this.deps.send(sideId, event);
         }
       } catch (error) {
         if (this.#sides.get(sideId) !== side) return;

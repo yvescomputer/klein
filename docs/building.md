@@ -1,15 +1,23 @@
 # Building Klein
 
-The packages under `packages/` come from [klein-kit](https://github.com/yvescomputer/klein-kit) and are bundled into the app at build time.
+The agent SDK comes from npm: the `@klein-kit/*` packages, developed and published in [klein-kit](https://github.com/yvescomputer/klein-kit). See [Changing the SDK](#changing-the-sdk).
 
 ## Development
 
 ```sh
 pnpm install
 pnpm app        # build + launch Electron app
-pnpm build      # build all packages + app
+pnpm build      # build the app
 pnpm typecheck
 ```
+
+### Changing the SDK
+
+1. Change and release it in [klein-kit](https://github.com/yvescomputer/klein-kit/blob/main/AGENTS.md#releasing). Publish a `-next.N` version to try it first.
+2. Here, run `pnpm --filter klein update "@klein-kit/*@1.2.3"` with the new version and commit the lockfile.
+3. Run `node apps/klein/native/gen-macos-policy.mjs`, which updates the Mac helper if the blocked app list changed.
+
+To try unpublished changes, run `pnpm build` in a klein-kit checkout next to this one, then `pnpm --filter klein link ../../../klein-kit/packages/core` (or another package). Don't commit the link.
 
 `pnpm app` keeps its data in a `Klein-dev` profile next to the installed app's
 (`~/.config/Klein-dev` on Linux), so it runs alongside an installed Klein
@@ -28,6 +36,7 @@ Installers are built with electron-builder (config in `apps/klein/package.json` 
 ```sh
 pnpm --filter klein dist        # current platform
 pnpm --filter klein dist:mac    # dmg + zip
+pnpm dmg:local                  # quick nightly dmg for this Mac
 pnpm --filter klein dist:win    # nsis installer
 pnpm --filter klein dist:linux  # AppImage + pacman package
 pnpm --filter klein dist:pacman # pacman package only
@@ -60,7 +69,7 @@ Windows uses `CSC_LINK` / `CSC_KEY_PASSWORD` with an EV certificate. Without cre
 
 ## Updates
 
-**Settings → Help and about** shows the installed version, channel, update status and release history. Stable builds (`X.Y.Z`) follow the `latest` feed. Previews (`X.Y.Z-next.N`) follow the `next` feed. To switch channels, install the desired build from [Releases](https://github.com/yvescomputer/klein/releases). Klein never automatically downgrades or switches tracks.
+**Settings → Help and about** shows the installed version, channel, update status and release history. Stable builds (`X.Y.Z`) follow the `latest` feed. Nightly builds (`X.Y.Z-next.N`) follow the `next` feed. Look for **Klein (Nightly)**, a hammer on the app icon and a shooting star above **New chat** in the sidebar. To switch channels, install the desired build from [Releases](https://github.com/yvescomputer/klein/releases). Klein never automatically downgrades or switches tracks.
 
 Packaged builds check GitHub 15 seconds after launch and then every six hours. Klein checks the release tag, channel, installer type and presence of SHA-512 hashes before downloading. Electron-updater verifies the download against the release metadata. Once an update is ready, choose **Restart to update** in the toolbar or **File → Restart to Update**. Otherwise Klein installs it on the next normal quit. Development builds skip update checks.
 

@@ -10,6 +10,8 @@ import type { Reference } from "../shared/references.js";
 import { sessionGone } from "../shared/sessions.js";
 import { setupMessage } from "../shared/worktree-setup.js";
 import { isChecklistTool } from "../shared/checklists.js";
+import type { Cut } from "../shared/timeline-rows.js";
+import { keepRow } from "./saved-rows.js";
 
 /**
  * The failure code a remote session's mirror gives its turns when Klein lets
@@ -87,6 +89,8 @@ export type TimelineItem =
       input: unknown;
       output: string;
       status: RunStatus;
+      /** Loaded without its long texts: these are their starts, and `useWhole` reads the rest. */
+      cut?: Cut;
     }
   | {
       kind: "subagent";
@@ -146,6 +150,8 @@ export type TimelineItem =
       continuable?: boolean;
       /** One changing status (e.g. retry progress): a notice with the same key replaces it. */
       key?: string;
+      /** An MCP server that didn't connect, by name. Told in this chat only, so it isn't folded away with the turn's work. */
+      mcp?: string;
       /** The turn an error belongs to, so a retry's failure gets its own row. */
       turnId?: string;
       /** A new worktree's setup: what it did, and whether its command still runs. */
@@ -163,6 +169,8 @@ export type TimelineItem =
       restorable: boolean;
       /** The files were put back to how they were before this turn. */
       reverted?: boolean;
+      /** Loaded without its long patches, as a tool call's `cut`. */
+      cut?: Cut;
     };
 
 const KINDS = new Set([
@@ -215,8 +223,12 @@ export function restoreTimeline(saved: unknown[]): TimelineItem[] {
       const legacy = legacyOrigin(fresh.text);
       if (legacy !== undefined) Object.assign(fresh, legacy);
     }
+    // A save names a subagent's steps by their place, so one that loses a step here is saved whole.
+    let steady = true;
     if (fresh.kind === "subagent") {
-      fresh.items = restoreTimeline(Array.isArray(fresh.items) ? fresh.items : []);
+      const steps = Array.isArray(fresh.items) ? fresh.items : [];
+      fresh.items = restoreTimeline(steps);
+      steady = fresh.items.length === steps.length;
       if (fresh.status === "running") fresh.status = "canceled";
     }
     if (fresh.kind === "tool" && fresh.status === "running") fresh.status = "canceled";
@@ -237,6 +249,7 @@ export function restoreTimeline(saved: unknown[]): TimelineItem[] {
         fresh.expired = true;
       }
     }
+    if (steady) keepRow(item, fresh);
     out.push(fresh);
   }
   return out;
@@ -383,8 +396,10 @@ function updateLast<K extends TimelineItem["kind"]>(
     if (item !== undefined && item.kind === kind) {
       const narrowed = item as Extract<TimelineItem, { kind: K }>;
       if (matches(narrowed)) {
+        const updated = update(narrowed);
+        if (updated === narrowed) return items;
         const next = items.slice();
-        next[i] = update(narrowed);
+        next[i] = updated;
         return recordTransition(items, next, i, keepMeta);
       }
     }
@@ -407,8 +422,10 @@ function updateStreaming<K extends "assistant" | "reasoning">(
     if (item === undefined) continue;
     if (item.kind === "user") return undefined;
     if (item.kind === kind && item.streaming) {
+      const updated = update(item as Extract<TimelineItem, { kind: K }>);
+      if (updated === item) return items;
       const next = items.slice();
-      next[i] = update(item as Extract<TimelineItem, { kind: K }>);
+      next[i] = updated;
       return recordTransition(items, next, i, true);
     }
   }
@@ -429,12 +446,15 @@ function updateSubagentDeep(
     const item = items[i];
     if (item === undefined || item.kind !== "subagent") continue;
     if (item.subId === subId) {
+      const updated = update(item);
+      if (updated === item) return items;
       const next = items.slice();
-      next[i] = update(item);
+      next[i] = updated;
       return recordTransition(items, next, i, keepMeta ? "subagent" : false);
     }
     const nested = updateSubagentDeep(item.items, subId, update, keepMeta);
     if (nested !== undefined) {
+      if (nested === item.items) return items;
       const next = items.slice();
       next[i] = { ...item, items: nested };
       return recordTransition(items, next, i, keepMeta ? "subagent" : false);
@@ -918,20 +938,18 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
       updateSubagentDeep(
         items,
         subagentId,
-        (item) => ({
-          ...item,
-          items: applyEvent(item.items, scoped, true),
-        }),
+        (item) => {
+          const nestedItems = applyEvent(item.items, scoped, true);
+          return nestedItems === item.items ? item : { ...item, items: nestedItems };
+        },
         keepMeta,
       ) ?? applyEvent(items, scoped)
     );
   }
   switch (event.type) {
     case "message.delta": {
-      const appended = updateStreaming(items, "assistant", (item) => ({
-        ...item,
-        text: item.text + event.text,
-      }));
+      const appended = updateStreaming(items, "assistant", (item) =>
+        event.text === "" ? item : { ...item, text: item.text + event.text });
       return (
         appended ?? appendItem(items, { kind: "assistant", id: nextId(), text: event.text, streaming: true }, true)
       );
@@ -948,10 +966,8 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         : items;
     }
     case "reasoning.delta": {
-      const appended = updateStreaming(items, "reasoning", (item) => ({
-        ...item,
-        text: item.text + event.text,
-      }));
+      const appended = updateStreaming(items, "reasoning", (item) =>
+        event.text === "" ? item : { ...item, text: item.text + event.text });
       return (
         appended ?? appendItem(items, { kind: "reasoning", id: nextId(), text: event.text, streaming: true }, true)
       );
@@ -992,7 +1008,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
           items,
           "tool",
           (item) => item.toolId === event.toolId,
-          (item) => ({ ...item, output: item.output + event.chunk }),
+          (item) => (event.chunk === "" ? item : { ...item, output: item.output + event.chunk }),
           true,
         ) ?? items
       );
@@ -1144,6 +1160,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         level: event.level,
         message: event.message,
         ...(event.key !== undefined ? { key: event.key } : {}),
+        ...(event.mcp !== undefined ? { mcp: event.mcp.server } : {}),
       };
       // Only within this turn: an older turn's status stays where it was.
       for (let i = items.length - 1; i >= 0 && event.key !== undefined; i -= 1) {

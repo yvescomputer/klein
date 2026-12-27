@@ -193,7 +193,9 @@ describe("ChatView long-chat virtualization & streaming render performance", () 
         onCheckAgents={noop}
         onComputerControl={noop}
         onEdit={noop}
-        onEditQueued={noop}
+        onHoldQueued={async () => false}
+        onEditQueued={async () => false}
+        onQueuedEditMissed={noop}
         onEffortChange={noop}
         onFastModeChange={noop}
         onFork={noop}

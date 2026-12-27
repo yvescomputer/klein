@@ -35,6 +35,13 @@ async function buildBrowserExtension() {
 
 await Promise.all([
   buildBrowserExtension(),
+  cp("src/main/dictation-worker.cjs", "dist/dictation-worker.cjs"),
+  build({
+    entryPoints: ["src/main/dictation-models.ts"],
+    outfile: "dist/dictation-models.mjs",
+    platform: "node",
+    format: "esm",
+  }),
   build({
     entryPoints: ["src/main/main.ts"],
     outfile: "dist/main.js",
@@ -46,6 +53,8 @@ await Promise.all([
       "electron",
       "ws",
       "onnxruntime-node",
+      "@touchifyapp/volumecontrol",
+      "pulseaudio.js",
       "@klein-kit/core",
       "@klein-kit/client",
       "@klein-kit/server",
@@ -58,6 +67,15 @@ await Promise.all([
     banner: {
       js: 'import { createRequire as __kleinCreateRequire } from "node:module"; const require = __kleinCreateRequire(import.meta.url);',
     },
+    sourcemap: true,
+  }),
+  // The databases' upkeep, a worker thread of the main process.
+  build({
+    entryPoints: ["src/main/storage-worker.ts"],
+    outfile: "dist/storage-worker.mjs",
+    bundle: true,
+    platform: "node",
+    format: "esm",
     sourcemap: true,
   }),
   // The klein-computer MCP server: self-contained (agents run it with Klein's

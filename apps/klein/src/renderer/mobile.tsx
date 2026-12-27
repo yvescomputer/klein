@@ -10,7 +10,7 @@ import { ConfirmDialog } from "./menu.js";
 const describe = (failure: unknown): string => (failure instanceof Error ? failure.message : String(failure));
 
 const REVOKED =
-  "The old pairing no longer works, and every paired device was disconnected. Pair again with the new QR or code below.";
+  "All devices disconnected. Pair again using the new codes.";
 
 /** The hosts a pairing's codes point at, to tell when the server has moved off them. */
 const routeHosts = (pairing: MobilePairing): string =>
@@ -192,7 +192,7 @@ export function MobileDialog({
               <div>{error}</div>
               {error.toLowerCase().includes("tailscale") && (
                 <div className="mobile-ts-help">
-                  Install and sign in to Tailscale on this computer and your other devices — no Wi-Fi or firewall setup needed.
+                  Install and sign in to Tailscale on both devices.
                 </div>
               )}
             </div>
@@ -206,10 +206,10 @@ export function MobileDialog({
 
           {off && (
             <div className="dialog-body">
-              The old pairing no longer works, so devices paired with it can't reconnect.{" "}
+              Previously paired devices must pair again.{" "}
               {status.waiting !== undefined
-                ? "Waiting for Tailscale on this computer; your QR and pair code will appear automatically."
-                : "Remote access is off; start it to pair your phone or another computer."}
+                ? "Waiting for Tailscale…"
+                : "Turn on Remote Access to pair a device."}
             </div>
           )}
 
@@ -247,7 +247,7 @@ export function MobileDialog({
 
               {mode === "desktop" && pairCode !== undefined && (
                 <div className="mobile-pair-card">
-                  <div className="mobile-pair-label">Type this code on your other PC or Mac</div>
+                  <div className="mobile-pair-label">Pairing code</div>
                   <div className="mobile-pair-code" data-expired={codeExpired ? "true" : undefined}>
                     {pairCode.code}
                   </div>
@@ -265,7 +265,7 @@ export function MobileDialog({
                     </Button>
                   </div>
                   <div className="dialog-hint mobile-center-hint">
-                    On the other computer, open <strong>Settings → Machines → Connections</strong>. Choose <strong>Add computer</strong> if needed, then enter this code.
+                    Enter this code on the other computer under <strong>Settings → Machines → Connections → Add computer</strong>.
                   </div>
                 </div>
               )}
@@ -373,7 +373,7 @@ export function MobileDialog({
       </Dialog>
       {confirmRevoke && (
         <ConfirmDialog
-          body="Every phone and computer paired with this machine will be disconnected and will need to pair again."
+          body="All devices will disconnect and need to pair again."
           confirmLabel="Revoke"
           danger
           title="Revoke paired devices?"

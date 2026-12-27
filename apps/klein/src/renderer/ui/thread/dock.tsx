@@ -11,7 +11,8 @@ import { currentActivity, Folded, Markdown, StepTimeline, subagentLabel, subagen
 import { OrbIcon, REASONING_ORB_STATE, TOOL_ORB_STATE } from "../../orb.js";
 import { subagentSummary, type TurnBlock } from "../../workgroups.js";
 import { PaneAside } from "../aside-host.js";
-import { agentMeta, MetaText, useSecondClock } from "./meta.js";
+import { DockSection } from "../composer.js";
+import { agentMeta, Meta, useSecondClock } from "./meta.js";
 
 function StatusGlyph({ entry, needs }: { entry: AgentEntry; needs: Attention | undefined }) {
   const { item } = entry;
@@ -29,14 +30,12 @@ function StatusGlyph({ entry, needs }: { entry: AgentEntry; needs: Attention | u
 /** One task in the dock: the same quiet line as in the thread, with its full report a click away. */
 function DockRow({
   entry,
-  now,
   open,
   onToggle,
   onShow,
   onDismiss,
 }: {
   entry: AgentEntry;
-  now: number;
   open: boolean;
   onToggle: () => void;
   onShow: () => void;
@@ -87,7 +86,7 @@ function DockRow({
                 {task}
               </span>
             )}
-            <MetaText parts={agentMeta(item, now, model)} />
+            <Meta item={item} model={model} />
           </span>
           {state !== undefined && (
             <span className="subagent-state" data-tone={state.tone}>
@@ -263,7 +262,7 @@ export const BackgroundDock = memo(function BackgroundDock({
   }, [all, dismissed, live, tracked]);
 
   const anyRunning = live.length > 0;
-  const now = useSecondClock(anyRunning);
+  const now = useSecondClock(aside !== null && anyRunning);
 
   if (visible.length === 0) return null;
 
@@ -322,25 +321,26 @@ export const BackgroundDock = memo(function BackgroundDock({
 
   return (
     <div className="bg-dock" role="region" aria-label="Background activity">
-      <div className="tab-line">
-        <span className="tab-head" title={dockSummary(visible).replaceAll(" · ", ", ")}>{anyRunning ? "Running" : "Finished"}</span>
-        {!anyRunning && (
+      <DockSection
+        label={anyRunning ? "Running" : "Finished"}
+        title={dockSummary(visible).replaceAll(" · ", ", ")}
+        action={!anyRunning && (
           <IconButton size="xs" aria-label="Dismiss finished background tasks" onClick={dismissAllSettled} title="Dismiss all"><X size={12} /></IconButton>
         )}
-      </div>
-      <div className="bg-dock-list">
-        {visible.map((entry) => (
-          <DockRow
-            entry={entry}
-            key={entry.item.id}
-            now={now}
-            open={expanded.has(entry.item.id)}
-            onDismiss={() => dismissOne(entry.item.id)}
-            onShow={() => onShowAgent(entry)}
-            onToggle={() => toggleItem(entry.item.id)}
-          />
-        ))}
-      </div>
+      >
+        <div className="bg-dock-list">
+          {visible.map((entry) => (
+            <DockRow
+              entry={entry}
+              key={entry.item.id}
+              open={expanded.has(entry.item.id)}
+              onDismiss={() => dismissOne(entry.item.id)}
+              onShow={() => onShowAgent(entry)}
+              onToggle={() => toggleItem(entry.item.id)}
+            />
+          ))}
+        </div>
+      </DockSection>
     </div>
   );
 });

@@ -123,7 +123,21 @@
 
 .pearl-trailing {
   flex: none;
+  gap: 2px;
+}
+
+/* As close to its neighbours as the icons are to each other. */
+.pearl-controls .queue-button {
   gap: 4px;
+  margin-left: 0;
+  padding-inline: 6px;
+}
+
+.queue-keys {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  gap: 2px;
 }
 
 .pearl-leading .mode-wrap:has(.model-trigger) {
@@ -159,6 +173,7 @@
 
 .pearl-controls .attachment-trigger {
   color: var(--muted);
+  flex: none;
   margin-inline-end: 2px;
 }
 
@@ -189,10 +204,115 @@
   width: 30px;
 }
 
+.dictation-glyph {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  pointer-events: none;
+  width: 100%;
+}
+
+.dictation-glyph > svg {
+  grid-area: 1 / 1;
+}
+
+.dictation-glyph:not([data-phase="idle"]) > svg:first-child {
+  opacity: 0;
+  transform: scale(1.1, .08);
+}
+
+.dictation-wave {
+  height: 16px;
+  opacity: 0;
+  transform: scaleX(.55);
+  width: 18px;
+}
+
+.dictation-glyph:not([data-phase="idle"]) .dictation-wave {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.dictation-wave path:has(+ .dictation-glint) {
+  opacity: .35;
+}
+
+.dictation-glint {
+  stroke-dasharray: 5 18;
+}
+
+@keyframes dictation-sweep {
+  to { stroke-dashoffset: -11; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dictation-glyph > svg {
+    transition: transform 180ms ease, opacity 120ms ease;
+  }
+
+  .dictation-glyph:not([data-phase="idle"]) .dictation-wave {
+    transition: transform 320ms cubic-bezier(.2, 1.4, .4, 1) 60ms, opacity 100ms ease 60ms;
+  }
+
+  .dictation-glint {
+    animation: dictation-sweep 1.1s ease-in-out infinite alternate;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dictation-glyph[data-phase="recording"] .dictation-wave path {
+    d: path("M1 8H3C6 8 5 3 7 3S9 13 11 13S12 8 15 8H17");
+  }
+}
+
+/* The Vim mode has a place of its own at the end of the first line, as wide as its
+   longest word, so changing it moves nothing. */
+.pearl-editor:has(> .composer-vim-mode) {
+  padding-right: 76px;
+}
+
 .composer-vim-mode {
+  border-radius: var(--radius-sm);
   color: var(--muted);
   font-size: var(--text-meta);
+  line-height: 20px;
   padding-inline: 6px;
+  position: absolute;
+  right: 10px;
+  top: 15px;
+}
+
+/* Where keys are commands, not text, it is a step stronger. */
+.composer-vim-mode:not([data-mode="insert"]) {
+  background: var(--selected);
+  color: var(--foreground);
+}
+
+.pearl[data-compact="true"] .pearl-editor:has(> .composer-vim-mode) {
+  padding-right: 52px;
+}
+
+.pearl[data-compact="true"] .composer-vim-mode {
+  padding-inline: 5px;
+}
+
+.pearl[data-compact="true"] .composer-vim-mode-rest {
+  display: none;
+}
+
+/* A narrow box: the model and its reasoning are one button, and the name gives way first. */
+.model-trigger-level {
+  color: var(--muted);
+  flex: none;
+}
+
+.pearl[data-compact="true"] .pearl-controls {
+  gap: 4px;
+}
+
+.pearl[data-compact="true"] .queue-button {
+  min-width: 28px;
+  padding: 0 4px;
 }
 
 .composer-vim .cm-selectionBackground {
@@ -272,6 +392,12 @@
   padding: 10px 12px 0 16px;
 }
 
+/* An agent's own words for why it didn't start can run long; they scroll rather than push the prompt away. */
+.composer-attachment-error > span {
+  max-height: 5lh;
+  overflow-y: auto;
+}
+
 /* Above the prompt: one tab on the box's top edge, like the one that says where a
    new chat runs. Each part is a muted word over its rows. */
 
@@ -313,19 +439,47 @@
 
 .tab-line {
   align-items: center;
+  border-radius: var(--tab-row-radius);
   display: flex;
-  gap: 2px;
   padding-right: 4px;
 }
 
+.tab-line:is(:hover, :focus-within) {
+  background: var(--hover);
+}
+
 .tab-head {
+  align-items: center;
+  border-radius: inherit;
   color: var(--muted);
+  display: flex;
   flex: 1;
   font-size: var(--text-meta);
+  gap: 6px;
   line-height: 20px;
+  min-height: 30px;
   min-width: 0;
-  padding: 4px 10px 2px;
+  padding: 4px 10px;
   text-align: left;
+}
+
+.tab-head:hover {
+  color: var(--foreground);
+}
+
+.tab-head:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.dock-caret {
+  color: var(--muted);
+  flex: none;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.dock-caret[data-open="true"] {
+  transform: rotate(180deg);
 }
 
 :is(.queue-row, .bg-dock-row-btn, .cl-dock-row, .queue-item, .context-handoff-next) {
@@ -378,6 +532,12 @@
   margin-right: 4px;
 }
 
+.queue-joining {
+  color: var(--muted);
+  flex: none;
+  margin-right: 4px;
+}
+
 .queue-file {
   align-items: center;
   background: var(--selected);
@@ -398,6 +558,23 @@
 
 .queue-files-more {
   color: var(--muted);
+}
+
+/* Its words, open in the row: a sent message's editor, at the queue's size. */
+.queue-tray .message-editor {
+  margin-block: 2px;
+  padding: 8px 9px;
+}
+
+.queue-tray .message-editor textarea {
+  font-size: var(--text-ui);
+  line-height: 20px;
+  max-height: 6lh;
+  min-height: 1lh;
+}
+
+.queue-tray .message-editor > div {
+  margin-top: 6px;
 }
 
 .queue-item {
@@ -438,39 +615,9 @@
 /* The checklist: one line for the step at hand, its glyph and words on the same two
    edges as the steps it opens into. */
 
-.cl-dock-line {
-  align-items: center;
-  border-radius: var(--tab-row-radius);
-  display: flex;
-  padding-right: 4px;
-}
-
-.cl-dock-line:is(:hover, :focus-within) {
-  background: var(--hover);
-}
-
 .cl-dock-toggle {
-  align-items: center;
-  border-radius: inherit;
-  color: var(--muted);
-  display: flex;
-  flex: 1;
   font-size: var(--text-ui);
   gap: 10px;
-  line-height: 20px;
-  min-height: 30px;
-  min-width: 0;
-  padding: 4px 10px;
-  text-align: left;
-}
-
-.cl-dock-toggle:hover {
-  color: var(--foreground);
-}
-
-.cl-dock-toggle:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: -2px;
 }
 
 .cl-dock-mark {
@@ -496,9 +643,7 @@
   color: var(--foreground);
 }
 
-.cl-dock-caret {
-  color: var(--muted);
-  flex: none;
+.cl-dock-toggle .dock-caret {
   margin-left: -4px;
 }
 

@@ -693,6 +693,12 @@ body[data-resizing="w-resize"] * {
   visibility: hidden;
 }
 
+/* Kept out of layout, which would otherwise cost more with every chat
+   visited. Set by parked-pane.ts, which also knows the panes that can't be. */
+:is(.chat, .start)[data-active="false"][data-parked] {
+  display: none;
+}
+
 /* Nothing in a hidden pane may be a size container. Chromium leaves a
    container's contents unstyled until it has been laid out, which a hidden
    pane never is, so any script that then reads a style or position in there
@@ -1926,19 +1932,19 @@ button.message-report:hover {
 .message-attachments {
   display: grid;
   gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: end;
+  max-width: 100%;
 }
 
+/* Previews beside the words, never wider than the message; a click opens the
+   whole image. Several are square tiles, one keeps its own shape. */
 .message-image-grid {
-  display: grid;
-  gap: 4px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  max-width: 480px;
-  overflow: hidden;
-}
-
-.message-image-grid[data-count="1"] {
-  display: block;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  max-width: 100%;
 }
 
 .message-image {
@@ -1946,16 +1952,17 @@ button.message-report:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   display: block;
-  height: 150px;
+  height: 96px;
   object-fit: cover;
-  width: 100%;
+  width: 96px;
 }
 
 .message-image-button {
   border-radius: var(--radius-lg);
   cursor: zoom-in;
   display: block;
-  width: 100%;
+  flex: none;
+  max-width: 100%;
 }
 
 .message-image-button:hover .message-image {
@@ -1967,10 +1974,16 @@ button.message-report:hover {
   outline-offset: 2px;
 }
 
+.message-image-grid[data-count="1"] .message-image-button {
+  flex: 0 1 auto;
+  max-width: 240px;
+  min-width: 0;
+}
+
 .message-image-grid[data-count="1"] .message-image {
   height: auto;
-  max-height: 240px;
-  max-width: min(480px, 70vw);
+  max-height: 160px;
+  max-width: 100%;
   width: auto;
 }
 
@@ -2191,7 +2204,8 @@ button.image-board-more:hover {
   border-radius: var(--radius-lg);
   display: flex;
   gap: 8px;
-  min-width: 220px;
+  max-width: min(320px, 100%);
+  min-width: min(220px, 100%);
   padding: 8px 10px;
 }
 
@@ -3258,6 +3272,11 @@ button.image-board-more:hover {
 .expand[data-open="true"] .expand-fade {
   opacity: 1;
   transform: none;
+}
+
+/* Back from being parked (parked-pane.ts), what was open is simply open. */
+[data-back] :is(.expand, .expand-fade) {
+  transition: none;
 }
 
 /* A panel that mounts already open still eases from shut, instead of
@@ -4978,6 +4997,21 @@ button.image-board-more:hover {
   margin: 4px -4px;
 }
 
+.tray-menu-search {
+  flex: none;
+  font-size: var(--text-ui);
+  height: var(--item-height);
+  margin-bottom: 4px;
+  /* The caret says where typing goes. */
+  outline: none;
+  padding: 0 10px;
+}
+
+/* The one Enter picks while typing. */
+.tray-menu .mode-option[data-active="true"] {
+  background: var(--row-highlight);
+}
+
 .tray-menu-empty {
   color: var(--muted);
   font-size: var(--text-meta);
@@ -5297,7 +5331,7 @@ button.image-board-more:hover {
   font-weight: 550;
 }
 
-.pearl:is([data-dragging="true"], [data-dragging="blocked"]) :is(textarea, .composer-vim) {
+.pearl:is([data-dragging="true"], [data-dragging="blocked"]) :is(textarea, .composer-vim, .composer-vim-mode) {
   opacity: 0;
 }
 
@@ -5703,22 +5737,12 @@ button.image-board-more:hover {
   color: var(--muted);
 }
 
-/* Only the : and / input lands here; the mode sits in the bottom row. */
+/* Only the : and / input lands here; the mode sits at the end of the first line. */
 .composer-vim .cm-panels.cm-panels-bottom {
   background: transparent;
   border: 0;
   color: var(--foreground);
   position: static;
-}
-
-.composer-vim-mode {
-  color: var(--muted);
-  font-size: var(--text-meta);
-  padding-inline: 4px;
-}
-
-.pearl:not(:focus-within) .composer-vim-mode {
-  visibility: hidden;
 }
 
 .composer-vim .cm-vim-panel {
@@ -8882,48 +8906,6 @@ body[data-easing] .side-panel {
   margin: 16px 0 2px;
 }
 
-/* Only installed agents or ones with a saved model need controls. */
-.model-provider {
-  border: 1px solid var(--page-line);
-  border-radius: 14px;
-  corner-shape: round;
-  margin-bottom: 8px;
-  padding: 0 16px;
-}
-
-.model-default, .model-picks-actions, .model-default h4 {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.model-default {
-  justify-content: space-between;
-  padding: 14px 0;
-}
-
-.model-default h4 {
-  color: var(--foreground);
-  font-size: var(--text-ui);
-  font-weight: 580;
-  margin: 0;
-}
-
-.model-default .select { flex: 0 1 240px; }
-.model-provider > .disclosure > summary { min-height: 40px; }
-.model-provider .disclosure-title { color: var(--muted); font-weight: 450; }
-.model-picks-actions { justify-content: flex-end; }
-.workspace .model-picks > .settings-row { padding-block: 8px; min-height: 40px; }
-.model-picks-more {
-  color: var(--muted);
-  font-size: var(--text-meta);
-  font-weight: 450;
-  margin: 0;
-  padding: 12px 0 4px;
-}
-
-
 .settings-note {
   color: var(--muted);
   font-size: var(--text-meta);
@@ -9486,23 +9468,6 @@ body[data-easing] .side-panel {
   padding-left: 16px;
 }
 
-.agent-setup-name {
-  align-items: center;
-  display: inline-flex;
-  gap: 8px;
-}
-
-/* A command needs the room its row has, more than a control does. */
-.workspace .agent-setup .settings-control {
-  justify-content: flex-end;
-  max-width: min(400px, 100%);
-}
-
-.agent-setup .computer-command {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .computer-command {
   background: var(--faint);
@@ -9688,10 +9653,16 @@ body[data-easing] .side-panel {
   font-weight: 500;
 }
 
-.mcp-error {
+.mcp-error,
+.mcp-standing {
   color: var(--p-rose);
   font-size: var(--text-meta);
+  overflow-wrap: anywhere;
   padding: 0 2px;
+}
+
+.mcp-standing {
+  color: var(--p-amber);
 }
 
 .dialog-body {
@@ -10986,12 +10957,24 @@ body[data-easing] .side-panel {
   width: 6px;
 }
 
-.workspace-mobile[data-state="connected"] {
-  color: var(--p-green);
+/* An icon and the dot on its corner, which cuts its own gap out of the drawing. */
+.switcher-icon {
+  display: flex;
+  flex: none;
+  position: relative;
 }
 
-.workspace-mobile[data-state="warning"] {
-  color: var(--p-amber);
+.switcher-icon > svg:not(:only-child) {
+  mask: radial-gradient(circle 4.5px at 12.5px 12px, transparent 4px, #000 4.5px);
+}
+
+.switcher-icon > span {
+  forced-color-adjust: none;
+  height: 6px;
+  left: 9.5px;
+  position: absolute;
+  top: 9px;
+  width: 6px;
 }
 
 .toolbar > .menu {

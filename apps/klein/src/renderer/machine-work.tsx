@@ -259,7 +259,7 @@ export function Changes({ data, view, run, selected, go, project }: WorkProps & 
   const [remove, setRemove] = useState<WorkspaceLink>();
   const links = data.workspaces.filter((w) => w.connectionId === view.connection.id && (!project || w.projectId === project.id));
   return <>
-    {links.length > 0 && <p>Compare each isolated copy with the source folder. Klein checks for conflicts before applying changes.</p>}
+    {links.length > 0 && <p>Klein checks for conflicts before applying changes.</p>}
     {!links.length && <p>No copies{project && " of " + project.name} on this computer yet.</p>}
     {links.map((link) => <div className="mc-card" key={link.id}>
       <div className="mc-row">
@@ -303,9 +303,9 @@ export function Transfer({ data, chat, run, go, close, routes }: Omit<WorkProps,
   });
   return <>
     <h3>Continue “{chat.title}”</h3>
-    <p>Start a fresh session with the chat history, checklist and current project files. A move keeps this chat in the same project. A fork creates another chat with its own copy.</p>
+    <p>Both start a new session with the history, checklist and files. Move keeps this chat. Fork creates a copy.</p>
     {pending && <div className="mc-card">
-      <p>{pending.error ?? "Waiting for the turn and its subthreads to finish. Keep Klein open until the transfer completes."}</p>
+      <p>{pending.error ?? "Waiting for this turn and its subthreads. Keep Klein open until transfer finishes."}</p>
       <Button onClick={() => move(pending.connectionId, "cancel")}>Cancel transfer</Button>
     </div>}
     {offline && <div className="mc-notice">The original computer is offline and may still be working. Reconnect for the latest changes.

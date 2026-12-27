@@ -26,7 +26,7 @@ import {
   Wrench,
   X,
 } from "./icons/index.js";
-import type { ModelInfo, PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
+import type { ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { TEXT_MODEL_DEFAULTS } from "../shared/text-model.js";
 import { releaseChannel, RELEASES_URL } from "../shared/releases.js";
 import { CLASS_SETTING, normalizeSite, withAppAccess, withSiteAccess } from "@klein-kit/computer/settings";
@@ -46,6 +46,7 @@ import {
   type ComputerSettings,
   type ConnectionInfo,
   type McpServerSetting,
+  type McpStanding,
   type MobileStatus,
   type Project,
   type Settings,
@@ -54,11 +55,11 @@ import {
   type UpdateStatus,
 } from "../shared/ipc.js";
 import { joinCommandLine, mcpProblems, splitCommandLine, type McpProblem } from "../shared/mcp.js";
-import { agentReady, agentSteps } from "./agent-setup.js";
-import { BrandIcon, PROVIDER_BRANDS } from "./brand-icons.js";
+import { agentReady } from "./agent-setup.js";
+import { ModelsSection, PROVIDER_ORDER, useModelCatalog, type CatalogModels } from "./model-settings.js";
 import { EFFORT_LEVELS, effortLabel } from "./composer-extras.js";
 import { locateInChunks, matchLabel, type ChunkMatch, type TextChunk } from "./find.js";
-import { mixesProviders, modelName, organizeModels } from "./model-list.js";
+import { modelName } from "./model-list.js";
 import { useMediaQuery } from "./hooks.js";
 import { ConfirmDialog } from "./menu.js";
 import { KleinMcpSection } from "./mcp-host.js";
@@ -67,7 +68,7 @@ import { Select, type SelectOption } from "./select.js";
 import { ConnectionsSection, remoteAccessHint } from "./servers.js";
 import { MachinesSection } from "./machines.js";
 import { MACHINE_PAGES, showMachines, type MachineSection } from "./machine-status.js";
-import { MODE_LABELS } from "./state.js";
+import { MODE_OPTIONS, defaultChatMode } from "../shared/chat-modes.js";
 import { UsageSection } from "./usage.js";
 import { SITES_BLURB, SitesIcon, SitesSection } from "./sites.js";
 import { backdropActive } from "../shared/presets.js";
@@ -80,17 +81,60 @@ import { LIVE_UI_STARTERS, type LiveUiState } from "../shared/live-ui.js";
 import { LiveUiSection } from "./live-ui-settings.js";
 import type { UiActionRunner } from "./live-ui-frame.js";
 
-/** Every agent, in the labels' order: the core package's index is Node-only. */
-const PROVIDER_ORDER = Object.keys(PROVIDER_LABELS) as ProviderId[];
+const NOTIFICATIONS_HINT = "Alerts for background chat requests, errors and limits.";
+const AUTO_SUMMARY_HINT = "Sends long replies to the selected agent.";
+const PRIVACY_HINT = "Shares usage, crashes and system country or region with PostHog. Excludes prompts, replies and files.";
+const PRIVACY_MORE = "Includes random installation and session IDs, app version, platform, prompt counts, feature use, agent outcomes, token counts and reported cost. Opting out clears local analytics IDs and pending retries.";
+const HISTORY_HINT = "Exports are unencrypted. Keep them private.";
+const HISTORY_MORE = "JSON exports include titles and messages from all chats. Restore adds text copies to Archived, excluding files, settings and sessions. Only restore trusted exports.";
 
-const NOTIFICATIONS_HINT = "Get alerts when a background chat needs an answer, fails or hits a limit.";
-const FINISHED_HINT = "Off, finished chats wait quietly under Ready to review.";
-const FINISHED_MORE = "To hear about just one chat, right-click it and choose Tell me when it’s done.";
-const AUTO_SUMMARY_HINT = "Put a TL;DR over long replies. Each reply is sent to that agent.";
-const PRIVACY_HINT = "Sends usage and crash counts to PostHog. Never prompts, replies or files.";
-const PRIVACY_MORE = "Klein sends a random installation ID, app version, platform, feature use, crash counts, agent outcomes, token counts and reported cost. Turning this off also stops feature checks.";
-const HISTORY_HINT = "Exports are unencrypted JSON, so keep them private.";
-const HISTORY_MORE = "Export saves titles and messages, including archived chats. Restore adds text copies to Archived from a trusted export. Files, settings and sessions stay separate.";
+function AnalyticsLinkSettings() {
+  const [linked, setLinked] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const manage = async (action: "status" | "create" | "join" | "unlink") => {
+    setError("");
+    setBusy(true);
+    try {
+      const result = await window.klein.analyticsLink(action, action === "join" ? code.trim() : undefined);
+      if (!result.available) {
+        setLinked(undefined);
+        setError("Analytics are unavailable for this session.");
+        return;
+      }
+      setLinked(result.linked);
+      setCode("");
+      return result.code;
+    } catch {
+      setError(action === "join" ? "Couldn’t link. Check the analytics code and try again." : "Couldn’t access analytics settings.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Disclosure title="Link analytics across computers" hint={linked ? "Code active" : "Optional"}
+      onToggle={(event) => {
+        if (event.currentTarget.open) void manage("status");
+        else setCode("");
+      }}>
+      <p className="settings-note">Count your computers as one user in future usage reports. Copy a code here and enter it on your other computer. This gives no access to chats or devices.</p>
+      {linked !== undefined && <>
+        <div className="computer-buttons">
+          <CopyButton appearance="text" label={linked ? "Copy code" : "Create and copy code"}
+            disabled={busy} text={() => manage("create")} />
+          {linked && <Button disabled={busy} onClick={() => void manage("unlink")}>Unlink this computer</Button>}
+        </div>
+        {!linked && <div className="computer-buttons">
+          <TextField aria-label="Analytics code" placeholder="Analytics code from another computer"
+            autoComplete="off" spellCheck={false} value={code} onChange={(e) => setCode(e.currentTarget.value)} />
+          <Button disabled={busy || !code.trim()} onClick={() => void manage("join")}>Link</Button>
+        </div>}
+      </>}
+      {error && <p role="alert" className="dialog-error">{error}</p>}
+    </Disclosure>
+  );
+}
 
 function ChatHistorySettings() {
   const [busy, setBusy] = useState(false);
@@ -143,7 +187,7 @@ function updateText(status: UpdateStatus): string {
     case "downloading":
       return `Downloading ${status.version ?? "an update"}…`;
     case "ready":
-      return `${status.version ?? "An update"} is ready. Restart to install it.`;
+      return `${status.version ?? "An update"} is ready.`;
     case "available":
       return `${status.version !== undefined ? `Klein ${status.version}` : "A newer Klein"} is out. Install its package to update.`;
     case "error":
@@ -173,7 +217,7 @@ function About() {
   if (about === null || status === null) return null;
   const busy = status.state === "checking" || status.state === "downloading";
   const channel = releaseChannel(about.version);
-  const track = channel === "next" ? "Next preview" : channel === "latest" ? "Stable" : "Custom build";
+  const track = channel === "next" ? "Nightly" : channel === "latest" ? "Stable" : "Custom build";
   return (
     <section className="settings-section">
       <Row hint={updateText(status)} title={<Facts text={`Klein ${about.version} · ${track}`} />}>
@@ -200,7 +244,7 @@ function About() {
         ) : null}
       </Row>
       {status.state !== "available" && (
-        <Row title="Release history" hint="Back up your workspace before downgrading." more="Download a previous version or switch channels.">
+        <Row title="Release history" hint="Back up your workspace before downgrading.">
           {(label) => (
             <Button aria-describedby={label["aria-describedby"]} onClick={() => window.open(RELEASES_URL)}>
               <ExternalLink size={14} />
@@ -231,12 +275,14 @@ function parseEnv(text: string): Record<string, string> {
 function McpEditor({
   server,
   problem,
+  standing,
   autoFocus,
   onChange,
   onRemove,
 }: {
   server: McpServerSetting;
   problem: McpProblem | undefined;
+  standing: McpStanding[];
   autoFocus: boolean;
   onChange: (server: McpServerSetting) => void;
   onRemove: () => void;
@@ -346,6 +392,11 @@ function McpEditor({
           {problem.message}
         </div>
       )}
+      {standing.map((entry) => (
+        <div className="mcp-standing" key={`${entry.provider} ${entry.account ?? ""}`}>
+          {PROVIDER_LABELS[entry.provider]}{entry.account !== undefined && ` (${entry.account})`}: {entry.message}
+        </div>
+      ))}
     </div>
   );
 }
@@ -383,7 +434,7 @@ function OmarchyRows() {
     <>
       <h4 className="settings-subhead">Your desktop</h4>
       {bind?.state === "available" && (
-        <Row hint="Super+Shift+Esc stops every agent, from anywhere." more="Klein shows the lines it adds to your Hyprland bindings first." title="Stop key">
+        <Row hint="Super+Shift+Esc stops all agents system-wide." title="Stop key">
           {() => (
             <Button disabled={busy !== null} onClick={() => setConfirm(true)}>
               {busy === "bind" ? "Adding…" : "Add the key"}
@@ -392,7 +443,7 @@ function OmarchyRows() {
         </Row>
       )}
       {addWidget && (
-        <Row hint="Shows in your Omarchy bar while an agent uses the computer, with Watch and Stop for each chat." title="Bar widget">
+        <Row hint="Watch or stop agents from the Omarchy bar." title="Bar widget">
           {() => (
             <Button disabled={busy !== null} onClick={() => run("plugin", () => window.klein.installComputerPlugin())}>
               {busy === "plugin" ? "Installing…" : plugin?.state === "installed" ? (plugin.outdated ? "Update" : "Enable") : "Add to the bar"}
@@ -406,7 +457,7 @@ function OmarchyRows() {
           title="Add the stop key to your Hyprland bindings?"
           body={
             <>
-              Klein appends these lines to <code>{bind.file}</code> and keeps a backup next to it. Hyprland reloads the file when it changes.
+              Klein backs up <code>{bind.file}</code> and adds these lines. Hyprland reloads automatically.
               <pre className="computer-diff">
                 {bind.lines
                   .split("\n")
@@ -432,12 +483,12 @@ const MAC_PERMISSIONS: Array<{ id: MacPermission; title: string; missing: string
   {
     id: "accessibility",
     title: "Accessibility",
-    missing: "Needed for everything: Klein Computer reads your apps' windows and acts in them through it. macOS lists it as Klein Computer.",
+    missing: "Lets Klein Computer read and control app windows.",
   },
   {
     id: "screen_recording",
     title: "Screen Recording",
-    missing: "Needed for screenshots of the window an agent works in (only that window, never your screen). Without it, agents see only each window's elements.",
+    missing: "Captures only the window the agent uses. Otherwise, agents see only UI elements.",
   },
 ];
 
@@ -472,7 +523,7 @@ function MacPermissionRows({ support, onCheck }: { support: NonNullable<Computer
         </Row>
       ))}
       {!(support.accessibility && support.screenRecording) && (
-        <Row hint="Accessibility counts at the next check. A Screen Recording grant counts once Klein Computer starts again, which Check again does." title="Turned it on?">
+        <Row hint="Checking restarts Klein Computer to apply Screen Recording access." title="Permissions">
           {() => (
             <Button onClick={onCheck}>
               Check again
@@ -527,10 +578,12 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
       <Row
         hint={
           unsupported
-            ? "In your browser through the Klein extension, signed in as you. Agents ask before each new website. Native app control is unavailable on this platform."
+            ? browserAvailable
+              ? "The extension uses your browser login. Native app control is unavailable."
+              : "Native app control is unavailable."
             : mac
-            ? "In the background, in your own apps. Klein waits until you pause typing and clicking, never moves your pointer, and asks before each app."
-            : "In the background, on a private desktop. Your cursor, windows and clipboard stay yours."
+            ? "Agents work in the background, ask before using each app and wait while you type or click."
+            : "Agents use a private desktop in the background."
         }
         title={unsupported && browserAvailable ? "Let agents use your browser" : "Let agents use this computer"}
       >
@@ -543,13 +596,13 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
       {value.enabled && (
         <Row
           title="Allow paired computers"
-          hint="Paired desktops can ask to see and control apps here. You approve each one." more="Needs Remote Access. You approve each connection on this screen. Turning this off ends all incoming sessions."
+          hint="Paired computers need your approval to view and control apps." more="Requires Remote Access. Turning this off ends all incoming sessions."
         >
           {(label) => <Toggle {...label} checked={value.allowPaired === true} onChange={(next) => set("allowPaired", next)} />}
         </Row>
       )}
       {value.enabled && (!unsupported || browserAvailable) && (
-        <Row hint="Before deleting, sending, installing or changing settings." more="What you ask for in a chat allows the steps it takes: ask for a website and its DNS records are included. Payments and final submissions (exams, applications) always ask. So does entering credentials you didn't ask it to use." title="Ask before risky actions">
+        <Row hint="Covers deleting, sending, installing and changing settings." more="Requests cover the steps they require, such as DNS changes for a website. Agents always ask before payments, final submissions or using credentials you didn’t request." title="Ask before risky actions">
           {(label) => (
             <Select<ConfirmRisky>
               {...label}
@@ -606,7 +659,7 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
           title={running > 0 ? "Agent desktops" : "Agents"}
           hint={
             state?.paused
-              ? "Stopped. Agents cannot use this computer until you resume."
+              ? "Paused"
               : running > 0
                 ? `${running} running.`
                 : "An agent is using your apps or browser."
@@ -628,7 +681,7 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
       )}
       {value.enabled && (mac || (unsupported && browserAvailable)) && (state?.suspended ?? []).map((entry) => (
         <Row
-          hint={`Klein stopped acting on it: ${entry.reason}. Agents leave it alone until you resume it.`}
+          hint={entry.reason}
           key={entry.pid}
           title={`Suspended: ${entry.name ?? overview?.apps.find((app) => app.id === entry.appId)?.name ?? entry.appId ?? `process ${entry.pid}`}`}
         >
@@ -714,9 +767,9 @@ function AppsRows({
       )}
       <p className="settings-note">
         {mac || linuxScope === "agent"
-          ? "Agents ask the first time they use an app in each chat."
-          : "Your own open windows. Agents never use your mouse or keyboard there, and leave the window you are using alone."}
-        {asking.length > 0 && ` They ask in every chat for ${new Intl.ListFormat("en").format(asking)}.`} Password managers are never used.
+          ? "By default, agents ask once per app per chat."
+          : "Agents leave your active window, mouse and keyboard alone."}
+        {asking.length > 0 && ` Approval is required in every chat for ${new Intl.ListFormat("en").format(asking)}.`} Password managers are blocked.
       </p>
       <TextField
         className="computer-filter"
@@ -761,7 +814,7 @@ function AppsRows({
         <div className="computer-profiles">
           <div className="settings-label">
             <span>Agent logins</span>
-            <small>The agent's own logins and history in each app. Resetting one signs it out there.</small>
+            <small>Reset signs the agent out of that app.</small>
           </div>
           {profiles.map((profile) => (
             <div className="computer-profile" key={profile}>
@@ -832,16 +885,15 @@ function BrowserRows({
 
   return (
     <>
-      <h4 className="settings-subhead">Your browser</h4>
       <Row
         hint={
           browser.busy
-            ? "Another Klein running beside this one has the browser connection."
+            ? "Another Klein instance is connected."
             : connection
-              ? `Connected: ${connection.browser}, extension ${connection.version}. Agents work signed in as you, in a tab group of their own, and ask before each new site.`
+              ? `${connection.browser} · Extension ${connection.version}. Agents use your login in a separate tab group and ask before visiting new sites.`
               : setup.setUp
-                ? "Set up. Load the extension in your browser (below) and it connects by itself."
-                : "Agents can work in your own browser, signed in as you (your mail, accounts, internal tools), in a tab group of their own, asking before each new site. Set up connects Klein to the browsers on this computer."
+                ? "Load the extension to connect."
+                : "Agents use your login in a separate tab group and ask before visiting new sites."
         }
         title="Agents in your browser"
       >
@@ -894,13 +946,13 @@ function BrowserRows({
             </span>
           </li>
           <li>
-            <span>Klein connects by itself. Pin the Klein icon to see when an agent is working, and to stop it.</span>
+            <span>Pin Klein to monitor or stop agents.</span>
           </li>
         </ol>
       )}
       <Disclosure title="Websites" hint={sites.length ? `${sites.length} saved` : "Ask on first use"} open={sites.length > 0}>
         <p className="settings-note">
-          Agents ask the first time they use a site in each chat. Saved answers cover a site's subdomains. Password vaults and extension stores are never used.
+          By default, agents ask once per site per chat. Saved rules include subdomains. Password vaults and extension stores are blocked.
         </p>
         {sites.map(([entry, access]) => (
           <div className="computer-profile" key={entry}>
@@ -946,347 +998,6 @@ function BrowserRows({
   );
 }
 
-type CatalogEntry = "loading" | { error: string } | ModelInfo[];
-
-function catalogError(error: unknown): string {
-  return error instanceof Error && error.message !== "" ? error.message : "Couldn't load models.";
-}
-
-/**
- * Agents on this computer, and the models each one lists. Asked the first
- * time Models is opened; a later visit reuses it. Probing starts an agent,
- * so it waits until the section is actually shown.
- */
-function useModelCatalog(active: boolean, projectId: string): {
-  agents: ProviderStatus[] | "failed" | null;
-  models: Partial<Record<ProviderId, CatalogEntry>>;
-  reloadAgents: () => void;
-  reloadModels: (provider: ProviderId) => void;
-} {
-  const [agents, setAgents] = useState<ProviderStatus[] | "failed" | null>(null);
-  const [models, setModels] = useState<Partial<Record<ProviderId, CatalogEntry>>>({});
-  // Bumped when a reload should drop an answer that was already in flight.
-  const epoch = useRef(0);
-  const nonce = useRef<Partial<Record<ProviderId, number>>>({});
-
-  useEffect(() => {
-    if (!active || agents !== null) return undefined;
-    const started = epoch.current;
-    let live = true;
-    window.klein.detectProviders(LOCAL_CONNECTION_ID).then(
-      (found) => {
-        if (live && epoch.current === started) setAgents(found);
-      },
-      () => {
-        if (live && epoch.current === started) setAgents("failed");
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [active, agents]);
-
-  useEffect(() => {
-    if (!Array.isArray(agents)) return;
-    setModels((current) => {
-      let changed = false;
-      const next = { ...current };
-      for (const status of agents) {
-        if (status.installed && next[status.provider] === undefined) {
-          next[status.provider] = "loading";
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
-  }, [agents]);
-
-  useEffect(() => {
-    if (!Array.isArray(agents)) return undefined;
-    const pending = agents.filter((status) => status.installed && models[status.provider] === "loading");
-    if (pending.length === 0) return undefined;
-    let live = true;
-    for (const status of pending) {
-      const provider = status.provider;
-      const startedEpoch = epoch.current;
-      const startedNonce = nonce.current[provider] ?? 0;
-      void window.klein.probeModels(LOCAL_CONNECTION_ID, provider, projectId).then(
-        (found) => {
-          if (!live || epoch.current !== startedEpoch || (nonce.current[provider] ?? 0) !== startedNonce) return;
-          setModels((current) => ({ ...current, [provider]: found.models }));
-        },
-        (error: unknown) => {
-          if (!live || epoch.current !== startedEpoch || (nonce.current[provider] ?? 0) !== startedNonce) return;
-          setModels((current) => ({ ...current, [provider]: { error: catalogError(error) } }));
-        },
-      );
-    }
-    return () => {
-      live = false;
-    };
-  }, [agents, models, projectId]);
-
-  return {
-    agents,
-    models,
-    reloadAgents: () => {
-      epoch.current += 1;
-      nonce.current = {};
-      setAgents(null);
-      setModels({});
-    },
-    reloadModels: (provider) => {
-      nonce.current[provider] = (nonce.current[provider] ?? 0) + 1;
-      setModels((current) => ({ ...current, [provider]: "loading" }));
-    },
-  };
-}
-
-function ProviderModels({
-  provider,
-  status,
-  entry,
-  defaultModel,
-  onDefaultModel,
-  hiddenIds,
-  onToggle,
-  onShowAll,
-  onHideAll,
-  onRetry,
-}: {
-  provider: ProviderId;
-  status: ProviderStatus | undefined;
-  entry: CatalogEntry | undefined;
-  defaultModel: string;
-  onDefaultModel: (model: string) => void;
-  hiddenIds: readonly string[];
-  onToggle: (id: string, shown: boolean) => void;
-  onShowAll: () => void;
-  onHideAll: (ids: readonly string[]) => void;
-  onRetry: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const label = PROVIDER_LABELS[provider];
-  const installed = status?.installed === true;
-  const list = Array.isArray(entry) ? organizeModels(entry) : undefined;
-  const listed = list !== undefined ? [...list.primary, ...list.more] : [];
-  const hidden = new Set(hiddenIds);
-  const hiddenCount = listed.filter((model) => hidden.has(model.id)).length;
-  const needle = query.trim().toLowerCase();
-  const matches = (model: ModelInfo) =>
-    needle === ""
-    || modelName(model).toLowerCase().includes(needle)
-    || model.id.toLowerCase().includes(needle)
-    || (model.provider ?? "").toLowerCase().includes(needle);
-  const primary = list?.primary.filter(matches) ?? [];
-  const more = list?.more.filter(matches) ?? [];
-  const tagged = list !== undefined && mixesProviders(list);
-  const options = listed.map((model) => ({
-    value: model.id,
-    label: tagged && model.provider ? `${modelName(model)} · ${model.provider}` : modelName(model),
-  }));
-  const missing = defaultModel !== "" && !listed.some((model) => model.id === defaultModel);
-  if (missing) options.unshift({ value: defaultModel, label: defaultModel });
-  options.unshift({ value: "", label: "Agent default" });
-  const hintFor = (model: ModelInfo) => {
-    const parts = [
-      tagged && model.provider !== undefined ? model.provider : undefined,
-      model === list?.fallback ? "Agent default" : undefined,
-    ].filter((part) => part !== undefined);
-    return parts.length > 0 ? parts.join(" · ") : undefined;
-  };
-
-  const pick = (model: ModelInfo) => (
-    <Row key={model.id} title={modelName(model)} hint={hintFor(model)}>
-      {(field) => (
-        <Toggle {...field} title={model.id} checked={!hidden.has(model.id)} onChange={(shown) => onToggle(model.id, shown)} />
-      )}
-    </Row>
-  );
-
-  return (
-    <div className="model-provider">
-      <div className="model-default">
-        <h4 className="settings-subhead">
-          <BrandIcon brand={PROVIDER_BRANDS[provider]} size={16} />
-          {label}
-        </h4>
-        {(listed.length > 0 || defaultModel !== "") && (
-          <Select aria-label={`Default chat model for ${label}`} value={defaultModel} options={options} onChange={onDefaultModel} />
-        )}
-      </div>
-      {missing && Array.isArray(entry) && <p className="settings-note">This model is unavailable. New chats use the agent default.</p>}
-      {!installed && <p className="settings-note">Not installed on this computer.</p>}
-      {installed && (entry === undefined || entry === "loading") && (
-        <div className="settings-row settings-loading">
-          <Loader2 className="spin" size={14} />
-          Asking {label} for its models…
-        </div>
-      )}
-      {installed && entry !== undefined && !Array.isArray(entry) && entry !== "loading" && (
-        <Row title="Couldn't load models" hint={entry.error}>
-          {() => <Button onClick={onRetry}>Try again</Button>}
-        </Row>
-      )}
-      {installed && Array.isArray(entry) && listed.length === 0 && (
-        <p className="settings-note">{label} doesn't list its models.</p>
-      )}
-      {listed.length > 0 && (
-        <Disclosure title="Models in menu" hint={`${listed.length - hiddenCount} of ${listed.length} shown`}>
-          <div className="model-picks-actions">
-            {listed.length > 8 && (
-              <TextField
-                aria-label={`Filter ${label} models`}
-                placeholder="Filter models"
-                spellCheck={false}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            )}
-            {hiddenIds.length > 0 && <Button size="sm" variant="link" onClick={onShowAll}>Show all</Button>}
-            {hiddenCount < listed.length && (
-              <Button size="sm" variant="link" onClick={() => onHideAll(listed.map((model) => model.id))}>
-                Hide all
-              </Button>
-            )}
-          </div>
-          {primary.length === 0 && more.length === 0 ? (
-            <p className="settings-note">No models match.</p>
-          ) : (
-            <div className="settings-group model-picks">
-              {primary.map(pick)}
-              {more.length > 0 && primary.length > 0 && <h5 className="model-picks-more">More models</h5>}
-              {more.map(pick)}
-            </div>
-          )}
-        </Disclosure>
-      )}
-    </div>
-  );
-}
-
-/** What to run to get an agent going: its install command, or once it's there, how to sign in. */
-function AgentSetupRow({ status }: { status: ProviderStatus }) {
-  const label = PROVIDER_LABELS[status.provider];
-  const steps = agentSteps(status);
-  return (
-    <Row
-      title={<span className="agent-setup-name"><BrandIcon brand={PROVIDER_BRANDS[status.provider]} size={14} />{label}</span>}
-      hint={status.installed ? "Installed, not signed in. Run this in a terminal." : "Not installed. Run this in a terminal, then sign in."}
-    >
-      {() => steps.map((step) => (
-        <span className="computer-buttons" key={step}>
-          <code className="computer-command">{step}</code>
-          <CopyButton label={status.installed ? `Copy the sign-in step for ${label}` : `Copy the install command for ${label}`} text={step} />
-        </span>
-      ))}
-    </Row>
-  );
-}
-
-function ModelsSection({
-  hidden,
-  defaults,
-  onDefaultsChange,
-  agents,
-  models,
-  onChange,
-  onRetryAgents,
-  onRetryModels,
-}: {
-  hidden: Settings["hiddenModels"];
-  defaults: Settings["defaultModels"];
-  onDefaultsChange: (defaults: Settings["defaultModels"]) => void;
-  agents: ProviderStatus[] | "failed" | null;
-  models: Partial<Record<ProviderId, CatalogEntry>>;
-  onChange: (hidden: Settings["hiddenModels"]) => void;
-  onRetryAgents: () => void;
-  onRetryModels: (provider: ProviderId) => void;
-}) {
-  const setHidden = (provider: ProviderId, ids: readonly string[]) => {
-    const next = { ...hidden };
-    if (ids.length === 0) delete next[provider];
-    else next[provider] = [...ids];
-    onChange(next);
-  };
-  if (agents === null) {
-    return (
-      <section className="settings-section">
-        <div className="settings-group">
-          <div className="settings-row settings-loading">
-            <Loader2 className="spin" size={14} />
-            Looking for agents…
-          </div>
-        </div>
-      </section>
-    );
-  }
-  if (agents === "failed") {
-    return (
-      <section className="settings-section">
-        <div className="settings-group">
-          <div className="settings-row">
-            <div className="settings-label">
-              <span>Couldn't look for agents on this computer.</span>
-            </div>
-            <div className="settings-control">
-              <Button onClick={onRetryAgents}>
-                Try again
-              </Button>
-            </div>
-          </div>
-        </div>
-      </section>
-    );
-  }
-  // One that isn't signed in has only its setup row, unless there are models to choose from all the same.
-  const available = PROVIDER_ORDER.filter((provider) => {
-    const entry = models[provider];
-    return defaults[provider] || agents.some((status) => status.provider === provider
-      && (agentReady(status) || (status.installed && Array.isArray(entry) && entry.length > 0)));
-  });
-  const waiting = PROVIDER_ORDER
-    .map((provider): ProviderStatus => agents.find((status) => status.provider === provider) ?? { provider, installed: false })
-    .filter((status) => !agentReady(status));
-  return (
-    <section className="settings-section">
-      {available.map((provider) => (
-        <ProviderModels
-          entry={models[provider]}
-          defaultModel={defaults[provider] ?? ""}
-          onDefaultModel={(model) => {
-            const next = { ...defaults };
-            if (model === "") delete next[provider];
-            else next[provider] = model;
-            onDefaultsChange(next);
-          }}
-          hiddenIds={hidden[provider] ?? []}
-          key={provider}
-          provider={provider}
-          status={agents.find((status) => status.provider === provider)}
-          onHideAll={(ids) => setHidden(provider, [...new Set([...(hidden[provider] ?? []), ...ids])])}
-          onRetry={() => onRetryModels(provider)}
-          onShowAll={() => setHidden(provider, [])}
-          onToggle={(id, shown) => {
-            const current = hidden[provider] ?? [];
-            const next = shown ? current.filter((entry) => entry !== id) : current.includes(id) ? current : [...current, id];
-            setHidden(provider, next);
-          }}
-        />
-      ))}
-      {waiting.length > 0 && (
-        <div className="settings-group agent-setup">
-          <div className="model-default">
-            <h4 className="settings-subhead">Not set up yet</h4>
-            <Button onClick={onRetryAgents}>Check again</Button>
-          </div>
-          {waiting.map((status) => <AgentSetupRow key={status.provider} status={status} />)}
-        </div>
-      )}
-    </section>
-  );
-}
-
 export type SettingsSection =
   | "general"
   | "appearance"
@@ -1308,25 +1019,20 @@ function textProviderOptions(agents: ProviderStatus[] | "failed" | null, current
   }));
 }
 
-const SUGGESTIONS_HINT = "Sends the last prompt and reply to that agent. Press Tab to insert its suggestion.";
+const SUGGESTIONS_HINT = "Sends the last prompt and reply to the selected agent. Press Tab to accept.";
 
-/** What the text model's agent does, or why it can't. */
-function textModelHint(provider: ProviderId, agents: ProviderStatus[] | "failed" | null): string {
+/** Explain the fallback only when the selected agent is unavailable. */
+function textModelHint(provider: ProviderId, agents: ProviderStatus[] | "failed" | null): string | undefined {
   return Array.isArray(agents) && !agents.some((agent) => agent.provider === provider && agentReady(agent))
-    ? `${PROVIDER_LABELS[provider]} isn't available on this computer. Until you pick another agent, chats keep their first message as the title.`
-    : "A small, quick model of this agent.";
+    ? `${PROVIDER_LABELS[provider]} unavailable. Chats use the first message as the title.`
+    : undefined;
 }
 
-const SECTIONS: Array<{ id: SettingsSection; group: string; label: string; icon: typeof Server; blurb?: string }> = [
+const SECTIONS: Array<{ id: SettingsSection; group: string; label: string; icon: typeof Server }> = [
   { id: "general", group: "Preferences", label: "General", icon: SlidersHorizontal },
   { id: "appearance", group: "Preferences", label: "Appearance", icon: Palette },
   { id: "chats", group: "Agents", label: "New chats", icon: MessageSquarePlus },
-  {
-    id: "models", group: "Agents",
-    label: "Models",
-    icon: Bot,
-    blurb: "Each agent’s default model, which ones its menu shows, and how to set up more agents.",
-  },
+  { id: "models", group: "Agents", label: "Models", icon: Bot },
   { id: "tools", group: "Agents", label: "Tools and MCP", icon: Wrench },
   { id: "machines", group: "Connections", label: "Machines", icon: Network },
   { id: "computer", group: "Connections", label: "Computer use", icon: MonitorSmartphone },
@@ -1355,6 +1061,18 @@ function McpServersSection({
   const list = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const problems = checked ? mcpProblems(draft) : [];
+  // What agents ran into, for the servers as they were on opening: an edited one hasn't been tried yet.
+  const [opened] = useState(() => new Set(servers.map((server) => JSON.stringify(server))));
+  const [standing, setStanding] = useState<McpStanding[]>([]);
+  useEffect(() => {
+    let live = true;
+    window.klein.mcpStanding().then((found) => {
+      if (live) setStanding(found);
+    }, () => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
   const change = (next: McpServerSetting[]) => {
     setDraft(next);
     if (mcpProblems(next).length === 0) onChange(next);
@@ -1370,7 +1088,7 @@ function McpServersSection({
       }}
     >
       <p className="settings-note">
-        Saved as plain text in the workspace and its backups, so keep secrets in your keychain and use a launcher that reads them.
+        The workspace and backups store these settings in plain text. Keep secrets in your keychain.
       </p>
       {draft.map((server, index) => (
         <McpEditor
@@ -1378,6 +1096,7 @@ function McpServersSection({
           key={keys[index]}
           problem={problems.find((problem) => problem.index === index)}
           server={server}
+          standing={opened.has(JSON.stringify(server)) ? standing.filter((entry) => entry.server === server.name.trim()) : []}
           onChange={(next) => change(draft.map((entry, at) => (at === index ? next : entry)))}
           onRemove={() => {
             setKeys((current) => current.filter((_key, at) => at !== index));
@@ -1413,7 +1132,7 @@ function McpServersSection({
 const SETTINGS_FIND_ALL = "klein-settings-find";
 const SETTINGS_FIND_CURRENT = "klein-settings-find-current";
 
-const SETTINGS_SKIP = "svg, script, style, .visually-hidden, .mc-log, .mc-terminal";
+const SETTINGS_SKIP = "svg, script, style, .visually-hidden, .mc-log, .mc-terminal, .choices";
 const SETTINGS_BLOCK =
   "summary, .disclosure-title, div, p, li, pre, tr, td, th, h1, h2, h3, h4, h5, h6, blockquote, br, hr, section, header, label, button, small, dt, dd, .settings-label > span, .theme-card-name, .theme-card-meta, .server-label, .server-meta, .computer-app-name, .computer-dep-name, .computer-dep-need";
 const SETTINGS_TITLE_SELECTOR =
@@ -1437,7 +1156,7 @@ export interface SettingsSearchInput {
   defaultEditor?: string | undefined;
   mobile?: MobileStatus | undefined;
   connections?: readonly ConnectionInfo[] | undefined;
-  catalogModels?: Partial<Record<ProviderId, CatalogEntry>> | undefined;
+  catalogModels?: CatalogModels | undefined;
 }
 
 const isWordStart = (text: string, at: number): boolean => at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1] ?? "");
@@ -1465,13 +1184,6 @@ export function entryMatchTier(entry: SettingsSearchEntry, query: string): numbe
   return Math.max(textMatchTier(entry.title, needle, true), textMatchTier(entry.text, needle, false));
 }
 
-const EFFORT_HINT = "Default leaves it to each model.";
-
-/** Keep the saved level visible even if no connected agent reports it. */
-function defaultEffortChoices(efforts: readonly ReasoningEffort[], saved: ReasoningEffort | null) {
-  return EFFORT_LEVELS.filter((effort) => efforts.includes(effort) || effort === saved);
-}
-
 /**
  * Searchable entries across every Settings section, so typing a query can
  * jump straight to the section holding the best match without mounting all
@@ -1496,8 +1208,9 @@ export function settingsSearchEntries({
     { section: "general", title: "Export chat history", text: `${HISTORY_HINT} ${HISTORY_MORE} Backup` },
     { section: "general", title: "Restore chat history", text: "Import backup" },
     { section: "general", title: "Share usage data and check feature flags", text: `Privacy telemetry analytics diagnostics ${PRIVACY_HINT} ${PRIVACY_MORE}` },
+    ...(settings.telemetryEnabled ? [{ section: "general" as const, title: "Link analytics across computers", text: "Optional analytics code" }] : []),
     { section: "general", title: "Notifications", text: NOTIFICATIONS_HINT },
-    ...(settings.notifications ? [{ section: "general" as const, title: "Notify when chats finish", text: `${FINISHED_HINT} ${FINISHED_MORE}` }] : []),
+    ...(settings.notifications ? [{ section: "general" as const, title: "Notify when chats finish", text: "Ready to review. Right-click a chat for Tell me when it’s done." }] : []),
     { section: "general", title: "Notification style", text: "Choose Island to approve requests at the bottom of your screen. Island or system." },
 
     // Appearance
@@ -1539,7 +1252,7 @@ export function settingsSearchEntries({
     },
     ...pets.map((pet) => ({ section: "appearance" as const, title: pet.name, text: `pet ${pet.description}` })),
     ...(settings.pet.id === "" ? [] : [
-      { section: "appearance" as const, title: "Show", text: "All the time, or only while a chat is working or needs you. Always While working" },
+      { section: "appearance" as const, title: "Show", text: "Always While working Working or waiting Needs you" },
       { section: "appearance" as const, title: "Size", text: "Pet size Small Medium Large" },
       { section: "appearance" as const, title: "In the chat list", text: "Pets beside chats that are working, need you, or finished unseen." },
       { section: "appearance" as const, title: "Per agent", text: `Pet per agent ${Object.values(PROVIDER_LABELS).join(" ")}` },
@@ -1569,15 +1282,10 @@ export function settingsSearchEntries({
     },
     {
       section: "chats",
-      title: "Filter swear words",
-      text: "Replaces swear words in your prompt with stars (*) before sending. Profanity censor.",
+      title: "Mask swear words before sending",
+      text: "Filter swear words. Replaces swear words in your prompt with stars (*) before sending. Profanity censor.",
     },
-    { section: "chats", title: "Permission mode", text: Object.values(MODE_LABELS).join(" ") },
-    {
-      section: "chats",
-      title: "Reasoning effort",
-      text: `${EFFORT_HINT} ${defaultEffortChoices(efforts, settings.defaultEffort).map(effortLabel).join(" ")}`,
-    },
+    { section: "chats", title: "Permission mode", text: MODE_OPTIONS.map((mode) => mode.label).join(" ") },
     {
       section: "chats",
       title: "Work in a git worktree",
@@ -1588,24 +1296,17 @@ export function settingsSearchEntries({
       title: "Titles and summaries",
       text: `Written by. Which agent on this computer writes chat titles, TL;DR summaries and suggested follow-ups. Text model. ${PROVIDER_LABELS[settings.textProvider]}`,
     },
-    { section: "chats", title: "Summarize long replies", text: AUTO_SUMMARY_HINT },
+    { section: "chats", title: "Summarize long replies", text: `TL;DR ${AUTO_SUMMARY_HINT}` },
     { section: "chats", title: "Composer suggestions", text: SUGGESTIONS_HINT },
 
     // Models
-    { section: "models", title: "Default chat model", text: `Default model for new chats. Agent default. ${Object.values(settings.defaultModels ?? {}).join(" ")}` },
-    {
-      section: "models",
-      title: "Models",
-      text: `Which models each agent offers in the menu. A chat already using one you hide keeps it, and you can still type its id. Show all Hide all Filter models ${PROVIDER_ORDER.map((provider) => PROVIDER_LABELS[provider]).join(" ")}`,
-    },
-    {
-      section: "models",
-      title: "Set up an agent",
-      text: `Not set up yet. Install or sign in to an agent. Run this in a terminal. Check again ${PROVIDER_ORDER.map((provider) => PROVIDER_LABELS[provider]).join(" ")}`,
-    },
+    { section: "models", title: "Default model", text: `Default chat model for new chats. Automatic. ${settings.defaultModel?.model ?? ""}` },
+    { section: "models", title: "Reasoning effort", text: `Auto ${efforts.map(effortLabel).join(" ")}` },
+    { section: "models", title: "Models", text: "Providers show hide toggle enabled visibility menu" },
+    ...PROVIDER_ORDER.map((provider) => ({ section: "models" as const, title: PROVIDER_LABELS[provider], text: "" })),
     ...PROVIDER_ORDER.flatMap((provider) => {
       const catalogEntry = catalogModels?.[provider];
-      const list = Array.isArray(catalogEntry) ? catalogEntry : [];
+      const list = catalogEntry && catalogEntry !== "loading" && "models" in catalogEntry ? catalogEntry.models : [];
       return list.map((model) => ({
         section: "models" as const,
         title: modelName(model),
@@ -1658,7 +1359,7 @@ export function settingsSearchEntries({
     {
       section: "tools",
       title: "MCP servers",
-      text: "Attached to new Claude Code and Codex chats on this computer. Chats already open keep the servers they started with. A server that fails to start is reported in the chat. Add MCP server",
+      text: "Attached to new Claude Code and Codex chats on this computer. Chats already open keep the servers they started with. A server that can’t connect or needs you to sign in is reported in one chat, then stays noted here until it works. Add MCP server",
     },
     ...settings.mcpServers.map((server) => ({
       section: "tools" as const,
@@ -1743,7 +1444,7 @@ export function settingsSearchEntries({
     {
       section: "help",
       title: "About",
-      text: "Klein version updates Check now Release history Releases recovery rollback Stable Next preview channel Restart to update Up to date. Checks for updates in the background.",
+      text: "Klein version updates Check now Release history Releases recovery rollback Stable Nightly Next preview channel Restart to update Up to date. Checks for updates in the background.",
     },
   ];
   return entries;
@@ -1995,7 +1696,6 @@ export function SettingsPage({
   const theme = findTheme(themes, settings.colorTheme);
   const themeForces = forcedMode(theme);
   const current = SECTIONS.find((entry) => entry.id === section) ?? SECTIONS[0]!;
-  const effortChoices = defaultEffortChoices(efforts, settings.defaultEffort);
   // The agents that can write titles: asked when New chats is first opened.
   const [textAgents, setTextAgents] = useState<ProviderStatus[] | "failed" | null>(null);
   useEffect(() => {
@@ -2295,7 +1995,6 @@ export function SettingsPage({
       >
         <div className="workspace-content settings-content" data-section={current.id} ref={contentRef}>
           {notice}
-          {current.blurb !== undefined && <p className="settings-blurb">{current.blurb}</p>}
           {saveError !== null && <div className="dialog-error" role="alert">Couldn't save: {saveError}</div>}
 
           {current.id === "general" && (
@@ -2318,7 +2017,7 @@ export function SettingsPage({
                   )}
                 </Row>
                 {settings.notifications && (
-                  <Row hint={FINISHED_HINT} more={FINISHED_MORE} title="Notify when chats finish">
+                  <Row title="Notify when chats finish">
                     {(label) => <Toggle {...label} checked={settings.notifyFinished} onChange={(value) => update("notifyFinished", value)} />}
                   </Row>
                 )}
@@ -2330,6 +2029,7 @@ export function SettingsPage({
                     <Toggle {...label} checked={settings.telemetryEnabled} onChange={(value) => update("telemetryEnabled", value)} />
                   )}
                 </Row>
+                {settings.telemetryEnabled && <AnalyticsLinkSettings />}
                 <ChatHistorySettings />
               </div>
             </section>
@@ -2354,10 +2054,10 @@ export function SettingsPage({
                     />
                   )}
                 </Row>
-                <Row title="Background" hint="Show a wallpaper or ASCII art behind chats.">
+                <Row title="Background">
                   {(label) => (
                     <>
-                      <Button aria-describedby={label["aria-describedby"]} onClick={onBrowseBackgrounds}>
+                      <Button aria-label={settings.backdrop.image === "" ? "Choose background" : "Change background"} onClick={onBrowseBackgrounds}>
                         <ImageIcon size={14} />
                         {settings.backdrop.image === "" ? "Choose…" : "Change…"}
                       </Button>
@@ -2409,30 +2109,14 @@ export function SettingsPage({
                     <Select
                       {...label}
                       shield
-                      options={(Object.keys(MODE_LABELS) as PermissionMode[]).map((mode) => ({
-                        value: mode,
-                        label: MODE_LABELS[mode],
-                      }))}
-                      value={settings.defaultMode}
+                      options={MODE_OPTIONS}
+                      value={defaultChatMode(settings.defaultMode)}
                       onChange={(mode) => update("defaultMode", mode)}
                     />
                   )}
                 </Row>
-                <Row hint={EFFORT_HINT} title="Reasoning effort">
-                  {(label) => (
-                    <Select<ReasoningEffort | "">
-                      {...label}
-                      options={[null, ...effortChoices].map((effort) => ({
-                        value: effort ?? "",
-                        label: effort === null ? "Default" : effortLabel(effort),
-                      }))}
-                      value={settings.defaultEffort ?? ""}
-                      onChange={(effort) => update("defaultEffort", effort === "" ? null : effort)}
-                    />
-                  )}
-                </Row>
                 <Row
-                  hint="Each chat gets its own branch, so parallel chats never collide." more="Right-click a project for files to copy and a setup command."
+                  hint="Each chat gets its own branch."
                   title="Work in a git worktree"
                 >
                   {(label) => (
@@ -2446,12 +2130,12 @@ export function SettingsPage({
               </div>
               <h3 className="settings-subhead">Writing</h3>
               <div className="settings-group">
-                <Row hint="Press i to type and Esc for Normal mode." more="Enter sends, Shift+Enter adds a line." title="Vim mode">
+                <Row hint="i to type, Esc for Normal mode." title="Vim mode">
                   {(label) => (
                     <Toggle {...label} checked={settings.composerVimMode} onChange={(value) => update("composerVimMode", value)} />
                   )}
                 </Row>
-                <Row hint="Replaces swear words in your prompt with stars (*) before sending." title="Filter swear words">
+                <Row title="Mask swear words before sending">
                   {(label) => (
                     <Toggle {...label} checked={settings.censorSwearWords} onChange={(value) => update("censorSwearWords", value)} />
                   )}
@@ -2485,16 +2169,7 @@ export function SettingsPage({
           )}
 
           {current.id === "models" && (
-            <ModelsSection
-              defaults={settings.defaultModels ?? {}}
-              onDefaultsChange={(defaultModels) => update("defaultModels", defaultModels)}
-              agents={catalog.agents}
-              hidden={settings.hiddenModels}
-              models={catalog.models}
-              onChange={(hiddenModels) => update("hiddenModels", hiddenModels)}
-              onRetryAgents={catalog.reloadAgents}
-              onRetryModels={catalog.reloadModels}
-            />
+            <ModelsSection discovery={catalog} settings={settings} efforts={efforts} onChange={onChange} />
           )}
 
           {current.id === "tools" && (
@@ -2502,11 +2177,7 @@ export function SettingsPage({
             <section className="settings-section">
               <div className="settings-group">
                 <Row
-                  hint={
-                    defaultEditor !== undefined
-                      ? `Leave empty to use your default editor (${defaultEditor}).`
-                      : "Leave empty to use the first one found (Cursor, VS Code, Zed…)."
-                  }
+                  hint={defaultEditor === undefined ? "Leave blank to auto-detect." : undefined}
                   title="Editor command"
                 >
                   {(label) => (
@@ -2521,12 +2192,7 @@ export function SettingsPage({
                   )}
                 </Row>
                 <Row
-                  hint={
-                    defaultTerminal !== undefined
-                      ? // Non-breaking hyphens keep a name like xdg-terminal-exec on one line.
-                        `Leave empty to use your default terminal (${defaultTerminal.replaceAll("-", "\u2011")}).`
-                      : "No terminal found. Set the command that opens one."
-                  }
+                  hint={defaultTerminal === undefined ? "No terminal found. Enter a command." : undefined}
                   title="Terminal"
                 >
                   {(label) => (
@@ -2543,12 +2209,12 @@ export function SettingsPage({
               </div>
             </section>
             <h3 className="settings-subhead" id="settings-mcp">MCP servers</h3>
-            <p className="settings-blurb">Extra tools for new Claude Code and Codex chats on this computer. Open chats keep the ones they started with.</p>
+            <p className="settings-blurb">Applies only to new local Claude Code and Codex chats. A server that can’t connect is reported in one chat, then stays noted here until it works.</p>
             <McpServersSection servers={settings.mcpServers} onChange={(next) => update("mcpServers", next)} />
             {servers.connections.some((connection) => connection.kind === "remote") && (
               <>
                 <h3 className="settings-subhead" id="settings-klein-mcp">Klein MCP</h3>
-                <p className="settings-blurb">Lets Claude, ChatGPT or Cursor run the coding agents on one of your servers.</p>
+                <p className="settings-blurb">Let MCP clients run agents on your server.</p>
                 <KleinMcpSection connections={servers.connections} onAddServer={() => showMachines({ section: "Connections" })} />
               </>
             )}

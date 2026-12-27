@@ -1,3 +1,6 @@
+import { defaultChatMode } from "../shared/chat-modes.js";
+import { DictationAudio } from "./dictation-audio.js";
+import { Dictation, microphoneAllowed } from "./dictation.js";
 import { ipcReply } from "../shared/ipc-result.js";
 import { connectWorkspace, listenForWindow, workspaceSocket, WorkspaceHandlers, WorkspaceLink } from "./session-service.js";
 import { LegacySuggestions } from "./legacy-suggestions.js";
@@ -50,7 +53,7 @@ import type {
 } from "@klein-kit/core";
 import * as core from "@klein-kit/core";
 import { Analytics } from "./analytics.js";
-import { PROVIDER_IDS, addProviderAccount, listProviderAccounts, removeProviderAccount, updateProviderAccount, fetchUsage, onProcessGroup } from "@klein-kit/core";
+import { PROVIDER_IDS, addProviderAccount, listProviderAccounts, removeProviderAccount, updateProviderAccount, fetchUsage, onProcessGroup, resultOnly } from "@klein-kit/core";
 import type { ProviderUsage } from "@klein-kit/core";
 import { ATTACHMENT_SCHEME_PRIVILEGES, handleAttachmentProtocol } from "./attachment-protocol.js";
 import { AttachmentStore, clipboardFilePaths } from "./attachments.js";
@@ -84,9 +87,12 @@ import { mentionContext, threadContext } from "./thread-context.js";
 import { THREADS_SERVER_NAME } from "../threads-mcp/tools.js";
 import { CODEX_VISUALIZE_PLUGIN, VIZ_SERVER_NAME } from "../shared/visualizations.js";
 import { Omarchy, omarchyEnabled, PLUGIN_ID } from "./omarchy.js";
+import { countsAsUse, holdsSomething, IDLE_AGENT_MS, IdleAgents, nothingToLose, releasable } from "./idle-agents.js";
 import { Island, islandSupported } from "./island.js";
 import { rememberableCheck } from "../shared/checks.js";
 import { DraftStore } from "./drafts.js";
+import { McpProblems } from "./mcp-problems.js";
+import { placeFolders } from "./dropped-folders.js";
 import { islandToast, notifyKind } from "../shared/island.js";
 import type { IslandActionId } from "../shared/island.js";
 import { ThemeLibrary } from "./themes.js";
@@ -110,6 +116,7 @@ import { handoffText, providerHandoffText } from "./handoff.js";
 import * as gitOps from "./git.js";
 import { Checkpoints, outsideGaps, parseUnifiedDiff, reportedFiles } from "./git.js";
 import { cliArgs, folderArgs } from "./launch.js";
+import { releaseChannel } from "../shared/releases.js";
 import { promptTitle } from "../shared/title.js";
 import { DEEP_LINK_SCHEME, findLinkedChat, findLinkedServer, historyTranscript, inputText, linksInArgv, parseDeepLink } from "./deep-links.js";
 import type { HostedSessionInfo } from "./connections.js";
@@ -125,7 +132,9 @@ import { GroupReaper } from "./reaper.js";
 import { ChatImports } from "./imports.js";
 import { WorkspaceStore, type ChatRecord } from "./store.js";
 import { recoverCodexMessages } from "./recover-codex.js";
-import { TimelineStore, type SavedTimeline } from "./timelines.js";
+import type { TimelineChange } from "../shared/timeline-rows.js";
+import { StorageUpkeep } from "./storage.js";
+import { TimelineStore, type LightTimeline, type SavedTimeline } from "./timelines.js";
 import { readToolImage } from "./tool-images.js";
 import { ReplyMediaStore } from "./reply-media.js";
 import * as tools from "./tools.js";
@@ -152,7 +161,7 @@ import {
   LOCAL_CONNECTION_ID,
   NO_PROJECT,
   normalizeAutoPermissionSettings,
-  normalizeDefaultModels,
+  normalizeModelSelection,
   normalizeHiddenModels,
   normalizePinnedModels,
   PROVIDER_LABELS,
@@ -187,6 +196,7 @@ import type {
   ChatSummary,
   ConnectionInfo,
   DirTarget,
+  EarlierPrompt,
   FileDiff,
   FileLinkAction,
   ForkRequest,
@@ -252,6 +262,11 @@ if (serving !== undefined) handOverToCli(serving);
 // the workspace owner ever opens workspace.json or runs chat sessions.
 declare const KLEIN_BUILD_ID: string;
 const profile = app.getPath("userData");
+// Keep the original profile, lock and keyring entry. Only the visible app name
+// changes, and not before `ready`: Electron picks the safeStorage key by the
+// name it has then, so renaming earlier leaves every saved token unreadable.
+const nightly = releaseChannel(app.getVersion()) === "next";
+if (nightly) void app.whenReady().then(() => app.setName("Klein (Nightly)"));
 const split = process.platform === "linux";
 const hosting = split && app.commandLine.hasSwitch("klein-session-host");
 const desktop = split && !hosting;
@@ -356,6 +371,8 @@ interface Live {
   approvals: Map<string, AgentEvent>;
   /** Remote prompts currently uploading attachments before reaching the server. */
   preparing: Map<string, { done: Promise<void>; canceled: boolean }>;
+  /** Queued prompts whose words are being changed in the window: they wait for that. */
+  editing?: Set<string>;
   /** Snapshot taken as each turn started, numbered in the order the turns started. */
   before: Map<string, { seq: number; snapshot: Promise<string | undefined> }>;
   /** Turns started so far, numbering `before`. */
@@ -376,9 +393,20 @@ interface Live {
   checklistMcp: boolean;
   /** The agent has the klein-threads tools. */
   threadMcp: boolean;
+  /** The MCP servers a local session was given. */
+  mcpServers?: readonly McpServerConfig[];
+  /** When the agent last did, or was asked, anything (see idle-agents.ts). */
+  usedAt: number;
+  /** It holds something that ends with its process, so it isn't ended for being idle. */
+  holds?: boolean;
+  /** Its mode and model where it changed them itself, which the chat doesn't keep. */
+  reportedMode?: PermissionMode;
+  reportedModel?: string;
 }
 
 const live = new Map<string, Live>();
+/** Idle agents still on their way out, by chat: the next start of the chat waits for them. */
+const ending = new Map<string, Promise<void>>();
 /** Remote sessions whose mirror dropped with the connection; reattached when it returns. */
 const detached = new Map<string, { chatId: string; connectionId: string }>();
 /** Once quitting, sessions ending is expected and nothing is reported or reattached. */
@@ -390,7 +418,9 @@ let store: WorkspaceStore;
 let analytics: Analytics;
 let waitingForOnboarding = true;
 let timelines: TimelineStore;
+let storage: StorageUpkeep | undefined;
 let workflows: Workflows;
+let mcpProblems: McpProblems;
 let autoPermission: AutoPermissionService;
 /** What the user themselves said in each chat, which is what can allow a step without asking them again. */
 const userWords = new UserWords((chatId) => store.chat(chatId));
@@ -437,6 +467,7 @@ let pets: PetLibrary;
 /** The Omarchy theme's accent, which the live view draws the agent's cursor in. */
 let computerAccent: string | undefined;
 let window: BrowserWindow | undefined;
+const dictationAudio = new DictationAudio();
 /** The side panel's Browser tabs (panel-browser.ts). */
 const panelBrowsers = new PanelBrowsers((state) => send("klein:panel-browser", state));
 /** Shown notifications, kept alive so their click handlers survive garbage collection. */
@@ -589,9 +620,12 @@ function startSession(
   const existingChat = store.chat(chatId);
   const existingProject = existingChat !== undefined ? store.chatProject(existingChat) : undefined;
   if (request.handoff === undefined && existingLive !== undefined && existingChat !== undefined && existingProject !== undefined) {
-    return startedSessionResult(existingLive, existingChat, existingProject);
+    existingLive.usedAt = Date.now();
+    return startedSessionResult(existingLive, existingChat, existingProject, { timelineAs: request.timeline });
   }
-  const opening = openSession(request, initialPrompt).finally(() => starting.delete(chatId));
+  const before = ending.get(chatId);
+  const opening = (before ? before.then(() => openSession(request, initialPrompt)) : openSession(request, initialPrompt))
+    .finally(() => starting.delete(chatId));
   starting.set(chatId, opening);
   return opening;
 }
@@ -1211,6 +1245,8 @@ async function startIn(
     chain: Promise.resolve(),
     checklistMcp: checklistServer !== undefined,
     threadMcp: threadServer !== undefined,
+    ...(local ? { mcpServers } : {}),
+    usedAt: Date.now(),
   };
   live.set(session.id, entry);
   if (local) mobileSessions.bind(chat, session);
@@ -1222,6 +1258,7 @@ async function startIn(
 
   return startedSessionResult(entry, chat, project, {
     keepTimeline: source !== undefined,
+    timelineAs: request.timeline,
     isNew: existing === undefined,
     missedOutput: hosted !== undefined && (existing?.hostedLastSeq === undefined || caughtUp(hosted) === "snapshot"),
   });
@@ -1239,11 +1276,22 @@ async function readTimeline(chat: ChatRecord): Promise<SavedTimeline | undefined
   return timeline;
 }
 
+/** `readTimeline` for a window, long texts cut. Repairs are saved: the window only saves what it changes. */
+async function readLightTimeline(chat: ChatRecord): Promise<LightTimeline | undefined> {
+  const saved = await timelines.readLight(chat.id, chat.transcript);
+  if (!saved) return undefined;
+  const timeline = await recoverCodexMessages(chat, saved);
+  const recovered = await visualizations.recover(chat.id, timeline.items).catch(() => false);
+  if (timeline === saved && !recovered) return saved;
+  await timelines.repair(chat.id, saved, timeline);
+  return timelines.readLight(chat.id, chat.transcript);
+}
+
 async function startedSessionResult(
   entry: Live,
   chat: ChatRecord,
   project: Project,
-  { keepTimeline, isNew, missedOutput }: { keepTimeline?: boolean; isNew?: boolean; missedOutput?: boolean } = {},
+  { keepTimeline, isNew, missedOutput, timelineAs }: { keepTimeline?: boolean; isNew?: boolean; missedOutput?: boolean; timelineAs?: StartSessionRequest["timeline"] } = {},
 ): Promise<StartSessionResult> {
   const { session, connectionId } = entry;
   const local = connections.get(connectionId).info.kind === "local";
@@ -1254,7 +1302,9 @@ async function startedSessionResult(
   // Replay can reach pump while the timeline is loading. The start result
   // must describe the conversation before those buffered events.
   const transcript = chat.transcript.map((message) => attachments.withPreviewUrls(message));
-  const timeline = keepTimeline || isNew ? undefined : await readTimeline(chat);
+  const timelineRead = !keepTimeline && !isNew && timelineAs === "read" && local;
+  const timeline: SavedTimeline & Partial<LightTimeline> | undefined = keepTimeline || isNew || timelineRead ? undefined
+    : await (timelineAs !== undefined ? readLightTimeline(chat) : readTimeline(chat));
   return {
     sessionId: session.id,
     chatId: chat.id,
@@ -1266,6 +1316,8 @@ async function startedSessionResult(
     title: chat.title,
     transcript,
     ...(timeline !== undefined ? { timeline: timeline.items } : {}),
+    ...(timeline?.rows !== undefined ? { timelineRows: timeline.rows, timelineSaves: timeline.saves } : {}),
+    ...(timelineRead ? { timelineRead } : {}),
     ...(timeline !== undefined && timeline.userOffset > 0 ? { timelineOffset: timeline.userOffset } : {}),
     ...(chat.model !== undefined ? { model: chat.model } : {}),
     modelChangeSupported: session.capabilities.midSessionModelChange !== "none",
@@ -1273,12 +1325,15 @@ async function startedSessionResult(
     attachmentsSupported: acceptsAttachments(session),
     effortSupported: session.capabilities.reasoningControls !== "none",
     steering: session.capabilities.steering === "native" ? "native" : "emulated",
+    joinsTurns: session.capabilities.steering === "native"
+      && (local || (session as AgentSession & { joinsTurns?: boolean }).joinsTurns === true),
     local,
     ...(worktree !== undefined ? { worktree } : {}),
-    running: entry.turns.size > 0 || entry.pending.size > 0 || busy(session),
+    running: working(entry),
     ...(entry.approvals.size ? { pendingApprovals: [...entry.approvals.values()] } : {}),
-    ...(entry.pending.size ? { queued: [...entry.pending].map(([turnId, message]) => ({
+    ...(entry.pending.size ? { queued: inQueueOrder(entry).map(([turnId, message, held]) => ({
       turnId, text: message.text, attachments: message.attachments ?? [],
+      ...(held ? { held } : {}),
       ...(message.references ? { references: message.references } : {}),
       ...(message.from ? { from: message.from } : {}),
     })) } : {}),
@@ -1309,6 +1364,21 @@ function caughtUp(session: AgentSession): "cursor" | "snapshot" | undefined {
 function busy(session: AgentSession): boolean {
   const remote = session as AgentSession & { activeTurnId?: string };
   return remote.activeTurnId !== undefined || session.queuedTurns.length > 0;
+}
+
+/** Prompts that haven't started, in the order they will, and whether a Stop left them waiting. */
+function inQueueOrder({ session, pending }: Live): [turnId: string, message: TranscriptMessage, held: boolean][] {
+  const queue = new Map(session.queuedTurns.map(({ turnId, held }, index) => [turnId, { index, held: held === true }]));
+  return [...pending]
+    .map(([turnId, message]): [string, TranscriptMessage, boolean] => [turnId, message, queue.get(turnId)?.held === true])
+    .sort(([a], [b]) => (queue.get(a)?.index ?? queue.size) - (queue.get(b)?.index ?? queue.size));
+}
+
+/** Whether its agent is at work or about to be. Prompts a Stop left waiting need the user, not time. */
+function working(entry: Live): boolean {
+  const { activeTurnId, queuedTurns } = entry.session as AgentSession & { activeTurnId?: string };
+  return entry.turns.size > 0 || activeTurnId !== undefined || queuedTurns.some((turn) => !turn.held)
+    || inQueueOrder(entry).some(([, , held]) => !held);
 }
 
 function slug(name: string): string {
@@ -1435,6 +1505,7 @@ function pump(owner: Live, resumed = true): void {
       for await (const event of replyMedia.follow(session, chatId, cwd)) {
         if (owner.replaced) break;
         measure?.(event);
+        if (!mcpProblems.tells(event, owner.mcpServers)) continue;
         if (event.type === "notice" && event.handoff && owner.connectionId !== LOCAL_CONNECTION_ID) {
           // Historical notices in the replay don't change the current agent.
           if (event.handoff.to === session.provider) await followHostedSwitch(owner);
@@ -1442,6 +1513,10 @@ function pump(owner: Live, resumed = true): void {
         }
         if (event.type === "subagent.started" && event.subagent.background) owner.background.add(event.subagent.id);
         if (event.type === "subagent.completed") owner.background.delete(event.subagent.id);
+        if (countsAsUse(event)) owner.usedAt = Date.now();
+        if (holdsSomething(event)) owner.holds = true;
+        if ((event.type === "session.started" || event.type === "mode.changed") && event.mode !== undefined) owner.reportedMode = event.mode;
+        if (event.type === "model.changed") owner.reportedModel = event.model;
         if (event.type === "session.ended") {
           ended = true;
           store.clearHostedSession(chatId);
@@ -1566,7 +1641,7 @@ function pump(owner: Live, resumed = true): void {
         if (event.type === "turn.completed" || event.type === "turn.failed") {
           sendWorkspace();
           const checkout = store.chat(chatId)?.execution;
-          if (checkout && event.type === "turn.completed" && !owner.pending.size) void machines.checkpoint(checkout.id);
+          if (checkout && event.type === "turn.completed" && !working(owner)) void machines.checkpoint(checkout.id);
           if (machines.state.data.pending.length) setImmediate(checkPendingTransfers);
         }
       }
@@ -1872,6 +1947,7 @@ async function reattach(connectionId: string): Promise<void> {
           chain: Promise.resolve(),
           checklistMcp: false,
           threadMcp: false,
+          usedAt: Date.now(),
         };
         live.set(session.id, attached);
         await followHostedSwitch(attached);
@@ -1889,6 +1965,7 @@ async function reattach(connectionId: string): Promise<void> {
           running: mirror.activeTurnId !== undefined,
           ...(mirror.activeTurnId !== undefined ? { activeTurnId: mirror.activeTurnId } : {}),
           queuedTurnIds: session.queuedTurns.map((queued) => queued.turnId),
+          heldTurnIds: session.queuedTurns.filter((queued) => queued.held).map((queued) => queued.turnId),
           settledTurnIds: [...(mirror.settledTurnIds ?? [])],
           ...(mirror.steeredTurnIds !== undefined && mirror.steeredTurnIds.length > 0
             ? { steeredTurnIds: [...mirror.steeredTurnIds] }
@@ -2064,7 +2141,7 @@ async function forkChat(source: ChatRecord, transcript: TranscriptMessage[], tim
 async function forkWholeChat(source: ChatRecord): Promise<ChatRecord> {
   // The saved timeline may lag a turn the window hasn't saved yet; the fork's
   // first open tops it up from the transcript, which has every turn.
-  const summary = await forkChat(source, [...source.transcript], await readTimeline(source));
+  const summary = await forkChat(source, [...source.transcript], await readLightTimeline(source));
   return store.chat(summary.id)!;
 }
 
@@ -2116,7 +2193,13 @@ async function closeSession(sessionId: string): Promise<void> {
   if (connection.info.kind === "remote" && connection.info.status !== "connected") {
     void connection.closeHosted(sessionId).catch(() => undefined);
   }
-  await found.session.close().catch(() => undefined);
+  await endSession(found);
+}
+
+/** End a session's agent and what it held. */
+async function endSession({ session }: Live): Promise<void> {
+  const sessionId = session.id;
+  await session.close().catch(() => undefined);
   await computer.detach(sessionId).catch(() => undefined);
   threads.detach(sessionId);
   visualizations.detach(sessionId);
@@ -2132,6 +2215,7 @@ async function closeSession(sessionId: string): Promise<void> {
  */
 async function closeChatSessions(chatId: string): Promise<Promise<unknown>[]> {
   const settling: Promise<unknown>[] = [];
+  await ending.get(chatId);
   for (const [sessionId, entry] of live) {
     if (entry.chatId !== chatId) continue;
     live.delete(sessionId);
@@ -2301,13 +2385,13 @@ function enabledMcpServers(): McpServerConfig[] {
     .map(({ enabled: _enabled, ...server }) => server);
 }
 
-/** Whether a chat has a session here, whether its agent has work it hasn't finished (queued prompts included), and how it takes a steer. */
+/** Whether a chat has a session here, whether its agent has work it hasn't finished (prompts up next included), and how it takes a steer. */
 function chatActivity(chatId: string): { live: boolean; running: boolean; steering?: "native" | "emulated" } {
   for (const entry of live.values()) {
     if (entry.chatId !== chatId) continue;
     return {
       live: true,
-      running: entry.turns.size > 0 || entry.pending.size > 0 || busy(entry.session),
+      running: working(entry),
       steering: entry.session.capabilities.steering === "native" ? "native" : "emulated",
     };
   }
@@ -2415,6 +2499,7 @@ function askWindow(
 function requireLive(sessionId: string): Live {
   const found = live.get(sessionId);
   if (!found) throw new Error("This chat is no longer running. Start it again.");
+  found.usedAt = Date.now();
   return found;
 }
 
@@ -2464,6 +2549,7 @@ function bootstrap(): Bootstrap {
   return {
     homeDir: app.getPath("home"),
     platform: process.platform,
+    nightly,
     projects: store.projects(),
     chats: store.chats(),
     connections: connections.list(),
@@ -2854,9 +2940,7 @@ function validSettings(input: unknown): Settings {
     notificationStyle: pick("notificationStyle", (candidate) => candidate === "island" || candidate === "system"),
     composerVimMode: pick("composerVimMode", isBoolean),
     censorSwearWords: pick("censorSwearWords", isBoolean),
-    defaultMode: pick("defaultMode", (candidate) =>
-      ["read-only", "ask", "accept-edits", "full-auto"].includes(candidate as string),
-    ),
+    defaultMode: defaultChatMode(value.defaultMode),
     defaultEffort: pick("defaultEffort", (candidate) => candidate === null || isString(candidate)),
     editorCommand: pick("editorCommand", isString),
     terminalCommand: pick("terminalCommand", isString),
@@ -2867,7 +2951,7 @@ function validSettings(input: unknown): Settings {
     ...textModelSettings(value.textProvider, value.textModel),
     generatedTitles: pick("generatedTitles", isBoolean),
     composerSuggestions: pick("composerSuggestions", isBoolean),
-    defaultModels: normalizeDefaultModels(value.defaultModels),
+    defaultModel: normalizeModelSelection(value.defaultModel),
     hiddenModels: normalizeHiddenModels(value.hiddenModels),
     pinnedModels: normalizePinnedModels(value.pinnedModels),
     telemetryEnabled: pick("telemetryEnabled", isBoolean),
@@ -3252,7 +3336,7 @@ async function promptFromPhone(host: SessionHost, params: MobilePrompt) {
     }
     const accepted = await promptSession(sessionId, {
       text, attachments: files, turnId: params.turnId, effort: params.options?.reasoningEffort, fastMode: params.options?.fastMode,
-    }, host);
+    }, "mobile", host, params.options?.keepQueueHeld === true);
     // A workspace snapshot updates search, but only tabs appear in the sidebar.
     // Reveal accepted prompts, including follow-ups to previously closed chats.
     const chat = store.chatSummary(host.id);
@@ -3269,7 +3353,147 @@ async function promptFromPhone(host: SessionHost, params: MobilePrompt) {
   }
 }
 
-async function promptSession(sessionId: string, input: unknown, host?: SessionHost) {
+/** A paired computer changes the words of a prompt it queued here. */
+async function replaceFromPhone(host: SessionHost, turnId: string, input: UserInput): Promise<boolean> {
+  const entry = [...live.values()].find((item) => item.session === host.session);
+  const before = entry?.pending.get(turnId);
+  if (entry === undefined || before === undefined) return false;
+  const text = typeof input === "string" ? input : input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  return replaceQueued(entry, turnId, { text, attachments: before.attachments ?? [] });
+}
+
+/** Whether something needs an agent that has had nothing to do for a while. */
+function agentNeeded(entry: Live): boolean {
+  const { session, chatId } = entry;
+  const chat = store.chat(chatId);
+  const connection = connections.get(entry.connectionId).info;
+  return quitPhase !== "running" || transitioning || !rendererBootstrapped || handoff.paused
+    || live.get(session.id) !== entry || entry.holds === true
+    || connection.kind !== "local" || !releasable(session.provider)
+    || !movable(chatId) || entry.before.size > 0
+    || movingMachines.has(chatId) || machines.state.data.pending.some((move) => move.chatId === chatId)
+    || (mobileSessions.get(chatId)?.subscriberCount ?? 0) > 0
+    || threads.expects(chatId) || computer.holds(chatId)
+    // Nothing to resume, or not yet; or a conversation its next prompt still has to carry.
+    || chat === undefined || chat.nativeSessionId === undefined
+    // Claude Code only says which session it resumed with its first turn.
+    || (session.nativeSessionId ?? chat.nativeSessionId) !== chat.nativeSessionId
+    || chat.transcript.length === 0 || chat.forkContext !== undefined || chat.sharedSession === true || chat.petStudio !== undefined
+    // It would come back in another mode, or on another model.
+    || (entry.reportedMode !== undefined && entry.reportedMode !== chat.mode)
+    || (entry.reportedModel !== undefined && entry.reportedModel !== chat.pickedModel);
+}
+
+/** Tests of the whole app can't wait half an hour. */
+const idleAgentMs = (!app.isPackaged && Number(process.env["KLEIN_TEST_IDLE_AGENT_MS"])) || IDLE_AGENT_MS;
+
+/** Ends agents nobody has used for a while; their chats start them again when they are opened or sent to. */
+const idleAgents = new IdleAgents<Live>({
+  agents: () => live.values(),
+  needed: agentNeeded,
+  spare: (entry) => nothingToLose(entry.session, store.chat(entry.chatId)!.nativeSessionId!),
+  ask: ({ session, chatId }) => {
+    sessionEvents.flush();
+    send("klein:agent-idle", {
+      sessionId: session.id, messages: store.chat(chatId)!.transcript.length, unseenSince: Date.now() - idleAgentMs,
+    });
+  },
+  end: (entry) => {
+    const { session, chatId } = entry;
+    entry.replaced = true;
+    live.delete(session.id);
+    // A phone's next prompt starts the agent again, rather than reach this one.
+    mobileSessions.receive(chatId, session, {
+      type: "session.ended", provider: session.provider, sessionId: session.id,
+      timestamp: Date.now(), reason: "closed", raw: undefined,
+    });
+    const gone = endSession(entry).finally(() => {
+      if (ending.get(chatId) === gone) ending.delete(chatId);
+    });
+    ending.set(chatId, gone);
+  },
+  idleMs: idleAgentMs,
+});
+
+/** The checklist a prompt took along: it is given only once, so a queued prompt with new words still needs it. */
+const checklistSent = new WeakMap<TranscriptMessage, string>();
+
+/** A prompt as the agent gets it (`told`), and as the transcript keeps it. */
+function writePrompt(
+  entry: Live,
+  prompt: Pick<PromptInput, "text" | "attachments">,
+  extra: PromptInput,
+  checklist: string | undefined,
+): { told: string; message: TranscriptMessage } {
+  const references = Array.isArray(extra.references)
+    ? extra.references.filter(isReference)
+    : [];
+  // Threads it refers to go ahead of it, as their latest messages.
+  const threads = threadContext(references.filter(isThreadReference), store, entry.chatId);
+  const mentions = mentionContext(references, entry.threadMcp && store.chat(entry.chatId)?.startedBy === undefined);
+  const prefix = [threads, mentions, checklist].filter(Boolean).join("\n\n");
+  const told = prefix ? `${prefix}\n\n${prompt.text}` : prompt.text;
+  // The transcript keeps what was typed; quoted replies ride alongside, not as `> ` lines.
+  const shown = typeof extra.shown === "string" ? extra.shown.trim() : prompt.text;
+  const message: TranscriptMessage = {
+    role: "user",
+    text: shown,
+    ...(prompt.attachments.length > 0 ? { attachments: prompt.attachments } : {}),
+    ...(references.length > 0 ? { references } : {}),
+    // A command typed as `/name args` reached the agent expanded; a fork needs that.
+    ...(told !== withQuotes(shown, references) ? { sent: told } : {}),
+    ...(isMessageOrigin(extra.from) ? { from: { ...(extra.from.chatId !== undefined ? { chatId: extra.from.chatId } : {}), title: extra.from.title.slice(0, 200), ...(extra.from.report === true ? { report: true } : {}) } } : {}),
+  };
+  if (checklist !== undefined) checklistSent.set(message, checklist);
+  return { told, message };
+}
+
+/** Keep a queued prompt from starting while its words are changed in the window, or let it go. False: not queued any more. */
+async function holdQueued(sessionId: string, turnId: string, held: boolean): Promise<boolean> {
+  const entry = requireLive(sessionId);
+  // Its files may still be on their way to the server; it is queued after them.
+  if (held) await entry.preparing.get(turnId)?.done;
+  const queued = await entry.session.holdQueued(turnId, held);
+  if (held && queued) (entry.editing ??= new Set()).add(turnId);
+  else entry.editing?.delete(turnId);
+  return queued;
+}
+
+/** Give a queued prompt other words at its place in the queue; its files go as they were. False: not queued any more. */
+async function replaceQueued(entry: Live, turnId: string, input: unknown): Promise<boolean> {
+  const { session, chatId } = entry;
+  const prompt = await attachments.validatePrompt(chatId, input);
+  const queued = session.queuedTurns.find((turn) => turn.turnId === turnId);
+  if (queued === undefined) return false;
+  const before = entry.pending.get(turnId);
+  const { told, message } = writePrompt(entry, prompt, input as PromptInput, before && checklistSent.get(before));
+  // Files keep the paths they were queued with: on a server those are its own copies.
+  const files = typeof queued.input === "string" ? [] : queued.input.filter((part) => part.type !== "text");
+  const native: UserInput = files.length === 0 ? told : [...(told ? [{ type: "text" as const, text: told }] : []), ...files];
+  // First, so the turn.queued that says it changed already carries the new words.
+  entry.pending.set(turnId, message);
+  const restore = () => {
+    if (entry.pending.get(turnId) !== message) return;
+    if (before !== undefined) entry.pending.set(turnId, before);
+    else entry.pending.delete(turnId);
+  };
+  try {
+    const host = mobileSessions.get(chatId);
+    const replaced = await (host?.session === session
+      ? host.replaceQueued(turnId, native, transcriptInput(message))
+      : session.replaceQueued(turnId, native));
+    if (replaced) entry.editing?.delete(turnId);
+    else restore();
+    return replaced;
+  } catch (error) {
+    restore();
+    throw error;
+  }
+}
+
+async function promptSession(
+  sessionId: string, input: unknown, source?: "desktop" | "mobile", host?: SessionHost, keepQueueHeld = false,
+) {
   const entry = requireLive(sessionId);
   const { session, chatId } = entry;
   const prompt = await attachments.validatePrompt(chatId, input);
@@ -3289,27 +3513,8 @@ async function promptSession(sessionId: string, input: unknown, host?: SessionHo
     sendWorkspace();
   }
   const speed = chatSpeed(chat, extra.fastMode);
-  const references = Array.isArray(extra.references)
-    ? extra.references.filter(isReference)
-    : [];
-  // Threads it refers to go ahead of it, as their latest messages.
-  const threads = threadContext(references.filter(isThreadReference), store, chatId);
-  const mentions = mentionContext(references, entry.threadMcp && chat?.startedBy === undefined);
   // Checklist context: injected for non-MCP providers (Cursor/remote) or when the user edited the checklist.
-  const checklistContext = checklists.promptContextFor(chatId, { hasMcp: entry.checklistMcp });
-  const prefix = [threads, mentions, checklistContext].filter(Boolean).join("\n\n");
-  const told = prefix ? `${prefix}\n\n${prompt.text}` : prompt.text;
-  // The transcript keeps what was typed; quoted replies ride alongside, not as `> ` lines.
-  const shown = typeof extra.shown === "string" ? extra.shown.trim() : prompt.text;
-  const pendingMessage: TranscriptMessage = {
-    role: "user",
-    text: shown,
-    ...(prompt.attachments.length > 0 ? { attachments: prompt.attachments } : {}),
-    ...(references.length > 0 ? { references } : {}),
-    // A command typed as `/name args` reached the agent expanded; a fork needs that.
-    ...(told !== withQuotes(shown, references) ? { sent: told } : {}),
-    ...(isMessageOrigin(extra.from) ? { from: { ...(extra.from.chatId !== undefined ? { chatId: extra.from.chatId } : {}), title: extra.from.title.slice(0, 200), ...(extra.from.report === true ? { report: true } : {}) } } : {}),
-  };
+  const { told, message: pendingMessage } = writePrompt(entry, prompt, extra, checklists.promptContextFor(chatId, { hasMcp: entry.checklistMcp }));
   const connection = connections.get(entry.connectionId);
   let remotePaths: string[] | undefined;
   let finishPrep: (() => void) | undefined;
@@ -3356,15 +3561,20 @@ async function promptSession(sessionId: string, input: unknown, host?: SessionHo
     turnId,
     ...(effort !== undefined ? { reasoningEffort: effort } : {}),
     ...speed,
+    // Another chat's message isn't the user saying to go on with what they stopped.
+    ...(keepQueueHeld || pendingMessage.from !== undefined ? { keepQueueHeld: true } : {}),
   };
   try {
     const accepted = host?.prompt(turnId, nativeInput, turnOptions, transcriptInput(pendingMessage));
-    if (!host) void Promise.resolve(session.prompt(nativeInput, turnOptions)).catch(() => undefined);
+    if (!host) void resultOnly(session.prompt(nativeInput, turnOptions)).catch(() => undefined);
     delete entry.handoffFrom;
     // Reopen the chat with the choices used for its last prompt.
     store.updateChat(chatId, { effort: effort ?? null, ...speed });
     if (context !== undefined) store.clearForkContext(chatId);
     attachments.commit(chatId, prompt);
+    // Only the desktop composer and paired mobile entry points supply a source.
+    // Agent-created threads and automatic machine resumes share this function.
+    if (source && !accepted?.deduped) analytics.submitted(source);
     return accepted ?? { turnId };
   } catch (error) {
     entry.pending.delete(turnId);
@@ -3383,6 +3593,14 @@ const windowIpc: Pick<typeof electronIpc, "handle" | "on"> = {
 
 function registerWindowIpc(): void {
   const ipcMain = windowIpc;
+  const dictation = new Dictation();
+  ipcMain.handle("dictation:prepare", () => dictation.prepare());
+  ipcMain.handle("dictation:transcribe", (_event, samples: unknown) => dictation.transcribe(samples));
+  ipcMain.on("dictation:recording", (event, recording: unknown) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    void dictationAudio.setRecording(recording === true);
+  });
+  ipcMain.on("dictation:cancel", () => dictation.cancel());
   ipcMain.handle("window:reload", () => refreshWindow("reload"));
   ipcMain.handle("window:restart", () => refreshWindow("restart"));
   ipcMain.handle("window:ready", () => workspace ? workspace.call("ready") : handoff.resume());
@@ -3464,6 +3682,7 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
     return { chatId };
   }
   if (!["move", "fork", "after", "recover"].includes(action)) throw new Error("Unknown transfer action.");
+  await ending.get(chatId);
   const recover = action === "recover";
   const current = store.chat(chatId);
   if (!current || current.archived || current.projectId === NO_PROJECT || current.petStudio) throw new Error("Choose a project chat to move.");
@@ -3778,6 +3997,11 @@ function registerIpc(): void {
     "chats:search",
     (_event, { query }: { query: string }): ChatSearchHit[] => store.searchChats(query),
   );
+  ipcMain.handle(
+    "chats:earlier-prompts",
+    (_event, { projectId, chatId }: { projectId: string; chatId: string }): EarlierPrompt[] =>
+      store.earlierPrompts(projectId, chatId),
+  );
   ipcMain.handle("chats:importable", (): Promise<ImportList> => imports.list());
   ipcMain.handle("chats:import", async (_event, { requests }: { requests: unknown }): Promise<ImportResult> => {
     const valid = Array.isArray(requests)
@@ -3868,6 +4092,8 @@ function registerIpc(): void {
     applyTheme(saved);
     return saved;
   };
+  ipcMain.handle("analytics:link", (_event, action: Parameters<Analytics["link"]>[0], code?: string) =>
+    analytics.link(action, code));
   ipcMain.handle("settings:save", (_event, input: unknown): Settings => commitSettings(input));
   ipcMain.handle("settings:patch", (_event, patch: unknown): Settings => {
     const delta = patch !== null && typeof patch === "object" && !Array.isArray(patch)
@@ -3983,11 +4209,11 @@ function registerIpc(): void {
     return suggestFollowUp(connections.get(LOCAL_CONNECTION_ID), { provider: settings.textProvider, model: settings.textModel }, prompt, reply);
   });
 
-  ipcMain.handle("timeline:save", async (_event, { chatId, timeline }: { chatId: string; timeline: unknown }) => {
+  const saveTimeline = async (chatId: string, write: () => Promise<number[]>): Promise<number[]> => {
     // Past shutdown the process exits mid-write; what the renderer flushed while quitting is already saved.
     const chat = store.chat(chatId);
-    if (quitPhase === "done" || !chat) return;
-    await timelines.write(chatId, timeline);
+    if (quitPhase === "done" || !chat) return [];
+    const rows = await write();
     // The timeline is saved between turns, so it holds everything the remote
     // mirror has seen: the next launch replays from here.
     const hosted = chat.hostedSessionId !== undefined ? live.get(chat.hostedSessionId)?.session : undefined;
@@ -3995,15 +4221,23 @@ function registerIpc(): void {
     if (typeof lastSeq === "number" && lastSeq !== chat.hostedLastSeq) {
       store.updateChat(chatId, { hostedLastSeq: lastSeq });
     }
+    return rows;
+  };
+  ipcMain.handle("timeline:save", async (_event, { chatId, timeline }: { chatId: string; timeline: unknown }) => {
+    await saveTimeline(chatId, () => timelines.write(chatId, timeline));
   });
+  ipcMain.handle("timeline:change", (_event, { chatId, change }: { chatId: string; change: TimelineChange }) =>
+    saveTimeline(chatId, () => timelines.change(chatId, change)));
+  ipcMain.handle("timeline:bodies", (_event, { ids }: { ids: number[] }) => timelines.bodies(ids));
 
-  ipcMain.handle("chats:history", async (_event, { chatId }: { chatId: string }): Promise<ChatHistory | null> => {
+  ipcMain.handle("chats:history", async (_event, { chatId, light }: { chatId: string; light?: boolean }): Promise<ChatHistory | null> => {
     const chat = store.chat(chatId);
     if (!chat) return null;
-    const timeline = await readTimeline(chat);
+    const timeline: SavedTimeline & Partial<LightTimeline> | undefined = await (light ? readLightTimeline(chat) : readTimeline(chat));
     return {
       transcript: chat.transcript.map((message) => attachments.withPreviewUrls(message)),
       ...(timeline !== undefined ? { timeline: timeline.items } : {}),
+      ...(timeline?.rows !== undefined ? { timelineRows: timeline.rows, timelineSaves: timeline.saves } : {}),
       ...(timeline !== undefined && timeline.userOffset > 0 ? { timelineOffset: timeline.userOffset } : {}),
     };
   });
@@ -4061,10 +4295,16 @@ function registerIpc(): void {
   ipcMain.handle("git:status", async (_event, { target }: { target: DirTarget }) =>
     gitOps.status(await dirFor(target)),
   );
+  ipcMain.handle("git:uncommitted", async (_event, { target }: { target: DirTarget }) => {
+    // A worktree deleted by hand has nothing left in it to commit.
+    const chat = target.chatId !== undefined ? store.chat(target.chatId) : undefined;
+    if (chat?.worktree !== undefined && chat.execution === undefined && !existsSync(chat.worktree.path)) return false;
+    return gitOps.worktreeDirty(await dirFor(target));
+  });
   ipcMain.handle("git:branch", async (_event, { target }: { target: DirTarget }) => {
     const dir = await dirFor(target).catch(() => undefined);
     if (dir === undefined) return null;
-    // The sidebar asks for every open chat; each `gh pr view` is a GitHub API
+    // The sidebar asks often; each `gh pr view` is a GitHub API
     // call, so only that is cached — a branch switched by the agent shows at once.
     const branch = await gitOps.currentBranch(dir);
     if (branch === undefined) return null;
@@ -4149,6 +4389,14 @@ function registerIpc(): void {
   ipcMain.handle("files:list", async (_event, { target, query }: { target: DirTarget; query: string }) =>
     tools.findFiles(await dirFor(target), String(query)),
   );
+  ipcMain.handle("files:place-folders", async (_event, { target, paths }: { target: DirTarget | null; paths: unknown }) => {
+    if (!Array.isArray(paths) || !paths.every((path) => typeof path === "string" && isAbsolute(path))) {
+      throw new TypeError("Couldn't tell where that folder is.");
+    }
+    return target === null
+      ? placeFolders(paths)
+      : placeFolders(paths, await dirFor(target), store.project(target.projectId)?.path);
+  });
   ipcMain.handle("files:all", async (_event, { target }: { target: DirTarget }) => listFolderFiles(await dirFor(target)));
   ipcMain.handle("files:read", async (_event, { target, path }: { target: DirTarget; path: string }) =>
     readPanelFile(await dirFor(target), String(path)),
@@ -4554,7 +4802,7 @@ function registerIpc(): void {
           requireAttachments(result.sessionId);
           adopted = await attachments.adopt(request.draftId, result.chatId, request.input.attachments);
         }
-        await promptSession(result.sessionId, { ...request.input, turnId, attachments: adopted });
+        await promptSession(result.sessionId, { ...request.input, turnId, attachments: adopted }, "desktop");
         return { result, ...(adopted.length > 0 ? { adopted } : {}) };
       } catch (error) {
         if (hasAttachments && request.draftId !== undefined) {
@@ -4628,7 +4876,7 @@ function registerIpc(): void {
   ipcMain.handle(
     "session:prompt",
     async (_event, { sessionId, input }: { sessionId: string; input: unknown }) => {
-      await promptSession(sessionId, input);
+      await promptSession(sessionId, input, "desktop");
     },
   );
 
@@ -4639,7 +4887,7 @@ function registerIpc(): void {
       { sessionId, turnId, effort, fastMode }: { sessionId: string; turnId: string; effort?: ReasoningEffort | null; fastMode?: boolean },
     ) => {
       const { session, chatId } = requireLive(sessionId);
-      if (session.queuedTurns.length > 0) {
+      if (session.queuedTurns.some((turn) => !turn.held)) {
         throw new Error("Another turn is already waiting to run.");
       }
       const speed = chatSpeed(store.chat(chatId), fastMode);
@@ -4684,13 +4932,13 @@ function registerIpc(): void {
 
   ipcMain.handle(
     "session:steer-queued",
-    async (_event, { sessionId, turnId }: { sessionId: string; turnId: string }): Promise<boolean> => {
+    async (_event, { sessionId, turnId, join }: { sessionId: string; turnId: string; join?: boolean }): Promise<boolean> => {
       const entry = requireLive(sessionId);
       analytics.feature("steer");
       const prep = entry.preparing.get(turnId);
       if (prep !== undefined) await prep.done;
       try {
-        return await entry.session.steer(turnId);
+        return await entry.session.steer(turnId, { join: join === true });
       } catch (error) {
         if (error instanceof RemoteError && /unknown op/i.test(error.message)) {
           const label = connections.get(entry.connectionId).info.label;
@@ -4701,6 +4949,19 @@ function registerIpc(): void {
     },
   );
 
+  ipcMain.handle(
+    "session:hold-queued",
+    (_event, { sessionId, turnId, held }: { sessionId: string; turnId: string; held: boolean }) =>
+      holdQueued(sessionId, turnId, held === true),
+  );
+
+  ipcMain.handle(
+    "session:replace-queued",
+    (_event, { sessionId, turnId, input }: { sessionId: string; turnId: string; input: unknown }) =>
+      replaceQueued(requireLive(sessionId), turnId, input),
+  );
+
+  // Back into the message box: how a prompt is edited where its server can't hold it.
   ipcMain.handle(
     "session:edit-queued",
     async (
@@ -4736,6 +4997,7 @@ function registerIpc(): void {
           clearTimeout(timer);
           offFailed();
           offStarted();
+          offSteered();
           resolve(value);
         };
         const offFailed = entry.session.on("turn.failed", (event) => {
@@ -4744,6 +5006,10 @@ function registerIpc(): void {
           done(event.error.code === "QUEUE_CANCELED");
         });
         const offStarted = entry.session.on("turn.started", (event) => {
+          if (event.turnId === turnId) done(false);
+        });
+        // The running turn read it before the agent could let go of it.
+        const offSteered = entry.session.on("turn.steered", (event) => {
           if (event.turnId === turnId) done(false);
         });
         const timer = setTimeout(() => done(false), 10_000);
@@ -4769,7 +5035,13 @@ function registerIpc(): void {
     computer.interrupt(entry.chatId);
     // And the threads still working for it: Stop stops what the chat set going.
     void threads.parentStopped(entry.chatId);
-    return entry.session.interrupt();
+    // The user's own Stop: what they had queued waits for them, too.
+    return entry.session.interrupt({ holdQueue: true });
+  });
+
+  ipcMain.handle("session:release", (_event, { sessionId, agreed }: { sessionId: string; agreed: boolean }) => {
+    const entry = live.get(sessionId);
+    return entry !== undefined && idleAgents.release(entry, agreed === true);
   });
 
   ipcMain.handle("session:close", (_event, { sessionId }: { sessionId: string }) => closeSession(sessionId));
@@ -4930,7 +5202,11 @@ function registerIpc(): void {
   ipcMain.handle("accounts:list", () => listProviderAccounts());
   ipcMain.handle("accounts:add", (_event, input) => addProviderAccount(input));
   ipcMain.handle("accounts:update", (_event, { id, enabled }: { id: string; enabled: boolean }) => updateProviderAccount(id, enabled));
-  ipcMain.handle("accounts:remove", (_event, { id }: { id: string }) => removeProviderAccount(id));
+  ipcMain.handle("accounts:remove", async (_event, { id }: { id: string }) => {
+    await removeProviderAccount(id);
+    mcpProblems.forgetAccount(id);
+  });
+  ipcMain.handle("mcp:standing", () => mcpProblems.standing());
   ipcMain.handle("usage:fetch", () => {
     analytics.feature("usage");
     // A second ask while one is out (a refresh, a reopened page) joins it.
@@ -4981,8 +5257,8 @@ function buildMenu(): void {
       label: "File",
       submenu: [
         tabItem("New Chat", "new-tab"),
-        tabItem("Close Chat", "close-tab"),
-        tabItem("Reopen Closed Chat", "reopen-tab"),
+        tabItem("Settle or Close Chat", "close-tab"),
+        tabItem("Reopen Last Chat", "reopen-tab"),
         { type: "separator" },
         tabItem("Search Chats…", "search"),
         tabItem("Open Folder…", "open-project"),
@@ -5002,7 +5278,7 @@ function buildMenu(): void {
         // macOS has Quit in the app menu; elsewhere it ends the File menu.
         ...(process.platform === "darwin"
           ? []
-          : [{ type: "separator" as const }, { role: "quit" as const, label: "Quit Klein", accelerator: "Ctrl+Q" }]),
+          : [{ type: "separator" as const }, { role: "quit" as const, label: `Quit ${app.name}`, accelerator: "Ctrl+Q" }]),
       ],
     },
     {
@@ -5029,6 +5305,7 @@ function buildMenu(): void {
           : [{ role: "delete" as const }, { type: "separator" as const }, { role: "selectAll" as const }]),
         { type: "separator" },
         tabItem("Find in Chat…", "find"),
+        tabItem("Dictate Message", "dictate"),
       ],
     },
     {
@@ -5059,12 +5336,12 @@ function buildMenu(): void {
             ]
           : []),
         { type: "separator" },
-        tabItem("Next Chat", "next-tab"),
-        tabItem("Previous Chat", "prev-tab"),
+        tabItem("Back to the Previous Chat", "next-tab"),
+        tabItem("Forward Through Recent Chats", "prev-tab"),
         tabItem("Next Chat That Needs You", "next-attention"),
         { type: "separator" },
         { label: "Reload Window", accelerator: "CmdOrCtrl+R", click: () => void refreshWindow("reload") },
-        ...(desktop ? [{ label: "Restart Klein and Keep Threads Running", accelerator: "CmdOrCtrl+Shift+R", click: () => void refreshWindow("restart") }] : []),
+        ...(desktop ? [{ label: `Restart ${app.name} and Keep Threads Running`, accelerator: "CmdOrCtrl+Shift+R", click: () => void refreshWindow("restart") }] : []),
         ...(!app.isPackaged ? [{ role: "toggleDevTools" as const }] : []),
         { type: "separator" },
         { role: "resetZoom" },
@@ -5259,6 +5536,14 @@ function createWindow(): void {
     window.on("closed", () => clearInterval(onScreenTimer));
   }
 
+  // React cleanup cannot run after a renderer crash or forced reload.
+  const restorePlayback = () => { void dictationAudio.setRecording(false); };
+  window.webContents.on("render-process-gone", restorePlayback);
+  window.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) restorePlayback();
+  });
+  window.webContents.on("destroyed", restorePlayback);
+
   // The island is a window too: with it around, closing Klein's wouldn't quit.
   window.on("closed", () => {
     island?.destroy();
@@ -5334,19 +5619,20 @@ function createWindow(): void {
 }
 
 /**
- * The renderer needs no browser permissions beyond writing the clipboard
- * (copy buttons); refuse the rest, and never let any web contents host a
+ * Allow clipboard writes and audio-only dictation in the main window.
+ * Refuse the rest, and never let any web contents host a
  * <webview> or open a window of its own.
  */
 function lockDownWebContents(): void {
   // No field spell-checks (see webPreferences), so don't fetch a dictionary either.
   electronSession.defaultSession.setSpellCheckerEnabled(false);
-  const allowed = (permission: string) => permission === "clipboard-sanitized-write";
-  electronSession.defaultSession.setPermissionRequestHandler((_contents, permission, callback) =>
-    callback(allowed(permission)),
+  electronSession.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(permission === "clipboard-sanitized-write" ||
+      (permission === "media" && microphoneAllowed(contents === window?.webContents, details))),
   );
-  electronSession.defaultSession.setPermissionCheckHandler((_contents, permission) =>
-    allowed(permission),
+  electronSession.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === "clipboard-sanitized-write" ||
+      (permission === "media" && microphoneAllowed(contents === window?.webContents, details)),
   );
   app.on("web-contents-created", (_event, contents) => {
     contents.on("will-attach-webview", (event) => event.preventDefault());
@@ -5358,19 +5644,21 @@ function lockDownWebContents(): void {
 }
 
 /**
- * workspace.json didn't read back as it was left: say so, and where the
- * damaged file went. Restored from its backup, only the last changes before
- * the previous quit can be missing; with neither readable, it started empty.
+ * workspace.json or chats.db didn't read back as it was left: say so, and
+ * where the damaged file went. Restored from its backup, only the last changes
+ * before the previous quit can be missing, or a day of chats, as those are
+ * copied daily; with neither readable, it started empty.
  */
 function reportStoreLoad(): void {
   if (store.loadState !== "corrupt" && store.loadState !== "recovered") return;
   const where = store.corruptPath;
   const movedAside = where !== undefined && where.includes(".corrupt-");
   const recovered = store.loadState === "recovered";
+  const missing = store.chatsRecovered ? "Messages from the last day" : "The last few changes before Klein last quit";
   const detail = !store.writable
     ? `Klein won't save changes this session because ${store.writeError}. The file is still in place.\n${where ?? "workspace.json"}`
     : recovered
-      ? `The last few changes before Klein last quit may be missing.${movedAside ? `\n\nThe damaged file was kept at:\n${where}` : ""}`
+      ? `${missing} may be missing.${movedAside ? `\n\nThe damaged file was kept at:\n${where}` : ""}`
       : movedAside
         ? `The damaged file was kept at:\n${where}\n\nKlein started with an empty workspace. Your chats may be recoverable from that file.`
         : "Klein started with an empty workspace.";
@@ -5455,9 +5743,17 @@ async function startUp(): Promise<void> {
   onProcessGroup((pgid) => reaper.track(pgid));
   lockDownWebContents();
   const userDataDir = profile;
-  store = new WorkspaceStore(userDataDir, dataDir);
+  store = new WorkspaceStore(userDataDir, dataDir, { worker: true });
+  const upkeep = new StorageUpkeep(userDataDir, join(here, "storage-worker.mjs"));
+  storage = upkeep;
+  store.onLongLog = () => upkeep.run({ kind: "chats" });
+  store.onChatsDeleted = () => upkeep.run({ kind: "deleted" });
+  timelines = new TimelineStore(userDataDir, { worker: true });
+  timelines.onLongLog = () => upkeep.run({ kind: "timelines" });
+  timelines.readAgain(store.continuedElsewhere);
   analytics = new Analytics({
     profile, version: app.getVersion(), packaged: app.isPackaged,
+    country: app.getLocaleCountryCode().toUpperCase(),
   });
   // The opt-out survives restoring an older workspace or a damaged settings file.
   const preferences = store.settings();
@@ -5468,6 +5764,7 @@ async function startUp(): Promise<void> {
   app.once("before-quit", () => analytics.stop());
   // klein:// links open here. Packaged only: a development build would take them from the installed Klein.
   if (!hosting && app.isPackaged && !app.isDefaultProtocolClient(DEEP_LINK_SCHEME)) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+  idleAgents.start(idleAgentMs < IDLE_AGENT_MS ? 500 : undefined);
   mobileSessions = new DesktopSessions({
     readTimeline,
     restoreMedia: async (chat) => {
@@ -5504,6 +5801,9 @@ async function startUp(): Promise<void> {
     start: async (chat) => {
       const result = await startSession({ projectId: chat.projectId, chatId: chat.id, connectionId: chat.connectionId, provider: chat.provider });
       return requireLive(result.sessionId).session;
+    },
+    used: (chatId) => {
+      for (const entry of live.values()) if (entry.chatId === chatId) entry.usedAt = Date.now();
     },
     create: async (provider, options, nativeSessionId) => {
       if (nativeSessionId !== undefined) {
@@ -5588,10 +5888,10 @@ async function startUp(): Promise<void> {
       return fork;
     },
     prompt: promptFromPhone,
+    replaceQueued: replaceFromPhone,
     handoff: promptFromPhone,
   });
   store.onWriteError = (message) => send("klein:store-error", message ?? null);
-  timelines = new TimelineStore(userDataDir);
   autoPermission = new AutoPermissionService({
     userDataDir,
     defaultModelDirs: [
@@ -5610,6 +5910,7 @@ async function startUp(): Promise<void> {
       return impliedByRequest(connections.get(LOCAL_CONNECTION_ID), { provider: settings.textProvider, model: settings.textModel }, request, cwd, said);
     },
   });
+  mcpProblems = new McpProblems(join(userDataDir, "mcp-problems.json"), () => store.settings().mcpServers);
   workflows = new Workflows(
     worktreeRoot(),
     join(userDataDir, "workflows"),
@@ -5629,6 +5930,7 @@ async function startUp(): Promise<void> {
       computerAllowed: () => currentSettings().computer.enabled,
     },
     () => machines,
+    (event, servers) => mcpProblems.tells(event, servers),
   );
   attachments = new AttachmentStore(userDataDir);
   drafts = new DraftStore(join(userDataDir, "drafts.json"));
@@ -6081,7 +6383,7 @@ async function startUp(): Promise<void> {
     if (deferredStarted || quitPhase !== "running") return;
     deferredStarted = true;
     if (!hosting) updates.start();
-    void timelines.sweep();
+    if (store.writable) storage?.run({ kind: "start" });
     void claimWorktrees([...store.chatWorktrees(), ...workflows.folders()], userDataDir, worktreeRoot()).catch(
       () => undefined,
     );
@@ -6293,14 +6595,17 @@ async function restartToUpdate(): Promise<void> {
 }
 
 /**
- * What quitting would stop mid-run, as "2 agents and 1 command are"; empty
- * when nothing is. Remote sessions only detach and carry on on their server.
+ * What quitting would stop mid-run, as "2 agents and 1 command are still
+ * running", or else the messages it would lose; empty when there is neither.
+ * Remote sessions only detach and carry on on their server.
  */
 function activeWork(): string {
   let agents = 0;
+  let waiting = 0;
   for (const entry of live.values()) {
     if (connections.get(entry.connectionId).info.kind !== "local") continue;
-    if (entry.turns.size > 0 || entry.pending.size > 0 || entry.session.queuedTurns.length > 0) agents += 1;
+    if (working(entry)) agents += 1;
+    else waiting += entry.session.queuedTurns.length;
   }
   const counts = (
     [
@@ -6311,9 +6616,9 @@ function activeWork(): string {
   ).filter(([count]) => count > 0);
   const parts = counts.map(([count, noun]) => `${count} ${noun}${count === 1 ? "" : "s"}`);
   const last = parts.pop();
-  if (last === undefined) return "";
+  if (last === undefined) return waiting === 0 ? "" : `${waiting} queued ${waiting === 1 ? "message is" : "messages are"} still waiting`;
   const one = counts.length === 1 && counts[0]?.[0] === 1;
-  return `${parts.length > 0 ? `${parts.join(", ")} and ${last}` : last} ${one ? "is" : "are"}`;
+  return `${parts.length > 0 ? `${parts.join(", ")} and ${last}` : last} ${one ? "is" : "are"} still running`;
 }
 
 /**
@@ -6326,8 +6631,8 @@ async function confirmStop(work: string, verb: "Quit" | "Restart" = "Quit"): Pro
   try {
     const options = {
       type: "warning" as const,
-      message: `${verb === "Quit" ? "Quit" : "Restart to update"} while ${work} still running?`,
-      detail: `${verb === "Quit" ? "Quitting" : "Restarting"} stops agents mid-turn, cancels workflows and ends running commands.`,
+      message: `${verb === "Quit" ? "Quit" : "Restart to update"} while ${work}?`,
+      detail: `${verb === "Quit" ? "Quitting" : "Restarting"} stops agents mid-turn, cancels workflows, ends running commands and drops queued messages.`,
       buttons: [verb, "Cancel"],
       defaultId: 1,
       cancelId: 1,
@@ -6366,6 +6671,7 @@ async function releaseRenderer(): Promise<void> {
       const remote = session as AgentSession & { detach?: () => Promise<void> };
       return typeof remote.detach === "function" ? remote.detach() : session.close();
     }),
+    ...ending.values(),
     runsStopped,
     workflowsStopped,
     sidesClosed,
@@ -6390,7 +6696,7 @@ async function shutdown(): Promise<void> {
   keepApprovals([]);
   await withTimeout(
     (async () => {
-      await collectRenderer();
+      await Promise.all([collectRenderer(), dictationAudio.setRecording(false)]);
       await releaseRenderer();
       warmMcpPool.dispose();
       remoteViewers.closeAll();
@@ -6409,7 +6715,7 @@ async function shutdown(): Promise<void> {
         autoPermission?.dispose(),
         (core as unknown as { disposeWarmPools?: () => Promise<void> }).disposeWarmPools?.(),
       ]);
-      await Promise.allSettled([timelines?.settled(), workflows?.settled(), store?.settled()]);
+      await Promise.allSettled([timelines?.settled(), workflows?.settled(), store?.settled(), storage?.stop()]);
     })(),
   );
   store?.flush();
@@ -6486,6 +6792,10 @@ function pauseWindow(): void {
   sessionEvents.flush();
   workflowUpdates.flush();
   handoff.pause();
+  // What was being edited went with the page: those prompts take their turn as they were.
+  for (const [sessionId, entry] of live) {
+    for (const turnId of entry.editing ?? []) void holdQueued(sessionId, turnId, false).catch(() => undefined);
+  }
 }
 
 function hostMessage(method: string, data: any): unknown {
@@ -6629,7 +6939,7 @@ function forwardWorkspaceIpc(info: Welcome): void {
       if (channel === "app:bootstrap") {
         const bootstrap = result as Bootstrap;
         if (pending) bootstrap.settings = pending.settings(bootstrap.settings);
-        return { ...bootstrap, update: updates.ready };
+        return { ...bootstrap, nightly, update: updates.ready };
       }
       if (pending && (channel === "settings:patch" || channel === "settings:save")) {
         pending.save(args[0]?.composerSuggestions);
@@ -6704,7 +7014,7 @@ async function quitDesktop(): Promise<void> {
   try {
     const work = await workspace.call<string>("work");
     if (work && !await confirmStop(work)) return;
-    await collectRenderer();
+    await Promise.all([collectRenderer(), withTimeout(dictationAudio.setRecording(false))]);
     quitPhase = "cleaning";
     const accepted = await workspace.call<boolean>("quit", { force: stopConfirmed });
     if (!accepted) {
@@ -6752,7 +7062,7 @@ async function refreshWindow(action: "reload" | "restart" | "update" | "detach")
     if (action !== "detach" && tabs?.some((tab) => tab.status === "starting")) {
       throw new Error("A chat is starting. Try again once it connects.");
     }
-    await collectRenderer();
+    await Promise.all([collectRenderer(), withTimeout(dictationAudio.setRecording(false))]);
     if (workspace) await workspace.call("snapshot", tabs);
     else handoff.save(tabs);
     if (action === "reload" || !workspace) {

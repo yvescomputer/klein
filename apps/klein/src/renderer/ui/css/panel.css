@@ -31,7 +31,7 @@ body[data-easing] .side-panel {
 /* A sheet can reach under the traffic lights at high zoom. Subtract
    the portion of the window still visible to its left. */
 .side-panel[data-sheet="true"] .panel-head {
-  padding-left: max(12px, calc(var(--window-left, 0px) - (100vw - 100%)));
+  padding-left: max(12px, calc(var(--toggle-left, 0px) - (100vw - 100%)));
 }
 
 .panel-tabs {

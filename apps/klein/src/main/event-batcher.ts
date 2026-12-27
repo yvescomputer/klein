@@ -1,5 +1,6 @@
 import type { AgentEvent } from "@klein-kit/core";
 import type { EventEnvelope, WorkflowUpdate } from "../shared/ipc.js";
+import { unseen } from "../shared/unseen-events.js";
 
 /** Target frame window for coalescing streamed text deltas before IPC. */
 export const DEFAULT_FLUSH_MS = 16;
@@ -28,6 +29,8 @@ export interface Batcher<T> {
 interface Coalescer<T> {
   /** Scope within which relative event ordering must be preserved (e.g. a session or workflow run). */
   scope(item: T): string;
+  /** True when the window shows nothing of the item, so it is never sent. */
+  unseen(item: T): boolean;
   /** True when the item is a coalescable delta (avoids per-token key string allocations). */
   isDelta(item: T): boolean;
   /** Streamed text delta channel eligible for independent leading-edge TTFT flush. */
@@ -108,6 +111,7 @@ function createBatcher<T>(
   };
 
   const push = (item: T) => {
+    if (coalescer.unseen(item)) return;
     const scope = coalescer.scope(item);
     let immediate = coalescer.urgent(item);
     if (coalescer.endsScope?.(item) || coalescer.resetsTurn?.(item)) {
@@ -227,6 +231,7 @@ export function createSessionEventBatcher(
     onFlush,
     {
       scope: (envelope) => envelope.sessionId,
+      unseen: (envelope) => unseen(envelope.event),
       isDelta: (envelope) => isAgentDelta(envelope.event),
       textKind: (envelope) => agentTextDeltaKind(envelope.event),
       resetsTurn: (envelope) => resetsAgentTurn(envelope.event),
@@ -261,6 +266,14 @@ function workflowAgentEvent(update: WorkflowUpdate): WorkflowAgentEvent | undefi
   return undefined;
 }
 
+/** A step's agent event, when the update says nothing else. */
+function onlyAgentEvent(update: WorkflowUpdate): WorkflowAgentEvent | undefined {
+  if (update.changes !== undefined || update.finished !== undefined || update.approval !== undefined || update.note !== undefined) {
+    return undefined;
+  }
+  return workflowAgentEvent(update);
+}
+
 /**
  * Coalesces streamed agent deltas per workflow run and step before crossing
  * IPC, flushing approvals and completion updates immediately.
@@ -273,11 +286,12 @@ export function createWorkflowUpdateBatcher(
     onFlush,
     {
       scope: (update) => `${update.runId}:${update.go ?? ""}`,
+      unseen: (update) => {
+        const wrapped = onlyAgentEvent(update);
+        return wrapped !== undefined && unseen(wrapped.event);
+      },
       isDelta: (update) => {
-        if (update.changes !== undefined || update.finished !== undefined || update.approval !== undefined || update.note !== undefined) {
-          return false;
-        }
-        const wrapped = workflowAgentEvent(update);
+        const wrapped = onlyAgentEvent(update);
         return wrapped !== undefined && isAgentDelta(wrapped.event);
       },
       textKind: (update) => {

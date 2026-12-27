@@ -4,8 +4,10 @@ import {
   afterClose,
   applyToTab,
   blankDraft,
+  canSleep,
   draftTab,
   dropDuplicateDrafts,
+  emptyNewChatPage,
   freshDraft,
   initialTimeline,
   isBusy,
@@ -16,6 +18,7 @@ import {
   restoreTab,
   selectionOutside,
   shortenPath,
+  sleepTab,
   visibleTabs,
   worktreeBlocker,
   type Tab,
@@ -42,6 +45,19 @@ function project(id: string, connectionId?: string): Project {
 
 const ids = (tabs: Tab[]) => tabs.map((entry) => entry.id);
 
+describe("letting go of an idle agent", () => {
+  it("is for chats at rest that have been off screen long enough", () => {
+    const rest = tab("a", "p", { sessionId: "s", openedAt: 100 });
+    expect(canSleep(rest, 100)).toBe(true);
+    expect(canSleep(rest, 99)).toBe(false);
+    for (const busy of [
+      { running: true }, { ended: true }, { status: "starting" }, { status: "cold" }, { restoring: "t" },
+      { queue: [{ turnId: "t", text: "", attachments: [] }] }, { prefill: { text: "x", nonce: 1 } },
+      { lost: { reason: "", reattaching: true } }, { handoff: { provider: "codex" } },
+    ] as Partial<Tab>[]) expect(canSleep({ ...rest, ...busy }, 100)).toBe(false);
+  });
+});
+
 describe("closing tabs", () => {
   const tabs = [tab("a1", "a"), tab("a2", "a"), tab("b1", "b"), tab("b2", "b"), tab("c1", "c")];
 
@@ -65,6 +81,14 @@ describe("closing tabs", () => {
     expect(afterClose(cold, new Set(["a1"]), "a1", new Set(["b"])).select?.id).toBe("b1");
   });
 
+  it("treats a chat whose idle agent ended like the running one it was", () => {
+    const asleep = [tab("a1", "a"), sleepTab(tab("b1", "b", { sessionId: "s" }), 2), tab("b2", "b")];
+    expect(asleep[1]).toMatchObject({ status: "cold", asleep: { messages: 2 } });
+    expect(asleep[1]).not.toHaveProperty("sessionId");
+    expect(afterClose(asleep, new Set(["a1"]), "a1").select?.id).toBe("b1");
+    expect(selectionOutside(asleep, "a", new Set(["a"]))?.id).toBe("b1");
+  });
+
   it("stays in the closed tab's group while it has tabs left", () => {
     // a2 is the last of its group: a1, before it, wins over b1 after it.
     expect(afterClose(tabs, new Set(["a2"]), "a2").select?.id).toBe("a1");
@@ -72,6 +96,14 @@ describe("closing tabs", () => {
     const cold = [tab("a1", "a", { status: "cold" }), tab("a2", "a"), tab("a3", "a"), tab("b1", "b")];
     expect(afterClose(cold, new Set(["a3"]), "a3").select?.id).toBe("a2");
     expect(afterClose(cold, new Set(["a2", "a3"]), "a3").select?.id).toBe("a1");
+  });
+
+  it("never goes to a chat that is settled or snoozed", () => {
+    const chats = [tab("a1", "a", { chatId: "one" }), tab("a2", "a"), tab("a3", "a", { chatId: "three" })];
+    expect(afterClose(chats, new Set(["a2"]), "a2", new Set(), new Set(["three"])).select?.id).toBe("a1");
+    const { survivors, select } = afterClose(chats, new Set(["a2"]), "a2", new Set(), new Set(["one", "three"]));
+    expect(ids(survivors)).toEqual(["a1", "a3"]);
+    expect(select).toBeUndefined();
   });
 
   it("leaves nothing to select when every tab goes", () => {
@@ -129,6 +161,26 @@ describe("blank drafts", () => {
       { ...draftTab("b", "local"), id: "d3" },
     ];
     expect(ids(dropDuplicateDrafts(tabs))).toEqual(["d1", "a1", "d3"]);
+  });
+
+  it("restores every draft with something on it, though a new chat's page can move into another's project", () => {
+    const file = { id: "f", kind: "message-reference" as const, text: "quoted" };
+    const tabs = [
+      { ...draftTab("a", "local"), id: "d1", typed: true },
+      { ...draftTab("a", "local"), id: "d2" },
+      { ...draftTab("a", "local"), id: "d3", typed: true },
+      { ...draftTab("a", "local"), id: "d4", draftContext: [file] },
+    ];
+    expect(ids(dropDuplicateDrafts(tabs))).toEqual(["d1", "d3", "d4"]);
+  });
+
+  it("knows a page with nothing on it to lose", () => {
+    const page = draftTab("a", "local");
+    expect(emptyNewChatPage(page)).toBe(true);
+    for (const kept of [
+      { typed: true }, { pinned: true }, { error: "spawn claude ENOENT" }, { prefill: { text: "x", nonce: 1 } }, { petStudio: "/pets/cat" },
+      { draftContext: [{ id: "f", kind: "message-reference", text: "quoted" }] }, { chatId: "c" },
+    ] as Partial<Tab>[]) expect(emptyNewChatPage({ ...page, ...kept })).toBe(false);
   });
 });
 

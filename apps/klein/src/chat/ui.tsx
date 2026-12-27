@@ -3,7 +3,8 @@ import { Box, Static, Text, useStdout } from "ink";
 import type { ModelInfo, PermissionMode, PermissionRequest, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { PROVIDER_IDS } from "@klein-kit/core";
 import type { CustomCommand, FileMatch } from "../shared/ipc.js";
-import { isPermissionMode, PERMISSION_MODES, PROVIDER_LABELS } from "../shared/ipc.js";
+import { MODE_OPTIONS, parseChatMode } from "../shared/chat-modes.js";
+import { PROVIDER_LABELS } from "../shared/ipc.js";
 import { expandCommand, findCustomCommand } from "../shared/composer-tokens.js";
 import { shortPath } from "../renderer/workgroups.js";
 import type { PathBase } from "../renderer/workgroups.js";
@@ -237,11 +238,13 @@ export function ChatUi(props: ChatUiProps) {
         ];
       }
       case "mode":
-        return PERMISSION_MODES.filter((mode) => controller.backend.permissionModes === undefined || controller.backend.permissionModes.includes(mode)).map((mode) => ({
-          value: mode,
-          detail: MODE_INFO[mode].detail,
-          current: mode === settings.mode,
-        }));
+        return MODE_OPTIONS.filter(({ value }) => controller.backend.permissionModes?.includes(value) ?? true)
+          .map(({ value, label, command }) => ({
+            value: command,
+            label,
+            detail: MODE_INFO[value].detail,
+            current: value === settings.mode,
+          }));
       case "agent":
         return (loaded.providers ?? providers ?? PROVIDER_IDS.map((provider) => ({ provider, installed: true }) as ProviderStatus)).map((status) => ({
           value: status.provider,
@@ -276,6 +279,10 @@ export function ChatUi(props: ChatUiProps) {
     }
     if (command === "agent") loaded.providers = await loadProviders();
     const options = valueOptions(command, loaded);
+    if (command === "mode" && options.length === 0) {
+      controller.note("Permissions are restricted on this machine.");
+      return;
+    }
     const titles: Record<ValueCommand, string> = { model: "Model", effort: "Reasoning effort", mode: "Mode", agent: "Agent" };
     const current = Math.max(0, options.findIndex((option) => option.current));
     commit({ ...uiRef.current, panel: { kind: "picker", title: titles[command], options, index: current, command } });
@@ -295,11 +302,13 @@ export function ChatUi(props: ChatUiProps) {
           controller.setEffort(value as ReasoningEffort | "default");
           controller.note(`Effort: ${value}`);
           break;
-        case "mode":
-          if (!isPermissionMode(value)) throw new Error(`No mode "${value}"; pick one of ${PERMISSION_MODES.join(", ")}`);
-          await controller.setMode(value);
-          controller.note(`Mode: ${MODE_INFO[value].label}. ${MODE_INFO[value].detail}.`);
+        case "mode": {
+          const mode = parseChatMode(value);
+          if (!mode) throw new Error("Choose auto or full-access.");
+          await controller.setMode(mode);
+          controller.note(`Mode: ${MODE_INFO[mode].label}. ${MODE_INFO[mode].detail}.`);
           break;
+        }
         case "agent": {
           const id = value.toLowerCase();
           if (!isProvider(id)) throw new Error(`No agent "${value}"`);
@@ -648,7 +657,7 @@ export function ChatUi(props: ChatUiProps) {
     }
     if (key.name === "tab" && key.shift) {
       const mode = nextMode(live.settings.mode, controller.backend.permissionModes);
-      void controller.setMode(mode).catch((error: unknown) => controller.note((error as Error).message, "warning"));
+      if (mode !== live.settings.mode) void controller.setMode(mode).catch((error: unknown) => controller.note((error as Error).message, "warning"));
       return commit(state);
     }
     if (key.ctrl && key.name === "d") {

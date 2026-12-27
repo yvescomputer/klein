@@ -29,12 +29,11 @@
   --window-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
 }
 
+/* Only the native traffic lights stay fixed in points as the UI zooms. */
 body[data-platform="darwin"] .app {
-  --window-left: calc(84px / var(--window-zoom, 1));
-  /* The native inset stays fixed in points. The button grows with the UI
-     and keeps a 32pt minimum hit target when zooming out. */
-  --toggle-size: max(32px, 32px / var(--window-zoom, 1));
-  --after-toggle: calc(var(--window-left) + var(--toggle-size) + 4px);
+  --toggle-left: calc(84px / var(--window-zoom, 1));
+  /* The 28px sidebar button and a 4px gap before New chat. */
+  --after-toggle: calc(var(--toggle-left) + 32px);
 }
 
 .app .toolbar,
@@ -84,6 +83,14 @@ body:not([data-platform="darwin"]) .app:not([data-panel]) .toolbar {
   line-height: 20px;
   min-width: 0;
   overflow: hidden;
+}
+
+/* Side panes and zoom can leave a narrow toolbar even in a wide window. */
+@container toolbar (max-width: 864px) {
+  .bar-project,
+  .bar-chat {
+    display: none;
+  }
 }
 
 .bar-title > span {
@@ -203,9 +210,9 @@ body:not([data-platform="darwin"]) .app:not([data-panel]) .toolbar {
 
 .sidebar-toggle {
   left: calc(env(titlebar-area-x, 0px) + 14px);
-  top: calc((var(--bar) - 28px) / 2);
+  top: calc((var(--bar) - var(--icon-hit)) / 2);
   /* Above the toolbar's drag region when the list is hidden. */
-  z-index: calc(var(--z-sheet) - 2);
+  z-index: calc(var(--z-sheet) - 1);
 }
 
 /* Match the native traffic lights in createWindow, centred 20pt from the top. */
@@ -214,14 +221,7 @@ body[data-platform="darwin"] .list-drag {
 }
 
 body[data-platform="darwin"] .sidebar-toggle {
-  --icon-hit: var(--toggle-size);
-  left: var(--window-left);
-  top: max(2px, 20px / var(--window-zoom, 1) - var(--icon-hit) / 2);
-}
-
-body[data-platform="darwin"] .sidebar-toggle > svg {
-  height: max(18px, 18px / var(--window-zoom, 1));
-  width: max(18px, 18px / var(--window-zoom, 1));
+  left: var(--toggle-left);
 }
 
 .panel-toggle[data-running="true"]::after {
@@ -232,8 +232,31 @@ body[data-platform="darwin"] .sidebar-toggle > svg {
   width: 5px;
 }
 
+/* When space runs out the title gives way first, then a long computer name. */
+.bar-title {
+  flex-shrink: 1000;
+  min-width: 0;
+}
+
+.bar-news:has(> .bar-alert:only-child:empty) {
+  margin-left: 0;
+}
+
+.bar-tools {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.bar-tools > :not(.toolbar-switcher, .menu) {
+  flex: none;
+}
+
 .toolbar-switcher {
+  color: var(--secondary);
+  flex: 0 1 auto;
   max-width: 180px;
+  /* The icon and the caret always fit. */
+  min-width: 54px;
   border-radius: var(--radius-sm);
   font-size: var(--text-meta);
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -241,6 +264,10 @@ body[data-platform="darwin"] .sidebar-toggle > svg {
 
 .toolbar-switcher:is(:hover, [aria-expanded="true"]) {
   background: var(--hover);
+}
+
+.toolbar-switcher:not(:hover, [aria-expanded="true"]) svg {
+  color: var(--muted);
 }
 
 .bar-update > svg,
@@ -305,6 +332,11 @@ body[data-platform="darwin"] .sidebar-toggle > svg {
 .conn-dot {
   height: 5px;
   width: 5px;
+}
+
+.switcher-icon > .conn-dot {
+  height: 6px;
+  width: 6px;
 }
 
 /* The pane */

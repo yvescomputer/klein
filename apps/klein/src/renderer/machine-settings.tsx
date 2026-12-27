@@ -110,9 +110,9 @@ export function Sharing({ data, project, chatId, save, pair }: {
           />
         )}
       </div>
-      <p>Pick a computer to run what agents start there. Chats you start run on the computer shown in the composer.</p>
+      <p>New chats use the computer selected in the composer.</p>
       <Disclosure title="Prepare isolated copies" hint={config.extras.length || config.setup ? "Custom" : "Default"}>
-        <p>Ignored files and common credential filenames are excluded. Only add files you trust every selected computer to read. Extra files stay out of the patch.</p>
+        <p>Ignored files and common credential files are excluded. All selected computers can read extra files. Patches omit them.</p>
         <LabeledField label="Extra files from this computer, one relative path per line">
           <TextArea mono rows={2} spellCheck={false} value={extras} placeholder="config/dev.local.json" onChange={(e) => setExtras(e.target.value)} />
         </LabeledField>
@@ -138,7 +138,7 @@ export function Wake({ machine, data, save, wake }: { machine: MachineView; data
   const [automatic, setAutomatic] = useState(stored?.automatic ?? false);
   return <>
     <h3>Wake {machineLabel(machine)}</h3>
-    <p>Send a Wake-on-LAN packet from this computer. The sleeping computer needs compatible hardware on the same local network.</p>
+    <p>Wake-on-LAN requires compatible hardware on the same network.</p>
     <LabeledField label="Ethernet MAC address">
       <TextField value={mac} placeholder="00:11:22:33:44:55" spellCheck={false} onChange={(event) => setMac(event.target.value)} />
     </LabeledField>
@@ -189,7 +189,7 @@ export function Hosting({ data, save, onConnections }: {
             <>
               Paired devices can open terminals, run jobs and sync projects. Requires{" "}
               <Button size="sm" variant="link" onClick={onConnections}>Remote Access</Button>
-              {" "}and full-auto permission here. Only pair trusted devices.
+              {" "}and Full access here. Only pair trusted devices.
             </>
           }
         >
@@ -197,17 +197,17 @@ export function Hosting({ data, save, onConnections }: {
         </Row>
         <h3 className="settings-subhead">Agent tasks</h3>
         <div className="settings-group">
-          <Row title="Default computer" hint="Agents’ threads and commands stay on the computer they start on unless you pick one.">
+          <Row title="Default computer">
             {(label) => (
               <SelectField {...label} value={settings.target ?? ""} onChange={(event) => save({ target: event.target.value })}>
                 <Targets data={data} value={settings.target ?? ""} inherit="Where it starts" />
               </SelectField>
             )}
           </Row>
-          <Row title="Overload alerts" hint="Notify me when a computer stays under heavy load.">
+          <Row title="Overload alerts">
             {(label) => <Toggle {...label} checked={settings.notifyPressure} onChange={(notifyPressure) => save({ notifyPressure })} />}
           </Row>
-          <Row title="Pause new background work" hint="Tasks already running here can finish.">
+          <Row title="Pause new background work" hint="Running tasks continue.">
             {(label) => (
               <Toggle
                 {...label}
@@ -221,7 +221,7 @@ export function Hosting({ data, save, onConnections }: {
           </Row>
         </div>
         <Disclosure title="Limits and schedule">
-          <p>Klein checks these limits before it starts background tasks on this computer.</p>
+          <p>Applies to new background tasks here.</p>
           <form onSubmit={(event) => {
             event.preventDefault();
             save({ specialties: splitList(tags), budget: limits });

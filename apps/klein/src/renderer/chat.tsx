@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type WheelEvent,
 } from "react";
+import { useWholeItems } from "./bodies.js";
 import { ArrowDown, Loader2, RotateCcw, ShieldQuestion, TriangleAlert } from "./icons/index.js";
 import type { PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { Button, ItemButton } from "./controls.js";
@@ -24,6 +25,7 @@ import type {
 import { NO_PROJECT } from "../shared/ipc.js";
 import { canDelegate } from "../shared/model-names.js";
 import { isPassage } from "../shared/passages.js";
+import type { Reference } from "../shared/references.js";
 import { ReturnLine } from "./ui/thread/return-line.js";
 import { resultLabel, turnResult } from "./turn-result.js";
 import { listAgents, SHOW_AGENT_EVENT, turnAgentSummary, type AgentEntry, type ShowAgentDetail } from "./agents.js";
@@ -58,7 +60,8 @@ import {
   ProjectScopeContext,
   WorkGroup,
 } from "./items.js";
-import { FindBar } from "./find-bar.js";
+import { FindBar, type FindTarget } from "./find-bar.js";
+import { foundMessage } from "./find.js";
 import { RevealBus, RevealContext, revealId } from "./find-reveal.js";
 import { PaneActiveContext } from "./orb.js";
 import {
@@ -82,6 +85,7 @@ import { getTimelineMeta } from "./timeline.js";
 import { ChatLayout } from "./ui/thread/layout.js";
 import { Subagent } from "./ui/thread/subagent.js";
 import { ContextHandoff, Permission, TurnWork } from "./ui/thread/work.js";
+import { awaitsAgent } from "./held-prompts.js";
 import { connectionStatusText, handoffBlocker, PROVIDER_LABELS, type AgentChoice, type Tab } from "./state.js";
 
 export interface ChatViewProps {
@@ -102,7 +106,7 @@ export interface ChatViewProps {
   /** Look again for the agents this chat's connection can run. */
   onCheckAgents: (connectionId: string) => void;
   builtins: readonly BuiltinCommand[];
-  onSend: (tabId: string, input: PromptInput, options?: { steer?: boolean }) => Promise<void>;
+  onSend: (tabId: string, input: PromptInput, options?: { steer?: boolean; join?: boolean }) => Promise<void>;
   /** A message went out with Ctrl/Cmd+Enter, which leaves for the next chat. */
   onSentAway: (tabId: string) => void;
   onInterrupt: (tabId: string) => void;
@@ -130,12 +134,18 @@ export interface ChatViewProps {
   /** Model ids Settings left out of this agent's menu. */
   hiddenModels?: readonly string[];
   onCancelQueued: (tabId: string, turnId: string) => void;
-  /** Take a queued prompt back into the composer to change it. */
-  onEditQueued: (tabId: string, turnId: string) => void;
-  /** Send a queued prompt now, into the running turn. */
+  /** Keep a queued prompt from starting while it is edited in its row, or let it go. */
+  onHoldQueued: (tabId: string, turnId: string, held: boolean) => Promise<boolean>;
+  /** Give a queued prompt new words at its place in the queue. */
+  onEditQueued: (tabId: string, turnId: string, input: PromptInput) => Promise<boolean>;
+  /** A queued prompt left the queue before its edit was saved. */
+  onQueuedEditMissed: (tabId: string, text: string, references: readonly Reference[]) => void;
+  /** Send a queued prompt now, into the running turn if there is one. */
   onSteerQueued: (tabId: string, turnId: string) => void;
   /** The tab's prefill reached the composer; it shouldn't come back on a remount. */
   onPrefillApplied: (tabId: string) => void;
+  /** The search match the chat was opened at has been dealt with; it shouldn't be shown again. */
+  onFoundShown?: (tabId: string) => void;
   /** True once it ran, or why it couldn't. */
   onBuiltin: (tabId: string, name: string, args: string) => true | string;
   /** Branch a new chat from the end of the turn this prompt started. */
@@ -281,9 +291,12 @@ function ChatPane({
   onRetryModels,
   hiddenModels = [],
   onCancelQueued,
+  onHoldQueued,
   onEditQueued,
+  onQueuedEditMissed,
   onSteerQueued,
   onPrefillApplied,
+  onFoundShown,
   onBuiltin,
   onFork,
   onEdit,
@@ -315,6 +328,9 @@ function ChatPane({
   // A press in the thread (selecting text, dragging its scrollbar) holds the
   // view still, so the text doesn't slide out from under the pointer.
   const held = useRef(false);
+  // Find is bringing a match out. A scroll to the end from just before can
+  // still report in, and must not read as the reader going back there.
+  const finding = useRef(false);
   // A finger on the thread, whose scrolling is the reader's own.
   const touching = useRef(false);
   const scrollTop = useRef(reopenScroll.current?.top ?? 0);
@@ -414,9 +430,17 @@ function ChatPane({
     if (active) {
       thread.scrollTop = pinnedToBottom.current ? thread.scrollHeight : scrollTop.current;
       lastScrollTop.current = thread.scrollTop;
-      return;
+      // The turns are laid out in steps from here, and scroll anchoring can take the text along from one
+      // to the next. An observer is told once they are, before anything is painted.
+      const observer = new ResizeObserver(() => {
+        observer.disconnect();
+        if (!pinnedToBottom.current) thread.scrollTop = scrollTop.current;
+      });
+      observer.observe(thread);
+      return () => observer.disconnect();
     }
     scrollTop.current = lastScrollTop.current;
+    return;
   }, [active]);
 
   // Until its history is long enough to get back there, a reopened chat sits as far down as it can.
@@ -458,19 +482,39 @@ function ChatPane({
     return () => onPaneSnapshot(tab.id, undefined);
   }, [onPaneSnapshot, snapshot, tab.id]);
 
+  // Opened from a search result: find in chat shows its match, once the history is there to look in.
+  const { found } = tab;
+  const foundId = useMemo(
+    () => (active && found !== undefined ? foundMessage(tab.items, found) : undefined),
+    [active, found, tab.items],
+  );
+  const findTarget = useMemo(
+    (): FindTarget | undefined =>
+      found !== undefined && foundId !== undefined ? { query: found.query, segment: foundId } : undefined,
+    [found, foundId],
+  );
+  const foundDone = useCallback(() => {
+    if (found !== undefined) onFoundShown?.(tab.id);
+  }, [found, onFoundShown, tab.id]);
+  // Until the session is up its history can still be replaced, as a server's is,
+  // which draws every row anew: the match is shown again then, unless the reader has moved on.
+  const settling = tab.status === "cold" || tab.status === "starting";
+  useEffect(() => {
+    if (active && !settling) foundDone();
+  }, [active, foundDone, settling]);
+
   const agent = tab.provider !== undefined ? PROVIDER_LABELS[tab.provider] : undefined;
   // Keep the submitting composer mounted throughout a handoff, including on failure.
   const waking = (tab.status === "starting" && !tab.handoff) || tab.status === "cold";
   const failed = tab.status === "error";
-  // A chat with history keeps showing it while it starts or fails to; the
-  // status takes the composer's place instead of the conversation's. A
-  // stored chat counts from its first frame, before its history has loaded,
-  // so the composer mounts once, when the chat goes live.
   const hasHistory = tab.items.length > 0;
-  const statusBar = (tab.chatId !== undefined || hasHistory) && (waking || failed);
+  // A stored chat without an agent yet keeps its conversation and its
+  // composer, from its first frame and before its history has loaded: the
+  // composer mounts once and goes live in place, with what was typed meanwhile.
+  const stored = (tab.chatId !== undefined || hasHistory) && awaitsAgent(tab);
   // The composer floats over the thread, which keeps room for it; an ended
   // chat's bar sits below the thread instead and needs none.
-  const composerMounted = !statusBar && !(tab.ended && tab.status !== "error");
+  const composerMounted = stored || !tab.ended;
 
   useEffect(() => {
     if (active) follow();
@@ -534,19 +578,23 @@ function ChatPane({
   const pendingId = pending?.id;
   useEffect(() => {
     const thread = threadRef.current;
-    if (!thread || !active || pendingId === undefined || pinnedToBottom.current) return;
+    // A chat opened at a match stays there; the jump button says what waits below.
+    if (!thread || !active || pendingId === undefined || pinnedToBottom.current || findTarget !== undefined) return;
     const cards = thread.querySelectorAll(".permission");
     cards[cards.length - 1]?.scrollIntoView({ block: "nearest" });
   }, [active, pendingId]);
 
+  const [findOpen, setFindOpen] = useState(false);
+  // Find in chat searches what the folded rows leave out, too.
+  const { items, ready: findReady } = useWholeItems(tab.items, findOpen);
   // Incrementally derive grouped rows and turns, preserving unchanged prefix TurnBlock
   // object identities so settled turns never re-render during streaming.
   const derivedRef = useRef<DerivedTurns | null>(null);
   const derived = useMemo(() => {
-    const next = deriveTurns(derivedRef.current, tab.items, tab.running);
+    const next = deriveTurns(derivedRef.current, items, tab.running);
     derivedRef.current = next;
     return next;
-  }, [tab.items, tab.running]);
+  }, [items, tab.running]);
   const { rows, turns, settledTurns } = derived;
   const activeTurn = turns.length > 0 ? turns[turns.length - 1] : undefined;
   const reply = activeTurn?.tail[0];
@@ -570,7 +618,6 @@ function ChatPane({
   viewportRef.current = viewport;
   const scrollRafRef = useRef<number | undefined>(undefined);
   const [revealedKeys, setRevealedKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [findOpen, setFindOpen] = useState(false);
   const virtualize =
     turns.length > VIRTUALIZE_THRESHOLD || (turns.length > TAIL_PINNED_TURNS && tab.items.length > 150);
 
@@ -614,7 +661,7 @@ function ChatPane({
   useEffect(() => {
     return revealBus.onReveal((request) => {
       const currentTurns = turnsForRevealRef.current;
-      if (currentTurns.length <= VIRTUALIZE_THRESHOLD) return;
+      if (currentTurns.length <= TAIL_PINNED_TURNS) return;
       const baseId = request.segment.split(":")[0]!;
       let targetKey: string | undefined;
       for (const turn of currentTurns) {
@@ -659,7 +706,7 @@ function ChatPane({
   }
 
   const send = useCallback(
-    (input: PromptInput, options?: { steer?: boolean }) => {
+    (input: PromptInput, options?: { steer?: boolean; join?: boolean }) => {
       pin(true);
       return onSend(tab.id, input, options);
     },
@@ -784,7 +831,12 @@ function ChatPane({
   );
   const cancelQueued = useCallback((turnId: string) => onCancelQueued(tab.id, turnId), [onCancelQueued, tab.id]);
   const builtin = useCallback((name: string, args: string) => onBuiltin(tab.id, name, args), [onBuiltin, tab.id]);
-  const editQueued = useCallback((turnId: string) => onEditQueued(tab.id, turnId), [onEditQueued, tab.id]);
+  const holdQueued = useCallback((turnId: string, held: boolean) => onHoldQueued(tab.id, turnId, held), [onHoldQueued, tab.id]);
+  const editQueued = useCallback((turnId: string, input: PromptInput) => onEditQueued(tab.id, turnId, input), [onEditQueued, tab.id]);
+  const queuedEditMissed = useCallback(
+    (text: string, references: readonly Reference[]) => onQueuedEditMissed(tab.id, text, references),
+    [onQueuedEditMissed, tab.id],
+  );
   const steerQueued = useCallback((turnId: string) => onSteerQueued(tab.id, turnId), [onSteerQueued, tab.id]);
   const prefillApplied = useCallback(() => onPrefillApplied(tab.id), [onPrefillApplied, tab.id]);
   const retryModels = useCallback(() => onRetryModels(tab.id), [onRetryModels, tab.id]);
@@ -862,7 +914,12 @@ function ChatPane({
   const live = tab.status === "live" && !tab.ended;
   const selection = tab.handoff ?? tab;
 
-  const holdForFind = useCallback(() => pin(false), [pin]);
+  const holdForFind = useCallback(() => {
+    // Nor does a reopened chat go on to where it was last read.
+    reopenScroll.current = undefined;
+    finding.current = true;
+    pin(false);
+  }, [pin]);
   // The details panel's agent rows and background dock jump straight to their card here.
   const showAgentEntry = useCallback(
     (entry: AgentEntry) => {
@@ -975,6 +1032,8 @@ function ChatPane({
   }
   const petTab = petSnapshotRef.current.tab;
   const composerPet = useMemo(() => <ComposerPet tab={petTab} variant="dock" />, [petTab]);
+  const startError = tab.error ?? "Could not start this session.";
+  const startAgain = useCallback(() => onRestart(tab.id), [onRestart, tab.id]);
   const closeFind = useCallback(() => {
     if (composerMounted) setFocusRequest((current) => current + 1);
     else threadRef.current?.focus();
@@ -991,6 +1050,7 @@ function ChatPane({
   );
   // A match shown at the very end leaves the thread following, as reaching the end by hand would.
   const findShown = useCallback(() => {
+    finding.current = false;
     const thread = threadRef.current;
     if (thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight <= PIN_SLACK) pin(true);
   }, [pin]);
@@ -1050,6 +1110,7 @@ function ChatPane({
   // Announce transitions once. Reading a live transcript on every token
   // would drown out the user typing into the composer.
   function progress() {
+    if (active && stored && waking) return startingLabel(agent);
     if (!active || !live || offline) return "";
     if (pending?.computer?.kind === "handoff" || pending?.computer?.kind === "screen") return "Waiting for you to take over";
     if (pending) return pending.request.kind === "question" ? "Waiting for your answer" : "Waiting for your approval";
@@ -1077,6 +1138,7 @@ function ChatPane({
         tabIndex={0}
         onPointerDown={(event) => {
           if (event.button === 0) held.current = true;
+          if (findTarget !== undefined) foundDone();
         }}
         onTouchStart={() => {
           touching.current = true;
@@ -1100,7 +1162,7 @@ function ChatPane({
           const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
           const movedUp = element.scrollTop < lastScrollTop.current;
           if (distance <= PIN_SLACK && !movedUp) {
-            if (!pinnedToBottom.current) pin(true);
+            if (!pinnedToBottom.current && !finding.current) pin(true);
           } else if (
             element.scrollTop < lastScrollTop.current - 1 &&
             (held.current || touching.current) &&
@@ -1133,6 +1195,7 @@ function ChatPane({
           // Let go on the wheel itself, before the smooth scroll it starts
           // has moved: the next streamed token would snap it back otherwise.
           const thread = event.currentTarget;
+          if (findTarget !== undefined) foundDone();
           if (event.deltaY < 0 && thread.scrollTop > 0 && !scrollsInside(event.target, thread)) pin(false);
         }}
       >
@@ -1250,10 +1313,10 @@ function ChatPane({
               </OpenFileContext.Provider>
             </RevealContext.Provider>
           </PathBaseContext.Provider>
-        ) : statusBar ? null : waking ? (
+        ) : stored ? null : waking ? (
           <div className="pane-status" role="status">
             <Loader2 className="spin" size={16} />
-            <span>{wakingLabel(tab.status, agent)}</span>
+            <span>{startingLabel(agent)}</span>
           </div>
         ) : failed ? (
           <div className="pane-status">
@@ -1286,7 +1349,10 @@ function ChatPane({
           onOpenChange={setFindOpen}
           onShowMatch={holdForFind}
           onShown={findShown}
+          onTakeOver={foundDone}
           pathBase={pathBase}
+          ready={findOpen && findReady}
+          target={findTarget}
           threadRef={threadRef}
           turns={findOpen ? turns : EMPTY_TURNS_LIST}
         />
@@ -1317,29 +1383,14 @@ function ChatPane({
           </ItemButton>
         </div>
       )}
-      footer={statusBar && failed ? (
-        <div className="ended-bar" data-tone="error" role="alert">
-          <TriangleAlert size={14} />
-          <span className="ended-bar-message" title={tab.error}>
-            {tab.error ?? "Could not start this session."}
-          </span>
-          <Button size="sm" onClick={() => onRestart(tab.id)}>
-            <RotateCcw size={12} /> Try again
-          </Button>
-        </div>
-      ) : statusBar ? (
+      footer={!composerMounted && serverRemoved ? (
         <div className="ended-bar" role="status">
-          <Loader2 className="spin" size={12} />
-          <span>{wakingLabel(tab.status, agent)}</span>
-        </div>
-      ) : !composerMounted && serverRemoved ? (
-        <div className="ended-bar" role="status">
-          <span>This chat's server was removed. Add it again under Manage connections… to continue.</span>
+          <span>Server removed. Add it again in Settings → Machines → Connections.</span>
         </div>
       ) : !composerMounted && tab.lost?.reattaching === true ? (
         <div className="ended-bar" role="status">
           <Loader2 className="spin" size={12} />
-          <span>Connection lost. Reattaching when the server is back…</span>
+          <span>Connection lost. Waiting to reconnect…</span>
         </div>
       ) : tab.ended && tab.status !== "error" && tab.expired === true ? (
         <div className="ended-bar">
@@ -1382,16 +1433,10 @@ function ChatPane({
           {...(connection?.maxUploadBytes !== undefined ? { maxAttachmentBytes: connection.maxUploadBytes } : {})}
           chatId={tab.chatId ?? ""}
           contextItems={composerContext.items}
-          disabled={!live || (tab.handoff !== undefined && blockedReason !== undefined)}
-          disabledReason={
-            tab.handoff ? blockedReason : tab.status === "cold"
-              ? "Waking this chat…"
-              : tab.status === "starting"
-                ? "Starting…"
-                : tab.status === "error"
-                  ? "This chat isn't running"
-                  : undefined
-          }
+          disabled={!stored && (!live || (tab.handoff !== undefined && blockedReason !== undefined))}
+          disabledReason={tab.handoff ? blockedReason : undefined}
+          waiting={stored ? waking ? "starting" : "failed" : undefined}
+          {...(stored && failed ? { startError, onStartAgain: startAgain } : {})}
           initialDraft={draft.current}
           hasHistory={tab.items.length > 0}
           focusRequest={focusRequest}
@@ -1414,6 +1459,7 @@ function ChatPane({
           fastMode={selection.fastMode}
           queue={tab.queue}
           {...(tab.steering !== undefined ? { steering: tab.steering } : {})}
+          joinsTurns={tab.joinsTurns === true}
           {...(composerBanner !== undefined ? { banner: composerBanner } : {})}
           prefill={tab.prefill}
           fileTarget={fileTarget}
@@ -1432,8 +1478,10 @@ function ChatPane({
           onEffortChange={changeEffort}
           onFastModeChange={changeFastMode}
           onCancelQueued={cancelQueued}
+          onHoldQueued={holdQueued}
           onEditQueued={editQueued}
-          {...(tab.running ? { onSteerQueued: steerQueued } : {})}
+          onQueuedEditMissed={queuedEditMissed}
+          {...(tab.running || tab.queue.some((entry) => entry.held) ? { onSteerQueued: steerQueued } : {})}
           onPrefillApplied={prefillApplied}
           onBuiltin={builtin}
           onDraftChange={draftChange}
@@ -1447,9 +1495,7 @@ function ChatPane({
   );
 }
 
-/** "Waking Codex…" for a chat coming back from history, "Starting Codex…" otherwise. */
-function wakingLabel(status: Tab["status"], agent: string | undefined): string {
-  if (status === "cold") return agent !== undefined ? `Waking ${agent}…` : "Waking this chat…";
+function startingLabel(agent: string | undefined): string {
   return agent !== undefined ? `Starting ${agent}…` : "Starting…";
 }
 

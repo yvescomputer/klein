@@ -114,6 +114,14 @@ export class FakeSession implements AgentSession {
     return true;
   }
 
+  async holdQueued(): Promise<boolean> {
+    return false;
+  }
+
+  async replaceQueued(): Promise<boolean> {
+    return false;
+  }
+
   async steer(): Promise<boolean> {
     return false;
   }

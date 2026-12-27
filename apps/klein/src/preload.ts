@@ -1,8 +1,9 @@
 import { ipcValue } from "./shared/ipc-result.js";
-import { contextBridge, ipcRenderer, webFrame } from "electron";
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import type { PermissionMode, PermissionResponse, ProviderId, ProviderUsageUpdate, ReasoningEffort } from "@klein-kit/core";
 import type {
   AddServerRequest,
+  AgentIdle,
   Attachment,
   AttachmentOwner,
   AttachmentUpload,
@@ -139,6 +140,7 @@ const api: KleinApi = {
 
   listChats: () => invoke("chats:list"),
   searchChats: (query: string) => invoke("chats:search", { query }),
+  earlierPrompts: (projectId: string, chatId: string) => invoke("chats:earlier-prompts", { projectId, chatId }),
   listImportableChats: () => invoke("chats:importable"),
   importChats: (requests: ImportRequest[]) => invoke("chats:import", { requests }),
   renameChat: (id: string, title: string) => invoke("chats:rename", { id, title }),
@@ -164,6 +166,7 @@ const api: KleinApi = {
   revokeMobileDevices: () => invoke("mobile:revoke"),
 
   saveSettings: (settings: Settings) => invoke("settings:save", settings),
+  analyticsLink: (action, code) => invoke("analytics:link", action, code),
   patchSettings: (patch) => invoke("settings:patch", patch),
 
   searchWallhaven: (request: WallhavenSearch) => invoke("backdrops:search", request),
@@ -188,6 +191,10 @@ const api: KleinApi = {
   startSession: (request: StartSessionRequest) => invoke("session:start", request),
   warmSession: (request: WarmSessionRequest) => invoke("session:warm", request),
   startAndPrompt: (request: StartAndPromptRequest) => invoke("session:start-and-prompt", request),
+  prepareDictation: () => invoke("dictation:prepare"),
+  transcribe: (samples: Float32Array) => invoke("dictation:transcribe", samples),
+  setDictationRecording: (recording: boolean) => ipcRenderer.send("dictation:recording", recording),
+  cancelDictation: () => ipcRenderer.send("dictation:cancel"),
   pickAttachments: (owner: AttachmentOwner) => invoke("attachments:pick", { owner }),
   stageAttachment: (owner: AttachmentOwner, upload: AttachmentUpload) =>
     invoke("attachments:stage", { owner, upload }),
@@ -204,10 +211,13 @@ const api: KleinApi = {
     invoke("session:retry", { sessionId, turnId, effort, fastMode }),
   cancelQueued: (sessionId: string, turnId: string) =>
     invoke("session:cancel-queued", { sessionId, turnId }),
+  holdQueued: (sessionId, turnId, held) => invoke("session:hold-queued", { sessionId, turnId, held }),
+  replaceQueued: (sessionId, turnId, input) => invoke("session:replace-queued", { sessionId, turnId, input }),
   editQueued: (sessionId, turnId) => invoke("session:edit-queued", { sessionId, turnId }),
-  steerQueued: (sessionId, turnId) => invoke("session:steer-queued", { sessionId, turnId }),
+  steerQueued: (sessionId, turnId, join) => invoke("session:steer-queued", { sessionId, turnId, join }),
   interrupt: (sessionId: string) => invoke("session:interrupt", { sessionId }),
   closeSession: (sessionId: string) => invoke("session:close", { sessionId }),
+  releaseSession: (sessionId: string, agreed: boolean) => invoke("session:release", { sessionId, agreed }),
   setPermissionMode: (sessionId: string, mode: PermissionMode) =>
     invoke("session:set-mode", { sessionId, mode }),
   setModel: (sessionId: string, model: string) =>
@@ -220,9 +230,11 @@ const api: KleinApi = {
 
   saveTimeline: (chatId: string, timeline: unknown[]) =>
     invoke("timeline:save", { chatId, timeline }),
+  changeTimeline: (chatId, change) => invoke("timeline:change", { chatId, change }),
+  timelineBodies: (ids) => invoke("timeline:bodies", { ids }),
   summarizeReply: (text: string) => invoke("reply:summarize", { text }),
   suggestFollowUp: (prompt, reply) => invoke("reply:suggest", { prompt, reply }),
-  chatHistory: (chatId: string) => invoke("chats:history", { chatId }),
+  chatHistory: (chatId: string) => invoke("chats:history", { chatId, light: true }),
   forkChat: (request: ForkRequest) => invoke("chats:fork", request),
   openSide: (sideId: string, chatId: string) => invoke("side:open", { sideId, chatId }),
   askSide: (sideId: string, text: string) => invoke("side:ask", { sideId, text }),
@@ -237,6 +249,7 @@ const api: KleinApi = {
   pendingApprovals: (approvals: PendingApproval[]) => invoke("app:pending-approvals", approvals),
 
   gitStatus: (target: DirTarget) => invoke("git:status", { target }),
+  gitUncommitted: (target: DirTarget) => invoke("git:uncommitted", { target }),
   gitBranch: (target: DirTarget) => invoke("git:branch", { target }),
   gitDiff: (target: DirTarget) => invoke("git:diff", { target }),
   gitStage: (target: DirTarget, paths: string[], stage: boolean) =>
@@ -252,6 +265,8 @@ const api: KleinApi = {
   mergePreview: (target: DirTarget) => invoke("git:merge-preview", { target }),
 
   listFiles: (target: DirTarget, query: string) => invoke("files:list", { target, query }),
+  placeFolders: (target: DirTarget | null, folders: File[]) =>
+    invoke("files:place-folders", { target, paths: folders.map((folder) => webUtils.getPathForFile(folder)) }),
   listAllFiles: (target: DirTarget) => invoke("files:all", { target }),
   readPanelFile: (target: DirTarget, path: string) => invoke("files:read", { target, path }),
   panelBrowser: {
@@ -345,6 +360,7 @@ const api: KleinApi = {
   openFeedbackDraft: () => invoke("app:feedback"),
   fetchUsage: () => invoke("usage:fetch"),
   fetchPlans: () => invoke("usage:plans"),
+  mcpStanding: () => invoke("mcp:standing"),
   listProviderAccounts: () => invoke("accounts:list"),
   addProviderAccount: (input) => invoke("accounts:add", input),
   updateProviderAccount: (id, enabled) => invoke("accounts:update", { id, enabled }),
@@ -365,6 +381,7 @@ const api: KleinApi = {
     subscribe<RemoteWorkspaceUpdate>("klein:remote-workspace", listener),
   onMobileStatus: (listener: (status: MobileStatus) => void) =>
     subscribe<MobileStatus>("klein:mobile", listener),
+  onAgentIdle: (listener: (idle: AgentIdle) => void) => subscribe<AgentIdle>("klein:agent-idle", listener),
   onSessionLost: (listener: (lost: SessionLost) => void) =>
     subscribe<SessionLost>("klein:session-lost", listener),
   onSessionRestored: (listener: (restored: SessionRestored) => void) =>

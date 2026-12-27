@@ -141,7 +141,7 @@ describe("ChatUi", () => {
   it("draws the box, the footer and the placeholder", async () => {
     const { screen } = await mountUi();
     expect(screen()).toContain("Ask Claude Code · / for commands · @ for files");
-    expect(screen()).toContain("◆ ask · shift+tab");
+    expect(screen()).toContain("◆ Restricted · shift+tab");
     expect(screen()).toContain("⎇ main");
   });
 
@@ -244,7 +244,14 @@ describe("ChatUi", () => {
     await key("tab", { shift: true });
     await flush();
     expect(session.mode).toBe("accept-edits");
-    expect(screen()).toContain("⏵ accept edits");
+    expect(screen()).toContain("⏵ Auto");
+    await key("tab", { shift: true });
+    await flush();
+    expect(session.mode).toBe("full-auto");
+    expect(screen()).toContain("⏵⏵ Full access");
+    await key("tab", { shift: true });
+    await flush();
+    expect(session.mode).toBe("accept-edits");
   });
 
   it("stops a turn with esc, and quits on a second ctrl+c", async () => {

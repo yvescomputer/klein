@@ -1,10 +1,11 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { copyFile, lstat, mkdir, readFile, rm, stat } from "node:fs/promises";
+import { existsSync, type BigIntStats } from "node:fs";
+import { copyFile, lstat, mkdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { FileChange } from "@klein-kit/core";
+import { commands } from "@klein-kit/server";
 import type {
   BranchInfo,
   CreatedPr,
@@ -20,6 +21,7 @@ import type {
   PrCheck,
   PrState,
 } from "../shared/ipc.js";
+import { cannotPair, onlyBinary, readTree, untrackedTree, withStandIns } from "./untracked.js";
 
 /** Past this a single file's patch is cut, and past the total the rest are listed without one. */
 const MAX_PATCH_BYTES = 256 * 1024;
@@ -118,7 +120,8 @@ function run(command: string, cwd: string, args: string[], options: RunOptions):
     // can't reach a controlling terminal to ask about host keys or passphrases
     // (it fails, or uses SSH_ASKPASS), and the timeout can kill ssh with it.
     const detached = options.idleMs !== undefined && process.platform !== "win32";
-    const child = spawn(command, args, {
+    const limit = options.limit ?? MAX_OUTPUT_BYTES;
+    const child = commands.start(command, args, {
       cwd,
       env: {
         ...process.env,
@@ -132,30 +135,22 @@ function run(command: string, cwd: string, args: string[], options: RunOptions):
         LC_ALL: "C",
         ...options.env,
       },
-      windowsHide: true,
       detached,
+      input: options.input,
+      maxStdout: limit + 1,
     });
-    const limit = options.limit ?? MAX_OUTPUT_BYTES;
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let outBytes = 0;
     let errBytes = 0;
     let ended: "cut" | "overflow" | "idle" | "timeout" | undefined;
-    const kill = () => {
-      try {
-        if (detached && child.pid !== undefined) process.kill(-child.pid, "SIGTERM");
-        else child.kill("SIGTERM");
-      } catch {
-        // Already gone.
-      }
-    };
     let idle: ReturnType<typeof setTimeout> | undefined;
     const stall = () => {
       if (options.idleMs === undefined) return;
       clearTimeout(idle);
       idle = setTimeout(() => {
         ended ??= "idle";
-        kill();
+        child.kill();
       }, options.idleMs);
     };
     stall();
@@ -163,14 +158,14 @@ function run(command: string, cwd: string, args: string[], options: RunOptions):
       options.idleMs !== undefined
         ? setTimeout(() => {
             ended ??= "timeout";
-            kill();
+            child.kill();
           }, NETWORK_MAX_MS)
         : undefined;
     const stopTimers = () => {
       clearTimeout(idle);
       clearTimeout(timer);
     };
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.on("stdout", (chunk) => {
       stall();
       if (ended !== undefined) return;
       const room = limit - outBytes;
@@ -178,15 +173,15 @@ function run(command: string, cwd: string, args: string[], options: RunOptions):
       outBytes += Math.min(chunk.length, room);
       if (chunk.length >= room && (chunk.length > room || options.limit === undefined)) {
         ended = options.limit !== undefined ? "cut" : "overflow";
-        kill();
+        child.kill();
       }
     });
-    child.stderr.on("data", (chunk: Buffer) => {
+    child.on("stderr", (chunk) => {
       stall();
       if (errBytes < MAX_OUTPUT_BYTES) err.push(chunk);
       errBytes += chunk.length;
     });
-    child.on("error", (error: NodeJS.ErrnoException) => {
+    child.on("error", (error) => {
       stopTimers();
       // Node reports a missing cwd as ENOENT too, as if git itself were missing.
       if (error.code === "ENOENT" && !existsSync(cwd)) {
@@ -215,9 +210,6 @@ function run(command: string, cwd: string, args: string[], options: RunOptions):
       }
       resolvePromise(stdout);
     });
-    // A command that exits before reading its input must not crash the app.
-    child.stdin.on("error", () => undefined);
-    child.stdin.end(options.input ?? "");
   });
 }
 
@@ -250,7 +242,8 @@ interface CachedRepoConfig {
 const REPO_META_TTL_MS = 30_000;
 const repoMetaCache = new Map<string, { at: number; meta: RepoMeta; rootIdentity: string | undefined }>();
 
-async function checkoutIdentity(cwd: string, meta: RepoMeta): Promise<string | undefined> {
+/** Set only for an ordinary checkout: `cwd` is its root and .git a folder of its own. */
+export async function checkoutIdentity(cwd: string, meta: RepoMeta): Promise<string | undefined> {
   if (resolve(meta.root) !== resolve(cwd) || resolve(meta.gitDir) !== join(resolve(cwd), ".git")
     || meta.commonDir !== meta.gitDir || process.env.GIT_DIR || process.env.GIT_WORK_TREE) return undefined;
   const info = await lstat(meta.gitDir, { bigint: true }).catch(() => undefined);
@@ -335,7 +328,7 @@ async function probeRepo(cwd: string): Promise<RepoProbe> {
   return probe;
 }
 
-async function repoMeta(cwd: string): Promise<RepoMeta | undefined> {
+export async function repoMeta(cwd: string): Promise<RepoMeta | undefined> {
   return (await probeRepo(cwd)) ?? undefined;
 }
 
@@ -424,12 +417,25 @@ async function withTempIndex<T>(
   body: (env: Record<string, string>) => Promise<T>,
 ): Promise<T> {
   const file = join(tmpdir(), `klein-index-${randomBytes(6).toString("hex")}`);
-  if (seed === "real") {
-    // Starting from the real index keeps its stat cache, so `add -A` only
-    // re-hashes files that actually changed.
-    await copyFile(await gitPath(cwd, "index"), file).catch(() => undefined);
-  }
   try {
+    if (seed === "real") {
+      // Starting from the real index keeps its stat cache, so `add -A` only
+      // re-hashes files that actually changed. Its age has to come along: git
+      // compares the contents of files as new as their index, as an edit within
+      // the same second can leave a file's size and times as they were, and a
+      // copy that looked newer would hide that edit.
+      const index = await gitPath(cwd, "index");
+      // A new repository has none yet. Any other failure is one: from an empty
+      // index, tracked files that are also ignored would look deleted.
+      const info = await stat(index).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return undefined;
+      });
+      if (info !== undefined) {
+        await copyFile(index, file);
+        await utimes(file, info.atime, info.mtime);
+      }
+    }
     return await body({ GIT_INDEX_FILE: file });
   } finally {
     await rm(file, { force: true });
@@ -438,6 +444,43 @@ async function withTempIndex<T>(
 
 /** Paths given to git exactly as written: no globs, no pathspec magic. */
 const LITERAL = { GIT_LITERAL_PATHSPECS: "1" };
+
+/**
+ * Run `body` with a scratch index that has `untracked` in it as
+ * intent-to-add, so that a diff lists them; git reads those files from disk,
+ * each from start to end. `spare` names the ones it needn't read, which get a
+ * stand-in instead. Should anything go wrong with those, git reads them all.
+ */
+async function withUntracked<T>(
+  cwd: string,
+  untracked: readonly string[],
+  spare: (cwd: string, paths: readonly string[]) => Promise<Map<string, BigIntStats>>,
+  body: (env: Record<string, string>) => Promise<T>,
+): Promise<T> {
+  const read = (paths: readonly string[], env: Record<string, string>) =>
+    paths.length === 0
+      ? Promise.resolve("")
+      : git(cwd, ["add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"], {
+          env: { ...env, ...LITERAL },
+          input: paths.map((path) => `${path}\0`).join(""),
+        });
+  const spared = await spare(cwd, untracked).catch(() => undefined);
+  if (spared !== undefined && spared.size > 0) {
+    try {
+      return await withTempIndex(cwd, "real", (index) =>
+        withStandIns(cwd, spared, index, async (env) => {
+          await read(untracked.filter((path) => !spared.has(path)), env);
+          return body(env);
+        }));
+    } catch {
+      // Below, as if nothing had been spared.
+    }
+  }
+  return withTempIndex(cwd, "real", async (env) => {
+    await read(untracked, env);
+    return body(env);
+  });
+}
 
 /** Snapshots a chat keeps pinned past its turn records: in-flight turns and recent restores. */
 const KEEP_RECENT_SNAPSHOTS = 8;
@@ -511,20 +554,18 @@ export class Checkpoints {
     // Fast path for a clean working tree (e.g., fresh worktrees or clean checkouts):
     // one read-only `git status --porcelain=v2 --branch` avoids copying `.git/index`,
     // running `git add -A`, and running `git write-tree` (3x fewer spawns, zero temp-file writes).
-    const clean = await this.#cleanHeadTree();
+    const { clean, untracked } = await this.#cleanHeadTree();
     if (clean !== undefined) return clean;
-    return withTempIndex(this.cwd, "real", async (env) => {
-      await git(this.cwd, ["add", "-A", "--", "."], { env });
-      return (await git(this.cwd, ["write-tree"], { env })).trim();
-    });
+    const scratch = <T>(body: (env: Record<string, string>) => Promise<T>) => withTempIndex(this.cwd, "real", body);
+    return untracked ? untrackedTree(this.cwd, scratch) : scratch((env) => readTree(this.cwd, env));
   }
 
   /**
-   * Returns `HEAD^{tree}` when the entire working tree and index match `HEAD`
-   * with zero untracked files; otherwise returns `undefined` to fall back to
-   * scratch-index snapshotting.
+   * `clean` is `HEAD^{tree}` when the entire working tree and index match
+   * `HEAD` with zero untracked files, and otherwise unset, to fall back to
+   * scratch-index snapshotting; `untracked` says whether there are any.
    */
-  async #cleanHeadTree(): Promise<string | undefined> {
+  async #cleanHeadTree(): Promise<{ clean?: string; untracked: boolean }> {
     try {
       const out = await git(this.cwd, ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"]);
       let headOid: string | undefined;
@@ -536,21 +577,21 @@ export class Checkpoints {
         }
         if (line.startsWith("#")) continue;
         // Any non-header line means staged, unstaged, untracked, or submodule changes exist.
-        return undefined;
+        return { untracked: out.includes("\n? ") };
       }
-      if (headOid === undefined || !/^[0-9a-f]{40,64}$/i.test(headOid)) return undefined;
+      if (headOid === undefined || !/^[0-9a-f]{40,64}$/i.test(headOid)) return { untracked: false };
       const cached = commitTreeCache.get(headOid);
-      if (cached !== undefined) return cached;
+      if (cached !== undefined) return { clean: cached, untracked: false };
       const tree = (await git(this.cwd, ["rev-parse", `${headOid}^{tree}`])).trim();
-      if (!/^[0-9a-f]{40,64}$/i.test(tree)) return undefined;
+      if (!/^[0-9a-f]{40,64}$/i.test(tree)) return { untracked: false };
       if (commitTreeCache.size > 512) {
         const oldest = commitTreeCache.keys().next().value;
         if (oldest !== undefined) commitTreeCache.delete(oldest);
       }
       commitTreeCache.set(headOid, tree);
-      return tree;
+      return { clean: tree, untracked: false };
     } catch {
-      return undefined;
+      return { untracked: true };
     }
   }
 
@@ -1141,16 +1182,10 @@ async function pairRenames(cwd: string, files: GitFile[]): Promise<GitFile[]> {
   const gone = files.filter((file) => file.code === " D" || file.code === "D ");
   const fresh = files.filter((file) => file.untracked || (file.code[0] === "A" && file.code[1] !== "D"));
   if (gone.length === 0 || fresh.length === 0) return files;
-  const listing = await withTempIndex(cwd, "real", async (env) => {
-    const untracked = fresh.filter((file) => file.untracked).map((file) => `${file.path}\0`).join("");
-    if (untracked !== "") {
-      await git(cwd, ["add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"], {
-        env: { ...env, ...LITERAL },
-        input: untracked,
-      });
-    }
-    return git(cwd, ["diff", "--no-ext-diff", "--raw", "-z", "-M", "--diff-filter=R", "--relative", "HEAD", "--", "."], { env });
-  }).catch(() => "");
+  const untracked = fresh.filter((file) => file.untracked).map((file) => file.path);
+  const listing = await withUntracked(cwd, untracked, cannotPair, (env) =>
+    git(cwd, ["diff", "--no-ext-diff", "--raw", "-z", "-M", "--diff-filter=R", "--relative", "HEAD", "--", "."], { env }),
+  ).catch(() => "");
   // One path can be listed twice (a staged deletion plus an untracked file
   // after `git rm --cached`), so look each half up in its own group and swap
   // entries by identity, not by path.
@@ -1238,13 +1273,7 @@ async function workingDiffUncached(cwd: string): Promise<FileDiff[]> {
   const [files, stagedRaw] = await Promise.all([
     untracked === ""
       ? diffBetween(cwd, [base])
-      : withTempIndex(cwd, "real", async (env) => {
-          await git(cwd, ["add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"], {
-            env: { ...env, ...LITERAL },
-            input: untracked,
-          });
-          return diffBetween(cwd, [base], env);
-        }),
+      : withUntracked(cwd, untracked.split("\0").filter(Boolean), hasHead ? onlyBinary : () => Promise.resolve(new Map()), (env) => diffBetween(cwd, [base], env)),
     git(cwd, ["diff", "--cached", "--name-only", "-z", "--relative", base, "--", "."]),
   ]);
   const listed = new Set(files.flatMap((file) => (file.oldPath !== undefined ? [file.path, file.oldPath] : [file.path])));
@@ -1464,10 +1493,10 @@ export function prInfo(cwd: string): Promise<Omit<BranchInfo, "branch">> {
   if (pending !== undefined) return pending;
   const runPr = (async (): Promise<Omit<BranchInfo, "branch">> => {
     const pr = await new Promise<GhPr | undefined>((resolvePromise) => {
-      execFile(
+      commands.exec(
         "gh",
         ["pr", "view", "--json", "number,state,mergeable,statusCheckRollup"],
-        { cwd, timeout: 15_000, windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: "1" } },
+        { cwd, timeout: 15_000, env: { ...process.env, GH_PROMPT_DISABLED: "1" } },
         (error, stdout) => {
           // No PR for the branch, gh missing or signed out: all just "no PR" here.
           if (error) return resolvePromise(undefined);

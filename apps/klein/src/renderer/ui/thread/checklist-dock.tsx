@@ -184,12 +184,12 @@ export const ChecklistDock = memo(function ChecklistDock({
 
   return (
     <div aria-label="Live checklist" className="cl-dock" data-open={open ? "true" : "false"} data-tone={tone} role="region">
-      <div className="cl-dock-line">
+      <div className="tab-line">
         <ItemButton
           kind="disclosure"
           aria-expanded={open}
           aria-label={[title, count, step?.text].filter(Boolean).join(", ")}
-          className="cl-dock-toggle"
+          className="tab-head cl-dock-toggle"
           onClick={() => setOpen(!open)}
           title={step === undefined ? count : `${title}, ${count}\n${step.text}`}
         >
@@ -197,7 +197,7 @@ export const ChecklistDock = memo(function ChecklistDock({
             {progress.allDone ? <Check size={12} /> : stuck ? <AlertCircle size={12} /> : <Ring part={progress.done / progress.total} />}
           </span>
           <span className="cl-dock-title" data-step={step === undefined ? undefined : "true"} key={label}>{label}</span>
-          <ChevronDown className="cl-dock-caret" data-open={open ? "true" : "false"} size={12} />
+          <ChevronDown className="dock-caret" data-open={open} size={12} />
         </ItemButton>
         <div className="cl-dock-acts">
           {step !== undefined && !running && (

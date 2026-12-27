@@ -1,6 +1,6 @@
 import Foundation
 
-/// Swift mirrors of packages/protocol/src/remote.ts: operating a computer's
+/// Swift mirrors of klein-kit/packages/protocol/src/remote.ts: operating a computer's
 /// real screen from this phone. Kept free of UIKit for Tests/ComponentChecks.
 enum RemoteWire {
     static let path = "/remote"

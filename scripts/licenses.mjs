@@ -24,6 +24,22 @@ const supplementalMIT = new Map([
   ["@alcalzone/ansi-tokenize@0.1.3", "Package author: AlCalzone"],
 ]);
 
+// The volumecontrol JS entry and prebuilt Node-API bindings omit the MIT file.
+for (const suffix of ["", "-darwin-arm64", "-darwin-x64", "-win32-arm64-msvc", "-win32-x64-msvc", "-win32-ia32-msvc"]) {
+  supplementalMIT.set(`@touchifyapp/volumecontrol${suffix}@0.1.4`, "Copyright (c) 2026 Maxime LUCE");
+}
+
+// The platform binding tarballs declare MIT but omit the license files.
+for (const platform of ["linux", "darwin", "win32"]) {
+  for (const cpu of ["x64", "arm64"]) {
+    supplementalMIT.set(`@fugood/node-llama-${platform}-${cpu}@1.8.1`,
+      "Copyright (c) 2023-2026 The ggml authors\nCopyright (c) 2023 Jhen-Jie Hong\nPackage author: Hans Chen");
+    supplementalMIT.set(`@fugood/node-whisper-${platform}-${cpu}@1.2.0-rc.3`,
+      "Copyright (c) 2023-2026 The ggml authors\nCopyright (c) 2025 ggml / whisper.cpp contributors, Jhen-Jie Hong and Hans Chen");
+  }
+}
+supplementalMIT.set("@fugood/llama.node@1.8.1", "Package author: Hans <hans.chen@bricks.tools>");
+
 function licenseFiles(dir, subdir = "") {
   return readdirSync(join(dir, subdir), { withFileTypes: true })
     .filter((entry) => entry.isFile() && /^(licen[cs]e|copying|notice|copyright|ofl|third.party)/i.test(entry.name))
@@ -48,8 +64,8 @@ function notices(dir, id, pkg) {
   }
   const credit = supplementalMIT.get(id);
   if (!credit || pkg.license !== "MIT") throw new Error(`Missing license text for ${id}`);
-  // The root LICENSE adds terms of Klein's own; the packages carry the plain MIT text.
-  const mit = read(join(root, "packages", "core", "LICENSE"));
+  // The root LICENSE adds terms of Klein's own; the SDK carries the plain MIT text.
+  const mit = read(join(desktop, "node_modules", "@klein-kit", "core", "LICENSE"));
   const body = mit.indexOf("Permission is hereby granted");
   if (body < 0 || !mit.startsWith("MIT License")) throw new Error("Review the supplemental MIT terms");
   return `MIT License (supplemental text)\n\n${credit}\n\n${mit.slice(body)}`;
@@ -65,7 +81,7 @@ export function inventory(app = desktop, assets = extraAssets) {
     const manifest = join(dir, "package.json");
     const pkg = JSON.parse(read(manifest));
     const id = pkg.name + "@" + pkg.version;
-    if (dir !== app && dirname(dir) !== join(workspace, "packages")) {
+    if (dir !== app) {
       entries.set(id, { license: pkg.license, text: notices(dir, id, pkg) });
     }
     // For copied assets, the installer/build dependencies aren't distributed.
@@ -87,6 +103,14 @@ export function inventory(app = desktop, assets = extraAssets) {
     }
   }
   visit(app);
+  if (app === desktop) {
+    const terms = (file) => read(join(desktop, "resources", "dictation", file));
+    entries.set('"S1-mini" by "Superwhisper"', {
+      license: "Apache-2.0 with additional naming term",
+      text: terms("S1-mini-NOTICE") + "\n\n" + terms("S1-mini-LICENSE"),
+    });
+    entries.set("OpenAI Whisper small.en (whisper.cpp Q5_1)", { license: "MIT", text: terms("Whisper-LICENSE") });
+  }
   return entries;
 }
 

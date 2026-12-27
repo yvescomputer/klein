@@ -14,7 +14,7 @@ import { ConnectionRegistry } from "../src/main/connections.js";
 import type { WorkspaceStore } from "../src/main/store.js";
 import { createTlsIdentity } from "../src/main/tls-identity.js";
 
-const fake = fileURLToPath(new URL("../../../packages/computer/test/fixtures/fake-mac.mjs", import.meta.url));
+const fake = fileURLToPath(new URL("./fixtures/fake-mac.mjs", import.meta.url));
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -292,7 +292,9 @@ describe("Computer tools over paired connections", () => {
     const run = (tool: string, args: Record<string, unknown>) => rpc<ToolResult>("tools/call", {
       name: "remote_computer", arguments: { machine: "one", tool, arguments: args },
     });
+    expect(here.holds("chat-1")).toBe(false);
     expect((await run("get_window_state", { window: "m:101" })).content.at(-1)).toMatchObject({ type: "image" });
+    expect(here.holds("chat-1")).toBe(true);
     here.setMode("session-1", "plan");
     await expect.poll(() => there.state().chats.filter((item) => item.pairedFrom)).toEqual([]);
     expect(resultError(await run("click", { window: "m:101", x: 50, y: 50 }))).toBe("READ_ONLY");

@@ -174,7 +174,7 @@ final class ProtocolTests: XCTestCase {
     }
 
     func testErrorCodesMatchKleinsNames() {
-        // Klein passes these to the agent unchanged (packages/computer/src/macos/protocol.ts).
+        // Klein passes these to the agent unchanged (klein-kit/packages/computer/src/macos/protocol.ts).
         XCTAssertEqual(
             Set(ErrorCode.allCases.map(\.rawValue)),
             [

@@ -1,5 +1,6 @@
 import type { AgentEvent } from "@klein-kit/core";
 import type { EventEnvelope } from "../shared/ipc.js";
+import { unseen } from "../shared/unseen-events.js";
 
 /** Target cadence for active-tab streamed text/reasoning/tool output updates (~30 Hz). */
 export const STREAM_CADENCE_MS = 33;
@@ -163,6 +164,8 @@ export function createSessionStreamScheduler(options: SessionStreamSchedulerOpti
     for (let i = 0; i < batch.length; i += 1) {
       const envelope = batch[i]!;
       const { sessionId, event } = envelope;
+      // Main keeps these back; a host from before that still sends them.
+      if (unseen(event)) continue;
       const tabId = lookupTabId(sessionId);
       if (tabId === undefined) {
         onUnknown(envelope);

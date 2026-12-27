@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -20,6 +20,7 @@ import {
   outsideGaps,
   parseDiffListing,
   parseUnifiedDiff,
+  prInfo,
   push,
   remoteDefaultBranch,
   removeWorktree,
@@ -80,6 +81,24 @@ describe("Checkpoints", () => {
     const after = await status(dir);
     expect(after.files.find((file) => file.path === "a.txt")).toMatchObject({ staged: true });
     expect(after.files.find((file) => file.path === "loose.txt")).toMatchObject({ untracked: true });
+  });
+
+  it("sees an edit that leaves a file's size and time as they were when it was staged", async () => {
+    // As happens within one second of the clock, which is as fine as git looks.
+    const then = new Date("2026-01-02T03:04:05Z");
+    await git(dir, ["config", "core.trustctime", "false"]);
+    await writeFile(join(dir, "a.txt"), "one\nTWO\n");
+    await utimes(join(dir, "a.txt"), then, then);
+    await git(dir, ["add", "a.txt"]);
+    await writeFile(join(dir, "a.txt"), "one\nSIX\n");
+    await utimes(join(dir, "a.txt"), then, then);
+    await utimes(join(dir, ".git/index"), then, then);
+    const checkpoints = (await Checkpoints.open(dir, "chat-1"))!;
+    const tree = await checkpoints.snapshot("now");
+    expect(await git(dir, ["show", `${tree}:a.txt`])).toBe("one\nSIX\n");
+    // With something untracked the changes are read through a scratch index too.
+    await writeFile(join(dir, "new.txt"), "new\n");
+    expect((await workingDiff(dir)).find((file) => file.path === "a.txt")?.patch).toContain("+SIX");
   });
 
   it("restores files, removing ones created since, and never touches ignored files", async () => {
@@ -540,6 +559,16 @@ describe("worktrees of a project in a subfolder", () => {
     await expect(mergeWorktree(dir, path, "klein/conflict", base)).rejects.toThrow(/conflicts in a\.txt/);
     expect((await status(dir)).files).toEqual([]);
   });
+});
+
+// Forking a session host of 1 GB takes 5-15 ms, and a branch refresh starts dozens of these at once.
+it.runIf(process.platform === "linux")("never forks on the thread that asked", async () => {
+  const running = Promise.all([git(dir, ["-c", "alias.nap=!sleep 0.2", "nap"]), prInfo(dir)]);
+  const seen = new Set<string>();
+  const timer = setInterval(() => process.getActiveResourcesInfo().forEach((name) => seen.add(name)), 5);
+  await running;
+  clearInterval(timer);
+  expect([...seen]).not.toContain("ProcessWrap");
 });
 
 describe("network command limits", () => {

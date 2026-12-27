@@ -42,7 +42,7 @@ struct OptionsSheet: View {
                     }
                 }
                 if onModel != nil { modelSection }
-                if !modes.isEmpty { permissions }
+                if modes.count > 1 { permissions }
             }
             .toolbar { ToolbarItem(placement: .topBarTrailing) { DoneButton() } }
         }
@@ -106,16 +106,16 @@ struct OptionsSheet: View {
                 }
                 .disabled(finding || provider == nil)
             }
-            if !list.more.isEmpty {
-                NavigationLink("More Models") {
-                    GroupedList(title: "More Models") { ForEach(list.more) { row($0, in: list) } }
+            NavigationLink("More Models") {
+                GroupedList(title: "More Models") {
+                    if !list.more.isEmpty { Section { ForEach(list.more) { row($0, in: list) } } }
+                    Button("Enter a Name…") {
+                        customModel = model ?? ""
+                        asksForModel = true
+                    }
+                    .foregroundStyle(Theme.tint)
                 }
             }
-            Button("Other…") {
-                customModel = model ?? ""
-                asksForModel = true
-            }
-            .foregroundStyle(Theme.label)
         } header: {
             Header("Model")
         }

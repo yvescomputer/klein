@@ -5,9 +5,41 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { stringify } from "yaml";
-import { skipReason, stableVersion } from "./daily-release.mjs";
+import { parse, stringify } from "yaml";
+import { reservedTags, skipReason, stableVersion } from "./daily-release.mjs";
+import nightlyBuild from "../apps/klein/build/nightly.cjs";
 import { nightlyVersion, release, stage } from "./release.mjs";
+
+test("nightly packages keep the stable app ID and use their own name and icon", async () => {
+  const app = join(import.meta.dirname, "../apps/klein");
+  const { build } = JSON.parse(await readFile(join(app, "package.json"), "utf8"));
+  assert.equal(build.productName, "Klein");
+  assert.equal(nightlyBuild.appId, build.appId);
+  assert.equal(nightlyBuild.productName, process.platform === "linux" ? "Klein" : "Klein (Nightly)");
+  assert.equal(nightlyBuild.linux.desktop.entry.Name, "Klein (Nightly)");
+  assert.equal(nightlyBuild.linux.icon, nightlyBuild.icon);
+  assert.equal(nightlyBuild.linux.extraResources.find(({ to }) => to === "icon.png").from, nightlyBuild.icon);
+  assert.ok(!nightlyBuild.mac.extraResources.some(({ to }) => to === "Assets.car"));
+  assert.ok(!nightlyBuild.mac.extendInfo.CFBundleIconName);
+  assert.ok((await readFile(join(app, nightlyBuild.icon))).length > 0);
+});
+
+test("Mac signing skips Chromium's language files and nothing else", () => {
+  const ignored = new RegExp(nightlyBuild.mac.signIgnore);
+  const framework = "Klein.app/Contents/Frameworks/Electron Framework.framework";
+  assert.ok(ignored.test(framework + "/Versions/A/Resources/de.lproj/locale.pak"));
+  for (const file of [framework, framework + "/Versions/A/Electron Framework", "Klein.app", "pty.node", "spawn-helper"]) {
+    assert.ok(!ignored.test(file), file);
+  }
+});
+
+test("releases package beside CI but publish only after both pass", async () => {
+  const { jobs } = parse(await readFile(join(import.meta.dirname, "../.github/workflows/release.yml"), "utf8"));
+  assert.equal(jobs.package.needs, "validate");
+  assert.match(jobs.package.if, /needs\.validate\.outputs\.tag != ''/);
+  assert.deepEqual(jobs.release.needs, ["validate", "ci", "package"]);
+  assert.doesNotMatch(jobs.release.if, /always|failure|cancelled/);
+});
 
 test("nightly versions use the desktop base and a numeric run number", () => {
   assert.equal(nightlyVersion("0.1.0", "123"), "0.1.0-next.123");
@@ -156,8 +188,24 @@ test("daily releases skip the same UTC day and identical source trees on later d
   assert.equal(skipReason("2026-12-26", "def", previous), "");
 });
 
+test("only failed builds give their stable version back", () => {
+  const states = { 1: "success", 2: "failure", 3: undefined, 4: "success", 5: "error" };
+  const builds = ["v1.0.0", "v1.0.1", "v1.0.2", "v1.1.0-next.4", "v1.0.3"].map((description, i) => ({ id: i + 1, description }));
+  assert.deepEqual(reservedTags([...builds, { id: 6 }], ({ id }) => states[id]), ["v1.0.0", "v1.0.2"]);
+});
+
+test("versions follow the manifest first, then the newest stable release", () => {
+  assert.equal(stableVersion("1.0.0", ["", "v0.1.0-next.9"], "minor"), "1.0.0");
+  assert.equal(stableVersion("1.0.0", ["v1.0.0"], "minor"), "1.1.0");
+  assert.equal(stableVersion("1.0.0", ["v1.0.0", "v1.0.3"], "minor"), "1.1.0");
+  assert.equal(stableVersion("1.0.0", ["v1.0.3"], "patch"), "1.0.4");
+  assert.equal(stableVersion("1.0.0", ["v1.4.2"], "major"), "2.0.0");
+  assert.equal(stableVersion("2.0.0", ["v1.4.2"], "minor"), "2.0.0");
+  assert.throws(() => stableVersion("1.0.0", ["v1.0.0"], "huge"), /patch, minor or major/);
+});
+
 test("stable drafts advance past previous reservations and tags, respecting explicit version bumps", () => {
-  assert.equal(stableVersion("0.1.0", []), "0.1.1");
+  assert.equal(stableVersion("0.1.0", []), "0.1.0");
   assert.equal(stableVersion("0.1.0", ["v0.1.10", "v0.1.9", "v1.0.0-next.20"]), "0.1.11");
   assert.equal(stableVersion("0.2.0", ["v0.1.10"]), "0.2.0");
   assert.equal(stableVersion("0.2.0", ["v0.2.0"]), "0.2.1");

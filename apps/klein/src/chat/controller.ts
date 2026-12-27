@@ -1,3 +1,4 @@
+import { modeLabel } from "../shared/chat-modes.js";
 import type {
   AgentEvent,
   AgentSession,
@@ -19,6 +20,7 @@ import type {
   TurnResult,
   Usage,
 } from "@klein-kit/core";
+import { resultOnly } from "@klein-kit/core";
 import { allowedMode } from "../shared/ipc.js";
 import { thoughtHeadline } from "../renderer/workgroups.js";
 import type { RunStatus } from "../renderer/timeline.js";
@@ -219,7 +221,7 @@ export class ChatController {
     let settings = this.#live.settings;
     const mode = allowedMode(this.#backend.permissionModes, settings.mode);
     if (mode !== settings.mode) {
-      this.note(`${this.#backend.label} doesn't allow ${settings.mode}; using ${mode}.`, "warning");
+      this.note(`${this.#backend.label} doesn't allow ${modeLabel(settings.mode)}. Using ${modeLabel(mode)}.`, "warning");
       settings = { ...settings, mode };
       this.#update({ settings });
     }
@@ -345,7 +347,7 @@ export class ChatController {
     }
     // The turn's events settle it, once drawn; its promise only covers a turn
     // that ends without them (a queued one taken back, a session that died).
-    turn.then(
+    resultOnly(turn).then(
       () => setTimeout(() => this.#settle(turn.turnId), SETTLE_GRACE_MS),
       (error: unknown) =>
         setTimeout(() => {
@@ -444,7 +446,7 @@ export class ChatController {
 
   async setMode(mode: PermissionMode): Promise<void> {
     if (this.#backend.permissionModes !== undefined && !this.#backend.permissionModes.includes(mode)) {
-      throw new Error(`${this.#backend.label} doesn't allow ${mode}`);
+      throw new Error(`${this.#backend.label} doesn't allow ${modeLabel(mode)}`);
     }
     await this.#session?.setPermissionMode(mode);
     this.#update({ settings: { ...this.#live.settings, mode } });
@@ -454,7 +456,7 @@ export class ChatController {
 
   #ask(request: PermissionRequest): Promise<PermissionResponse> {
     if (!this.#interactive) {
-      this.note(`Denied ${request.title}: nobody is here to ask. Try --mode accept-edits or full-auto.`, "warning");
+      this.note(`Denied ${request.title}: nobody is here to ask. Try --mode auto or full-access.`, "warning");
       return Promise.resolve({ behavior: "deny", message: "The user isn't there to approve this; it was denied." });
     }
     this.#flushText();

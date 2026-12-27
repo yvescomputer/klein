@@ -330,9 +330,9 @@ function DocumentList({
   return (
     <div className="document-list">
       <div className="document-list-intro">
-        <span className="document-list-title">Open a PDF or HTML file beside the chat</span>
+        <span className="document-list-title">Open a PDF or HTML file</span>
         <span className="document-list-hint">
-          In a PDF, select text or drag a box over a formula or figure, then <b>Ask about this</b> to bring it into the message.
+          Select PDF text or drag a box, then choose <b>Ask about this</b>.
         </span>
       </div>
       {error !== null && <div className="document-error" role="alert">{error}</div>}

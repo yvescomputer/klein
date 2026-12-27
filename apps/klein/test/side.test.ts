@@ -192,6 +192,8 @@ describe("side questions", () => {
     await sides.open("side-1", "chat-1");
     const session = fake.sessions[0]!;
     session.push({ type: "permission.requested", request: { id: "req-1", kind: "shell", title: "rm -rf" } } as never);
+    // A tool's input as it streams: nothing in the side chat shows it.
+    session.push({ type: "unknown", nativeType: "stream_event/content_block_delta" } as never);
     session.push({ type: "message.delta", text: "Because" } as never);
     await tick();
     expect(session.responses).toEqual([expect.objectContaining({ requestId: "req-1", behavior: "deny" })]);

@@ -14,26 +14,38 @@ export function skipReason(today, tree, scheduled, manual, event = "schedule") {
   return "";
 }
 
-export function stableVersion(base, tags) {
+const compare = (a, b) => {
+  const [x, y, z] = a.split(".").map(Number);
+  const [i, j, k] = b.split(".").map(Number);
+  return x - i || y - j || z - k;
+};
+
+const stable = tag => /^v\d+\.\d+\.\d+$/.test(tag);
+
+// The manifest names the next planned release. Once that is out, count up from
+// the newest stable tag, so nobody has to edit the manifest after a release.
+export function stableVersion(base, tags, bump = "patch") {
   if (release("v" + base, base).channel !== "latest") throw new Error("Expected stable desktop version");
-  const compare = (a, b) => {
-    const [x, y, z] = a.split(".").map(Number);
-    const [i, j, k] = b.split(".").map(Number);
-    return x - i || y - j || z - k;
-  };
-  const versions = tags.filter(tag => /^v\d+\.\d+\.\d+$/.test(tag)).map(tag => tag.slice(1));
-  const last = versions.sort(compare).at(-1);
-  if (last && compare(base, last) > 0) return base;
-  // With no remote history, reserve the manifest version for existing builds.
-  const [major, minor, patch] = (last ?? base).split(".");
-  return [major, minor, Number(patch) + 1].join(".");
+  const last = tags.filter(stable).map(tag => tag.slice(1)).sort(compare).at(-1);
+  if (!last || compare(base, last) > 0) return base;
+  const [major, minor, patch] = last.split(".").map(Number);
+  if (bump === "major") return [major + 1, 0, 0].join(".");
+  if (bump === "minor") return [major, minor + 1, 0].join(".");
+  if (bump === "patch") return [major, minor, patch + 1].join(".");
+  throw new Error("Expected a patch, minor or major release");
+}
+
+// A failed or cancelled build leaves no draft, so its version can be used again.
+export function reservedTags(builds, stateOf) {
+  return builds.filter(build => stable(build.description ?? "") && !["failure", "error"].includes(stateOf(build)))
+    .map(build => build.description);
 }
 
 // The workflow serializes each branch. Record the attempt before starting CI
 // to reserve a unique version for every build, including manual retries.
 function plan() {
   const { SOURCE, GITHUB_REPOSITORY, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY,
-    GITHUB_RUN_NUMBER, GITHUB_EVENT_NAME, PREVIEW } = process.env;
+    GITHUB_RUN_NUMBER, GITHUB_EVENT_NAME, PREVIEW, BUMP } = process.env;
   if (!["main", "nightly"].includes(SOURCE)) throw new Error("Unknown source branch");
   const sha = git("rev-parse", "HEAD");
   git("merge-base", "--is-ancestor", sha, "origin/" + SOURCE);
@@ -58,11 +70,17 @@ function plan() {
   if (reason) return report(reason);
   const base = JSON.parse(readFileSync("apps/klein/package.json", "utf8")).version;
   const tags = git("tag", "--list", "v*").split("\n");
-  // Both kinds of builds can reserve unpublished stable drafts.
-  for (const build of [scheduled, manual]) {
-    if (build) tags.push(build.description);
+  let version;
+  if (SOURCE === "nightly") {
+    // A nightly previews the next minor release, or the manifest's if higher.
+    version = nightlyVersion(stableVersion(base, tags, "minor"), GITHUB_RUN_NUMBER);
+  } else {
+    // Unpublished drafts have no tag yet. Keep their versions reserved.
+    const drafts = api(path + "?environment=" + environment + "&per_page=100")
+      .filter(build => !tags.includes(build.description));
+    tags.push(...reservedTags(drafts, build => api(path + "/" + build.id + "/statuses?per_page=1")[0]?.state));
+    version = stableVersion(base, tags, BUMP || "patch");
   }
-  const version = SOURCE === "nightly" ? nightlyVersion(base, GITHUB_RUN_NUMBER) : stableVersion(base, tags);
   const tag = "v" + version;
   if (release(tag, version).branch !== SOURCE || tags.includes(tag)) throw new Error("Invalid or reused tag");
   if (PREVIEW !== "false") return report("Would build " + tag + " at " + sha);

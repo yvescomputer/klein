@@ -476,8 +476,11 @@ describe("threads that report back", () => {
   it("starts no thread with more permissions than the caller's, and narrower when asked", async () => {
     const { call, requests } = await reporting();
     expect(resultError(await call("start_thread", { prompt: "x", mode: "full-auto" }, "accept-edits"))).toBe("NOT_ALLOWED");
-    json(await call("start_thread", { prompt: "x", mode: "read-only" }, "accept-edits"));
-    expect(requests.at(-1)).toMatchObject({ mode: "read-only" });
+    json(await call("start_thread", { prompt: "x", mode: "accept-edits" }, "full-auto"));
+    expect(requests.at(-1)).toMatchObject({ mode: "accept-edits" });
+    for (const mode of ["ask", "read-only"]) {
+      expect(resultError(await call("start_thread", { prompt: "x", mode }))).toBe("INVALID_ARGUMENT");
+    }
     expect(resultError(await call("start_thread", { prompt: "x", mode: "sideways" }))).toBe("INVALID_ARGUMENT");
   });
 
@@ -533,6 +536,19 @@ describe("threads that report back", () => {
     expect(reports.at(-1)).toMatchObject({ chatId: "new-1", status: "stopped" });
     await vi.advanceTimersByTimeAsync(5000);
     expect(sends()).toHaveLength(0);
+  });
+
+  it("expects word between two chats until the report is with the one that asked", async () => {
+    const { host, call, finish, sends } = await reporting();
+    expect(host.expects("main")).toBe(false);
+    json(await call("start_thread", { prompt: "a" }));
+    expect([host.expects("main"), host.expects("new-1"), host.expects("other")]).toEqual([true, true, false]);
+    finish("new-1", "Done.");
+    // It has said its part; the chat that asked has yet to hear it.
+    expect([host.expects("main"), host.expects("new-1")]).toEqual([true, false]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sends()).toHaveLength(1);
+    expect(host.expects("main")).toBe(false);
   });
 
   it("stops quietly when its chat closes", async () => {

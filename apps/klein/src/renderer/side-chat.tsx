@@ -13,6 +13,7 @@ import type { ProviderId } from "@klein-kit/core";
 import { Button, IconButton, SendButton, TextArea } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
 import { Markdown, StepTimeline } from "./items.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { clampPlace, loadPlace, savePlace, type SidePlace } from "./side-chat-place.js";
 import { PROVIDER_LABELS } from "./state.js";
 import { applyEvent, nextId, type TimelineItem } from "./timeline.js";
@@ -267,11 +268,13 @@ export const SideChat = memo(function SideChat({
     const section = sectionRef.current;
     const pane = section?.parentElement;
     if (!section || !pane) return undefined;
-    const refit = () =>
+    const refit = () => {
+      if (inHiddenPane(section)) return;
       setPlace((current) => {
         const next = fit(current);
         return next.right === current.right && next.top === current.top ? current : next;
       });
+    };
     refit();
     // The pane resizing, or the side chat growing as answers come in.
     const observer = new ResizeObserver(refit);
@@ -311,13 +314,8 @@ export const SideChat = memo(function SideChat({
 
   const keyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
-    // Escape stops an answer first; a typed question is never thrown away by it.
-    if (running) {
-      event.preventDefault();
-      stop();
-      return;
-    }
-    if (draft.trim() !== "") return;
+    // Closing ends the copy, so not while it answers, nor over a typed question.
+    if (running || draft.trim() !== "") return;
     event.preventDefault();
     onClose();
   };
@@ -326,8 +324,8 @@ export const SideChat = memo(function SideChat({
   const agent = provider !== undefined ? PROVIDER_LABELS[provider] : "The agent";
   const knows =
     phase.kind === "ready" && !phase.native
-      ? `${agent} here was handed what was said in this chat, not its tool output.`
-      : `A copy of this chat: ${agent} here knows everything the chat's agent does.`;
+      ? `${agent} sees the messages only. Tool output is excluded.`
+      : `${agent} has a copy of the full chat.`;
   const last = turns[turns.length - 1];
   const thinking =
     running && last !== undefined && last.answer?.streaming !== true && !last.work.some((item) => isLive(item));
@@ -355,7 +353,7 @@ export const SideChat = memo(function SideChat({
         >
           <SquarePen size={14} />
         </IconButton>
-        <IconButton size="sm" aria-label="Close side chat" onClick={onClose} title="Close (Esc)">
+        <IconButton size="sm" aria-label="Close side chat" onClick={onClose} title={running ? "Close" : "Close (Esc)"}>
           <X size={14} />
         </IconButton>
       </header>
@@ -370,7 +368,7 @@ export const SideChat = memo(function SideChat({
       >
         {turns.length === 0 && (
           <div className="side-chat-empty">
-            <p>Ask about this chat without interrupting it. Nothing asked here goes into the chat.</p>
+            <p>Ask without interrupting the main chat. Questions stay here.</p>
             <p className="side-chat-knows">{phase.kind === "starting" ? "Starting a copy of this chat…" : knows}</p>
           </div>
         )}
@@ -428,7 +426,7 @@ export const SideChat = memo(function SideChat({
         )}
         {phase.kind === "ended" && (
           <div className="side-chat-problem" role="status">
-            <span>This side chat ended. A new question starts a new one.</span>
+            <span>Ask another question to start a new side chat.</span>
           </div>
         )}
       </div>
@@ -462,7 +460,7 @@ export const SideChat = memo(function SideChat({
           value={draft}
         />
         {running ? (
-          <SendButton compact stop onClick={stop} title="Stop (Esc)" />
+          <SendButton compact stop onClick={stop} />
         ) : (
           <SendButton compact aria-label="Ask" disabled={draft.trim() === ""} type="submit" />
         )}

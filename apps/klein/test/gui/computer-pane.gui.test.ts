@@ -24,20 +24,20 @@ import {
   listDesktopEntries,
   listInstances,
   reapOrphans,
-} from "../../../../packages/computer/src/index.js";
-import type { ComputerAction, ComputerSettings, DesktopEntry, PromptAnswer, ToolResult } from "../../../../packages/computer/src/index.js";
+} from "@klein-kit/computer";
+import type { ComputerAction, ComputerSettings, DesktopEntry, PromptAnswer, ToolResult } from "@klein-kit/computer";
 import { createScreenHost } from "@klein-kit/computer";
 import type { Hypr as KleinHypr } from "@klein-kit/computer";
 import { KleinComputer } from "../../src/main/computer.js";
 import { RemoteControls } from "../../src/main/remote-control.js";
 import type { ComputerFrame } from "../../src/shared/ipc.js";
 import { decodeFrame, type RemoteHostMessage } from "../../src/shared/remote.js";
-import { buildHelper, guiEnabled, has, startTestHost, waitFor } from "../../../../packages/computer/test/gui/harness.js";
-import type { TestHost } from "../../../../packages/computer/test/gui/harness.js";
-import { HostGuard } from "../../../../packages/computer/test/gui/host-guard.js";
+import { buildHelper, guiEnabled, has, startTestHost, waitFor } from "./support/harness.js";
+import type { TestHost } from "./support/harness.js";
+import { HostGuard } from "./support/host-guard.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const inputLog = resolve(here, "../../../../packages/computer/test/gui/apps/input-log.py");
+const inputLog = resolve(here, "support/apps/input-log.py");
 const metrics: Record<string, string> = {};
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const CHAT = "pane-chat";

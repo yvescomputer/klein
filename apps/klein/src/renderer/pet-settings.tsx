@@ -198,8 +198,7 @@ export function PetSection({
         </Button>
       </div>
       <p className="settings-note pet-note">
-        Pets are Codex pets: a folder with a <code>pet.json</code> and a sprite sheet. Klein shows the ones in its pets folder and
-        in Codex's. Add one by its <code>pet.json</code>, a <code>.zip</code> (as codex-pets.net hands them out) or a bare sheet.
+        Klein includes your Codex pets. Import a <code>pet.json</code>, <code>.zip</code> or sprite sheet.
       </p>
       {failure !== undefined && <p className="settings-note computer-alert" role="alert">{failure}</p>}
       {/* How a pet shows is only a question once there is one. */}
@@ -207,13 +206,13 @@ export function PetSection({
         <>
           <PetStates pet={current} />
           <div className="settings-group">
-            <Row hint="All the time, or only while a chat is working or needs you." title="Show">
+            <Row title="Show">
               {(label) => (
                 <Segmented<PetVisibility>
                   {...label}
                   options={[
                     { value: "always", label: "Always" },
-                    { value: "busy", label: "While working" },
+                    { value: "busy", label: "Working or waiting" },
                   ]}
                   value={value.visibility}
                   onChange={(visibility) => onChange({ ...value, visibility })}
@@ -234,7 +233,7 @@ export function PetSection({
                 />
               )}
             </Row>
-            <Row hint="Beside chats that are working, need you, or finished unseen." title="In the chat list">
+            <Row hint="For active chats and unread replies." title="In the chat list">
               {(label) => <Toggle {...label} checked={value.chatList} onChange={(chatList) => onChange({ ...value, chatList })} />}
             </Row>
           </div>

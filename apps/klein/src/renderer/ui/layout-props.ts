@@ -1,7 +1,7 @@
 // What the app hands the window's parts. It computes the pieces (with their
 // state, handlers and refs) and the parts only decide where they go.
 
-import type { KeyboardEvent, ReactNode, Ref } from "react";
+import type { KeyboardEvent, ReactNode, Ref, RefObject } from "react";
 import type { Project } from "../../shared/ipc.js";
 import type { Tab } from "../state.js";
 import type { SidebarProps } from "./list/sidebar.js";
@@ -68,7 +68,7 @@ export interface ShellProps {
 
 export interface ChatLayoutProps {
   /** Goes on the root element, with `data-active`. */
-  rootRef: Ref<HTMLDivElement>;
+  rootRef: RefObject<HTMLDivElement>;
   /** On screen; every other open chat stays mounted and hidden. */
   active: boolean;
   hasHistory: boolean;
@@ -91,6 +91,8 @@ export interface ComposerLayoutProps {
   onKeyDownCapture: (event: KeyboardEvent<HTMLDivElement>) => void;
   /** `dock` under a chat, `hero` on the new-chat page. */
   variant: "dock" | "hero";
+  /** The box is too narrow for all its controls side by side. */
+  compact: boolean;
   disabled: boolean;
   /** A new chat's folder and computer pickers are shown. */
   hasTray: boolean;
@@ -112,7 +114,7 @@ export interface ComposerLayoutProps {
   errors: ReactNode;
   editor: ReactNode;
   attach: ReactNode;
-  /** The Vim mode's name, when on. */
+  /** The Vim mode, when on; at the end of the prompt's first line. */
   vim: ReactNode;
   liveUi: ReactNode;
   /** Agent, model, effort and fast mode. */

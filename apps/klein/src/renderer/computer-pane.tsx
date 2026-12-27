@@ -164,7 +164,7 @@ function PairedPreview({ chatId, target }: { chatId: string; target: NonNullable
         <div className="computer-empty">
           <Monitor size={20} />
           <span>{target.approved ? target.label : "Waiting for connection approval"}</span>
-          {!viewer && <small>{target.approved ? "The next screenshot the agent receives will appear here." : "Both desktops need to approve Computer Use."}</small>}
+          {!viewer && <small>{target.approved ? "Waiting for the next screenshot." : "Both desktops need to approve Computer Use."}</small>}
         </div>
       )}
       <figcaption>
@@ -535,13 +535,13 @@ export function ComputerPane({
             <Monitor size={20} />
             {mac ? (
               <>
-                <span>The agent has not used an app in this chat yet.</span>
-                <small>It works in your own apps in the background, and asks before it uses each one. In the app you're using it waits until you pause, and it never moves your pointer: its own blue cursor shows where it acts. The window it works in shows here.</small>
+                <span>No app activity yet.</span>
+                <small>The agent asks before using an app and waits while you work. Its blue cursor appears here.</small>
               </>
             ) : (
               <>
-                <span>No agent desktop in this chat yet.</span>
-                <small>It starts when the agent opens an app, on a private screen of its own. It never uses your cursor, keyboard or windows.</small>
+                <span>No agent desktop yet.</span>
+                <small>A private desktop opens when the agent starts an app.</small>
               </>
             )}
           </div>

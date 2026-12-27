@@ -1,7 +1,11 @@
 packages:
   - apps/*
-  - packages/*
+# Our own SDK: let Klein pick up a release right after it is published.
+minimumReleaseAgeExclude:
+  - '@klein-kit/*'
 allowBuilds:
+  "@fugood/llama.node": false
+  "@fugood/whisper.node": false
   # Since Electron 42 the binary downloads on first run (or via
   # `install-electron`), not from an install script.
   electron: false
@@ -37,3 +41,15 @@ overrides:
   # A major jump: builder pins 3.x, which has no fix. plist 5 is ESM only, so
   # packaging loads it through require(esm) (Node 22.12+), and keeps parse/build.
   plist@<5.0.1: ^5.0.1
+# Dictation uses the platform CPU bindings without additional GPU builds.
+ignoredOptionalDependencies:
+  # Linux uses PulseAudio's per-channel API to preserve balance.
+  - '@touchifyapp/volumecontrol-linux-*'
+  - '@fugood/*-cuda'
+  - '@fugood/*-vulkan'
+  - '@fugood/*-snapdragon'
+  - '@fugood/*-wasm'
+# The macOS release job builds both architectures from a single install.
+supportedArchitectures:
+  os: [current]
+  cpu: [x64, arm64]

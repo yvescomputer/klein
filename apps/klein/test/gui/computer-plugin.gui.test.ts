@@ -10,16 +10,16 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentDesktop, DEFAULT_COMPUTER_SETTINGS, Hypr, hostInstance, reapOrphans } from "../../../../packages/computer/src/index.js";
-import type { ComputerSettings, HyprClient, ToolResult, UserSession } from "../../../../packages/computer/src/index.js";
+import { AgentDesktop, DEFAULT_COMPUTER_SETTINGS, Hypr, hostInstance, reapOrphans } from "@klein-kit/computer";
+import type { ComputerSettings, HyprClient, ToolResult, UserSession } from "@klein-kit/computer";
 import type { Hypr as KleinHypr } from "@klein-kit/computer";
 import { KleinComputer } from "../../src/main/computer.js";
-import { buildHelper, guiEnabled, has, startTestHost, waitFor } from "../../../../packages/computer/test/gui/harness.js";
-import type { TestHost } from "../../../../packages/computer/test/gui/harness.js";
+import { buildHelper, guiEnabled, has, startTestHost, waitFor } from "./support/harness.js";
+import type { TestHost } from "./support/harness.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(here, "../..");
-const inputLog = resolve(appDir, "../../packages/computer/test/gui/apps/input-log.py");
+const inputLog = resolve(appDir, "test/gui/support/apps/input-log.py");
 const text = (result: ToolResult) => (result.content[0] as { text: string }).text;
 
 /** The real compositor's plugins: Klein must never put one there in a test. */

@@ -30,6 +30,15 @@ function listResizer(resizer: ShellProps["sidebarResizer"]) {
   });
 }
 
+/**
+ * For the elements around everything a chat draws in. React 18 keeps an
+ * element's last props on its DOM node, children included, and renews them only
+ * when an attribute or listener of its own changes. These hardly ever change,
+ * so they would hold on to chats closed long ago: a listener that is new with
+ * each render keeps their props current.
+ */
+const renewed = () => ({ onTouchCancel: () => undefined });
+
 export function Shell({
   settled, paneWidths, chatsShown, sidebarOverlay, onToggleSidebar, sidebar, sidebarResizer, toolbar, activeTab, activeDraft, panes,
   backdrop, access, bannersTop, bannersBottom, floating, sidePanel, panelState, overlays,
@@ -49,6 +58,7 @@ export function Shell({
         data-wallpaper={backdrop.shown ? "" : undefined}
         data-aside={context.docked ? "true" : undefined}
         style={paneWidths as CSSProperties}
+        {...renewed()}
       >
         <StartLine shown={activeDraft && !backdrop.shown} />
         <Button variant="primary" className="skip-workspace" onClick={() => document.getElementById("workspace")?.focus()}>
@@ -58,7 +68,7 @@ export function Shell({
         <Sidebar {...sidebar} onDismissOverlay={sidebarOverlay ? onToggleSidebar : undefined} />
         {listResizer(sidebarResizer)}
         <Toolbar {...toolbar} />
-        <div className="live-ui-stage">
+        <div className="live-ui-stage" {...renewed()}>
           {access}
           {bannersTop}
           <main
@@ -68,6 +78,7 @@ export function Shell({
             tabIndex={-1}
             data-backdrop={backdrop.shown ? "true" : "false"}
             data-backdrop-blur={backdrop.blur}
+            {...renewed()}
           >
             {backdrop.node}
             {panes}
@@ -168,7 +179,7 @@ export function Toolbar({
           </Button>
         )}
       </div>
-      <div className="bar-tools">
+      <div className="bar-tools" {...renewed()}>
         {workspaceSwitcher}
         {liveUi}
         {details}
