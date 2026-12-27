@@ -60,6 +60,9 @@ import {
   ProjectScopeContext,
   WorkGroup,
 } from "./items.js";
+import { showMachines } from "./machine-status.js";
+import { lastSeen, workBefore } from "./problems.js";
+import { RecoveryContext, type RecoveryAgent } from "./recovery.js";
 import { FindBar, type FindTarget } from "./find-bar.js";
 import { foundMessage } from "./find.js";
 import { RevealBus, RevealContext, revealId } from "./find-reveal.js";
@@ -105,6 +108,10 @@ export interface ChatViewProps {
   onPickProvider: (tabId: string, provider: ProviderId, choice?: AgentChoice) => void;
   /** Look again for the agents this chat's connection can run. */
   onCheckAgents: (connectionId: string) => void;
+  /** The same now, whatever was found last, once an agent was installed or signed into. */
+  onRecheckAgents?: (connectionId: string) => Promise<void>;
+  /** Dial a remote chat's server again now. */
+  onReconnect?: (connectionId: string) => void;
   builtins: readonly BuiltinCommand[];
   onSend: (tabId: string, input: PromptInput, options?: { steer?: boolean; join?: boolean }) => Promise<void>;
   /** A message went out with Ctrl/Cmd+Enter, which leaves for the next chat. */
@@ -275,6 +282,8 @@ function ChatPane({
   connection,
   onPickProvider,
   onCheckAgents,
+  onRecheckAgents,
+  onReconnect,
   onSend,
   onSentAway,
   onInterrupt,
@@ -371,9 +380,23 @@ function ChatPane({
       connectionId: tab.connectionId,
       projectId: tab.projectId,
       onOpen: () => onCheckAgents(tab.connectionId),
+      ...(onRecheckAgents !== undefined ? { onRecheck: () => onRecheckAgents(tab.connectionId) } : {}),
+      machine: connection?.label,
+      offline: connection !== undefined && connection.status !== "connected",
     }),
-    [blockedReason, onCheckAgents, onPickProvider, providers, tab.connectionId, tab.id, tab.projectId],
+    [blockedReason, connection?.label, connection?.status, onCheckAgents, onPickProvider, onRecheckAgents, providers, tab.connectionId, tab.id, tab.projectId],
   );
+  // For the failure at the end of the thread, which is the current agent's, whatever is chosen next.
+  const recovering = useMemo((): RecoveryAgent | undefined => tab.provider === undefined ? undefined : {
+    provider: tab.provider,
+    status: providers?.find((status) => status.provider === tab.provider),
+    machine: connection?.label,
+    model: tab.model,
+    limits: tab.limits,
+    canChooseModel: blockedReason === undefined,
+    next: tab.handoff?.provider,
+    onRecheck: agents.onRecheck,
+  }, [agents.onRecheck, blockedReason, connection?.label, providers, tab.handoff?.provider, tab.limits, tab.model, tab.provider]);
   // O(1) cached timeline metadata propagated across streaming deltas: prompt
   // history, open permission, restorable checkpoints, and subagent presence.
   const meta = getTimelineMeta(tab.items);
@@ -1087,6 +1110,18 @@ function ChatPane({
   const offline = connection !== undefined && live && connection.status !== "connected";
   // A remote chat whose server is no longer saved: Resume has nowhere to go.
   const serverRemoved = !tab.local && connection === undefined;
+  const dropped = offline || tab.lost?.reattaching === true;
+  const seen = useMemo(() => {
+    const step = dropped ? lastSeen(activeTurn, pathBase) : undefined;
+    return step !== undefined ? `Last seen: ${step}. It may still be working there.` : undefined;
+  }, [activeTurn, dropped, pathBase]);
+  // The dial under way needs no second one; a refused token needs a new one, which Connections takes.
+  const reconnection = useMemo(() => {
+    if (connection === undefined) return undefined;
+    if (connection.status === "blocked") return { label: "Open connections", run: () => showMachines({ section: "Connections" }) };
+    if (onReconnect === undefined || connection.status === "connecting" || connection.status === "connected") return undefined;
+    return { label: "Reconnect now", run: () => onReconnect(connection.id) };
+  }, [connection, onReconnect]);
   const connectionNotice = useMemo(
     () =>
       offline
@@ -1097,9 +1132,11 @@ function ChatPane({
               connection.status === "connecting" || connection.status === "reconnecting"
                 ? `${connection.label} is reconnecting… Messages will send when it's back.`
                 : `${connection.label}: ${connectionStatusText(connection)}`,
+            seen,
+            action: reconnection,
           }
         : undefined,
-    [connection, offline],
+    [connection, offline, reconnection, seen],
   );
 
   const stickyGroupId = tab.running && lastRow?.kind === "group" ? lastRow.id : undefined;
@@ -1201,6 +1238,7 @@ function ChatPane({
       >
         {hasHistory ? (
           <PathBaseContext.Provider value={pathBase}>
+          <RecoveryContext.Provider value={recovering}>
             <RevealContext.Provider value={revealBus}>
               <OpenFileContext.Provider value={tab.local ? openLink : undefined}>
                 <ToolImageContext.Provider value={readImage}>
@@ -1312,6 +1350,7 @@ function ChatPane({
                 </ToolImageContext.Provider>
               </OpenFileContext.Provider>
             </RevealContext.Provider>
+          </RecoveryContext.Provider>
           </PathBaseContext.Provider>
         ) : stored ? null : waking ? (
           <div className="pane-status" role="status">
@@ -1390,7 +1429,11 @@ function ChatPane({
       ) : !composerMounted && tab.lost?.reattaching === true ? (
         <div className="ended-bar" role="status">
           <Loader2 className="spin" size={12} />
-          <span>Connection lost. Waiting to reconnect…</span>
+          <span className="ended-text">
+            {connection !== undefined ? `Connection to ${connection.label} lost. Waiting to reconnect…` : "Connection lost. Waiting to reconnect…"}
+            {seen !== undefined && <span className="ended-reason">{seen}</span>}
+          </span>
+          {reconnection !== undefined && <Button size="sm" onClick={reconnection.run}>{reconnection.label}</Button>}
         </div>
       ) : tab.ended && tab.status !== "error" && tab.expired === true ? (
         <div className="ended-bar">
@@ -1749,6 +1792,8 @@ interface RowRenderContext {
   turnRunning: boolean;
   originId: string | undefined;
   tailLastNoticeIndex: number;
+  /** What the turn did before it failed. */
+  before?: string | undefined;
   forkFrom: (userItemId: string) => () => void;
   summaryFor: (itemId: string) => (summary: ReplySummary | undefined) => void;
   onReference: (text: string, from?: Element) => void;
@@ -1840,7 +1885,7 @@ function renderTimelineRow(
         <Notice
           item={item}
           key={item.id}
-          {...(item.id === ctx.retryableId ? { onRetry: ctx.onRetry } : {})}
+          {...(item.id === ctx.retryableId ? { onRetry: ctx.onRetry, before: ctx.before } : {})}
           {...(canUndo ? { onUndo: () => ctx.onUndoRestore(item.id) } : {})}
           {...(canContinue ? { onContinue: ctx.onContinue } : {})}
           {...(item.setup?.report.runId !== undefined && ctx.local ? { onShowOutput: ctx.onShowRun } : {})}
@@ -1979,6 +2024,8 @@ const TurnSection = memo(function TurnSection({
     // The changes card under the reply counts the files.
     ? [resultLabel({ ...turnResult(turn.work), files: 0 }), turnAgentSummary(turn.work)].filter(Boolean).join(" · ") || undefined
     : undefined), [turn.running, turn.work]);
+  const failedHere = retryableId !== undefined && turn.tail.some((row) => row.id === retryableId);
+  const before = useMemo(() => (failedHere ? workBefore([...turn.work, ...turn.tail]) : undefined), [failedHere, turn.work, turn.tail]);
   const awaitingWork = useMemo(
     () => turn.work.some((row) => row.kind === "permission" && row.resolved === undefined),
     [turn.work],
@@ -2077,6 +2124,7 @@ const TurnSection = memo(function TurnSection({
     retryReplyId,
     retryableId,
     tailLastNoticeIndex,
+    before,
   };
 
   const workChildren = useMemo(

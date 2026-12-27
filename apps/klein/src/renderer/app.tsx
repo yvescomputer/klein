@@ -114,6 +114,7 @@ import { CrashNotice, ErrorBoundary } from "./error-boundary.js";
 import { ProjectSettingsDialog, WorktreesDialog } from "./project-settings.js";
 import { ImportChatsDialog } from "./import-chats.js";
 import { Onboarding } from "./onboarding.js";
+import { SETUP_EVENT } from "./recovery.js";
 import { buildRemoteWorkspaceView, REMOTE_PROJECT_PREFIX, WorkspaceSwitcher } from "./remote-workspace.js";
 import { SettingsPage, type SettingsSection } from "./settings.js";
 import { PREFILL_EVENT, type PrefillDetail } from "./merge-graph.js";
@@ -5111,6 +5112,12 @@ export function App() {
     window.addEventListener("klein:usage", open);
     return () => window.removeEventListener("klein:usage", open);
   }, []);
+  // An error about an agent's sign-in offers its setup steps the same way.
+  useEffect(() => {
+    const open = () => setOnboarding(true);
+    window.addEventListener(SETUP_EVENT, open);
+    return () => window.removeEventListener(SETUP_EVENT, open);
+  }, []);
 
   useEffect(() => window.klein.onFocusTab((tabId) =>
     tabId === "machines" || tabId.startsWith("machines:") ? focusMachines(tabId) : activate(tabId)), [activate]);
@@ -7213,6 +7220,8 @@ export function App() {
           homeDir={homeDir}
           providers={providers[tab.connectionId] ?? null}
           onCheckAgents={checkAgents}
+          onRecheckAgents={refreshProviders}
+          onReconnect={reconnectServer}
           onPickProvider={chooseProvider}
           onPaneSnapshot={registerPane}
           tab={tab}

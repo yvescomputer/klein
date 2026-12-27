@@ -59,7 +59,7 @@ import {
   type ComposerContextDraft,
   type ComposerContextItem,
 } from "./composer-context.js";
-import { AGENT_SETUP } from "./agent-setup.js";
+import { agentStartProblem, Recovery, type RecoveryAgent } from "./recovery.js";
 import { matchThreads, threadLabel, threadSource } from "./thread-mentions.js";
 import { matchMachines, matchModels, useMentionCatalog } from "./mention-catalog.js";
 import { findMentions, mentionsIn } from "../shared/mentions.js";
@@ -144,6 +144,10 @@ export interface ComposerAgents {
   onOpen?: () => void;
   /** Look for agents again, after one was installed or signed into. */
   onRecheck?: () => Promise<void>;
+  /** The server they run on, by name; absent for this computer. */
+  machine?: string | undefined;
+  /** That server is out of reach. */
+  offline?: boolean;
   /** Agents whose sign-in note was dismissed; it stays dismissed for later new chats. */
   signInDismissed?: ReadonlySet<ProviderId> | undefined;
   onDismissSignIn?: (provider: ProviderId) => void;
@@ -472,6 +476,16 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
   );
 }
 
+/** Why nothing moves in a chat whose server is out of reach. */
+export interface ConnectionNotice {
+  status: ConnectionInfo["status"];
+  failed: boolean;
+  text: string;
+  /** What its agent was last seen doing there. */
+  seen?: string | undefined;
+  action?: { label: string; run: () => void } | undefined;
+}
+
 /** A failed attach or send, or a note on one, above the prompt until it's dismissed or the draft changes. */
 export function ComposerError({
   message,
@@ -479,6 +493,7 @@ export function ComposerError({
   tone = "error",
   onDismiss,
   onRetry,
+  agent,
 }: {
   message: string;
   role: "alert" | "status";
@@ -486,11 +501,21 @@ export function ComposerError({
   onDismiss?: () => void;
   /** Offered in place of Dismiss where the error stands until it's put right. */
   onRetry?: () => void;
+  /** The agent it came from, for an error of one: it then says what would help. */
+  agent?: RecoveryAgent | undefined;
 }) {
+  const problem = agent !== undefined ? agentStartProblem(message, agent) : undefined;
+  const again = onRetry !== undefined && <Button size="sm" onClick={onRetry}><RotateCcw size={12} /> Try again</Button>;
   return (
     <div className="composer-attachment-error" data-tone={tone} role={role}>
-      <span>{message}</span>
-      {onRetry !== undefined && <Button size="sm" onClick={onRetry}><RotateCcw size={12} /> Try again</Button>}
+      {agent !== undefined && problem !== undefined ? (
+        <Recovery agent={agent} detail={<div className="recovery-detail">{message}</div>} problem={problem}>{again}</Recovery>
+      ) : (
+        <>
+          <span>{message}</span>
+          {again}
+        </>
+      )}
       {onDismiss !== undefined && (
         <IconButton
           size="xs"
@@ -664,7 +689,7 @@ export const Composer = memo(function Composer({
   /** The chat's earlier prompts, oldest first, for Up to bring back; it goes on to the project's other chats. */
   history?: readonly string[];
   /** The chat's server is out of reach; the input keeps working and says so above itself. */
-  connectionNotice?: { status: ConnectionInfo["status"]; failed: boolean; text: string };
+  connectionNotice?: ConnectionNotice;
   /** `dock` pins it to the bottom of a chat; `hero` sits in a new chat's page. */
   variant?: "dock" | "hero";
   /** The chat's pet, perched on the composer's top edge. */
@@ -1467,13 +1492,17 @@ export const Composer = memo(function Composer({
   // A new chat set on an agent that says it isn't signed in starts anyway (its
   // check can be wrong), but says how to sign in first.
   const agentStatus = agents?.providers?.find((status) => status.provider === provider);
-  const signInNote =
-    setup !== undefined && provider !== undefined && agentStatus?.installed === true && agentStatus.authenticated === false
-      ? `${PROVIDER_LABELS[provider]} says it isn't signed in. If your first message fails, run ${AGENT_SETUP[provider].signIn
-          .map((step) => `“${step}”`)
-          .join(", then ")} in a terminal.`
-      : undefined;
-  const showSignInNote = signInNote !== undefined && provider !== undefined && agents?.signInDismissed?.has(provider) !== true;
+  const showSignInNote = setup !== undefined && provider !== undefined
+    && agentStatus?.installed === true && agentStatus.authenticated === false
+    && agents?.signInDismissed?.has(provider) !== true;
+  /** The agent behind what is shown here, for errors that say how to go on. */
+  const recovering: RecoveryAgent | undefined = provider !== undefined && agents !== undefined
+    ? {
+        provider, status: agentStatus, machine: agents.machine, offline: agents.offline === true, model,
+        canChooseModel: waiting === undefined && !disabled,
+        ...(agents.onRecheck !== undefined ? { onRecheck: agents.onRecheck } : {}),
+      }
+    : undefined;
   const dismissSignIn = () => {
     if (provider !== undefined) agents?.onDismissSignIn?.(provider);
   };
@@ -1744,7 +1773,23 @@ export const Composer = memo(function Composer({
                     data-error={connectionNotice.failed ? "" : undefined}
                     data-status={connectionNotice.status}
                   />
-                  <span className="queue-text">{connectionNotice.text}</span>
+                  <span className="queue-text">
+                    {connectionNotice.text}
+                    {connectionNotice.seen !== undefined && <span className="connection-seen">{connectionNotice.seen}</span>}
+                  </span>
+                  {connectionNotice.action !== undefined && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        connectionNotice.action?.run();
+                        // The button goes once it is under way, and would take the focus with it.
+                        backToPrompt();
+                      }}
+                    >
+                      {connectionNotice.action.label}
+                    </Button>
+                  )}
                 </div>
               </div>
             )}
@@ -1783,12 +1828,13 @@ export const Composer = memo(function Composer({
           />}
       errors={<>
           <span className="visually-hidden" role="status">{dictation.status}</span>
-          {startError !== undefined && <ComposerError message={startError} role="alert" onRetry={onStartAgain!} />}
+          {startError !== undefined && <ComposerError agent={recovering} message={startError} role="alert" onRetry={onStartAgain!} />}
           {dictation.error && (
             <ComposerError message={dictation.error} role="alert" onDismiss={dictation.cancel} />
           )}
           {sendError !== undefined && (
             <ComposerError
+              agent={recovering}
               message={sendError.message}
               role="alert"
               tone={sendError.tone}
@@ -1803,13 +1849,17 @@ export const Composer = memo(function Composer({
               onDismiss={() => setAttachmentError(undefined)}
             />
           )}
-          {showSignInNote && (
-            <ComposerError
-              message={signInNote}
-              role="status"
-              tone="warning"
-              onDismiss={dismissSignIn}
-            />
+          {showSignInNote && recovering !== undefined && (
+            <div className="composer-attachment-error" data-tone="warning" role="group" aria-label="Sign-in">
+              <Recovery
+                agent={recovering}
+                problem="sign-in"
+                title={`${PROVIDER_LABELS[provider]} says it isn't signed in${agents?.machine !== undefined ? ` on ${agents.machine}` : ""}. You can still send.`}
+              />
+              <IconButton size="xs" aria-label="Dismiss" className="composer-context-remove" onClick={dismissSignIn}>
+                <X size={14} />
+              </IconButton>
+            </div>
           )}
           {showImageWarning && (
             <ComposerError

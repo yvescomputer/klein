@@ -696,6 +696,69 @@ button.message-report:hover {
   padding: 4px 0;
 }
 
+/* What went wrong and what would help (recovery.tsx): in a chat, over the prompt and
+   on the start page. The agent's own words stay, a step quieter than ours. */
+.recovery {
+  color: var(--foreground);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  font-size: var(--text-ui);
+  gap: 4px;
+  line-height: 20px;
+  min-width: 0;
+}
+
+.recovery p {
+  margin: 0;
+}
+
+.recovery-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.recovery :is(.recovery-detail, .recovery-advice, .recovery-steps, .recovery-found) {
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.recovery-detail:not(.notice-text) {
+  cursor: text;
+  max-height: 5lh;
+  overflow-y: auto;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+.recovery-steps {
+  cursor: text;
+  user-select: text;
+}
+
+.recovery-steps code {
+  color: var(--foreground);
+  font-family: var(--mono);
+  font-size: var(--text-meta);
+}
+
+.recovery-steps .icon-button {
+  margin: -4px 0 -4px 4px;
+  vertical-align: middle;
+}
+
+.recovery-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.recovery-actions:empty {
+  display: none;
+}
+
 .notice-repeats {
   background: none;
   color: var(--muted);
