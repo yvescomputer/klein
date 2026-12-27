@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Pin,
   Plus,
+  RotateCcw,
   Server,
   X,
 } from "./icons/index.js";
@@ -62,6 +63,7 @@ import { findMentions, mentionsIn } from "../shared/mentions.js";
 import { findPassages, isPassage, passageReference, replacePassages } from "../shared/passages.js";
 import { isThreadReference, type InlineReference, type PassageReference } from "../shared/references.js";
 import type { SelectedPassage } from "./annotate.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { PassageEditor } from "./passage-editor.js";
 import {
   droppedFiles,
@@ -472,24 +474,30 @@ export function ComposerError({
   role,
   tone = "error",
   onDismiss,
+  onRetry,
 }: {
   message: string;
   role: "alert" | "status";
   tone?: ComposerNotice["tone"];
-  onDismiss: () => void;
+  onDismiss?: () => void;
+  /** Offered in place of Dismiss where the error stands until it's put right. */
+  onRetry?: () => void;
 }) {
   return (
     <div className="composer-attachment-error" data-tone={tone} role={role}>
       <span>{message}</span>
-      <IconButton
-        size="xs"
-        aria-label="Dismiss"
-        className="composer-context-remove"
-        onClick={onDismiss}
-        title="Dismiss"
-      >
-        <X size={14} />
-      </IconButton>
+      {onRetry !== undefined && <Button size="sm" onClick={onRetry}><RotateCcw size={12} /> Try again</Button>}
+      {onDismiss !== undefined && (
+        <IconButton
+          size="xs"
+          aria-label="Dismiss"
+          className="composer-context-remove"
+          onClick={onDismiss}
+          title="Dismiss"
+        >
+          <X size={14} />
+        </IconButton>
+      )}
     </div>
   );
 }
@@ -524,6 +532,9 @@ export const Composer = memo(function Composer({
   maxAttachmentBytes,
   disabled,
   disabledReason,
+  waiting,
+  startError,
+  onStartAgain,
   focused,
   focusRequest,
   initialDraft = "",
@@ -591,6 +602,14 @@ export const Composer = memo(function Composer({
   disabled: boolean;
   /** Why it's inert (the chat is waking, say), shown in place of the prompt. */
   disabledReason?: string | undefined;
+  /**
+   * The chat's agent isn't up: it is starting, or it failed to. Typing and
+   * sending work, and what is sent is held for it; what needs its session waits.
+   */
+  waiting?: "starting" | "failed" | undefined;
+  /** Why the agent didn't start, with the way to try again. */
+  startError?: string;
+  onStartAgain?: () => void;
   /** Take focus — set on the active tab only, so every pane doesn't fight for it. */
   focused: boolean;
   /** Incremented when an outside action, such as Reference, should return focus here. */
@@ -758,6 +777,7 @@ export const Composer = memo(function Composer({
     if (!shell) return;
     onHeightChange(Math.ceil(shell.getBoundingClientRect().height));
     const observer = new ResizeObserver((entries) => {
+      if (inHiddenPane(shell)) return;
       const entry = entries[0];
       const height = entry?.borderBoxSize?.[0]?.blockSize ?? shell.getBoundingClientRect().height;
       onHeightChange(Math.ceil(height));
@@ -794,6 +814,11 @@ export const Composer = memo(function Composer({
     for (const attachment of prefill.attachments ?? []) onAddContext({ kind: "attachment", attachment });
     onPrefillApplied?.();
     const textarea = textareaRef.current;
+    if (prefill.quiet) {
+      const end = Math.max(0, value.length - (textarea?.selectionEnd ?? value.length));
+      requestAnimationFrame(() => textareaRef.current?.setSelectionRange(next.length - end, next.length - end));
+      return;
+    }
     // A tab in the background gets it too, without taking focus from the one in front.
     if (!textarea || !focused) return;
     textarea.focus();
@@ -806,7 +831,7 @@ export const Composer = memo(function Composer({
   const hasDraft = hasText || contextItems.length > 0;
   // Main adds referenced chats only after validating the text and files.
   const hasMessage = hasText || contextItems.some((item) => item.kind !== "thread-reference");
-  const canDictate = focused && !disabled && !running && !hasDraft && !submitting && !attachmentBusy && !picking;
+  const canDictate = focused && !disabled && waiting === undefined && !running && !hasDraft && !submitting && !attachmentBusy && !picking;
   const dictation = useDictation(canDictate, chatId, sessionId, text => {
     recall.current = null;
     setStashIndex(null);
@@ -1136,6 +1161,10 @@ export const Composer = memo(function Composer({
     if (!focused || stashDisabled) return;
     let incoming = message.context;
     if (message.owner !== chatId && incoming.some((item) => item.kind === "attachment")) {
+      if (waiting !== undefined) {
+        setAttachmentError({ message: "Its files can be attached once the chat is running.", tone: "warning" });
+        return;
+      }
       const operation = ++attachmentOperation.current;
       setSubmitting(true);
       try {
@@ -1337,6 +1366,7 @@ export const Composer = memo(function Composer({
     if (provider !== undefined) agents?.onDismissSignIn?.(provider);
   };
 
+  const agentName = provider !== undefined ? PROVIDER_LABELS[provider] : "the agent";
   const askHint = `Ask anything. @ ${delegates ? "models, machines, files" : "files"}, / commands`;
 
   // After a pick from one of the card's menus, typing goes on in the prompt
@@ -1443,7 +1473,7 @@ export const Composer = memo(function Composer({
   // Most specific first: a chat that is still waking can't take files yet,
   // whatever its agent turns out to support.
   const attachmentBlockReason = (): string | undefined => {
-    if (disabled) {
+    if (disabled || waiting !== undefined) {
       if (setup === undefined) return "Files can be attached once the chat is running.";
       return noFolder ? "Choose a folder first." : provider === undefined ? "Pick an agent first." : "Wait for the chat to start.";
     }
@@ -1586,6 +1616,7 @@ export const Composer = memo(function Composer({
               {...(steering !== undefined ? { steering } : {})}
               {...(onEditQueued !== undefined ? { onEdit: onEditQueued } : {})}
               {...(onSteerQueued !== undefined ? { onSteer: onSteerQueued } : {})}
+              waitingFor={waiting === "starting" ? agentName : undefined}
             />}
       tray={setup !== undefined && <ComposerTray setup={setup} onPicked={backToPrompt} />}
       stash={<StashMenu
@@ -1605,6 +1636,7 @@ export const Composer = memo(function Composer({
           />}
       errors={<>
           <span className="visually-hidden" role="status">{dictation.status}</span>
+          {startError !== undefined && <ComposerError message={startError} role="alert" onRetry={onStartAgain!} />}
           {dictation.error && (
             <ComposerError message={dictation.error} role="alert" onDismiss={dictation.cancel} />
           )}
@@ -1675,7 +1707,9 @@ export const Composer = memo(function Composer({
                     ? (disabledReason ?? "No live session")
                     : running
                       ? "Queue a follow-up…"
-                      : hasHistory
+                      : waiting === "starting"
+                        ? `Ask a follow-up while ${agentName} starts…`
+                      : hasHistory || waiting !== undefined
                         ? "Ask a follow-up…"
                         : askHint
               }
@@ -1792,12 +1826,6 @@ export const Composer = memo(function Composer({
                   if (showSignInNote) dismissSignIn();
                   return;
                 }
-                // As in the agents' own CLIs: Escape stops the turn.
-                if (event.key === "Escape" && running) {
-                  event.preventDefault();
-                  onInterrupt();
-                  return;
-                }
                 if (
                   (event.key === "ArrowUp" || event.key === "ArrowDown")
                   && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
@@ -1857,7 +1885,7 @@ export const Composer = memo(function Composer({
       model={(agents !== undefined || modelChangeSupported || effortSupported || provider === "codex") && (
                 <ModelMenu
                   compact={compact}
-                  disabled={agents?.handoff === true && submitting}
+                  disabled={waiting !== undefined || (agents?.handoff === true && submitting)}
                   agents={
                     agents !== undefined
                       ? {
@@ -1889,7 +1917,7 @@ export const Composer = memo(function Composer({
                 />
               )}
       permission={<ModeMenu
-                disabled={disabled && setup === undefined}
+                disabled={(disabled || waiting !== undefined) && setup === undefined}
                 mode={mode}
                 modes={modes}
                 provider={provider}
@@ -1912,7 +1940,7 @@ export const Composer = memo(function Composer({
                 </Button>
               )}
       send={running ? (
-                <SendButton stop onClick={onInterrupt} title="Stop  Esc" />
+                <SendButton stop onClick={onInterrupt} />
               ) : !hasDraft && !submitting ? (
                 <SendButton
                   aria-label={dictation.label}

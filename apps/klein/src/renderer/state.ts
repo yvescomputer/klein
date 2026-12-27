@@ -18,6 +18,7 @@ import type {
   PersistedTab,
   SavedWorkflowRun,
   Project,
+  PromptInput,
   SessionRestored,
   StartSessionResult,
   TranscriptMessage,
@@ -26,6 +27,7 @@ import type {
 } from "../shared/ipc.js";
 import { isPermissionMode, NO_PROJECT, PROVIDER_LABELS } from "../shared/ipc.js";
 import type { ComposerContextItem } from "./composer-context.js";
+import type { FoundMessage } from "./find.js";
 import { groupOf } from "./project-groups.js";
 import { addComputerPrompt, applyEvent, DETACHED, getTimelineMeta, legacyOrigin, nextId, pendingPermission, reopenTurn, restoreTimeline, settleTurn, type TimelineItem } from "./timeline.js";
 import { lastTurnEnd } from "./attention.js";
@@ -176,6 +178,8 @@ export interface Tab {
   worktree?: WorktreeInfo;
   /** What to put in the composer, e.g. a message being edited in a fork; cleared once it is there. */
   prefill?: Prefill;
+  /** Opened from a search result: the match to show, until it has been. */
+  found?: FoundMessage;
   /** Drafts only: the composer holds text that hasn't been sent. */
   typed?: boolean;
   /** Drafts only: start the chat in its own git worktree. */
@@ -230,6 +234,8 @@ export interface Prefill {
   /** Staged for this tab's chat, ready to send again. */
   attachments?: Attachment[];
   references?: Reference[];
+  /** It comes back by itself, while the user may be typing: the focus and the caret stay where they are. */
+  quiet?: boolean;
   nonce: number;
 }
 
@@ -240,6 +246,8 @@ export interface QueuedPrompt {
   attachments: Attachment[];
   references?: Reference[];
   from?: MessageOrigin;
+  /** Sent before the chat's agent was up, and still here: what goes to it once it is (held-prompts.ts). */
+  held?: { input: PromptInput; steer?: boolean };
 }
 
 let tabCounter = 0;
@@ -585,11 +593,11 @@ export function openFolderChats(
   return { tabs: next, activeId: active };
 }
 
-/** Closing the tab would stop work in progress: a turn, queued prompts or a workflow. */
+/** Closing the tab would stop work in progress: a turn, queued prompts or a workflow. A held prompt hasn't left, and is kept like a draft. */
 export function isBusy(tab: Tab): boolean {
   return (
     tab.running
-    || tab.queue.length > 0
+    || tab.queue.some((entry) => entry.held === undefined)
     || tab.workflow?.phase === "running"
   );
 }
@@ -723,7 +731,7 @@ export function selectionOutside(
 }
 
 /**
- * The tabs keyboard navigation (⌃Tab, ⌘1–9) moves through: those you can
+ * The tabs keyboard navigation (⌃PageDown, ⌘1–9) moves through: those you can
  * see. Tabs inside collapsed groups are passed over, as Chrome does, so
  * cycling neither springs groups open nor lands on hidden tabs.
  */

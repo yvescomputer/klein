@@ -139,6 +139,8 @@ export function lastTurnEnd(tab: Tab): "done" | "failed" | "stopped" {
     const status = tab.workflow.finished?.status;
     return status === "failed" ? "failed" : status === "canceled" ? "stopped" : "done";
   }
+  // Its agent didn't start, so nothing said before is the news.
+  if (tab.status === "error") return "failed";
   if (!tab.items.length && tab.unreadEnd) return tab.unreadEnd;
   return getTimelineMeta(tab.items).lastTurnEnd;
 }

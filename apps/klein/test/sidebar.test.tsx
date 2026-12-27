@@ -7,7 +7,7 @@ import { draftTab, type Tab } from "../src/renderer/state.js";
 import { noteVisits, resetVisits } from "../src/renderer/chat-visits.js";
 import { SHELF_KEY } from "../src/renderer/sidebar-shelves.js";
 import { closeTargets, goToNextChat, settleActiveChat } from "../src/renderer/sidebar-navigation.js";
-import { listedProjectIds, listedTabIds } from "../src/renderer/tab-sidebar.js";
+import { firstChatShown, listedProjectIds, listedTabIds } from "../src/renderer/tab-sidebar.js";
 import { Sidebar } from "../src/renderer/ui/list/sidebar.js";
 
 function makeProject(id: string, name: string, pinned = false): Project {
@@ -109,6 +109,7 @@ describe("Sidebar", () => {
     onResume?: (chat: ChatSummary) => void;
     order: string[];
     activeTabId?: string;
+    hidden?: boolean;
     collapsed?: ReadonlySet<string>;
     openThreads?: ReadonlySet<string>;
     filter?: ChatFilter;
@@ -137,7 +138,7 @@ describe("Sidebar", () => {
           openThreads={props.openThreads ?? new Set()}
           computerChats={new Set()}
           connections={[]}
-          hidden={false}
+          hidden={props.hidden ?? false}
           hold={false}
           menuProjectId={undefined}
           menuTabId={undefined}
@@ -184,6 +185,137 @@ describe("Sidebar", () => {
     renderSidebar({ ...empty, nightly: true });
     expect(host.querySelector(".list-drag [role=img]")?.getAttribute("aria-label")).toBe("Klein Nightly");
     expect(newChat()).toBe(button);
+  });
+
+  describe("branch badges", () => {
+    const worktree = (id: string, extra: Partial<Tab> = {}) =>
+      makeTab(id, "a", { worktree: { path: `/work/${id}`, branch: `klein/${id}`, base: "main" }, ...extra });
+    const base = { projects: [makeProject("a", "Work")], order: ["a"], activeTabId: "front" };
+    const gitBranch = () => vi.mocked(window.klein.gitBranch);
+    const asked = () => gitBranch().mock.calls.splice(0).map(([target]) => target.chatId ?? target.projectId);
+    const badge = (id: string) => row(id)?.querySelector<HTMLElement>(".row-branch")?.dataset["pr"];
+    let inSight: string[];
+    const scrollTo = (...ids: string[]) => {
+      inSight = ids;
+      host.querySelector("[data-tab-list]")!.dispatchEvent(new Event("scroll"));
+    };
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    beforeEach(() => {
+      vi.useFakeTimers({ now: 1_800_000_000_000 });
+      inSight = [];
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        const id = (this as HTMLElement).dataset["shelfId"];
+        return id === undefined ? new DOMRect(0, 0, 240, 600) : new DOMRect(0, inSight.includes(id) ? 300 : 900, 240, 30);
+      });
+      gitBranch().mockImplementation((target) => Promise.resolve({ branch: `klein/${target.chatId}`, pr: "open" }));
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("waits for the first chat's messages, but not for ever", async () => {
+      renderSidebar({ ...base, tabs: [worktree("front"), worktree("near")] });
+      scrollTo("front", "near");
+      await pass(3_900);
+      expect(asked()).toEqual([]);
+      await pass(300);
+      expect(asked()).toEqual(["chat-front", "chat-near"]);
+      expect(badge("near")).toBe("open");
+      act(() => root.render(null));
+      firstChatShown();
+      renderSidebar({ ...base, tabs: [worktree("front")] });
+      await pass(10);
+      expect(asked()).toEqual(["chat-front"]);
+    });
+
+    it("asks about the open chat and rows in sight, and others as they scroll into view", async () => {
+      renderSidebar({ ...base, tabs: [worktree("front"), worktree("near"), worktree("far"), makeTab("shared", "a"), makeTab("shared2", "a")] });
+      scrollTo("near");
+      await pass(200);
+      expect(asked().sort()).toEqual(["chat-front", "chat-near"]);
+      expect(badge("far")).toBeUndefined();
+      // Past the look that drawing those badges brings, so only the scroll can bring the next.
+      await pass(1_000);
+      scrollTo("far", "shared", "shared2");
+      await pass(200);
+      // Chats in the project's own folder share one lookup.
+      expect(asked()).toEqual(["chat-far", "a"]);
+      expect(badge("far")).toBe("open");
+      await pass(60_000);
+      expect(asked().sort()).toEqual(["a", "chat-far", "chat-front"]);
+    });
+
+    it("notices rows that unfold, and drops those that go", async () => {
+      const tabs = [worktree("front"), worktree("child", { startedBy: "chat-front" })];
+      renderSidebar({ ...base, tabs });
+      scrollTo("front", "child");
+      await pass(200);
+      expect(asked()).toEqual(["chat-front"]);
+      renderSidebar({ ...base, tabs, openThreads: new Set(["chat-front"]) });
+      await pass(200);
+      expect(asked()).toEqual(["chat-child"]);
+      renderSidebar({ ...base, tabs });
+      await pass(60_000);
+      expect(asked()).toEqual(["chat-front"]);
+    });
+
+    it("finds rows that came into sight unnoticed within a minute", async () => {
+      renderSidebar({ ...base, activeTabId: "none", tabs: [worktree("near")] });
+      await pass(200);
+      expect(asked()).toEqual([]);
+      inSight = ["near"];
+      await pass(60_000);
+      expect(asked()).toEqual(["chat-near"]);
+    });
+
+    it("asks only about the folder a turn starts or ends in, on screen or not", async () => {
+      renderSidebar({ ...base, tabs: [worktree("front"), worktree("near"), worktree("far")] });
+      scrollTo("front", "near");
+      await pass(200);
+      asked();
+      renderSidebar({ ...base, tabs: [worktree("front"), worktree("near"), worktree("far", { running: true })] });
+      await pass(10);
+      expect(asked()).toEqual(["chat-far"]);
+      gitBranch().mockImplementation(() => Promise.resolve({ branch: "klein/far", pr: "merged" }));
+      renderSidebar({ ...base, tabs: [worktree("front"), worktree("near"), worktree("far", { unread: true })] });
+      await pass(10);
+      expect(asked()).toEqual(["chat-far"]);
+      expect(badge("far")).toBe("merged");
+    });
+
+    it("notices a merge within a minute, or at once when Klein made it", async () => {
+      renderSidebar({ ...base, tabs: [worktree("front"), worktree("near")] });
+      scrollTo("front", "near");
+      await pass(200);
+      gitBranch().mockImplementation(() => Promise.resolve({ branch: "x", pr: "merged" }));
+      act(() => { window.dispatchEvent(new Event("klein:git-changed")); });
+      await pass(10);
+      expect(badge("front")).toBe("merged");
+      expect(badge("near")).toBe("open");
+      await pass(60_000);
+      expect(badge("near")).toBe("merged");
+    });
+
+    it("asks nothing while hidden, and at once when it is back", async () => {
+      const tabs = [worktree("front")];
+      renderSidebar({ ...base, tabs });
+      scrollTo("front");
+      await pass(200);
+      asked();
+      renderSidebar({ ...base, tabs, hidden: true });
+      act(() => { window.dispatchEvent(new Event("focus")); });
+      await pass(180_000);
+      expect(asked()).toEqual([]);
+      renderSidebar({ ...base, tabs });
+      await pass(10);
+      expect(asked()).toEqual(["chat-front"]);
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await pass(180_000);
+      expect(asked()).toEqual([]);
+      visibility.mockReturnValue("visible");
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await pass(10);
+      expect(asked()).toEqual(["chat-front"]);
+    });
   });
 
   it("offers keyboard entry to every list on screen", () => {
@@ -766,6 +898,29 @@ describe("Sidebar", () => {
       renderSidebar(workspace);
       expect(settled()).toEqual([]);
       expect(place("quiet")).toBe("Chats");
+    });
+
+    it("settles a quiet subthread with its parent, or by itself when that isn't listed", () => {
+      const old = Date.now() - 4 * 86_400_000;
+      vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      const good = { seen: old, unreviewed: false, end: "done" as const };
+      noteVisits([["chat-parent", { ...good, unreviewed: true }], ["chat-child", good], ["chat-orphan", good]]);
+      const tabs = [
+        makeTab("front", "a"), makeTab("parent", "a"),
+        makeTab("child", "a", { startedBy: "chat-parent" }), makeTab("orphan", "a", { startedBy: "chat-closed" }),
+      ];
+      renderSidebar({ ...base, tabs, chats: tabs.map((tab) => ({ id: tab.chatId!, updatedAt: old, title: tab.id }) as ChatSummary) });
+      expect(Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!))).toEqual(["chat-orphan"]);
+    });
+
+    it("draws thousands of subthreads without comparing each with every chat", () => {
+      const old = Date.now() - 2 * 86_400_000;
+      let reads = 0;
+      const tabs = Array.from({ length: 1_000 }, (_, i) =>
+        Object.defineProperty(makeTab(String(i), "a", { startedBy: `chat-closed-${i}` }), "chatId", { enumerable: true, get: () => (reads++, `chat-${i}`) }));
+      const chats = tabs.map((_, i) => ({ id: `chat-${i}`, updatedAt: old, title: String(i) }) as ChatSummary);
+      renderSidebar({ ...base, tabs, chats });
+      expect(reads / tabs.length).toBeLessThan(200);
     });
 
     it("wakes an idle chat at the requested time and reactivates it on new work", () => {

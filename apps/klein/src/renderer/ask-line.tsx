@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Collapse } from "./collapse.js";
 import { ItemButton } from "./controls.js";
 import { revealId, useReveal } from "./find-reveal.js";
@@ -10,7 +10,7 @@ import { ChevronDown } from "./icons/index.js";
  * right under it, so nothing is ever allowed unseen.
  */
 export function AskLine({
-  label, icon, title, summary, code = false, warning = false, stat, details, actions, busy, requestId, kind, findId, onKeyDown,
+  label, icon, title, summary, code = false, warning = false, stat, details, actions, busy, requestId, kind, findId,
 }: {
   label: string;
   icon: ReactNode;
@@ -32,7 +32,6 @@ export function AskLine({
   kind?: string;
   /** The row find knows this by. */
   findId?: string;
-  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
 }) {
   const [open, setOpen] = useState(false);
   const opens = Boolean(details);
@@ -49,7 +48,6 @@ export function AskLine({
       data-kind={kind}
       data-request-id={requestId}
       role="group"
-      onKeyDown={onKeyDown}
     >
       <div className="ask-row">
         <ItemButton
