@@ -47,7 +47,7 @@ export function turnResult(rows: Iterable<TimelineItem | TimelineRow>): TurnResu
 }
 
 /** "4 files · tests passed", or undefined when there's nothing to report. */
-export function resultLabel(result: TurnResult): string | undefined {
+export function resultLabel(result: Pick<TurnResult, "files" | "tests">): string | undefined {
   const parts = [
     result.files > 0 ? `${result.files} ${result.files === 1 ? "file" : "files"}` : undefined,
     result.tests !== undefined ? TEST_LABELS[result.tests] : undefined,
@@ -56,7 +56,7 @@ export function resultLabel(result: TurnResult): string | undefined {
 }
 
 /** The one fact a chat's row has room for: a failed test run before the number of files. */
-export function resultFact(result: TurnResult): { text: string; bad: boolean } | undefined {
+export function resultFact(result: Pick<TurnResult, "files" | "tests">): { text: string; bad: boolean } | undefined {
   if (result.tests === "failed") return { text: "Tests failed", bad: true };
   return result.files > 0 ? { text: `${result.files} ${result.files === 1 ? "file" : "files"}`, bad: false } : undefined;
 }
