@@ -2,9 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { attentionOf, lastTurnEnd } from "./attention.js";
 import type { ChatSummary } from "../shared/ipc.js";
 import type { Tab } from "./state.js";
-import { lastResult, type TurnResult } from "./turn-result.js";
-
-type LeftBehind = Pick<TurnResult, "files" | "tests">;
+import { lastResult, type LastResult } from "./last-result.js";
 
 /**
  * When each chat was last on screen, and whether it left something to look
@@ -21,7 +19,7 @@ export interface ChatVisit {
   /** How its last turn ended. Absent: not known yet. */
   end?: "done" | "failed" | "stopped";
   /** What that turn left behind: counts only, never its words. Absent: nothing, or not known. */
-  result?: LeftBehind | undefined;
+  result?: LastResult | undefined;
 }
 
 export const VISITS_KEY = "klein.chats.visits.v1";
@@ -34,10 +32,9 @@ export const NEWS_AFTER = 3_600_000;
 /** Read and left alone this long, a chat settles by itself. */
 export const SETTLE_AFTER = 3 * DAY;
 
-const TESTS: readonly unknown[] = ["passed", "failed", "run", "edited"] satisfies TurnResult["tests"][];
+const TESTS: readonly unknown[] = ["passed", "failed", "run", "edited"] satisfies LastResult["tests"][];
 
-/** Just the two facts, from a turn or from disk. */
-function leftBehind(value: Partial<LeftBehind> | undefined): LeftBehind | undefined {
+function savedResult(value: Partial<LastResult> | undefined): LastResult | undefined {
   if (typeof value?.files !== "number" || !Number.isInteger(value.files) || value.files < 0) return undefined;
   return { files: value.files, ...(TESTS.includes(value.tests) ? { tests: value.tests! } : {}) };
 }
@@ -53,7 +50,7 @@ function load(): Visits {
     if (typeof saved !== "object" || saved === null) return result;
     for (const [id, value] of Object.entries(saved) as [string, Partial<ChatVisit> | null][]) {
       if (typeof value?.seen !== "number" || !Number.isFinite(value.seen)) continue;
-      const left = leftBehind(value.result);
+      const left = savedResult(value.result);
       result.set(id, {
         seen: value.seen,
         ...(left ? { result: left } : {}),
@@ -118,7 +115,7 @@ export function noteTabs(tabs: readonly Tab[]): void {
     const result = lastResult(tab.items);
     return [[tab.chatId, {
       end: lastTurnEnd(tab),
-      result: result.files > 0 || result.tests !== undefined ? leftBehind(result) : undefined,
+      result: result.files > 0 || result.tests !== undefined ? result : undefined,
       ...(known.get(tab.chatId)?.unreviewed === undefined
         ? { unreviewed: tab.items.some((item) => item.kind === "changes" && item.reverted !== true) }
         : {}),

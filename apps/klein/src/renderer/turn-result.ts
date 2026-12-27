@@ -47,7 +47,7 @@ export function turnResult(rows: Iterable<TimelineItem | TimelineRow>): TurnResu
 }
 
 /** "4 files · tests passed", or undefined when there's nothing to report. */
-export function resultLabel(result: Pick<TurnResult, "files" | "tests">): string | undefined {
+export function resultLabel(result: TurnResult): string | undefined {
   const parts = [
     result.files > 0 ? `${result.files} ${result.files === 1 ? "file" : "files"}` : undefined,
     result.tests !== undefined ? TEST_LABELS[result.tests] : undefined,
@@ -55,25 +55,15 @@ export function resultLabel(result: Pick<TurnResult, "files" | "tests">): string
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-/** The one fact a chat's row has room for: a failed test run before the number of files. */
-export function resultFact(result: Pick<TurnResult, "files" | "tests">): { text: string; bad: boolean } | undefined {
-  if (result.tests === "failed") return { text: "Tests failed", bad: true };
-  return result.files > 0 ? { text: `${result.files} ${result.files === 1 ? "file" : "files"}`, bad: false } : undefined;
-}
-
-const results = new WeakMap<readonly TimelineItem[], TurnResult>();
+const labels = new WeakMap<readonly TimelineItem[], string | null>();
 
 /** The last turn's result, cached: the sidebar asks for it on every render. */
-export function lastResult(items: readonly TimelineItem[]): TurnResult {
-  const known = results.get(items);
-  if (known !== undefined) return known;
+export function lastResultLabel(items: readonly TimelineItem[]): string | undefined {
+  const known = labels.get(items);
+  if (known !== undefined) return known ?? undefined;
   let from = items.length - 1;
   while (from >= 0 && items[from]!.kind !== "user") from -= 1;
-  const result = turnResult(items.slice(from + 1));
-  results.set(items, result);
-  return result;
-}
-
-export function lastResultLabel(items: readonly TimelineItem[]): string | undefined {
-  return resultLabel(lastResult(items));
+  const label = resultLabel(turnResult(items.slice(from + 1)));
+  labels.set(items, label ?? null);
+  return label;
 }

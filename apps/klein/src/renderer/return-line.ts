@@ -2,7 +2,8 @@ import { attentionLine, attentionOf, awaitingAnswer, notificationExcerpt } from 
 import type { Return } from "./chat-visits.js";
 import type { Tab } from "./state.js";
 import { getTimelineMeta, type TimelineItem } from "./timeline.js";
-import { lastResult, resultLabel } from "./turn-result.js";
+import { lastResult } from "./last-result.js";
+import { resultLabel } from "./turn-result.js";
 import type { ChatChecklist, ChecklistStep } from "../shared/checklists.js";
 
 const ENDED = { done: "Finished", failed: "Failed", stopped: "Stopped" } as const;

@@ -49,8 +49,13 @@ exports.run = async ({ web, js, visible, pass }) => {
   if (!existsSync("/work/quit")) {
     // Back after three days: what was asked, how it went and what is next, gone once dismissed.
     await visible("Last here");
-    const line = await js('document.querySelector(".return-line").innerText');
-    assert.match(line.replace(/\s+/g, " "), /You asked Fix the login redirect Since then Finished, 2 files, tests passed Last here 3d ago Next Update the docs/);
+    // Its three rows, read as one text.
+    const line = await js(`(() => {
+      const [asked, ended, next] = [...document.querySelectorAll(".return-line dd")].map((row) => row.firstElementChild.innerText);
+      return document.querySelector(".return-since").innerText + ". You asked " + asked + ". " + ended + ". Next: " + next;
+    })()`);
+    assert.match(line, /3d ago|3 days ago/);
+    assert.match(line, /You asked Fix the login redirect\. Finished, 2 files, tests passed\. Next: Update the docs/);
     assert.match(await js('document.querySelector(".turnwork-head").innerText'), /tests passed/);
     await capture("return-line");
     await press("Dismiss");

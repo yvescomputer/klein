@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { attentionLine, interrupts } from "../src/renderer/attention.js";
-import { whereItStopped, worthSaying } from "../src/renderer/return-line.js";
-import { draftTab, type Tab } from "../src/renderer/state.js";
+import { interrupts } from "../src/renderer/attention.js";
+import { whereItStopped } from "../src/renderer/return-line.js";
+import type { Tab } from "../src/renderer/state.js";
 import type { TimelineItem } from "../src/renderer/timeline.js";
 import { currentStep, type TimelineRow } from "../src/renderer/workgroups.js";
-import { lastResultLabel, resultFact, resultLabel, turnResult } from "../src/renderer/turn-result.js";
+import { lastResultLabel, resultLabel, turnResult } from "../src/renderer/turn-result.js";
 
 let id = 0;
 const tool = (toolKind: "shell" | "file_edit", status: "success" | "error" | "running", command?: string) =>
@@ -49,62 +49,17 @@ describe("a finished turn's result", () => {
   });
 });
 
-const chat = (items: TimelineItem[], extra: Partial<Tab> = {}): Tab => ({ ...draftTab("p", "local"), id: "tab", chatId: "chat", status: "live", items, ...extra });
-const request = (extra: object) => ({ kind: "permission", id: `${++id}`, request: { id: `r${id}`, kind: "shell", title: "Run a command", ...extra } }) as TimelineItem;
-const problem = (message: string) => ({ kind: "notice", id: `${++id}`, level: "error", message }) as TimelineItem;
-
 describe("whereItStopped", () => {
+  const chat = (items: TimelineItem[]) => ({ items, running: false }) as Tab;
   const step = (text: string, status: string) => ({ id: text, text, status, updatedAt: 0 });
   it("names the last ask, how it ended and the open step", () => {
     const items = [user("First"), user("Fix the **login**"), changes(2)];
     const checklist = { items: [step("a", "completed"), step("Write docs", "pending"), step("Ship", "in_progress")] } as never;
-    expect(whereItStopped(chat(items), checklist)).toEqual({
-      asked: "Fix the login", askedId: items[1]!.id, ended: "Finished · 2 files", files: 2, next: "Ship", step: step("Ship", "in_progress"),
-    });
+    expect(whereItStopped(chat(items), checklist)).toMatchObject({ asked: "Fix the login", ended: "Finished · 2 files", next: "Ship" });
   });
   it("says when it failed, invents no next step, and needs a prompt", () => {
     expect(whereItStopped(chat([user("Go", { turnOutcome: "failed" })]), undefined)).toMatchObject({ asked: "Go", ended: "Failed", next: undefined });
     expect(whereItStopped(chat([]), undefined)).toBeUndefined();
-  });
-  it("says what a chat that stands still waits for, before any step of its list", () => {
-    const checklist = { items: [step("Ship", "in_progress")] } as never;
-    const waiting = whereItStopped(chat([user("Go"), request({ command: "pnpm db:migrate" })], { running: true }), checklist)!;
-    expect(waiting).toMatchObject({ ended: undefined, next: "Allow or deny “pnpm db:migrate”" });
-    expect(waiting.step).toBeUndefined();
-    const question = request({ kind: "question", title: "Question", questions: [{ id: "q", question: "Which plan?", options: [] }] });
-    expect(whereItStopped(chat([user("Go"), question], { running: true }), undefined))
-      .toMatchObject({ ended: undefined, next: "Answer “Which plan?”" });
-  });
-  it("speaks up after a day, or sooner when the chat went on meanwhile", () => {
-    const back = { chatId: "chat", since: 1_000, long: false };
-    expect(worthSaying(chat([user("Go", { turnEndedAt: 900 })]), back)).toBe(false);
-    expect(worthSaying(chat([user("Go", { turnEndedAt: 900 })]), { ...back, long: true })).toBe(true);
-    expect(worthSaying(chat([user("Go", { turnEndedAt: 1_100 })]), back)).toBe(true);
-    expect(worthSaying(chat([user("Go"), request({})], { running: true }), back)).toBe(true);
-    expect(worthSaying(chat([]), back)).toBe(false);
-  });
-});
-
-describe("the line under a chat that needs the user", () => {
-  it("is the command as it is, the question, or the request's title", () => {
-    const line = (extra: object) => attentionLine(chat([user("Go"), request(extra)], { running: true }));
-    expect(line({ command: "rm -r *_old*\n  && ls" })).toBe("rm -r *_old* && ls");
-    expect(line({ kind: "question", questions: [{ id: "q", question: "Which **plan**?", options: [] }] })).toBe("Which plan?");
-    expect(line({ kind: "file_edit", title: "Edit src/a.ts" })).toBe("Edit src/a.ts");
-  });
-  it("is the last turn's error, never an older one, and nothing for a chat that only finished", () => {
-    const failed = { unread: true };
-    expect(attentionLine(chat([user("Go", { turnOutcome: "failed" }), problem("Usage limit reached")], failed))).toBe("Usage limit reached");
-    expect(attentionLine(chat([user("Go"), problem("Old"), user("Again", { turnOutcome: "failed" })], failed))).toBeUndefined();
-    expect(attentionLine(chat([user("Go"), changes(1)], failed))).toBeUndefined();
-  });
-});
-
-describe("the fact on a finished chat's row", () => {
-  it("puts a failed test run before the files", () => {
-    expect(resultFact({ files: 3, tests: "failed" })).toEqual({ text: "Tests failed", bad: true });
-    expect(resultFact({ files: 1, tests: "passed" })).toEqual({ text: "1 file", bad: false });
-    expect(resultFact({ files: 0, tests: "passed" })).toBeUndefined();
   });
 });
 

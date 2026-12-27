@@ -28,6 +28,14 @@ Above the message box, **Running** shows background tasks and **Queued** shows m
 
 To change a queued message, open **Queued** and click the pencil on its row. Press **Enter** to save it at the same place, or **Esc** to leave it as it was. Its files, mentions and quotes stay with it, and what you are typing in the message box is untouched. If its turn comes while you edit, it waits for you, and so do the messages behind it. On a server with an older Klein, the pencil moves the message into the message box instead.
 
+## Write while the agent works
+
+With Claude, Codex or Antigravity, **Enter** adds your message to the turn under way. The agent reads it at its next step and keeps going. Until then it waits under **Queued**, where you can still edit or remove it. If the turn ends first, the message starts the next one.
+
+To hold a message until the turn is over, press **Alt+Enter** (**⌥Enter** on macOS) or click **Queue**. The arrow on a queued message adds it to the turn after all.
+
+Cursor, OpenCode and Pi cannot read a message mid-turn, so **Enter** queues it there. The same goes for slash commands, for Antigravity before 1.5, for older versions of Claude Code, for agents with several accounts, and for paired servers that run an older Klein. An empty message box tells you which one applies: **Add to this turn…** or **Queue a follow-up…**.
+
 ## Pick up where you left off
 
 Start at the top of the chat list and work down.
@@ -48,14 +56,6 @@ When you open a chat after a day away, a short summary at its end says where it 
 - **Next** is the request to answer or the next open step. For a step from the chat’s checklist, **Continue** asks the agent to start on it.
 
 The summary goes away when you write, answer or dismiss it.
-
-## Write while the agent works
-
-With Claude, Codex or Antigravity, **Enter** adds your message to the turn under way. The agent reads it at its next step and keeps going. Until then it waits under **Queued**, where you can still edit or remove it. If the turn ends first, the message starts the next one.
-
-To hold a message until the turn is over, press **Alt+Enter** (**⌥Enter** on macOS) or click **Queue**. The arrow on a queued message adds it to the turn after all.
-
-Cursor, OpenCode and Pi cannot read a message mid-turn, so **Enter** queues it there. The same goes for slash commands, for Antigravity before 1.5, for older versions of Claude Code, for agents with several accounts, and for paired servers that run an older Klein. An empty message box tells you which one applies: **Add to this turn…** or **Queue a follow-up…**.
 
 ## Dictate a message
 

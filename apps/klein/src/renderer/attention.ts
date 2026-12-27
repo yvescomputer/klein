@@ -143,6 +143,13 @@ function requestLine(request: PermissionRequest): string {
   return notificationExcerpt(request.questions?.[0]?.question ?? request.title, LINE_LENGTH);
 }
 
+/** The first sentence of an error, without the raw reply some agents append. The chat has all of it. */
+function errorLine(message: string): string | undefined {
+  const text = notificationExcerpt(message, 1_000);
+  const first = text.split(/(?<=[^\s.]{2}[.!?])\s|\s*[{[]"/, 1)[0]!.replace(/[\s.:]+$/, "");
+  return (first || text).slice(0, LINE_LENGTH) || undefined;
+}
+
 /** The request a chat (or a step of its workflow) is stopped on. */
 export function openRequest(tab: Tab): PermissionRequest | undefined {
   const items = tab.workflow !== undefined ? tab.workflow.steps.flatMap((step) => step.items) : tab.items;
@@ -159,11 +166,11 @@ export function attentionLine(tab: Tab, kind: Attention | undefined = attentionO
     return request && (requestLine(request) || undefined);
   }
   if (kind !== "failed") return undefined;
-  if (tab.error !== undefined) return notificationExcerpt(tab.error, LINE_LENGTH) || undefined;
+  if (tab.error !== undefined) return errorLine(tab.error);
   for (let i = tab.items.length - 1; i >= 0; i -= 1) {
     const item = tab.items[i]!;
     if (item.kind === "user") return undefined;
-    if (item.kind === "notice" && item.level === "error") return notificationExcerpt(item.message, LINE_LENGTH) || undefined;
+    if (item.kind === "notice" && item.level === "error") return errorLine(item.message);
   }
   return undefined;
 }
