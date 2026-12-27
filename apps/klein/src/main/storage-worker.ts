@@ -36,7 +36,7 @@ async function readFilesIn(): Promise<void> {
 /** What is left of deleted chats. */
 async function forget(): Promise<void> {
   const chatIds = chats.forgotten();
-  for (const chatId of chatIds) await timelines.delete(chatId);
+  for (const chatId of chatIds) await timelines.delete(chatId, true);
   if (chatIds.length > 0) timelines.fold();
   if (!stopped) chats.forget(userDataDir, chatIds);
 }

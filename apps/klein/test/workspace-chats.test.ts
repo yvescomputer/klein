@@ -328,6 +328,30 @@ describe("chats in the database", () => {
     expect(readJson(at("sessions.json")).map((chat: ChatRecord) => chat.id)).toEqual(["b"]);
   });
 
+  it("keeps a deletion pending while a reader prevents clearing the log", () => {
+    before();
+    const store = open();
+    store.flush();
+    const reader = new Database(at("chats.db"), 1, "");
+    const worker = new ChatDatabase(at("chats.db"));
+    try {
+      reader.exec("BEGIN");
+      reader.all("SELECT * FROM chats");
+      store.onChatsDeleted = () => undefined;
+      store.deleteChat("a");
+      store.flush();
+      worker.db.exec("PRAGMA busy_timeout = 0");
+      expect(() => worker.forget(dir, ["a"])).toThrow();
+      expect(worker.forgotten()).toEqual(["a"]);
+      reader.exec("COMMIT");
+      worker.forget(dir, ["a"]);
+      expect(worker.forgotten()).toEqual([]);
+    } finally {
+      reader.close();
+      worker.close();
+    }
+  });
+
   it("are gone from every file once deleted", () => {
     before({ chats: [record("a", { transcript: [said("SECRETWORDS")], title: "SECRETWORDS" }), record("b")] });
     const store = open();

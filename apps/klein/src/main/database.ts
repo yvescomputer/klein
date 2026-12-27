@@ -113,6 +113,12 @@ export class Database {
     }
   }
 
+  /** SQLite reports a blocked checkpoint as a result, even when the log still holds deleted rows. */
+  fold(): void {
+    this.all("PRAGMA wal_checkpoint(PASSIVE)");
+    if (this.get("PRAGMA wal_checkpoint(TRUNCATE)")?.["busy"]) throw new Error("The saved history is still in use.");
+  }
+
   /** Everything written so far is on the disk once this resolves. */
   synced(): Promise<void> {
     if (this.#sync !== undefined) {

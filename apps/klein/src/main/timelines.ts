@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { zstdCompressSync, zstdDecompressSync, constants } from "node:zlib";
 import type { TranscriptMessage } from "../shared/ipc.js";
@@ -371,16 +371,26 @@ export class TimelineStore {
     });
   }
 
-  delete(chatId: string): Promise<void> {
+  delete(chatId: string, requireFilesGone = false): Promise<void> {
     // Nothing is saved for anything else.
     if (!isChatId(chatId)) return Promise.resolve();
     return this.#queue(chatId, async () => {
       const file = join(this.#files, `${chatId}.json`);
       // The files first: the worker may be reading one in, and looks whether it is still there.
-      // Best effort, as forgetting the chat goes on regardless (Windows can hold a file just written).
-      for (const path of [file, `${file}.bak`]) await rm(path, { force: true }).catch(() => undefined);
+      // A file still open on Windows can wait for the worker, which must
+      // leave the deletion pending if it can't remove it either.
+      let failed: unknown;
+      const remove = (path: string) => rm(path, { force: true }).catch((error: unknown) => { failed ??= error; });
+      for (const path of [file, `${file}.bak`]) await remove(path);
+      if (existsSync(this.#files)) {
+        const prefix = `.${chatId}.json.`;
+        for (const name of await readdir(this.#files)) {
+          if (name.startsWith(prefix) && /^(?:bak\.)?\d+\.[0-9a-f]+\.tmp$/.test(name.slice(prefix.length))) await remove(join(this.#files, name));
+        }
+      }
       // The log still has what was deleted until it is folded in.
       if (this.#remove(chatId)) this.onLongLog?.();
+      if (requireFilesGone && failed) throw failed;
     });
   }
 
@@ -457,8 +467,7 @@ export class TimelineStore {
     // In steps: nothing else can write during one.
     if (free > pages / 5) this.#db.all("PRAGMA incremental_vacuum(1000)");
     // Most of it while others write; the last step, which waits for them, is short then.
-    this.#db.all("PRAGMA wal_checkpoint(PASSIVE)");
-    this.#db.all("PRAGMA wal_checkpoint(TRUNCATE)");
+    this.#db.fold();
   }
 
   /** Once every save started so far is on the disk (or failed): quitting waits on this. */

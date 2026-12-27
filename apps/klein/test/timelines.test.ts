@@ -170,6 +170,25 @@ describe("TimelineStore", () => {
     expect((await store.read(CHAT))!.userOffset).toBe(0);
   });
 
+  it("removes interrupted saves for the deleted chat alone", async () => {
+    const other = CHAT.replace("0b", "1b");
+    for (const name of [CHAT, other]) {
+      for (const suffix of ["", ".bak"]) leave(join(dir, "timelines", `.${name}.json${suffix}.37.abcdef.tmp`), "unfinished");
+    }
+    await open().delete(CHAT);
+    expect(readdirSync(join(dir, "timelines")).sort()).toEqual([`.${other}.json.37.abcdef.tmp`, `.${other}.json.bak.37.abcdef.tmp`]);
+  });
+
+  it("keeps a deletion pending when an old file can't be removed", async () => {
+    const store = open();
+    await store.write(CHAT, timeline(1, 2));
+    mkdirSync(file(), { recursive: true });
+    await expect(store.delete(CHAT, true)).rejects.toThrow();
+    expect(await store.read(CHAT)).toBeUndefined();
+    rmSync(file(), { recursive: true });
+    await store.delete(CHAT, true);
+  });
+
   it("deletes after a save still in flight, never before it", async () => {
     const store = open();
     leave(file(), { version: 2, userOffset: 0, items: timeline(1, 1) });

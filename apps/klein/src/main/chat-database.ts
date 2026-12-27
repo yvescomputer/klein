@@ -159,7 +159,7 @@ export class ChatDatabase {
     // Nothing in it, and nobody deleted anything: something is wrong, and the copy may be all there is.
     if (!now && this.db.get("SELECT 1 FROM chats LIMIT 1") === undefined) return;
     // A damaged database must not replace a good copy.
-    if (this.db.get("PRAGMA quick_check(1)")?.["quick_check"] !== "ok") return;
+    if (this.db.get("PRAGMA quick_check(1)")?.["quick_check"] !== "ok") throw new Error("The saved chats failed their integrity check.");
     const temp = `${target}.tmp`;
     rmSync(temp, { force: true });
     // Made before SQLite writes to it, for its mode.
@@ -187,8 +187,7 @@ export class ChatDatabase {
   /** Fold the log into the database. */
   fold(): void {
     // The slow part first, which nothing has to wait for.
-    this.db.all("PRAGMA wal_checkpoint(PASSIVE)");
-    this.db.all("PRAGMA wal_checkpoint(TRUNCATE)");
+    this.db.fold();
   }
 
   close(): void {
