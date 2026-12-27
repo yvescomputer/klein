@@ -84,6 +84,7 @@ import { getTimelineMeta } from "./timeline.js";
 import { ChatLayout } from "./ui/thread/layout.js";
 import { Subagent } from "./ui/thread/subagent.js";
 import { ContextHandoff, Permission, TurnWork } from "./ui/thread/work.js";
+import { awaitsAgent } from "./held-prompts.js";
 import { connectionStatusText, handoffBlocker, PROVIDER_LABELS, type AgentChoice, type Tab } from "./state.js";
 
 export interface ChatViewProps {
@@ -499,15 +500,14 @@ function ChatPane({
   // Keep the submitting composer mounted throughout a handoff, including on failure.
   const waking = (tab.status === "starting" && !tab.handoff) || tab.status === "cold";
   const failed = tab.status === "error";
-  // A chat with history keeps showing it while it starts or fails to; the
-  // status takes the composer's place instead of the conversation's. A
-  // stored chat counts from its first frame, before its history has loaded,
-  // so the composer mounts once, when the chat goes live.
   const hasHistory = tab.items.length > 0;
-  const statusBar = (tab.chatId !== undefined || hasHistory) && (waking || failed);
+  // A stored chat without an agent yet keeps its conversation and its
+  // composer, from its first frame and before its history has loaded: the
+  // composer mounts once and goes live in place, with what was typed meanwhile.
+  const stored = (tab.chatId !== undefined || hasHistory) && awaitsAgent(tab);
   // The composer floats over the thread, which keeps room for it; an ended
   // chat's bar sits below the thread instead and needs none.
-  const composerMounted = !statusBar && !(tab.ended && tab.status !== "error");
+  const composerMounted = stored || !tab.ended;
 
   useEffect(() => {
     if (active) follow();
@@ -1020,6 +1020,8 @@ function ChatPane({
   }
   const petTab = petSnapshotRef.current.tab;
   const composerPet = useMemo(() => <ComposerPet tab={petTab} variant="dock" />, [petTab]);
+  const startError = tab.error ?? "Could not start this session.";
+  const startAgain = useCallback(() => onRestart(tab.id), [onRestart, tab.id]);
   const closeFind = useCallback(() => {
     if (composerMounted) setFocusRequest((current) => current + 1);
     else threadRef.current?.focus();
@@ -1096,6 +1098,7 @@ function ChatPane({
   // Announce transitions once. Reading a live transcript on every token
   // would drown out the user typing into the composer.
   function progress() {
+    if (active && stored && waking) return startingLabel(agent);
     if (!active || !live || offline) return "";
     if (pending?.computer?.kind === "handoff" || pending?.computer?.kind === "screen") return "Waiting for you to take over";
     if (pending) return pending.request.kind === "question" ? "Waiting for your answer" : "Waiting for your approval";
@@ -1298,10 +1301,10 @@ function ChatPane({
               </OpenFileContext.Provider>
             </RevealContext.Provider>
           </PathBaseContext.Provider>
-        ) : statusBar ? null : waking ? (
+        ) : stored ? null : waking ? (
           <div className="pane-status" role="status">
             <Loader2 className="spin" size={16} />
-            <span>{wakingLabel(tab.status, agent)}</span>
+            <span>{startingLabel(agent)}</span>
           </div>
         ) : failed ? (
           <div className="pane-status">
@@ -1368,22 +1371,7 @@ function ChatPane({
           </ItemButton>
         </div>
       )}
-      footer={statusBar && failed ? (
-        <div className="ended-bar" data-tone="error" role="alert">
-          <TriangleAlert size={14} />
-          <span className="ended-bar-message" title={tab.error}>
-            {tab.error ?? "Could not start this session."}
-          </span>
-          <Button size="sm" onClick={() => onRestart(tab.id)}>
-            <RotateCcw size={12} /> Try again
-          </Button>
-        </div>
-      ) : statusBar ? (
-        <div className="ended-bar" role="status">
-          <Loader2 className="spin" size={12} />
-          <span>{wakingLabel(tab.status, agent)}</span>
-        </div>
-      ) : !composerMounted && serverRemoved ? (
+      footer={!composerMounted && serverRemoved ? (
         <div className="ended-bar" role="status">
           <span>Server removed. Add it again in Settings → Machines → Connections.</span>
         </div>
@@ -1433,16 +1421,10 @@ function ChatPane({
           {...(connection?.maxUploadBytes !== undefined ? { maxAttachmentBytes: connection.maxUploadBytes } : {})}
           chatId={tab.chatId ?? ""}
           contextItems={composerContext.items}
-          disabled={!live || (tab.handoff !== undefined && blockedReason !== undefined)}
-          disabledReason={
-            tab.handoff ? blockedReason : tab.status === "cold"
-              ? "Waking this chat…"
-              : tab.status === "starting"
-                ? "Starting…"
-                : tab.status === "error"
-                  ? "This chat isn't running"
-                  : undefined
-          }
+          disabled={!stored && (!live || (tab.handoff !== undefined && blockedReason !== undefined))}
+          disabledReason={tab.handoff ? blockedReason : undefined}
+          waiting={stored ? waking ? "starting" : "failed" : undefined}
+          {...(stored && failed ? { startError, onStartAgain: startAgain } : {})}
           initialDraft={draft.current}
           hasHistory={tab.items.length > 0}
           focusRequest={focusRequest}
@@ -1498,9 +1480,7 @@ function ChatPane({
   );
 }
 
-/** "Waking Codex…" for a chat coming back from history, "Starting Codex…" otherwise. */
-function wakingLabel(status: Tab["status"], agent: string | undefined): string {
-  if (status === "cold") return agent !== undefined ? `Waking ${agent}…` : "Waking this chat…";
+function startingLabel(agent: string | undefined): string {
   return agent !== undefined ? `Starting ${agent}…` : "Starting…";
 }
 

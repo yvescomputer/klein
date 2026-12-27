@@ -9,14 +9,15 @@ import { ItemButton } from "../controls.js";
 import { ChevronDown } from "../icons/index.js";
 import type { ComposerLayoutProps } from "./layout-props.js";
 
-/** Each list starts folded when it appears and stays as the user left it until it empties. */
-export function DockSection({ label, title, action, children }: {
+/** Each list starts folded when it appears, unless it is `startOpen`, and stays as the user left it until it empties. */
+export function DockSection({ label, title, action, startOpen = false, children }: {
   label: string;
   title: string;
   action?: ReactNode;
+  startOpen?: boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   return (
     <>
       <div className="tab-line">

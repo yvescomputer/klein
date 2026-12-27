@@ -227,6 +227,7 @@ import { groupOf, projectGroups, setGroupedProjects } from "./project-groups.js"
 import { familyMemberOn } from "../shared/project-families.js";
 import { setThreadSource } from "./thread-mentions.js";
 import { answerSiteQuestion, useSiteEvents } from "./sites.js";
+import { awaitsAgent, handBack, handBackHeld, holdPrompt, isHeld, mustHold, releaseHeld, withUnsent } from "./held-prompts.js";
 import { promptTitle } from "../shared/title.js";
 import { unseen } from "../shared/unseen-events.js";
 import { backdropActive, capturePreset, PRESET_LIMIT, presetLook, presetName, sameAppearance, suggestPresetName } from "../shared/presets.js";
@@ -808,6 +809,12 @@ export function App() {
     setTabs((current) => current.map((tab) => (tab.id === tabId ? update(tab) : tab)));
   }, []);
 
+  /** As `updateTab`, for a change that what runs next must already see. `update` runs twice, so it must be pure. */
+  const amendTab = useCallback((tabId: string, update: (tab: Tab) => Tab) => {
+    updateTab(tabId, update);
+    tabsRef.current = tabsRef.current.map((tab) => (tab.id === tabId ? update(tab) : tab));
+  }, [updateTab]);
+
   /** Worktree setup commands a chat's notice is waiting on, by run id: the tab it is in. */
   const setupRuns = useRef(new Map<string, string>());
   /** Runs that ended before anything waited on them: a quick setup can finish before its chat binds. */
@@ -1003,9 +1010,9 @@ export function App() {
             const previous = warm.get(persisted.id);
             if (previous && previous.chatId === persisted.chatId && previous.projectId === persisted.projectId) {
               if (previous.reopened?.draft) draftTexts.current.set(previous.id, previous.reopened.draft);
-              // A handoff started in the old window has no caller here to finish
-              // binding it. Reconnect to the session the workspace kept.
-              if (previous.handoff && previous.status === "starting") {
+              // A handoff or a wake started in the old window has no caller here to
+              // finish binding it. Reconnect to the session the workspace kept.
+              if (previous.status === "starting" && previous.chatId !== undefined) {
                 const { handoff: _pending, sessionId: _oldSession, ...rest } = previous;
                 return [{ ...rest, status: "cold" as const }];
               }
@@ -1579,11 +1586,15 @@ export function App() {
     loadModels(tabId, tab.sessionId);
   }, [loadModels, updateTab]);
 
+  /** Sends what a chat held while its agent started. Set below, where prompts are sent. */
+  const release = useRef<(tabId: string) => Promise<void>>(async () => undefined);
+
   const start = useCallback(
     async (
       tabId: string,
       request: StartSessionRequest,
-      options?: { deferDiscovery?: boolean },
+      /** `keepHeld`: the caller sends something of its own first, then releases what the chat held. */
+      options?: { deferDiscovery?: boolean; keepHeld?: boolean },
     ): Promise<StartSessionResult | undefined> => {
       // The ended bar goes as Resume is pressed, and the ref knows at once, so
       // a second press can't start another agent for the same chat.
@@ -1632,7 +1643,7 @@ export function App() {
         }
         // Prompts queued for a session that has since gone never ran; a
         // resumed one starts with none, so say so and hand their text back.
-        const unsent = tabsRef.current.find((tab) => tab.id === tabId)?.queue ?? [];
+        const unsent = (tabsRef.current.find((tab) => tab.id === tabId)?.queue ?? []).filter((entry) => !isHeld(entry));
         // Klein Computer cards still waiting for this chat go back into its rebuilt timeline.
         const waiting = [...computerPrompts.current.values()].filter((prompt) => prompt.chatId === result.chatId);
         const dividerId = request.handoff ? nextId() : undefined;
@@ -1707,6 +1718,7 @@ export function App() {
         } else {
           refreshChats();
         }
+        if (options?.keepHeld !== true) void release.current(tabId);
         return result;
       } catch (error) {
         if (!tabsRef.current.some((tab) => tab.id === tabId)) return undefined;
@@ -1717,16 +1729,19 @@ export function App() {
           throw error;
         }
         // A draft goes back to its picker with the failure shown; a stored chat
-        // keeps its tab and offers a retry.
-        updateTab(tabId, (tab) => ({
+        // keeps its tab and offers a retry, with what it held back in its composer.
+        const nonce = Date.now();
+        amendTab(tabId, (tab) => handBackHeld({
           ...tab,
           status: tab.chatId === undefined ? "draft" : "error",
           error: describeError(error),
-        }));
+          // Sent and left: the list says it didn't go out.
+          ...(activeRef.current !== tabId && tab.queue.some(isHeld) ? { unread: true } : {}),
+        }, nonce));
         return undefined;
       }
     },
-    [loadModels, refreshChats, updateTab, watchSetup],
+    [amendTab, loadModels, refreshChats, updateTab, watchSetup],
   );
 
   /** No tab may be selected while its group is shut, whichever path selected it. */
@@ -1861,7 +1876,7 @@ export function App() {
   useEffect(() => {
     if (!booted || fixture.current) return;
     for (const tab of tabsRef.current) {
-      if (tab.status === "cold" && tab.chatId && tab.provider && reconnectChats.current.has(tab.chatId)) {
+      if (tab.status === "cold" && tab.chatId && tab.provider && (reconnectChats.current.has(tab.chatId) || tab.queue.some(isHeld))) {
         void start(tab.id, { provider: tab.provider, projectId: tab.projectId, connectionId: tab.connectionId, chatId: tab.chatId });
       }
     }
@@ -1984,10 +1999,14 @@ export function App() {
                 tab.id === activeRef.current,
                 onStartPage(tab)
                   ? { draft: draftTexts.current.get(tab.id) ?? "", references: [] }
-                  : paneSnapshots.current.get(tab.id)?.(),
+                  : withUnsent(paneSnapshots.current.get(tab.id)?.(), tab),
                 groupIndexOf(current, tab.id),
               );
         if (entry !== undefined) remembered.push(entry);
+        // Like those in its composer, files that never went out go with the tab.
+        for (const file of tab.queue.flatMap((queued) => (isHeld(queued) ? queued.attachments : []))) {
+          void window.klein.discardAttachment(tab.chatId ?? "", file).catch(() => undefined);
+        }
         // Its last turn may have settled too recently for the regular save;
         // one cut short by the close keeps what it did so far.
         void saveTimeline(tab);
@@ -2392,7 +2411,10 @@ export function App() {
             bind(tab, result, [...(tab.items.length ? tab.items : initialTimeline(result)), moved]);
           tabsRef.current = tabsRef.current.map(follow);
           setTabs((current) => current.map(follow));
-          for (const tab of showing) if (result.modelDiscoverySupported) loadModels(tab.id, result.sessionId);
+          for (const tab of showing) {
+            if (result.modelDiscoverySupported) loadModels(tab.id, result.sessionId);
+            void release.current(tab.id);
+          }
           return;
         }
         if (handoff) {
@@ -2625,6 +2647,13 @@ export function App() {
       options?: { started?: Tab; steer?: boolean },
     ): Promise<void> => {
       const tab = options?.started ?? tabsRef.current.find((entry) => entry.id === tabId);
+      if (tab !== undefined && options?.started === undefined && mustHold(tab)) {
+        const id = turnId();
+        amendTab(tabId, (current) => holdPrompt(current, id, input, options?.steer));
+        // Asleep, or its last start failed: sending wakes it.
+        if (tab.status !== "live") restart(tabId);
+        return;
+      }
       if (tab?.handoff) {
         const blocked = handoffBlocker(tab);
         if (blocked || !tab.chatId || !tab.sessionId) throw new Error(blocked ?? "This chat is no longer running.");
@@ -2645,8 +2674,27 @@ export function App() {
       }
       await sendPrompt(tabId, input, options);
     },
-    [saveTimeline, sendPrompt, start],
+    [amendTab, restart, saveTimeline, sendPrompt, start],
   );
+
+  const releasing = useRef(new Set<string>());
+  release.current = async (tabId) => {
+    if (releasing.current.has(tabId)) return;
+    releasing.current.add(tabId);
+    try {
+      await releaseHeld({
+        read: () => tabsRef.current.find((entry) => entry.id === tabId),
+        amend: (update) => amendTab(tabId, update),
+        send: (input, options) => sendPrompt(tabId, input, options),
+        failed: (error) => {
+          addNotice(tabId, error);
+          if (activeRef.current !== tabId) updateTab(tabId, (current) => ({ ...current, unread: true }));
+        },
+      });
+    } finally {
+      releasing.current.delete(tabId);
+    }
+  };
 
   const draftProvider = useCallback(
     (tab: Tab) => draftAgent(tab.provider, settings.defaultModel, providers[tab.connectionId], chats, tab.connectionId),
@@ -2996,12 +3044,18 @@ export function App() {
   const cancelQueued = useCallback(
     (tabId: string, queuedTurnId: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
+      const held = tab?.queue.find((entry) => entry.turnId === queuedTurnId && isHeld(entry));
+      if (held !== undefined) {
+        amendTab(tabId, (current) => ({ ...current, queue: current.queue.filter((entry) => entry.turnId !== queuedTurnId) }));
+        for (const file of held.attachments) void window.klein.discardAttachment(tab?.chatId ?? "", file).catch(() => undefined);
+        return;
+      }
       if (!tab?.sessionId) return;
       // Its QUEUE_CANCELED event takes it off the queue; a turn that started
       // first stays, to join the conversation.
       void window.klein.cancelQueued(tab.sessionId, queuedTurnId).catch(() => undefined);
     },
-    [],
+    [amendTab],
   );
 
   // The merge card asks the agent to resolve conflicts by dropping a draft in the composer.
@@ -3254,6 +3308,12 @@ export function App() {
     (tabId: string, queuedTurnId: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
       const entry = tab?.queue.find((queued) => queued.turnId === queuedTurnId);
+      if (entry !== undefined && isHeld(entry)) {
+        const { text, attachments, references } = entry;
+        const prefill: Prefill = { text, attachments, ...(references !== undefined ? { references } : {}), nonce: Date.now() };
+        amendTab(tabId, (current) => ({ ...current, queue: current.queue.filter((queued) => queued.turnId !== queuedTurnId), prefill }));
+        return;
+      }
       if (!tab?.sessionId || entry === undefined) return;
       // The row stays until the cancel's own event takes it off the queue:
       // if the turn starts first, it's what puts the prompt in the conversation.
@@ -3277,7 +3337,7 @@ export function App() {
         (error: unknown) => addNotice(tabId, describeError(error), "warning"),
       );
     },
-    [addNotice, updateTab],
+    [addNotice, amendTab, updateTab],
   );
 
   const targetOf = useCallback((tab: Tab | undefined): DirTarget | null => {
@@ -3563,7 +3623,7 @@ export function App() {
         projectId: summary.projectId,
         connectionId: summary.connectionId,
         chatId: summary.id,
-      }).then(async (result) => {
+      }, { keepHeld: editSource !== undefined }).then(async (result) => {
         if (editSource === undefined || !prefill) return;
         let copied: Attachment[] = [];
         try {
@@ -3574,17 +3634,21 @@ export function App() {
             if (copied.length !== files.length) throw new Error("Some attachments couldn't be copied.");
           }
           const { text, references = [] } = prefill;
-          await send(tab.id, { text: withQuotes(text, references), shown: text, references, attachments: copied });
+          // Ahead of anything sent to the new chat while it started.
+          await sendPrompt(tab.id, { text: withQuotes(text, references), shown: text, references, attachments: copied });
         } catch (error) {
-          updateTab(tab.id, (current) => ({
+          const edit = { ...now, attachments: copied, nonce: Date.now() };
+          updateTab(tab.id, (current) => handBack({
             ...current,
-            prefill: { ...now, attachments: copied, nonce: Date.now() },
+            prefill: edit,
             items: [...current.items, notice(error, "error")],
-          }));
+          }, current.prefill !== undefined ? [current.prefill] : [], edit.nonce));
+        } finally {
+          void release.current(tab.id);
         }
       });
     },
-    [commitTabs, pinnedProjectIds, removeTabs, select, send, start, updateTab],
+    [commitTabs, pinnedProjectIds, removeTabs, select, sendPrompt, start, updateTab],
   );
 
   /**
@@ -3785,6 +3849,9 @@ export function App() {
       const keepText = () => {
         if (args) updateTab(tabId, (current) => ({ ...current, prefill: { text: args, nonce: Date.now() } }));
       };
+      if (awaitsAgent(tab) && ["model", "mode", "effort", "fast", "retry"].includes(name)) {
+        return `/${name} works once this chat's agent is running.`;
+      }
       switch (name) {
         case "new":
           // A new chat's page already is one.
@@ -4689,7 +4756,7 @@ export function App() {
       keep.add(key);
       const view = onStartPage(tab)
         ? { draft: draftTexts.current.get(tab.id) ?? "", context: tab.draftContext ?? [] }
-        : paneSnapshots.current.get(tab.id)?.();
+        : withUnsent(paneSnapshots.current.get(tab.id)?.(), tab);
       if (view === undefined) continue;
       const draft = { draft: view.draft, context: view.context ?? [], stash: [...stashOf(tab.id)] };
       const next = draft.draft === "" && draft.context.length === 0 && draft.stash.length === 0 ? undefined : JSON.stringify(draft);
@@ -5434,7 +5501,7 @@ export function App() {
   /** Not if the user has gone elsewhere since, or the agent didn't take the message. */
   const leaveSent = useCallback((tabId: string) => {
     const tab = tabsRef.current.find((entry) => entry.id === tabId);
-    if (activeRef.current === tabId && tab?.running) goToNextChat();
+    if (activeRef.current === tabId && (tab?.running || tab?.queue.some(isHeld))) goToNextChat();
   }, []);
 
   const openPalette = useCallback(() => {
@@ -7698,6 +7765,7 @@ export function App() {
 function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab {
   // Binding also happens in the background. Only a visit clears unread.
   // A prefill a failed first send left is in the composer already; it mustn't come back with the chat.
+  // A stored chat's is still on its way there: its pane may be out of sight.
   // A draft's files go out with its first prompt, adopted by the chat that now exists.
   const {
     error: _dropped,
@@ -7712,7 +7780,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     executionHint: _hint,
     execution: _execution,
     worktree: _oldTree,
-    prefill: _prefill,
+    prefill,
     typed: _typed,
     draftContext: _drafted,
     scratchDir: _scratch,
@@ -7720,6 +7788,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
   } = tab;
   return {
     ...rest,
+    ...(tab.chatId !== undefined && prefill !== undefined ? { prefill } : {}),
     chatId: result.chatId,
     connectionId: result.connectionId,
     projectId: result.projectId,
@@ -7741,7 +7810,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     steering: result.steering,
     local: result.local,
     running: result.running,
-    queue: result.queued ?? [],
+    queue: [...(result.queued ?? []), ...tab.queue.filter(isHeld)],
     ...(result.worktree !== undefined ? { worktree: result.worktree } : {}),
     items: result.setup !== undefined
       ? withSetupNotice(shown ?? initialTimeline(result), result.setup)

@@ -24,7 +24,7 @@ Compare the answer with the README. To give the agent a specific file, type `@` 
 
 For a first edit, try **Ask me first** in a clean Git project. Ask for one small documentation change. Check the actual command or file changes in any approval request. Choose **Deny** if the action looks wrong. Open **Review changes** to inspect the diff. Keep backups of important work, including files outside Git.
 
-Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
+Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed, except messages you send while the agent is still starting. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
 
 ## Dictate a message
 
@@ -79,6 +79,10 @@ The server may need you to sign in, or may have failed to start. Klein says so i
 ### Does Stop undo a task?
 
 No. Stop interrupts the current turn. Review any edits or external actions that already happened. For a Git project with checkpoints enabled, review the saved diff before choosing **Undo**. A file restore cannot reverse actions like sending a message.
+
+### Can I write before the agent is ready?
+
+Yes. You can type as soon as a chat opens, while its agent is still starting. A message you send then waits above the message box and goes out when the agent is ready. You can edit or remove it until then. If the agent can’t start, your text is back in the box next to the error and **Try again**. Files, the model and permissions can be changed once the agent is running.
 
 ### Where did my chat go?
 
