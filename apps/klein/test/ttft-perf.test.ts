@@ -13,7 +13,7 @@ import { LiveUiHost } from "../src/main/live-ui.js";
 import { ChecklistHost } from "../src/main/checklists.js";
 import { ThreadHost } from "../src/main/threads.js";
 import { Checkpoints, clearGitCaches } from "../src/main/git.js";
-import { WorkspaceStore } from "../src/main/store.js";
+import { WorkspaceStore, closeStores } from "./stores.js";
 import { readDesktopDefaults } from "../src/chat/defaults.js";
 import { ChatController, type ChatBackend } from "../src/chat/controller.js";
 import { AttachmentStore } from "../src/main/attachments.js";
@@ -37,7 +37,10 @@ afterEach(async () => {
 
 async function tempDir(prefix: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix));
-  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  cleanups.push(() => {
+    closeStores();
+    return rm(dir, { recursive: true, force: true });
+  });
   return dir;
 }
 
@@ -221,12 +224,12 @@ describe("TTFT performance regressions & benchmarks", () => {
     }
     store.flush();
 
-    const workspaceStat = await stat(join(dir, "workspace.json"));
+    const workspaceStat = await stat(join(dir, "chats.db-wal"));
     const sidecarStat = await stat(join(dir, "cli-defaults.json"));
     expect(workspaceStat.size).toBeGreaterThan(1_000_000);
     expect(sidecarStat.size).toBeLessThan(1024);
 
-    // Measure full workspace.json load (old CLI path when cli-defaults.json did not exist).
+    // Measure loading the whole workspace (old CLI path when cli-defaults.json did not exist).
     const fullStart = performance.now();
     const fullStore = new WorkspaceStore(dir);
     const fullMs = performance.now() - fullStart;
@@ -253,7 +256,7 @@ describe("TTFT performance regressions & benchmarks", () => {
     expect(readDesktopDefaults(dir, dir).mode).toBe("full-auto");
 
     console.info(
-      `[ttft-bench] CLI defaults startup read: workspace.json (${(workspaceStat.size / 1024 / 1024).toFixed(2)}MB) ${fullMs.toFixed(2)}ms -> cli-defaults.json (${sidecarStat.size}B) ${fastMs.toFixed(2)}ms (${(fullMs / Math.max(fastMs, 0.01)).toFixed(1)}x faster)`,
+      `[ttft-bench] CLI defaults startup read: workspace (${(workspaceStat.size / 1024 / 1024).toFixed(2)}MB) ${fullMs.toFixed(2)}ms -> cli-defaults.json (${sidecarStat.size}B) ${fastMs.toFixed(2)}ms (${(fullMs / Math.max(fastMs, 0.01)).toFixed(1)}x faster)`,
     );
   });
 
