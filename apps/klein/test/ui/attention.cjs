@@ -39,17 +39,18 @@ exports.run = async ({ web, js, visible, pass }) => {
     writeFileSync("/work/seeded", "1");
     const seen = Date.now() - 3 * 86_400_000;
     await until(`!!${field}`, "live chat");
+    // The message box is there before the agent is, and Klein won't reload while a chat starts.
+    await session(FIRST);
     // After the page has noted, on its way out, that the chat was just seen.
     await js(`addEventListener("pagehide", () => localStorage.setItem("klein.chats.visits.v1", ${JSON.stringify(JSON.stringify({ [FIRST]: { seen } }))}))`);
     await js("void klein.reload()");
     return;
   }
   if (!existsSync("/work/quit")) {
-    // Back after three days: one line, gone once dismissed.
+    // Back after three days: what was asked, how it went and what is next, gone once dismissed.
     await visible("Last here");
     const line = await js('document.querySelector(".return-line").innerText');
-    assert.match(line, /3d ago|3 days ago/);
-    assert.match(line, /You asked Fix the login redirect\. Finished, 2 files, tests passed\. Next: Update the docs/);
+    assert.match(line.replace(/\s+/g, " "), /You asked Fix the login redirect Since then Finished, 2 files, tests passed Last here 3d ago Next Update the docs/);
     assert.match(await js('document.querySelector(".turnwork-head").innerText'), /tests passed/);
     await capture("return-line");
     await press("Dismiss");
@@ -62,6 +63,7 @@ exports.run = async ({ web, js, visible, pass }) => {
     await open("tab");
     await ask("pnpm test");
     await until(`document.querySelector('${asking}')?.innerText.includes("Approval")`, "Needs you row");
+    assert.match(await js(`${row("two")}.querySelector(".row-line").textContent`), /pnpm test/);
     await capture("needs-you-projects");
     // Ctrl+Enter sends from the chat on screen and goes to the one that asks. A second press lands
     // on its request before anyone could read it, and must not allow it.

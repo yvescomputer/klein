@@ -429,7 +429,7 @@ body[data-platform="darwin"] .night-sky {
   color: var(--p-amber);
 }
 
-.row-state[data-kind="failed"] {
+.row-state:is([data-kind="failed"], [data-bad]) {
   color: var(--p-rose);
 }
 
@@ -441,6 +441,29 @@ body[data-platform="darwin"] .night-sky {
 button.row-state:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* What a chat under Needs you asks, or why it failed. Out of the flow, so the
+   title's line stays as it is in every other row. */
+.row[data-line] {
+  padding-bottom: 25px;
+}
+
+.row-line {
+  -webkit-mask-image: linear-gradient(to left, transparent, black 16px);
+  bottom: 6px;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  left: var(--pad);
+  line-height: 18px;
+  overflow: hidden;
+  position: absolute;
+  right: var(--pad);
+  white-space: nowrap;
+}
+
+.row[data-nested] .row-line {
+  left: calc(var(--pad) + 16px);
 }
 
 .row-marks {

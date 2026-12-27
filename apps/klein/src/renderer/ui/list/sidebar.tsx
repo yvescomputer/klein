@@ -5,7 +5,7 @@
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { ChevronRight, FolderPlus, ListFilter, Pin, Plus, Search, Server, SquarePen } from "../../icons/index.js";
-import { ATTENTION_LABELS, attentionOf, attentionQueue, isWaiting, lastTurnEnd } from "../../attention.js";
+import { ATTENTION_LABELS, attentionLine, attentionOf, attentionQueue, isWaiting, lastTurnEnd } from "../../attention.js";
 import { arrangeTabs, filtering, holdGroups, listedOrder, moveProject, openProviders, type ListedOrder } from "../../chat-sort.js";
 import { Button, IconButton, ItemButton } from "../../controls.js";
 import { modalOpen, useMinuteClock } from "../../hooks.js";
@@ -18,7 +18,8 @@ import { NEXT_CHAT_EVENT, revealActive, tabStopId } from "../../sidebar-navigati
 import { snoozeOptions, wakeLabel } from "../../sidebar-shelves.js";
 import { coldTab, familyCut, formatAge, replaceableDraft, subthreadGroups, subthreadRows, visibleGroupTabs, type Tab } from "../../state.js";
 import { agentMenu, branchKey, describeBranch, groupTitle, numberRows, showsBranch, useBranches } from "../../tab-sidebar.js";
-import { lastResultLabel } from "../../turn-result.js";
+import { chatVisits } from "../../chat-visits.js";
+import { lastResult, resultFact, resultLabel } from "../../turn-result.js";
 import type { TabMenuTarget } from "../../sidebar-navigation.js";
 import { DEFAULT_CHAT_FILTER, LOCAL_CONNECTION_ID, NO_PROJECT, type ChatFilter, type ChatSummary, type ConnectionInfo, type Project } from "../../../shared/ipc.js";
 import { DrawerBody } from "./drawer.js";
@@ -381,7 +382,7 @@ export const Sidebar = memo(function Sidebar({
 
   const serverLabel = (id: string | undefined) => (id === undefined ? undefined : connections.find((entry) => entry.id === id)?.label ?? "a server");
 
-  function row(tab: Tab, place: "open" | "away" | "project", nested: "mid" | "last" | undefined, agents: readonly Tab[], tabStop: boolean, outside: boolean) {
+  function row(tab: Tab, place: "open" | "away" | "project", nested: "mid" | "last" | undefined, agents: readonly Tab[], tabStop: boolean, outside: boolean, asks = false) {
     const chat = tab.chatId === undefined ? undefined : byChat.get(tab.chatId);
     const shelf = shelves.shelfById.get(tab.id);
     const away = shelf === "Snoozed" || shelf === "Settled";
@@ -397,6 +398,13 @@ export const Sidebar = memo(function Sidebar({
     const jump = attention === undefined || (child && isWaiting(child.kind) && !isWaiting(attention)) ? child : undefined;
     const last = nested && !attention && !tab.running ? (tab.status === "error" || tab.lost ? "failed" : lastTurnEnd(tab)) : undefined;
     const collapsedFamily = agents.length > 0 && tab.chatId !== undefined && !openThreads.has(tab.chatId);
+    // A failure that was just opened keeps its line, or the rows under it would move up under the pointer.
+    const line = !asks ? undefined
+      : attentionLine(tab, attention ?? (tab.id === reading && !tab.running && lastTurnEnd(tab) === "failed" ? "failed" : undefined))
+        ?? (jump && collapsedFamily ? attentionLine(jump.tab) : undefined);
+    // An unloaded chat is told from its last visit. One on a server may have gone on since.
+    const result = attention !== "done" ? undefined : tab.items.length > 0 ? lastResult(tab.items)
+      : tab.local && tab.chatId !== undefined ? chatVisits().get(tab.chatId)?.result : undefined;
     return (
       <Row
         key={tab.id}
@@ -415,7 +423,10 @@ export const Sidebar = memo(function Sidebar({
         ended={last}
         pet={pets.settings.chatList ? pets.petFor(tab) : undefined}
         time={place === "open" ? "" : shelf === "Snoozed" && entry?.until ? wakeLabel(entry.until, now) : at !== undefined ? formatAge(now - at) : ""}
-        result={attention === "done" ? lastResultLabel(tab.items)?.replaceAll(" · ", ", ") : undefined}
+        result={result && resultLabel(result)?.replaceAll(" · ", ", ")}
+        fact={result && place === "open" ? resultFact(result)?.text : undefined}
+        factBad={result !== undefined && resultFact(result)?.bad === true}
+        line={line}
         projectName={outside ? project?.name ?? "No project" : undefined}
         branch={badged && branch.pr !== "none" ? branch.pr : undefined}
         branchLabel={badged ? describeBranch(branch) : ""}
@@ -477,7 +488,7 @@ export const Sidebar = memo(function Sidebar({
     const stop = tabStopId(shown, activeTabId);
     return (
       <div role="tablist" aria-label={label} aria-orientation="vertical">
-        {shown.map((tab) => row(tab, place, nested.get(tab.id), nested.has(tab.id) ? [] : shelves.agents(tab), tab.id === stop, outside))}
+        {shown.map((tab) => row(tab, place, nested.get(tab.id), nested.has(tab.id) ? [] : shelves.agents(tab), tab.id === stop, outside, label === "Needs you"))}
       </div>
     );
   }
@@ -743,7 +754,8 @@ export const Sidebar = memo(function Sidebar({
         {sections.working.length > 0 && (
           <section className="list-group list-working" data-shelf="Working">
             <div className="list-head" data-slide="head:working">
-              <ItemButton kind="trigger" aria-expanded={workingOpen} data-active={openWorks} onClick={(event) => {
+              <ItemButton kind="trigger" aria-expanded={workingOpen} data-active={openWorks}
+                title={workingOpen ? undefined : sections.working.map((tab) => tab.title).join("\n")} onClick={(event) => {
                 // The focus a click leaves here would hold every row in place.
                 if (event.detail) event.currentTarget.blur();
                 keepOpen(WORKING_KEY, !workingOpen);

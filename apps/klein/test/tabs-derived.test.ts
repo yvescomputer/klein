@@ -176,4 +176,21 @@ describe("deriveTabsSnapshot", () => {
     expect(failed.persistedVersion).not.toBe(unread.persistedVersion);
     expect(deriveTabsSnapshot(failed, tabs).persistedVersion).not.toBe(failed.persistedVersion);
   });
+
+  it("draws the list again when a row's second line or its result changes, not for other news", () => {
+    const ask = (requestId: string, command: string) => ({ kind: "permission", id: nextId(), request: { id: requestId, kind: "shell", title: "Run", command } }) as Tab["items"][number];
+    const files = { kind: "changes", id: "c", turnId: "t", files: [{ path: "a" }], source: "git", restorable: false } as unknown as Tab["items"][number];
+    const base = makeWorkspaceTabs(3);
+    const [live, ...rest] = base as [Tab, ...Tab[]];
+    const step = (from: Tab, to: Tab) => {
+      const before = deriveTabsSnapshot(undefined, [from, ...rest]);
+      return deriveTabsSnapshot(before, [to, ...rest]).sidebarTabs !== before.sidebarTabs;
+    };
+    const asking = { ...live, items: [ask("1", "pnpm test")] };
+    expect(step(asking, { ...asking, items: [ask("2", "git push")] })).toBe(true);
+    expect(step(asking, { ...asking, items: [...asking.items, { kind: "assistant", id: "a", text: "More", streaming: true }] })).toBe(false);
+    const done = { ...live, running: false, unread: true };
+    expect(step(done, { ...done, items: [...done.items, files] })).toBe(true);
+    expect(step({ ...done, unread: false }, { ...done, unread: false, items: [...done.items, files] })).toBe(false);
+  });
 });

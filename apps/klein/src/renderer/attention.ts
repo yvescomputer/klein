@@ -1,3 +1,4 @@
+import type { PermissionRequest } from "@klein-kit/core";
 import type { NotifyKind, PendingApproval } from "../shared/ipc.js";
 import type { Tab } from "./state.js";
 import { getTimelineMeta, pendingPermission } from "./timeline.js";
@@ -125,12 +126,46 @@ export function interrupts(kind: NotifyKind, asked: { finished: boolean; watched
 export function attentionOf(tab: Tab): Attention | undefined {
   if (awaitingApproval(tab)) {
     // A workflow's steps ask questions too: read-only ones ask nothing else.
-    const items = tab.workflow !== undefined ? tab.workflow.steps.flatMap((step) => step.items) : tab.items;
-    return pendingPermission(items)?.request.kind === "question" ? "question" : "approval";
+    return openRequest(tab)?.kind === "question" ? "question" : "approval";
   }
   // `unread` is set when a background turn ends and cleared when the tab is shown.
   if (!tab.unread || tab.running) return undefined;
   return lastTurnEnd(tab);
+}
+
+/** Long enough for any list width; the row fades what doesn't fit. */
+const LINE_LENGTH = 120;
+
+/** What a request is about, in a line: the command, the question, or what the agent calls it. */
+function requestLine(request: PermissionRequest): string {
+  // A command keeps its own characters: `*` and `_` aren't Markdown there.
+  if (request.command) return request.command.replace(/\s+/g, " ").trim().slice(0, LINE_LENGTH);
+  return notificationExcerpt(request.questions?.[0]?.question ?? request.title, LINE_LENGTH);
+}
+
+/** The request a chat (or a step of its workflow) is stopped on. */
+export function openRequest(tab: Tab): PermissionRequest | undefined {
+  const items = tab.workflow !== undefined ? tab.workflow.steps.flatMap((step) => step.items) : tab.items;
+  return pendingPermission(items)?.request;
+}
+
+/**
+ * What a chat under Needs you is about: the command to allow, the question to
+ * answer, or why it failed. Undefined when its history isn't loaded.
+ */
+export function attentionLine(tab: Tab, kind: Attention | undefined = attentionOf(tab)): string | undefined {
+  if (kind === "approval" || kind === "question") {
+    const request = openRequest(tab);
+    return request && (requestLine(request) || undefined);
+  }
+  if (kind !== "failed") return undefined;
+  if (tab.error !== undefined) return notificationExcerpt(tab.error, LINE_LENGTH) || undefined;
+  for (let i = tab.items.length - 1; i >= 0; i -= 1) {
+    const item = tab.items[i]!;
+    if (item.kind === "user") return undefined;
+    if (item.kind === "notice" && item.level === "error") return notificationExcerpt(item.message, LINE_LENGTH) || undefined;
+  }
+  return undefined;
 }
 
 /** How the last turn (or the workflow) ended, in the chat's own words: Failed, Stopped, or done. */

@@ -28,6 +28,27 @@ Above the message box, **Running** shows background tasks and **Queued** shows m
 
 To change a queued message, open **Queued** and click the pencil on its row. Press **Enter** to save it at the same place, or **Esc** to leave it as it was. Its files, mentions and quotes stay with it, and what you are typing in the message box is untouched. If its turn comes while you edit, it waits for you, and so do the messages behind it. On a server with an older Klein, the pencil moves the message into the message box instead.
 
+## Pick up where you left off
+
+Start at the top of the chat list and work down.
+
+| Group | What is in it |
+| --- | --- |
+| **Needs you** | Chats that wait for you, the longest wait first, then those that failed. The line under the title is the command to allow, the question to answer or the reason it failed. |
+| **Done** | Finished chats you haven’t read. The right side says how many files changed, or **Tests failed** when the last test run did. Point at the row for the whole result. |
+| **Chats** | Your pinned chats and the ones you used in the last 24 hours. Older ones are under **Earlier**. |
+| **Working** | Chats whose agent is still busy. Select the heading to list them. They move to **Done** or **Needs you** by themselves. |
+
+Press **Ctrl+Shift+A** or **⇧⌘A** to go to the next chat that needs you. **Ctrl+Enter** or **⌘Enter** in the message box sends your message and goes on to the next one.
+
+When you open a chat after a day away, a short summary at its end says where it was left. If the agent finished or asked something in the meantime, an hour away is enough.
+
+- **You asked** is your last message. Select it to go there.
+- **Since then** is how the work ended. If files changed on this computer, select it to review them.
+- **Next** is the request to answer or the next open step. For a step from the chat’s checklist, **Continue** asks the agent to start on it.
+
+The summary goes away when you write, answer or dismiss it.
+
 ## Write while the agent works
 
 With Claude, Codex or Antigravity, **Enter** adds your message to the turn under way. The agent reads it at its next step and keeps going. Until then it waits under **Queued**, where you can still edit or remove it. If the turn ends first, the message starts the next one.

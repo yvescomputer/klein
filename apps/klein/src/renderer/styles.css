@@ -587,26 +587,48 @@ body[data-resizing="w-resize"] * {
   }
 }
 
-/* Back after a day: where the chat was left. */
+/* Back after a while: where the chat was left. */
 .return-line {
   align-items: flex-start;
   color: var(--muted);
   display: flex;
   font-size: var(--text-meta);
   gap: 6px;
-  line-height: 1.5;
+  line-height: 20px;
   padding: 2px 0;
 }
 
-.return-line > span {
+.return-line dl {
+  column-gap: 14px;
+  display: grid;
   flex: 1;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
-.return-line b {
+.return-line dd {
   color: var(--foreground);
-  font-weight: 500;
+  column-gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  min-width: 0;
+}
+
+.return-line dd > :is(span, .item-button) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.return-line .item-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.return-line .return-since {
+  color: var(--muted);
 }
 
 .project-command {

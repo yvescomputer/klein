@@ -51,6 +51,7 @@ import type {
   UpdateServerRequest,
 } from "../shared/ipc.js";
 import {
+  awaitingAnswer,
   ATTENTION_LABELS,
   attentionOf,
   attentionQueue,
@@ -83,6 +84,7 @@ import { findNamedModel } from "../shared/model-names.js";
 import { CHOOSE_MODEL_EVENT, EFFORT_LEVELS, type BuiltinCommand } from "./composer-extras.js";
 import { DICTATE_EVENT } from "./dictation.js";
 import { markUnread, noteTabs, noteVisits, useReturn } from "./chat-visits.js";
+import { worthSaying } from "./return-line.js";
 import { useChatWalk } from "./chat-walk.js";
 import { useWatchedChats, watchChat, watchedChats } from "./chat-watch.js";
 import { MessageStashProvider, stashOf, type StashedMessage } from "./message-stash.js";
@@ -6533,13 +6535,14 @@ export function App() {
   useEffect(() => {
     if (booted && !fixture.current) noteTabs(tabsRef.current);
   }, [booted, derivedTabs.noteTabsVersion]);
-  // Writing back is picking it up again; the line has done its job.
-  const answering = activeTab?.running === true;
+  // Writing back is picking it up again, and so is answering; the line has done its job.
+  const answering = activeTab?.running === true && !awaitingAnswer(activeTab);
   useEffect(() => {
     if (answering) setDismissedReturn(returned?.since);
   }, [answering, returned?.since]);
   const watching = useWatchedChats();
-  const returnDismissed = returned === undefined || dismissedReturn === returned.since;
+  const returnDismissed = returned === undefined || dismissedReturn === returned.since
+    || activeTab === undefined || !worthSaying(activeTab, returned);
   const dismissReturn = useCallback(() => setDismissedReturn(returned?.since), [returned?.since]);
 
   const reviewFromChat = useCallback(() => openReview("review"), [openReview]);

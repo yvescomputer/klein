@@ -26,6 +26,7 @@ import { NO_PROJECT } from "../shared/ipc.js";
 import { canDelegate } from "../shared/model-names.js";
 import { isPassage } from "../shared/passages.js";
 import type { Reference } from "../shared/references.js";
+import { awaitingAnswer } from "./attention.js";
 import { ReturnLine } from "./ui/thread/return-line.js";
 import { resultLabel, turnResult } from "./turn-result.js";
 import { listAgents, SHOW_AGENT_EVENT, turnAgentSummary, type AgentEntry, type ShowAgentDetail } from "./agents.js";
@@ -170,7 +171,7 @@ export interface ChatViewProps {
   checklist?: ChatChecklist | undefined;
   /** Whether the Checklist side panel is currently open. */
   checklistPanelOpen?: boolean;
-  /** Set on opening the chat after a day or more away: when it was last on screen. */
+  /** Set on coming back to the chat after a while, if there is something to say: when it was last on screen. */
   returnedFrom?: number | undefined;
   onReturnDismiss?: () => void;
   onToggleChecklistStep?: (chatId: string, itemId: string) => void;
@@ -813,6 +814,7 @@ function ChatPane({
     [onEdit, tab.id],
   );
   const review = useCallback(() => onReview(tab.id), [onReview, tab.id]);
+  const leaveEnd = useCallback(() => pin(false), [pin]);
   const openFile = useCallback((path: string) => onOpenFile(tab.id, path), [onOpenFile, tab.id]);
   const openLink = useCallback(
     (path: string, action: FileLinkAction = "open") => onOpenFile(tab.id, path, action),
@@ -1293,8 +1295,17 @@ function ChatPane({
                         turnKey={turnKeyOf(activeTurn)}
                       />
                     )}
-                    {returnedFrom !== undefined && onReturnDismiss !== undefined && !tab.running && (
-                      <ReturnLine checklist={checklist} items={tab.items} since={returnedFrom} onDismiss={onReturnDismiss} />
+                    {returnedFrom !== undefined && onReturnDismiss !== undefined && (!tab.running || awaitingAnswer(tab)) && (
+                      <ReturnLine
+                        checklist={checklist}
+                        since={returnedFrom}
+                        tab={tab}
+                        thread={threadRef}
+                        onDismiss={onReturnDismiss}
+                        onLeaveEnd={leaveEnd}
+                        onReview={review}
+                        onRunStep={onRunChecklistStep}
+                      />
                     )}
                     {composerMounted && (
                       <ReplyAnnotator
