@@ -96,6 +96,20 @@ export interface ErrorInfo {
   code?: string;
 }
 
+/** The added provider account a session ran on; absent for the agent's own sign-in. */
+export interface McpAccount {
+  id: string;
+  name: string;
+}
+
+/** Why one of the session's own MCP servers isn't connected. */
+export interface McpServerProblem {
+  /** Its name in `SessionOptions.mcpServers`. */
+  server: string;
+  problem: "sign-in" | "failed";
+  account?: McpAccount;
+}
+
 /** One provider rate-limit window, normalized. Values are as reported. */
 export interface RateLimit {
   /** Window identity (e.g. "primary", "secondary"). */
@@ -202,7 +216,15 @@ export type AgentEvent =
        * progress): a newer one replaces the last instead of adding a row.
        */
       key?: string;
+      /**
+       * Set when the notice says that one of the session's `mcpServers` didn't
+       * connect. Each session says so once, until the server connects or its
+       * problem changes; an app with many sessions can use this to say it once.
+       */
+      mcp?: McpServerProblem;
     })
+  /** One of the session's `mcpServers` connected: at its start, or again after a problem. */
+  | (EventBase & { type: "mcp.connected"; server: string; account?: McpAccount })
   | (EventBase & { type: "unknown"; nativeType?: string });
 
 export type AgentEventType = AgentEvent["type"];

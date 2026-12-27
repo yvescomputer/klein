@@ -28,6 +28,25 @@ describe("timeline notices", () => {
     expect(second?.user?.text).toBe("Continue");
   });
 
+  it("keeps an MCP server's notice in sight under the reply once the turn is over", () => {
+    const events: AgentEvent[] = [
+      { ...base, type: "notice", level: "warning", message: "Retrying" },
+      { ...base, type: "notice", level: "warning", message: "MCP server \"acme-docs\" needs you to sign in", mcp: { server: "acme-docs", problem: "sign-in" } },
+      { ...base, type: "tool.started", tool: { id: "t", name: "Bash", kind: "shell", input: {} } },
+      { ...base, type: "tool.completed", toolId: "t", outcome: "success" },
+      { ...base, type: "message.completed", text: "Done" },
+    ];
+    const rows = groupTimeline(fold(events, [{ kind: "user", id: "u", text: "Go" }]));
+    const [running] = splitTurns(rows, true);
+    expect(running?.work.map((row) => row.kind)).toEqual(["notice", "notice", "group"]);
+    const [over] = splitTurns(rows, false);
+    expect(over?.work).toMatchObject([{ kind: "notice", message: "Retrying" }, { kind: "group" }]);
+    expect(over?.tail).toMatchObject([{ kind: "assistant" }, { kind: "notice", mcp: "acme-docs" }]);
+    // A turn stopped before it answered keeps it in sight too.
+    const [stopped] = splitTurns(rows.slice(0, -1), false);
+    expect(stopped?.tail).toMatchObject([{ kind: "notice", mcp: "acme-docs" }]);
+  });
+
   it("shows a failure reported twice as one row, which keeps Retry", () => {
     const items = fold([
       { ...base, type: "session.error", error: { message: "Codex exited before the turn finished" } },

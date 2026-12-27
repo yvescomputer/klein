@@ -105,8 +105,8 @@ export class ClaudeSession extends BaseSession {
   /** Tokens in the context window as of the latest top-level API call. */
   #contextUsed: number | undefined;
   #closing = false;
-  /** MCP servers already reported as not connecting, so init repeats stay quiet. */
-  readonly #reportedMcp = new Set<string>();
+  /** Each MCP server's state as last reported, so init repeats stay quiet. */
+  readonly #reportedMcp = new Map<string, string>();
   /** The CLI reports what becomes of messages sent mid-turn (msg_lifecycle_v1), which steering follows. */
   #lifecycle = false;
   /** Resolves with the CLI's first `init`, which says the two capabilities around it. */
@@ -692,16 +692,21 @@ export class ClaudeSession extends BaseSession {
       if (entry === null || typeof entry !== "object") continue;
       const name = stringValue((entry as Record<string, unknown>)["name"]);
       const status = stringValue((entry as Record<string, unknown>)["status"]);
-      if (name === undefined || (status !== "failed" && status !== "needs-auth")) continue;
+      if (name === undefined || (status !== "failed" && status !== "needs-auth" && status !== "connected")) continue;
       if (!this.options.mcpServers?.some((server) => server.name === name)) continue;
-      if (this.#reportedMcp.has(name)) continue;
-      this.#reportedMcp.add(name);
+      if (this.#reportedMcp.get(name) === status) continue;
+      this.#reportedMcp.set(name, status);
+      if (status === "connected") {
+        this.emit({ type: "mcp.connected", server: name, raw: message });
+        continue;
+      }
       this.emit({
         type: "notice",
         level: "warning",
         message: status === "needs-auth"
           ? `MCP server "${name}" needs you to sign in`
           : `MCP server "${name}" failed to start`,
+        mcp: { server: name, problem: status === "needs-auth" ? "sign-in" : "failed" },
         raw: message,
       });
     }

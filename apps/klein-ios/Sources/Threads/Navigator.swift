@@ -171,9 +171,6 @@ struct ThreadActions: View {
             if connection.offers(.fork) {
                 Button("Fork", systemImage: "arrow.branch") { navigator.fork(ref) }
             }
-            if connection.status == .connected, let cwd = info.cwd, let project = connection.projectLabel(of: info) {
-                Button("New Thread in \(project)", systemImage: "square.and.pencil") { navigator.startThread(on: connection, in: cwd) }
-            }
         }
         Section {
             if connection.offers(.archive) {
