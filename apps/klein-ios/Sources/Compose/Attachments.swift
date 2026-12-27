@@ -43,12 +43,24 @@ final class AttachmentBasket {
 
     private(set) var items: [Item] = []
     /// The server's upload cap, checked before a file is read at all.
-    private let limit: @MainActor () -> Int
-    private let uploader: (String, Data) async throws -> String
+    private var limit: @MainActor () -> Int
+    private var uploader: (String, Data) async throws -> String
 
     init(limit: @escaping @MainActor () -> Int, uploader: @escaping (String, Data) async throws -> String) {
         self.limit = limit
         self.uploader = uploader
+    }
+
+    /// The message goes to another computer after all: what came from this
+    /// phone is uploaded there, and a file on the old computer can't come along.
+    func move(from old: String, limit: @escaping @MainActor () -> Int, uploader: @escaping (String, Data) async throws -> String) {
+        self.limit = limit
+        self.uploader = uploader
+        // New items, so an upload still on its way to the old computer finds none.
+        items = items.map { item in
+            Item(name: item.name, source: item.source, state: item.source == nil ? .failed("is only on \(old)") : .uploading)
+        }
+        for item in items { upload(item) }
     }
 
     var uploading: Bool {
@@ -118,7 +130,7 @@ final class AttachmentBasket {
 
     private func upload(_ item: Item) {
         guard let source = item.source else { return }
-        let limit = self.limit()
+        let limit = self.limit(), uploader = self.uploader
         Task {
             do {
                 let data: Data
@@ -136,7 +148,7 @@ final class AttachmentBasket {
                         try AttachmentBasket.read(url, limit: limit)
                     }.value
                 }
-                let path = try await self.uploader(item.name, data)
+                let path = try await uploader(item.name, data)
                 self.update(item.id, to: .uploaded(path: path))
             } catch {
                 self.update(item.id, to: .failed(Self.reason(error)))
@@ -235,7 +247,7 @@ struct AttachmentStrip: View {
                 }
                 ForEach(basket.items.filter { $0.failure != nil }) { item in
                     HStack(spacing: 12) {
-                        ProblemText(message: "\(item.name): \(item.failure ?? "")")
+                        ProblemText(message: item.isElsewhere ? "\(item.name) \(item.failure ?? "")" : "\(item.name): \(item.failure ?? "")")
                         if item.source != nil {
                             Button("Try Again") { basket.retry(item.id) }
                                 .buttonStyle(.klein(.plain, size: .small))
@@ -275,6 +287,8 @@ struct AttachmentStrip: View {
 
 private extension AttachmentBasket.Item {
     var isPhoto: Bool { if case .photo = source { true } else { false } }
+    /// A file of the computer the message was to go to before.
+    var isElsewhere: Bool { source == nil && failure?.hasPrefix("is only on") == true }
 }
 
 /// Held by the screen, so a picker outlives the composer it was opened from.

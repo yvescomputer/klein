@@ -217,6 +217,8 @@ moves rows. Reduced motion turns all of it off.
 - A `:has()` rule whose last part names no element or class (`> :first-child`, `> *`)
   doubles the style work while a reply streams. Run `perf.cjs` after adding a `:has()`.
 - Never put `container-type` above the panes: it crashes the renderer.
+- A chat behind the open one has no layout (`parked-pane.ts`): everything in it measures 0. What measures
+  in a pane from an observer or a timer asks `inHiddenPane` first, and keeps what it had.
 
 ## The composer's menus (`choice-menu.tsx`)
 

@@ -32,10 +32,24 @@ extension View {
     }
 
     /// The page fades out under the bars rather than ending at a line.
+    /// Under a title that stands over the text itself, `solidTop` keeps it readable.
     @ViewBuilder
-    func softEdges() -> some View {
+    func softEdges(solidTop: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
-            scrollEdgeEffectStyle(.soft, for: .all)
+            scrollEdgeEffectStyle(.soft, for: [.bottom, .horizontal]).scrollEdgeEffectStyle(solidTop ? .hard : .soft, for: .top)
+        } else {
+            self
+        }
+    }
+
+    /// A bar that nothing shows through, for pages with small print or a title
+    /// of two lines. Over the reader's own background it stays as it is.
+    @ViewBuilder
+    func solidBar(_ isSolid: Bool = true) -> some View {
+        if isSolid {
+            toolbarBackground(Theme.screen, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
+                // A Duo's bar starts below the edge of the glass, and scrolls away.
+                .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: 0).background(Theme.screen, ignoresSafeAreaEdges: [.top, .horizontal]) }
         } else {
             self
         }

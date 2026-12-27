@@ -256,9 +256,11 @@ if (serving !== undefined) handOverToCli(serving);
 // the workspace owner ever opens workspace.json or runs chat sessions.
 declare const KLEIN_BUILD_ID: string;
 const profile = app.getPath("userData");
-// Keep the original profile and lock. Only the visible app name changes.
+// Keep the original profile, lock and keyring entry. Only the visible app name
+// changes, and not before `ready`: Electron picks the safeStorage key by the
+// name it has then, so renaming earlier leaves every saved token unreadable.
 const nightly = releaseChannel(app.getVersion()) === "next";
-if (nightly) app.setName("Klein (Nightly)");
+if (nightly) void app.whenReady().then(() => app.setName("Klein (Nightly)"));
 const split = process.platform === "linux";
 const hosting = split && app.commandLine.hasSwitch("klein-session-host");
 const desktop = split && !hosting;
@@ -4161,7 +4163,7 @@ function registerIpc(): void {
   ipcMain.handle("git:branch", async (_event, { target }: { target: DirTarget }) => {
     const dir = await dirFor(target).catch(() => undefined);
     if (dir === undefined) return null;
-    // The sidebar asks for every open chat; each `gh pr view` is a GitHub API
+    // The sidebar asks often; each `gh pr view` is a GitHub API
     // call, so only that is cached — a branch switched by the agent shows at once.
     const branch = await gitOps.currentBranch(dir);
     if (branch === undefined) return null;

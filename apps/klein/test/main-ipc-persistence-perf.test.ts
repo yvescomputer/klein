@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -161,8 +161,10 @@ describe("TimelineStore write coalescing, zero-copy trim & LRU read cache", () =
     // Burst of 20 back-to-back saves while disk write is in flight -> coalesces to at most 2 disk writes!
     const tBurst = performance.now();
     const saves: Promise<void>[] = [];
+    let last: unknown;
     for (let i = 0; i < 20; i += 1) {
       const next = [...large, { kind: "user", id: `burst-${i}`, text: `Turn burst ${i}` }];
+      last = next.at(-1);
       saves.push(timelines.write(CHAT, next));
     }
     await Promise.all(saves);
@@ -173,6 +175,9 @@ describe("TimelineStore write coalescing, zero-copy trim & LRU read cache", () =
     const cached = await timelines.read(CHAT);
     const cachedReadMs = performance.now() - tCachedRead;
     expect(cached?.items.at(-1)).toMatchObject({ id: "burst-19" });
+    // From memory it is the very object that was saved; parsed from disk it would be a new one.
+    // The times below are only printed: a single read of 0.2 ms can take 9 ms on a busy machine.
+    expect(cached?.items.at(-1)).toBe(last);
 
     // Cold read on a fresh TimelineStore instance (forces full disk read + JSON.parse).
     const coldStore = new TimelineStore(dir);
@@ -181,11 +186,13 @@ describe("TimelineStore write coalescing, zero-copy trim & LRU read cache", () =
     const coldReadMs = performance.now() - tColdRead;
     expect(fromDisk?.items.at(-1)).toMatchObject({ id: "burst-19" });
 
-    // Identical rewrite is an instant 0-disk-I/O no-op.
+    // An identical save leaves the file as it is.
+    const { ino } = statSync(join(dir, "timelines", `${CHAT}.json`), { bigint: true });
     const samePayload = [...large, { kind: "user", id: "burst-19", text: "Turn burst 19" }];
     const tNoop = performance.now();
     for (let i = 0; i < 20; i += 1) await timelines.write(CHAT, samePayload);
     const noopMs = performance.now() - tNoop;
+    expect(statSync(join(dir, "timelines", `${CHAT}.json`), { bigint: true }).ino).toBe(ino);
 
     // External overwrite on disk still invalidates LRU cache via (ino, size, mtimeNs).
     writeFileSync(join(dir, "timelines", `${CHAT}.json`), JSON.stringify({ version: 2, userOffset: 0, items: [{ kind: "user", id: "ext", text: "external" }] }));
@@ -195,7 +202,6 @@ describe("TimelineStore write coalescing, zero-copy trim & LRU read cache", () =
     console.log(
       `[bench] TimelineStore (1,500 items): 20 uncoalesced=${seqMs.toFixed(2)}ms vs 20 coalesced=${burstMs.toFixed(2)}ms (${(seqMs / Math.max(burstMs, 0.01)).toFixed(1)}x) | 20x deduped no-op=${noopMs.toFixed(2)}ms | cold read=${coldReadMs.toFixed(2)}ms vs LRU read=${cachedReadMs.toFixed(2)}ms (${(coldReadMs / Math.max(cachedReadMs, 0.01)).toFixed(1)}x)`,
     );
-    expect(coldReadMs / Math.max(cachedReadMs, 0.01)).toBeGreaterThan(5);
   });
 
   it("zero-copy trims settled items without allocating clones", () => {

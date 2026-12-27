@@ -1,57 +1,52 @@
 import SwiftUI
-import ThinkingOrbsKit
 
-/// One thread in a list, the way Mail lists a message: a mark in the margin
-/// when it wants something, its title, and when it last moved. A second line
-/// only where there is something to say.
+/// One thread in a list: its title, its project and whose it is. When it last
+/// moved, and on which computer, is said by a long press.
 struct ThreadRow: View {
-    let entry: ThreadArrangement.Entry
-    let connection: ServerConnection
+    @Environment(AppModel.self) private var model
+    let entry: Inbox.Entry
     let navigator: Navigator
-    /// Outside its project's section, a row says which one it is from.
-    var showsProject = false
+    /// What the rows of this list need to say to be told apart.
+    var says = Says()
+    /// Under the thread whose agent started it.
     var indent: CGFloat = 0
-    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .body) private var mark: CGFloat = 18
+
+    /// A list about one project doesn't repeat it.
+    struct Says {
+        var project = true
+        var computer = false
+    }
 
     private var info: SessionInfo { entry.info }
+    private var connection: ServerConnection { entry.connection }
     private var ref: ThreadRef { ThreadRef(info: info, connection: connection) }
 
     var body: some View {
         Button {
             navigator.open(info, on: connection)
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                mark
-                    .frame(width: Metrics.gutter, alignment: .leading)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(info.displayTitle ?? "New thread")
-                            .fontWeight(entry.state.waitsOnReader ? .semibold : .regular)
-                            .foregroundStyle(entry.state == .ended || info.isArchived ? Theme.secondary : Theme.label)
-                            .lines(1)
-                        Spacer(minLength: 4)
-                        if !type.isAccessibilitySize { trailing }
-                    }
-                    if let line {
-                        Text(line)
-                            .font(.klein(.subheadline))
-                            .foregroundStyle(Theme.secondary)
-                            .lines(1)
-                    }
-                    if type.isAccessibilitySize { trailing }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(info.displayTitle ?? "New thread")
+                        .fontWeight(entry.state.waitsOnReader ? .semibold : .regular)
+                        .foregroundStyle(entry.state == .ended || info.isArchived ? Theme.secondary : Theme.label)
+                        .lines(1)
+                    Spacer(minLength: 4)
+                    trailing
                 }
+                if let place { Text(place).font(.klein(.subheadline)).foregroundStyle(Theme.secondary).lines(1) }
             }
-            .padding(.leading, indent)
             .padding(.vertical, 5)
             // From before the connection broke, so it may no longer be so.
             .opacity(connection.isStale ? 0.55 : 1)
             .contentShape(Rectangle())
+            .dividerUnderText()
         }
         // Offline, only threads this phone already holds can open.
         .disabled(connection.status != .connected && connection.controller(for: info.sessionId) == nil)
-        .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: Metrics.margin))
+        .listRowInsets(EdgeInsets(top: 6, leading: Metrics.margin + indent, bottom: 6, trailing: Metrics.margin))
         .listRowBackground(Color.clear)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in Metrics.gutter + indent }
         .swipeActions(edge: .leading) {
             if connection.offers(.pin) && !info.isArchived {
                 Button(info.isPinned ? "Unpin" : "Pin", systemImage: info.isPinned ? "pin.slash" : "pin") {
@@ -72,65 +67,64 @@ struct ThreadRow: View {
                     .tint(.red)
             }
         }
-        .contextMenu { ThreadActions(ref: ref, navigator: navigator) }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// As in Mail: a dot for what is waiting to be read. Nothing for the rest.
-    @ViewBuilder
-    private var mark: some View {
-        switch entry.state {
-        case .needsYou, .handedOff:
-            Circle().fill(Theme.tint).frame(width: 10, height: 10).padding(.leading, 4)
-                .accessibilityLabel("Needs you")
-        case .working:
-            ThinkingOrb(state: .working, size: .px20)
-                .scaleEffect(0.9)
-                .frame(width: 18, height: 12)
-                .accessibilityLabel("Working")
-        case .idle, .ended:
-            Color.clear.frame(width: 1, height: 1)
+        .contextMenu {
+            Text(moved)
+            if model.connections.count > 1 { Text("On \(connection.server.name)") }
+            ThreadActions(ref: ref, navigator: navigator)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { navigator.open(info, on: connection) }
     }
 
     private var trailing: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             if info.isPinned && !info.isArchived {
                 Image(systemName: "pin.fill")
                     .font(.klein(.caption2))
                     .foregroundStyle(Theme.faint)
                     .accessibilityLabel("Pinned")
             }
-            // Which agent, on a computer where there are several to tell apart.
-            if connection.runsSeveralAgents {
-                ProviderMark(provider: info.provider, size: 12)
-                    .foregroundStyle(Theme.faint)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                    .accessibilityLabel(ProviderStyle.name(info.provider))
-            }
-            if navigator.opening == info.sessionId {
-                ProgressView().controlSize(.small).frame(height: 0)
-            } else {
-                TimelineView(.everyMinute) { context in
-                    Text(listDate(Date(timeIntervalSince1970: info.activityAt / 1000), now: context.date))
-                }
-                .font(.klein(.subheadline))
-                .foregroundStyle(Theme.secondary)
-            }
+            agent
         }
         .fixedSize()
     }
 
-    /// What it wants, or where it is from.
-    private var line: String? {
-        let place = showsProject ? connection.projectLabel(of: info) : nil
-        let said: String? = switch entry.state {
-        case .needsYou(let count, let isQuestion):
-            count > 1 ? "\(count) things wait for you" : isQuestion ? "Has a question" : "Waits for your answer"
-        case .handedOff: "Needs you at the screen"
-        case .working, .idle, .ended: nil
+    private var agent: some View {
+        Group {
+            if navigator.opening == info.sessionId {
+                ProgressView().controlSize(.small)
+            } else {
+                ProviderMark(provider: info.provider, size: mark).foregroundStyle(Theme.secondary)
+            }
         }
-        guard let said else { return place }
-        return place.map { "\(said) in \($0)" } ?? said
+        .frame(width: mark, height: mark)
+        // Level with the title's capitals.
+        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - mark / 7 }
+    }
+
+    /// "Last active 9:12".
+    private var moved: String { "Last active \(listDate(Date(timeIntervalSince1970: info.activityAt / 1000)))" }
+
+    /// "almanac", or "almanac on Studio" from a computer the list isn't showing.
+    private var place: String? {
+        let parts = [says.project ? connection.projectLabel(of: info) : nil, says.computer ? connection.server.name : nil]
+        let said = parts.compactMap(\.self).joined(separator: " on ")
+        return said.isEmpty ? nil : said
+    }
+
+    /// "Needs you, Rainfall alerts, almanac on Studio, pinned, Claude Code".
+    private var spoken: String {
+        [standing, info.displayTitle ?? "New thread", place, info.isPinned ? "pinned" : nil, ProviderStyle.name(info.provider)].compactMap(\.self).joined(separator: ", ")
+    }
+
+    /// Said first, as the heading isn't read with the row.
+    private var standing: String? {
+        switch entry.state {
+        case .needsYou, .handedOff: "Needs you"
+        case .working: "Working"
+        case .idle, .ended: nil
+        }
     }
 }

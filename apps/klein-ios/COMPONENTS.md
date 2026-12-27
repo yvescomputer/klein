@@ -20,6 +20,32 @@ The app is built from the system's own parts: navigation bars, plain and grouped
 - **Outremer, in the system's text styles.** `.font(.klein(.body))`, `.klein(.subheadline)` and `.klein(.footnote)` set Klein's own typeface at the system's sizes, so Dynamic Type works. `.kleinCode(...)` is for code only. Menus, alerts and the share sheet are the system's and keep its font.
 - **One line first, everything a tap away.** A finished turn is one line that opens a sheet with every step. A page never drops a detail; it moves it one level down.
 
+## The list
+
+One inbox, by the same rules as the desktop's (`Inbox` in `ThreadState.swift`; `apps/klein/src/renderer/ui/list/inbox.ts`). From the top: Needs You (who has waited longest first), Recent (pinned ones, then the latest eight), and two closed rows, Working and Earlier. A thread that runs is under Working only, and is back at the top when it finishes. Earlier holds the rest by date, ended ones in grey, and leads to Archived. There are no project sections and nothing to group or sort by. A search finds one list, newest first.
+
+A row says its title, its project and, by the provider's mark, whose it is; no time, as that doesn't matter here. When it last moved and which computer it is on are said by a long press, and in the list only for a thread from a computer the list isn't showing.
+
+Four things surround the list and no more: its title, "…" for Screens and Settings, search, and a new thread. The title is a menu that narrows the list to a computer or a project. A project of the same name on two computers is one project there (`ProjectChoice`). Needs You is about every computer even when the list shows one. Of several computers, one that is off only has its threads dimmed; one that needs the reader gets a card.
+
+Computers don't tell the phone which threads were read, so there is no Done group as on the desktop.
+
+## A new thread
+
+A page to write on, ready at once. Its title says where the thread will run and is the menu to change that; under the text is the last line of the composer in a running thread, with the same `OptionsSheet` behind it. It starts on the computer used last, or on the one that has the filtered project. Another computer keeps what is written and uploads the attachments again.
+
+## Settings
+
+Only what belongs to this phone, on one page. A computer's own settings are in Klein on that computer. Two exceptions: what phones may let an agent do, which is set nowhere else, and a server without an app (`ServerSettings.isDesktop`), which has all of its settings here. A row says how something stands only when it isn't as it should be. Before adding a setting, pick a good default instead.
+
+## Changes
+
+`DiffView` shows every file of a turn on one page: the name stays at the top while its lines pass, a tap folds it, and lines have numbers, wrap and are coloured as code. `DiffLine.parse` reads what the agents send, which is often not quite a diff; its cases are in `Tests/ComponentChecks.swift`. Paths are said from the project's folder (`\.projectFolder`). Sheets with small print use `.readingSheet()`, which isn't glass.
+
+## A thread
+
+The bar is solid, as the title has a second line. A finished turn reads: what was asked, "Worked for 3m", the answer, what it showed and the files it changed. Copying an answer, and when it came, is a long press away. In the list of steps, what the agent did is black, with a second line only where that says more, and what it thought or said is grey. At rest the composer has no Send, and the pet is there only while something goes on. While the agent waits for the reader nothing moves or counts: the panel in the composer's place says what it wants, and says the folder only if it isn't the thread's own. Several requests are "1 of 2" in the panel's corner, a tap from the next.
+
 ## Buttons
 
 | Purpose | Style |
