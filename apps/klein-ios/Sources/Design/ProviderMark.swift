@@ -13,6 +13,8 @@ struct ProviderMark: View {
             SVGPathShape(path: path)
                 .fill(style: FillStyle(eoFill: true))
                 .frame(width: size, height: size)
+                // Wide and flat, so it reads smaller than the others at the same width.
+                .scaleEffect(provider == "claude" ? 1.15 : 1)
         } else {
             Text(ProviderStyle.monogram(provider))
                 .font(.klein(fixed: size * 0.85).weight(.semibold))

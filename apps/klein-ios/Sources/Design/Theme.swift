@@ -79,5 +79,8 @@ func listDate(_ date: Date, now: Date = .now) -> String {
 
 extension Error {
     /// What to tell the reader about it.
-    var plain: String { (self as? LocalizedError)?.errorDescription ?? "The computer didn’t respond." }
+    var plain: String {
+        if self is DecodingError { return "Klein on the computer answered in a way this app doesn’t know. Update both, then try again." }
+        return (self as? LocalizedError)?.errorDescription ?? "The computer didn’t respond."
+    }
 }

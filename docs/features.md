@@ -33,11 +33,14 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   image, each naming the file and page. Page thumbnails, zoom (⌘ +/−,
   ⌘-scroll), find in the document, and the page each file was left on.
   Rendered with pdf.js inside Klein; nothing goes over the network.
-- **Composer:** `@` to mention files, `/` for Klein's commands plus your own
-  Claude Code commands and skills and Codex prompts. Follow-ups typed while a
-  turn runs are queued, and wait for your next message if you stop the turn;
-  Esc stops it, and ↑ in an empty composer brings back earlier prompts.
-  Reasoning effort, a context/usage meter with rate limits, and "allow for this chat" on approvals.
+- **Composer:** `@` to mention files, or drop a folder to mention it, `/` for Klein's commands plus your own
+  Claude Code commands and skills and Codex prompts. A follow-up typed while a
+  turn runs joins it where the agent can read it mid-turn, and Alt+Enter queues
+  it for afterwards; **Stop** ends the turn and leaves what is queued waiting for
+  your next message, and ↑ in an empty composer brings
+  back earlier prompts, this chat's and then those from the project's other
+  chats. Reasoning effort, a context/usage meter with rate
+  limits, and "allow for this chat" on approvals.
 - **Fork and edit.** Branch a chat from any reply, or edit an earlier message
   in a fork (optionally restoring the files too). Providers can't truncate
   their own history, so a fork starts a fresh session that is handed the
@@ -61,7 +64,8 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   agent's sign-in.
 - **Settings** (⌘, / Ctrl+,): a page of its own, saved as you change it:
   theme, notifications, defaults for new chats, editor and terminal commands,
-  Klein Computer, MCP servers for Claude Code and Codex chats, your servers,
+  Klein Computer, MCP servers for Claude Code and Codex chats (one that needs
+  you to sign in says so in one chat, then under its row here), your servers,
   and Klein MCP.
 - **Pets** (Settings → Appearance → Pet): a small animated character on the
   composer that acts out the chat — working while a turn runs, asking while an

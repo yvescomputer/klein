@@ -20,15 +20,25 @@ Choose the agent and model below the message box. Pick **Just looking** if avail
 
 > Read the README. Which command runs the tests? Quote the line that tells you. Leave the files unchanged and do not run commands.
 
-Compare the answer with the README. To give the agent a specific file, type `@` and select it. Review what you attach. Your chosen agent and its provider receive the material needed for the task.
+Compare the answer with the README. To give the agent a specific file, type `@` and select it. You can also drop files and folders on the message box: a file is attached, and a folder is mentioned where the cursor is. A folder outside the project is given by its full path, and the agent may have to ask before it reads there. Review what you attach. Your chosen agent and its provider receive the material needed for the task.
 
 For a first edit, try **Ask me first** in a clean Git project. Ask for one small documentation change. Check the actual command or file changes in any approval request. Choose **Deny** if the action looks wrong. Open **Review changes** to inspect the diff. Keep backups of important work, including files outside Git.
 
-Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
+Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed, except messages you send while the agent is still starting. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
+
+## Write while the agent works
+
+With Claude, Codex or Antigravity, **Enter** adds your message to the turn under way. The agent reads it at its next step and keeps going. Until then it waits under **Queued**, where you can still edit or remove it. If the turn ends first, the message starts the next one.
+
+To hold a message until the turn is over, press **Alt+Enter** (**⌥Enter** on macOS) or click **Queue**. The arrow on a queued message adds it to the turn after all.
+
+Cursor, OpenCode and Pi cannot read a message mid-turn, so **Enter** queues it there. The same goes for slash commands, for Antigravity before 1.5, for older versions of Claude Code, for agents with several accounts, and for paired servers that run an older Klein. An empty message box tells you which one applies: **Add to this turn…** or **Queue a follow-up…**.
 
 ## Dictate a message
 
-Click the microphone in an empty message box and allow microphone access. The microphone turns into a line that moves with your voice. Speak in English, then click the waveform to stop or wait for the 90-second limit. The line shimmers while Klein transcribes. Press **Esc** to discard the recording. Typing, adding an attachment or switching chats also cancels dictation. Review the draft, especially names and commands, and press **Enter** to send it.
+Click the microphone in an empty message box, or press **Ctrl+Shift+H** (**⇧⌘H** on macOS) whenever the message box can take text: in a message you have begun, or while an agent works. Allow microphone access. The microphone turns into a line that moves with your voice, in Send's place, or beside Stop while an agent works. Speak in English, then click the waveform, press the shortcut again or press **Enter** to stop, or wait for the 90-second limit. The line shimmers while Klein transcribes.
+
+The words go in at the cursor, or replace the selected text, and one undo takes them back. You can keep typing while you dictate. Nothing is sent: review the draft, especially names and commands, and press **Enter** to send it. Press **Esc** to discard the recording. Switching chats also discards it.
 
 On supported devices, Klein briefly lowers the default output volume while recording and fades it back up as soon as you stop. If you adjust the volume yourself, Klein keeps your setting. Microphone gain and mute stay unchanged.
 
@@ -45,21 +55,31 @@ for permissions and keyboard shortcuts.
 
 ## Keyboard reference
 
-Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **⌘K** to search chats, projects and commands. Move with the arrow keys, press Enter to select and Escape to dismiss.
+Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **⌘K** to search chats, projects and commands. Move with the arrow keys, press Enter to select and Escape to dismiss. A result under **Found in chats** opens the chat at the matching message, with find in chat ready to step through the other matches: **F3** for the next, **Shift+F3** for the previous.
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
 | Open Settings | Ctrl+, | ⌘, |
 | Open a project folder | Ctrl+O | ⌘O |
-| New chat | Ctrl+T | ⌘T |
+| New chat in the project you last used (press again for the one before) | Ctrl+T | ⌘T |
 | New chat in this project | Ctrl+N | ⌘N |
+| Back to the chat you were in before; hold Ctrl and press Tab again to go further | Ctrl+Tab | ⌃Tab |
+| Next or previous chat in the list | Ctrl+PageDown / PageUp | ⌃PageDown / PageUp |
 | Next chat that needs you | Ctrl+Shift+A | ⇧⌘A |
+| Open a chat by its number in the list. Hold Ctrl or ⌘ to see the numbers; 9 is the last chat | Ctrl+1 to 9 | ⌘1 to 9 |
 | Find in the chat or document | Ctrl+F | ⌘F |
-| Restore a closed chat | Ctrl+Shift+T | ⇧⌘T |
+| Settle this chat | Ctrl+W | ⌘W |
+| Reopen the last settled or closed chat | Ctrl+Shift+T | ⇧⌘T |
 | Stash or restore a draft | Ctrl+S | ⌘S |
+| Bring back an earlier message, from an empty message box | ↑ | ↑ |
+| Queue a message for after the turn | Alt+Enter | ⌥Enter |
 | Review changes | Ctrl+Shift+D | ⇧⌘D |
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
-| Stop the current turn from the message box | Esc | Esc |
+| Start or stop dictating | Ctrl+Shift+H | ⇧⌘H |
+
+Settling puts a chat under **Settled** at the foot of the list and stops nothing: an agent at work goes on, and the chat comes back when it finishes or has a question. With nothing else open, Klein shows a new chat. Ctrl+W or ⌘W closes what can’t be settled, such as a chat you haven’t sent, and asks first if that would stop an agent.
+
+Press ↑ again to go further back: first through what you sent in this chat, then through what you typed in the project's other chats, newest first. ↓ comes forward again. Messages from other threads or from Klein are left out. In a new chat ↑ starts with the project's other chats, and a chat without a project goes through the others without one. In Vim mode, use the arrows in Insert mode.
 
 Close open menus or dialogs before using workspace shortcuts. When you take control of a remote desktop, keyboard input can go to that desktop. Return focus to Klein first.
 
@@ -73,9 +93,17 @@ Check the selected computer and agent. Open **Show welcome** and verify the agen
 
 Check for a question or approval using **Next chat that needs you**. Check **Settings → Usage** for account limits. Some agents expose only part of their usage, so verify any billing or reset time with the provider. For a disconnected session, check **Settings → Machines → Connections** and wait for reconnection. The server may still be working. Check its status before submitting the task again.
 
+### Why are an MCP server’s tools missing?
+
+The server may need you to sign in, or may have failed to start. Klein says so in one chat, not in every chat after it. **Settings → Tools and MCP** keeps a note under the server, for each agent that couldn’t connect, until that agent connects to it. Klein tells you again if the server worked in between, has a different problem, or you changed its settings.
+
 ### Does Stop undo a task?
 
 No. Stop interrupts the current turn. Review any edits or external actions that already happened. For a Git project with checkpoints enabled, review the saved diff before choosing **Undo**. A file restore cannot reverse actions like sending a message.
+
+### Can I write before the agent is ready?
+
+Yes. You can type as soon as a chat opens, while its agent is still starting. A message you send then waits above the message box and goes out when the agent is ready. You can edit or remove it until then. If the agent can’t start, your text is back in the box next to the error and **Try again**. Files, the model and permissions can be changed once the agent is running.
 
 ### What happens to queued messages when I press Stop?
 
@@ -83,7 +111,7 @@ They wait above the message box, under **Queued for after your next message**. S
 
 ### Where did my chat go?
 
-Closing a chat keeps its history. Search by title in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
+Closing a chat keeps its history. Search by title or by words from its messages in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
 
 ### Can I back up conversations?
 

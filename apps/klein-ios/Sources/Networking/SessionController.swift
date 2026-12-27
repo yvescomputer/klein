@@ -247,8 +247,11 @@ final class SessionController: Identifiable {
     }
     /// Project name for the thread's folder, when known.
     var projectName: String? {
-        connection?.projectName(for: info?.cwd ?? initialCwd)
+        connection?.projectName(for: folder)
     }
+
+    /// Where the agent works.
+    var folder: String? { info?.cwd ?? initialCwd }
 
     /// Latest assistant reply for Copy Last Reply, computed on demand (never in View body).
     func lastAssistantReply() -> String? {
@@ -2068,6 +2071,6 @@ final class SessionController: Identifiable {
     }
 
     private func friendly(_ error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+        error.plain
     }
 }

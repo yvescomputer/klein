@@ -18,6 +18,7 @@ import type {
   PersistedTab,
   SavedWorkflowRun,
   Project,
+  PromptInput,
   SessionRestored,
   StartSessionResult,
   TranscriptMessage,
@@ -26,6 +27,7 @@ import type {
 } from "../shared/ipc.js";
 import { isPermissionMode, NO_PROJECT, PROVIDER_LABELS } from "../shared/ipc.js";
 import type { ComposerContextItem } from "./composer-context.js";
+import type { FoundMessage } from "./find.js";
 import { groupOf } from "./project-groups.js";
 import { addComputerPrompt, applyEvent, DETACHED, getTimelineMeta, legacyOrigin, nextId, pendingPermission, reopenTurn, restoreTimeline, settleTurn, type TimelineItem } from "./timeline.js";
 import { lastTurnEnd } from "./attention.js";
@@ -167,6 +169,8 @@ export interface Tab {
   fastMode?: boolean | undefined;
   /** How the agent takes a steered prompt: mid-turn ("native"), or by stopping the turn for it. */
   steering?: "native" | "emulated";
+  /** Enter can put a message into the running turn without any risk of stopping it. */
+  joinsTurns?: boolean;
   /** Prompts sent while a turn was running, waiting their turn. */
   queue: QueuedPrompt[];
   usage?: Usage;
@@ -176,6 +180,8 @@ export interface Tab {
   worktree?: WorktreeInfo;
   /** What to put in the composer, e.g. a message being edited in a fork; cleared once it is there. */
   prefill?: Prefill;
+  /** Opened from a search result: the match to show, until it has been. */
+  found?: FoundMessage;
   /** Drafts only: the composer holds text that hasn't been sent. */
   typed?: boolean;
   /** Drafts only: start the chat in its own git worktree. */
@@ -230,6 +236,8 @@ export interface Prefill {
   /** Staged for this tab's chat, ready to send again. */
   attachments?: Attachment[];
   references?: Reference[];
+  /** It comes back by itself, while the user may be typing: the focus and the caret stay where they are. */
+  quiet?: boolean;
   nonce: number;
 }
 
@@ -240,6 +248,10 @@ export interface QueuedPrompt {
   attachments: Attachment[];
   references?: Reference[];
   from?: MessageOrigin;
+  /** Sent before the chat's agent was up, and still here: what goes to it once it is (held-prompts.ts). */
+  unsent?: { input: PromptInput; steer?: boolean };
+  /** The agent has it, and reads it at the running turn's next step. */
+  joining?: boolean;
   /** Stop left it waiting: it goes after the user's next message, or when they send it. */
   held?: true;
 }
@@ -516,18 +528,25 @@ export function pinProjectTabs(
   return [...rest.filter(isPinned), ...projectTabs, ...rest.filter((tab) => !isPinned(tab))];
 }
 
+/** A new chat's page, with or without a message begun on it. */
+export function isNewChatPage(tab: Tab): boolean {
+  return (
+    tab.status === "draft"
+    && tab.chatId === undefined
+    // A first send that failed still shows its error; that page isn't blank.
+    && tab.error === undefined
+    && tab.workflow === undefined
+  );
+}
+
 /** An untouched new-chat page for this project and machine, if one is open. */
 export function blankDraft(tabs: Tab[], projectId: string, connectionId: string): Tab | undefined {
-  return tabs.find(
-    (tab) =>
-      tab.status === "draft"
-      && tab.chatId === undefined
-      // A first send that failed still shows its error; that page isn't blank.
-      && tab.error === undefined
-      && tab.workflow === undefined
-      && tab.projectId === projectId
-      && tab.connectionId === connectionId,
-  );
+  return tabs.find((tab) => isNewChatPage(tab) && tab.projectId === projectId && tab.connectionId === connectionId);
+}
+
+/** A new-chat page with nothing on it to lose. */
+export function emptyNewChatPage(tab: Tab): boolean {
+  return isNewChatPage(tab) && replaceableDraft(tab) && !tab.draftContext?.length && tab.prefill === undefined && tab.petStudio === undefined;
 }
 
 /**
@@ -544,11 +563,11 @@ export function replaceableDraft(tab: Tab | undefined): boolean {
   );
 }
 
-/** Restored tabs keep one blank draft per project and machine; the rest were stray clicks. */
+/** Restored tabs keep one blank draft per project and machine; the rest were stray clicks, unless something is typed there. */
 export function dropDuplicateDrafts(tabs: Tab[]): Tab[] {
   const unpinned = tabs.filter((tab) => tab.pinned !== true);
   return tabs.filter(
-    (tab) => tab.status !== "draft" || tab.pinned === true || blankDraft(unpinned, tab.projectId, tab.connectionId) === tab,
+    (tab) => tab.status !== "draft" || tab.pinned === true || tab.typed === true || !!tab.draftContext?.length || blankDraft(unpinned, tab.projectId, tab.connectionId) === tab,
   );
 }
 
@@ -591,11 +610,11 @@ export function openFolderChats(
   return { tabs: next, activeId: active };
 }
 
-/** Closing the tab would stop work in progress: a turn, queued prompts or a workflow. */
+/** Closing the tab would stop work in progress: a turn, queued prompts or a workflow. One still waiting for its agent to start hasn't left, and is kept like a draft. */
 export function isBusy(tab: Tab): boolean {
   return (
     tab.running
-    || tab.queue.length > 0
+    || tab.queue.some((entry) => entry.unsent === undefined)
     || tab.workflow?.phase === "running"
   );
 }
@@ -681,17 +700,20 @@ export function freshDraft(projects: Project[], prefer?: string): Tab {
  * staying in the closed tab's own group when it has tabs left, then
  * preferring open groups and tabs that are live or drafts — like collapsing,
  * closing shouldn't open a shut group or resume a chat nobody asked for.
+ * Chats in `away`, settled or snoozed, are never selected.
  */
 export function afterClose(
   tabs: Tab[],
   closing: ReadonlySet<string>,
   activeId: string | undefined,
   collapsed: ReadonlySet<string> = new Set(),
+  away: ReadonlySet<string> = new Set(),
 ): { survivors: Tab[]; select?: Tab } {
   const survivors = tabs.filter((tab) => !closing.has(tab.id));
   if (activeId === undefined || !closing.has(activeId)) return { survivors };
   const at = tabs.findIndex((tab) => tab.id === activeId);
-  const nearest = [...tabs.slice(at + 1), ...tabs.slice(0, at).reverse()].filter((tab) => !closing.has(tab.id));
+  const nearest = [...tabs.slice(at + 1), ...tabs.slice(0, at).reverse()]
+    .filter((tab) => !closing.has(tab.id) && (tab.chatId === undefined || !away.has(tab.chatId)));
   const closed = tabs[at];
   const group = closed !== undefined ? groupOf(closed.projectId) : undefined;
   const select =
@@ -730,7 +752,7 @@ export function selectionOutside(
 }
 
 /**
- * The tabs keyboard navigation (⌃Tab, ⌘1–9) moves through: those you can
+ * The tabs keyboard navigation (⌃PageDown, ⌘1–9) moves through: those you can
  * see. Tabs inside collapsed groups are passed over, as Chrome does, so
  * cycling neither springs groups open nor lands on hidden tabs.
  */
@@ -846,6 +868,11 @@ export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?:
       if (event.model !== undefined) next.model = event.model;
       // An older remote server still sends the agent's native mode names.
       if (isPermissionMode(event.mode)) next.mode = event.mode;
+      // Claude Code says how it takes a steered prompt only once it runs.
+      if (event.steering !== undefined && event.steering !== "native") {
+        next.steering = "emulated";
+        next.joinsTurns = false;
+      }
       break;
     case "model.changed":
       next.model = event.model;
@@ -855,12 +882,12 @@ export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?:
       if (isPermissionMode(event.mode)) next.mode = event.mode;
       break;
     case "turn.queued":
-      // Said again when Stop leaves it waiting, and when it no longer is.
-      if (tab.queue.some((entry) => entry.turnId === event.turnId && entry.held !== event.held)) {
+      // Said again when Stop leaves it waiting, when it no longer is, and when the agent gives it back unread.
+      if (tab.queue.some((entry) => entry.turnId === event.turnId && (entry.held !== event.held || (event.returned && entry.joining)))) {
         next.queue = tab.queue.map((entry) => {
           if (entry.turnId !== event.turnId) return entry;
-          const { held: _held, ...rest } = entry;
-          return event.held ? { ...rest, held: event.held } : rest;
+          const { held: _held, joining, ...rest } = entry;
+          return { ...rest, ...(event.held ? { held: event.held } : {}), ...(joining && !event.returned ? { joining } : {}) };
         });
       }
       break;

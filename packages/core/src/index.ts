@@ -52,6 +52,8 @@ export type {
   FileChangeKind,
   SubagentInfo,
   ErrorInfo,
+  McpAccount,
+  McpServerProblem,
   RateLimit,
 } from "./types/events.js";
 
@@ -68,6 +70,7 @@ export type {
   AgentSession,
   InterruptOptions,
   QueuedTurn,
+  SteerOptions,
   SessionOptions,
   Turn,
   TurnOptions,

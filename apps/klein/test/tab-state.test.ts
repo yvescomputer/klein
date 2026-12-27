@@ -229,6 +229,14 @@ describe("messages a Stop left waiting", () => {
     expect(applyToTab(released, queued("a"), true)).toBe(released);
   });
 
+  it("no longer say they are at the next step once the agent gave them back", () => {
+    const joining = { ...chat, running: true, queue: [prompt("a", { joining: true })] };
+    // The first word of it can come after the agent's answer.
+    expect(applyToTab(joining, queued("a"), true).queue).toEqual([prompt("a", { joining: true })]);
+    expect(applyToTab(joining, { ...queued("a"), returned: true }, true).queue).toEqual([prompt("a")]);
+    expect(applyToTab(joining, { ...queued("a", true), returned: true }, true).queue).toEqual([prompt("a", { held: true })]);
+  });
+
   it("stand behind the user's next message, and ahead of another chat's", () => {
     const queue = [prompt("up next"), prompt("held", { held: true })];
     expect(enqueue(queue, prompt("mine")).map((entry) => entry.turnId)).toEqual(["up next", "mine", "held"]);

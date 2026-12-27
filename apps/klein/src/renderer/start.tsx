@@ -61,6 +61,7 @@ export const StartPage = memo(
   contextItems,
   onAddContext,
   onRemoveContext,
+  recentProjectIds,
   onPickProject,
   onAddProject,
   serverFolders,
@@ -128,6 +129,7 @@ export const StartPage = memo(
   worktreeBlocked: string | undefined;
   /** Changes not yet committed here, which a worktree (cut from the last commit) won't have. */
   uncommitted: number;
+  recentProjectIds: () => readonly string[];
   onPickProject: (projectId: string) => void;
   onAddProject: () => void;
   /** Folders the selected server offers that aren't projects here yet are listed too. */
@@ -236,6 +238,7 @@ export const StartPage = memo(
             connections,
             connectionId,
             homeDir,
+            recentProjectIds,
             onPickProject,
             onAddProject,
             serverFolders,

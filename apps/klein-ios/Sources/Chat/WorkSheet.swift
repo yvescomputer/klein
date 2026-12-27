@@ -22,8 +22,8 @@ struct WorkSheet: View {
             }
         }
         .modifier(OpensFiles(controller: controller))
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .environment(\.projectFolder, controller.folder)
+        .readingSheet()
     }
 }
 
@@ -33,18 +33,6 @@ private struct StepList: View {
     var body: some View {
         let steps = turn.steps, plan = turn.plan
         List {
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(turn.isLive ? turn.current : turn.sentence)
-                        .font(.klein(.title3).weight(.semibold))
-                        .foregroundStyle(Theme.label)
-                    if let footnote = turn.footnote {
-                        Text(footnote).font(.klein(.subheadline)).foregroundStyle(Theme.secondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .listRowSeparator(.hidden)
-            }
             if !plan.isEmpty {
                 Section {
                     SectionTitle("Plan").headingRow()
@@ -59,6 +47,9 @@ private struct StepList: View {
                 }
             }
             .listSectionSeparator(.hidden)
+            if let footnote = turn.footnote {
+                Text(footnote).font(.klein(.footnote)).foregroundStyle(Theme.secondary).padding(.top, 6).listRowSeparator(.hidden)
+            }
         }
         .listStyle(.plain)
         .navigationTitle(turn.title)
@@ -91,74 +82,66 @@ private struct PlanRow: View {
 /// A step in words, whatever it was.
 struct StepText {
     let title: String
+    /// What the title leaves out. The step's own page has the rest.
     var detail: String?
-    let symbol: String
     var failed = false
     var running = false
+    /// The agent's own words, which need no title in the list.
     var isProse = false
 
     init(_ item: ChatItem) {
         switch item.content {
         case .tool(let call):
             title = WorkWords.phrase(call)
-            detail = call.detail
-            symbol = WorkWords.symbol(call)
+            detail = call.kind.hasPrefix("file_") ? nil : call.detail
             failed = call.failed
             running = call.running
         case .reasoning(let text):
             title = "Thought"
-            detail = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            symbol = "brain"
+            detail = text
             isProse = true
         case .files(let changes):
             let files = ChangedFile.gather(changes)
             title = files.count == 1 ? "\(files[0].verb ?? "Changed") \(files[0].name)" : "Changed \(files.count) files"
-            detail = files.map(\.path).joined(separator: ", ")
-            symbol = "pencil"
+            detail = files.count == 1 ? nil : files.map(\.name).joined(separator: ", ")
         case .assistant(let text):
             title = "Said"
             detail = text
-            symbol = "text.bubble"
             isProse = true
         case .permission(let record):
             title = record.outcomeText
             detail = record.title
-            symbol = record.wasDenied ? "hand.raised" : "checkmark.shield"
         case .notice(_, let message, _):
             title = "Note"
             detail = message
-            symbol = "info.circle"
             isProse = true
         case .user, .checklist, .turnEnd:
             title = ""
-            symbol = "circle"
         }
+        detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+        if detail?.isEmpty == true { detail = nil }
     }
 }
 
+/// What it did in black, what it thought or said in grey.
 private struct StepRow: View {
     let item: ChatItem
 
     var body: some View {
         let step = StepText(item)
-        HStack(spacing: 14) {
-            Image(systemName: step.symbol)
-                .font(.klein(.subheadline))
-                .foregroundStyle(Theme.secondary)
-                .frame(width: 22)
-                .accessibilityHidden(true)
+        HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(step.title).foregroundStyle(Theme.label).lines(1)
-                if let detail = step.detail, !detail.isEmpty {
-                    Text(detail.replacingOccurrences(of: "\n", with: " "))
-                        .font(.klein(.footnote))
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(1)
-                        // The end of a path says more than its middle.
-                        .truncationMode(step.isProse ? .tail : .middle)
+                if step.isProse, let words = step.detail {
+                    Text(words).font(.klein(.subheadline)).foregroundStyle(Theme.secondary).lines(2)
+                        .accessibilityLabel("\(step.title): \(words)")
+                } else {
+                    Text(step.title).foregroundStyle(Theme.label).lines(1)
+                    if let detail = step.detail {
+                        Text(detail).font(.klein(.footnote)).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.middle)
+                    }
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
             if step.running {
                 ProgressView().controlSize(.small)
             } else if step.failed {
@@ -174,17 +157,23 @@ private struct StepPage: View {
 
     var body: some View {
         let step = StepText(item)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) { parts(step) }
-                .padding(Metrics.margin)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            if case .files(let changes) = item.content {
+                DiffView(files: ChangedFile.gather(changes))
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) { parts }
+                        .padding(Metrics.margin)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         }
         .navigationTitle(step.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
-    private func parts(_ step: StepText) -> some View {
+    private var parts: some View {
         switch item.content {
         case .tool(let call):
             if let detail = call.detail, !detail.isEmpty { CodePart(title: Self.input(call), text: detail, wraps: true) }
@@ -197,10 +186,6 @@ private struct StepPage: View {
             } else {
                 Text(call.failed ? "It failed without saying why." : "No output.").foregroundStyle(Theme.secondary)
             }
-        case .files(let changes):
-            ForEach(ChangedFile.gather(changes)) { file in
-                CodePart(title: file.path, text: file.hunks ?? "No diff was sent.", language: "diff")
-            }
         case .reasoning(let text), .assistant(let text):
             MarkdownView(text: text)
             CopyButton(title: "Copy", value: text).padding(.leading, -12)
@@ -208,7 +193,7 @@ private struct StepPage: View {
             PermissionDetails(record: record)
         case .notice(_, let message, _):
             Text(message).textSelection(.enabled)
-        case .user, .checklist, .turnEnd:
+        case .files, .user, .checklist, .turnEnd:
             EmptyView()
         }
     }
@@ -229,7 +214,6 @@ private struct StepPage: View {
 struct CodePart: View {
     let title: String
     let text: String
-    var language: String?
     var note: String?
     /// Fits the width: a command is read whole, output keeps its columns.
     var wraps = false
@@ -258,7 +242,7 @@ struct CodePart: View {
     }
 
     private var code: some View {
-        Text(language == nil ? AttributedString(text) : CodeBlock.highlight(text, language: language))
+        Text(text)
             .font(.kleinCode(.footnote))
             .foregroundStyle(Theme.label)
             .textSelection(.enabled)
@@ -300,96 +284,6 @@ private struct PermissionDetails: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(answer.label).font(.klein(.subheadline)).foregroundStyle(Theme.secondary)
                     Text(answer.value).foregroundStyle(Theme.label).textSelection(.enabled)
-                }
-            }
-        }
-    }
-}
-
-// MARK: - files
-
-/// The files a turn changed, or an agent wants to: each opens to its diff,
-/// and one alone is open already.
-struct ChangesSheet: View {
-    let changes: [FileChange]
-
-    var body: some View {
-        let files = ChangedFile.gather(changes)
-        NavigationStack {
-            Group {
-                if files.count == 1 {
-                    DiffPage(file: files[0])
-                } else {
-                    List {
-                        Section {
-                            ForEach(files) { file in
-                                NavigationLink { DiffPage(file: file) } label: { FileRow(file: file) }
-                            }
-                        }
-                        .listSectionSeparator(.hidden)
-                    }
-                    .listStyle(.plain)
-                    .navigationTitle("\(files.count) Files")
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { DoneButton() } }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-}
-
-struct FileRow: View {
-    let file: ChangedFile
-
-    var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(file.name).foregroundStyle(Theme.label).lines(1).truncationMode(.middle)
-                if !file.folder.isEmpty {
-                    Text(file.folder).font(.klein(.footnote)).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.head)
-                }
-            }
-            Spacer(minLength: 8)
-            if let verb = file.verb { Text(verb).font(.klein(.footnote)).foregroundStyle(Theme.secondary) }
-            LineCount(added: file.added, removed: file.removed)
-        }
-    }
-}
-
-private struct DiffPage: View {
-    let file: ChangedFile
-
-    var body: some View {
-        Group {
-            if let diff = file.diff {
-                ScrollView([.vertical, .horizontal]) {
-                    Text(CodeBlock.highlight(file.hunks ?? diff, language: "diff"))
-                        .font(.kleinCode(.footnote))
-                        .foregroundStyle(Theme.label)
-                        .textSelection(.enabled)
-                        .padding(Metrics.margin)
-                }
-                .defaultScrollAnchor(.topLeading)
-            } else {
-                ContentUnavailableView("No Diff", systemImage: "doc", description: Text("The agent didn’t say what changed in it."))
-            }
-        }
-        // A half-height sheet is glass, and red on grey glass is hard to read.
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { Theme.screen.ignoresSafeArea() }
-        .navigationTitle(file.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let diff = file.diff {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu("File", systemImage: "ellipsis") {
-                        Section(file.path) {
-                            Button("Copy Path", systemImage: "folder") { UIPasteboard.general.string = file.path }
-                            Button("Copy Diff", systemImage: "square.on.square") { UIPasteboard.general.string = diff }
-                        }
-                    }
                 }
             }
         }

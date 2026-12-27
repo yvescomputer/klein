@@ -15,7 +15,7 @@ import type {
   PermissionRequest,
   PermissionResponse,
 } from "../src/types/permissions.js";
-import type { SessionOptions, Turn, TurnOptions, UserInput } from "../src/types/session.js";
+import type { SessionOptions, SteerOptions, Turn, TurnOptions, UserInput } from "../src/types/session.js";
 import type { ProviderCapabilities } from "../src/types/provider.js";
 
 const caps: ProviderCapabilities = {
@@ -660,6 +660,8 @@ describe("BaseSession", () => {
     class SteerSession extends BaseSession {
       sent: string[] = [];
       steeredInput: string[] = [];
+      joined: boolean[] = [];
+      withdrawable = false;
       interrupted = false;
       steerError: Error | undefined;
 
@@ -678,9 +680,18 @@ describe("BaseSession", () => {
         this.sent.push(input as string);
       }
 
-      protected override async steerNative(input: UserInput): Promise<void> {
+      protected override async steerNative(input: UserInput, _turnId?: string, options?: SteerOptions): Promise<void> {
         if (this.steerError !== undefined) throw this.steerError;
         this.steeredInput.push(input as string);
+        this.joined.push(options?.join === true);
+      }
+
+      protected override withdrawSteer(): boolean {
+        return this.withdrawable;
+      }
+
+      lose(turnId: string): void {
+        this.steerLost(turnId, "canceled while queued");
       }
 
       protected async respondNative(): Promise<void> {}
@@ -747,6 +758,82 @@ describe("BaseSession", () => {
       await expect(first).resolves.toMatchObject({ text: "both", turnId: first.turnId });
       await expect(second).resolves.toMatchObject({ text: "both", turnId: first.turnId });
       expect(session.sent).toEqual(["one"]);
+      await session.close();
+    });
+
+    it("never stops the turn for a prompt that may only join it", async () => {
+      const session = new SteerSession("emulated");
+      const first = session.prompt("one");
+      const second = session.prompt("two");
+      await tick();
+      expect(await session.steer(second.turnId, { join: true })).toBe(false);
+      expect(session.interrupted).toBe(false);
+      expect(session.queuedTurns.map((turn) => turn.turnId)).toEqual([second.turnId]);
+      session.finish();
+      await first;
+      await tick();
+      expect(session.sent).toEqual(["one", "two"]);
+      await session.close();
+    });
+
+    it("says whether a prompt joined, and keeps one that couldn't for after the turn, once", async () => {
+      const session = new SteerSession();
+      const first = session.prompt("one");
+      const second = session.prompt("two");
+      await tick();
+      session.steerError = new Error("not now");
+      expect(await session.steer(second.turnId, { join: true })).toBe(false);
+      session.steerError = undefined;
+      const third = session.prompt("three");
+      expect(await session.steer(third.turnId, { join: true })).toBe(true);
+      expect(session.joined).toEqual([true]);
+      session.take(third.turnId);
+      session.finish();
+      await first;
+      await tick();
+      expect(session.sent).toEqual(["one", "two"]);
+      expect(session.steeredInput).toEqual(["three"]);
+      await session.close();
+    });
+
+    it("waits for a turn whose prompt is still on its way before joining it", async () => {
+      let release!: () => void;
+      class Starting extends SteerSession {
+        ready = false;
+        protected override get steerable() { return this.ready; }
+        protected override async sendNative(input: UserInput) {
+          await new Promise<void>((resolve) => { release = resolve; });
+          this.ready = true;
+          await super.sendNative(input);
+        }
+      }
+      const session = new Starting();
+      session.prompt("one");
+      const second = session.prompt("two");
+      const joined = session.steer(second.turnId, { join: true });
+      await tick();
+      expect(session.steeredInput).toEqual([]);
+      release();
+      expect(await joined).toBe(true);
+      expect(session.interrupted).toBe(false);
+      await session.close();
+    });
+
+    it("asks a prompt back that the agent has but hasn't read", async () => {
+      const session = new SteerSession();
+      const failed: Array<string | undefined> = [];
+      session.on("turn.failed", (e) => failed.push(`${e.turnId} ${e.error.code}`));
+      session.prompt("one");
+      const second = session.prompt("two");
+      await tick();
+      await session.steer(second.turnId, { join: true });
+      expect(session.cancelQueued(second.turnId)).toBe(false);
+      session.withdrawable = true;
+      expect(session.cancelQueued(second.turnId)).toBe(true);
+      expect(failed).toEqual([]);
+      session.lose(second.turnId);
+      expect(failed).toEqual([`${second.turnId} QUEUE_CANCELED`]);
+      expect(session.queuedTurns).toEqual([]);
       await session.close();
     });
 

@@ -34,6 +34,7 @@ import type {
   QueuedTurn,
   ReasoningEffort,
   SessionOptions,
+  SteerOptions,
   TaskState,
   TurnOptions,
   TurnResult,
@@ -153,7 +154,9 @@ export type WireCapability =
   | "linked-files"
   | "push-sync"
   | "create-with-prompt"
-  | "warm-session";
+  | "warm-session"
+  /** `steer` takes `join`. */
+  | "steer-join";
 
 /** First frame the server sends on every accepted socket. */
 export interface HelloFrame {
@@ -788,7 +791,7 @@ export interface Ops extends PairedComputerOps, MachineOps, RemoteOps {
   };
   /** Send a queued prompt into the running turn now; see AgentSession.steer. */
   steer: {
-    params: { sessionId: string; turnId: string };
+    params: { sessionId: string; turnId: string } & SteerOptions;
     result: { steered: boolean };
   };
   interrupt: {

@@ -13,6 +13,7 @@ import type { ProviderId } from "@klein-kit/core";
 import { Button, IconButton, SendButton, TextArea } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
 import { Markdown, StepTimeline } from "./items.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { clampPlace, loadPlace, savePlace, type SidePlace } from "./side-chat-place.js";
 import { PROVIDER_LABELS } from "./state.js";
 import { applyEvent, nextId, type TimelineItem } from "./timeline.js";
@@ -267,11 +268,13 @@ export const SideChat = memo(function SideChat({
     const section = sectionRef.current;
     const pane = section?.parentElement;
     if (!section || !pane) return undefined;
-    const refit = () =>
+    const refit = () => {
+      if (inHiddenPane(section)) return;
       setPlace((current) => {
         const next = fit(current);
         return next.right === current.right && next.top === current.top ? current : next;
       });
+    };
     refit();
     // The pane resizing, or the side chat growing as answers come in.
     const observer = new ResizeObserver(refit);
@@ -311,13 +314,8 @@ export const SideChat = memo(function SideChat({
 
   const keyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
-    // Escape stops an answer first; a typed question is never thrown away by it.
-    if (running) {
-      event.preventDefault();
-      stop();
-      return;
-    }
-    if (draft.trim() !== "") return;
+    // Closing ends the copy, so not while it answers, nor over a typed question.
+    if (running || draft.trim() !== "") return;
     event.preventDefault();
     onClose();
   };
@@ -355,7 +353,7 @@ export const SideChat = memo(function SideChat({
         >
           <SquarePen size={14} />
         </IconButton>
-        <IconButton size="sm" aria-label="Close side chat" onClick={onClose} title="Close (Esc)">
+        <IconButton size="sm" aria-label="Close side chat" onClick={onClose} title={running ? "Close" : "Close (Esc)"}>
           <X size={14} />
         </IconButton>
       </header>
@@ -462,7 +460,7 @@ export const SideChat = memo(function SideChat({
           value={draft}
         />
         {running ? (
-          <SendButton compact stop onClick={stop} title="Stop (Esc)" />
+          <SendButton compact stop onClick={stop} />
         ) : (
           <SendButton compact aria-label="Ask" disabled={draft.trim() === ""} type="submit" />
         )}
