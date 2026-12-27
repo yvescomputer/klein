@@ -2,7 +2,7 @@
 // of it draws a panel around another part.
 
 import { cloneElement, isValidElement, useState, type CSSProperties, type ReactElement } from "react";
-import { PanelLeft, PanelRight, SquarePen, X } from "../icons/index.js";
+import { CircleAlert, PanelLeft, PanelRight, RefreshCw, SquarePen, X } from "../icons/index.js";
 import { Button, IconButton, ItemButton } from "../controls.js";
 import { useWindowWidth } from "../hooks.js";
 import type { PaneResizer } from "../pane-resizer.js";
@@ -40,7 +40,7 @@ function listResizer(resizer: ShellProps["sidebarResizer"]) {
 const renewed = () => ({ onTouchCancel: () => undefined });
 
 export function Shell({
-  settled, paneWidths, chatsShown, onToggleSidebar, sidebar, sidebarResizer, toolbar, activeTab, activeDraft, panes,
+  settled, paneWidths, chatsShown, sidebarOverlay, onToggleSidebar, sidebar, sidebarResizer, toolbar, activeTab, activeDraft, panes,
   backdrop, access, bannersTop, bannersBottom, floating, sidePanel, panelState, overlays,
 }: ShellProps) {
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -53,6 +53,7 @@ export function Shell({
         className="app"
         data-booted={settled ? "true" : undefined}
         data-chats={chatsShown ? "shown" : "hidden"}
+        data-sidebar-overlay={sidebarOverlay || undefined}
         data-panel={panelState}
         data-wallpaper={backdrop.shown ? "" : undefined}
         data-aside={context.docked ? "true" : undefined}
@@ -63,7 +64,8 @@ export function Shell({
         <Button variant="primary" className="skip-workspace" onClick={() => document.getElementById("workspace")?.focus()}>
           Skip to workspace
         </Button>
-        <Sidebar {...sidebar} />
+        {sidebarOverlay && <div aria-hidden className="list-scrim" onClick={onToggleSidebar} />}
+        <Sidebar {...sidebar} onDismissOverlay={sidebarOverlay ? onToggleSidebar : undefined} />
         {listResizer(sidebarResizer)}
         <Toolbar {...toolbar} />
         <div className="live-ui-stage" {...renewed()}>
@@ -150,7 +152,8 @@ export function Toolbar({
             aria-label={`Not saving: ${storeError}. Anything changed now is lost when Klein quits.`}
             title={`Klein isn't saving changes: ${storeError}. Anything changed now is lost when it quits.`}
           >
-            Not saving
+            <CircleAlert aria-hidden="true" size={14} />
+            <span>Not saving</span>
           </span>
         )}
         {/* Always mounted, so the live region exists before a message lands in it. */}
@@ -170,8 +173,9 @@ export function Toolbar({
           )}
         </div>
         {update !== null && (
-          <Button size="sm" variant="ghost" className="bar-update" onClick={onInstallUpdate} title={`Klein ${update.version} is downloaded. Restart to install it.`}>
-            Restart to update
+          <Button size="sm" variant="ghost" className="bar-update" aria-label="Restart to update" onClick={onInstallUpdate} title={`Klein ${update.version} is downloaded. Restart to install it.`}>
+            <RefreshCw aria-hidden="true" size={14} />
+            <span>Restart to update</span>
           </Button>
         )}
       </div>

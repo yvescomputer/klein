@@ -1,5 +1,4 @@
-/* The list: text on the ground. Every row starts at the same left edge as the
-   window's toggle icon, and says one thing on the right. */
+/* The list: text on the ground. Rows share a left edge and say one thing on the right. */
 
 .list {
   --inset: 8px;
@@ -15,6 +14,36 @@
 
 .list > * {
   width: var(--sidebar-w);
+}
+
+/* Below the combined minimum widths, open the list over the chat.
+   Keep the underlying column and its scroll position at full width. */
+.app[data-sidebar-overlay] {
+  --sidebar-w: min(300px, 88vw);
+  --chat-left: 0px;
+}
+
+.list-scrim {
+  background: var(--overlay);
+  inset: 0;
+  position: absolute;
+  z-index: var(--z-sheet);
+}
+
+.app[data-sidebar-overlay] .list {
+  background: var(--background);
+  box-shadow: var(--elevation-4);
+  inset: 0 auto 0 0;
+  position: absolute;
+  z-index: calc(var(--z-sheet) + 1);
+}
+
+.app[data-sidebar-overlay] :is(.toolbar, .live-ui-stage, .side-panel) {
+  interactivity: inert;
+}
+
+.app[data-sidebar-overlay] .sidebar-toggle {
+  z-index: calc(var(--z-sheet) + 2);
 }
 
 /* The width snaps, so a long thread is laid out once; only the text fades. */

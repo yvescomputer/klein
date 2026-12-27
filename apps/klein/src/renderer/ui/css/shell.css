@@ -23,17 +23,24 @@
   min-height: 0;
 }
 
-/* The bar */
+/* The toolbar and the panel can each reach the window controls. */
+.app {
+  --after-toggle: calc(env(titlebar-area-x, 0px) + 48px);
+  --window-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+}
 
 /* Only the native traffic lights stay fixed in points as the UI zooms. */
 body[data-platform="darwin"] .app {
   --toggle-left: calc(84px / var(--window-zoom, 1));
+  /* The 28px sidebar button and a 4px gap before New chat. */
+  --after-toggle: calc(var(--toggle-left) + 32px);
 }
 
 .app .toolbar,
 body:not([data-platform="darwin"]) .app[data-chats="hidden"] .toolbar {
   background: none;
   container: toolbar / inline-size;
+  min-width: 0;
   gap: 0;
   height: var(--bar);
   padding-left: 0;
@@ -43,7 +50,7 @@ body:not([data-platform="darwin"]) .app[data-chats="hidden"] .toolbar {
 /* Window controls, where the system draws them on the right. */
 .app:not([data-panel]) .toolbar,
 body:not([data-platform="darwin"]) .app:not([data-panel]) .toolbar {
-  padding-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+  padding-right: var(--window-right);
 }
 
 .app .toolbar {
@@ -60,12 +67,7 @@ body:not([data-platform="darwin"]) .app:not([data-panel]) .toolbar {
 
 .app[data-chats="hidden"] .bar-lead {
   padding-right: 8px;
-  padding-left: calc(env(titlebar-area-x, 0px) + 48px);
-}
-
-body[data-platform="darwin"] .app[data-chats="hidden"] .bar-lead {
-  /* The 28px sidebar button and a 4px gap before New chat. */
-  padding-left: calc(var(--toggle-left) + 32px);
+  padding-left: var(--after-toggle);
 }
 
 .bar-lead button {
@@ -266,6 +268,60 @@ body[data-platform="darwin"] .sidebar-toggle {
 
 .toolbar-switcher:not(:hover, [aria-expanded="true"]) svg {
   color: var(--muted);
+}
+
+.bar-update > svg,
+.bar-news > .bar-note > svg {
+  display: none;
+}
+
+/* Measure just the chat column. A wide window with both panes open
+   can leave as little space here as a zoomed-in laptop window. */
+@container toolbar (max-width: 500px) {
+  .bar-tools {
+    gap: 2px;
+    margin-inline: 4px 8px;
+  }
+
+  .bar-news {
+    flex: 0 0 auto;
+    max-width: 32%;
+    margin-left: 4px;
+  }
+
+  .bar-update > svg,
+  .bar-news > .bar-note > svg {
+    color: inherit;
+    display: block;
+  }
+
+  .bar-update > span,
+  .bar-news > .bar-note > span {
+    display: none;
+  }
+
+  .bar-update,
+  .bar-news > .bar-note {
+    justify-content: center;
+    padding-inline: 0;
+    width: 28px;
+  }
+
+  .toolbar-switcher {
+    max-width: 100px;
+  }
+
+  .bar-project:has(+ .bar-chat) {
+    display: none;
+  }
+}
+
+@container toolbar (max-width: 400px) {
+  .toolbar-switcher {
+    max-width: 72px;
+    gap: 4px;
+    padding-inline: 4px;
+  }
 }
 
 /* Who else is using this computer, above every chat. */
