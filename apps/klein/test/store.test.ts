@@ -171,9 +171,10 @@ describe("WorkspaceStore permission defaults", () => {
       store.saveSettings({ ...store.settings(), defaultMode });
       store.flush();
       const expected = defaultMode === "full-auto" ? "full-auto" : "accept-edits";
-      expect(new WorkspaceStore(dir).settings().defaultMode).toBe(expected);
+      const reopened = new WorkspaceStore(dir);
+      expect(reopened.settings().defaultMode).toBe(expected);
       expect(readJson(join(dir, "cli-defaults.json")).mode).toBe(expected);
-      expect(readJson(file()).chats[0].mode).toBe("read-only");
+      expect(reopened.chat(chat.id)?.mode).toBe("read-only");
     }
   });
 });
