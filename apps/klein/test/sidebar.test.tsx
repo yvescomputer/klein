@@ -8,6 +8,7 @@ import { noteVisits, resetVisits } from "../src/renderer/chat-visits.js";
 import { SHELF_KEY } from "../src/renderer/sidebar-shelves.js";
 import { closeTargets, goToNextChat, settleActiveChat } from "../src/renderer/sidebar-navigation.js";
 import { listedProjectIds, listedTabIds } from "../src/renderer/tab-sidebar.js";
+import { HOLD_MS } from "../src/renderer/shortcuts.js";
 import { Sidebar } from "../src/renderer/ui/list/sidebar.js";
 
 function makeProject(id: string, name: string, pinned = false): Project {
@@ -1006,5 +1007,90 @@ describe("Sidebar", () => {
     expect(dropOn(section("a"))).toBe(true);
     expect(onMoveToProject).toHaveBeenLastCalledWith({ tabId: draft.id }, "a");
     expect(onResume).not.toHaveBeenCalled();
+  });
+
+  describe("the numbers of Ctrl+1 to 9", () => {
+    const digits = () => Object.fromEntries([...host.querySelectorAll<HTMLElement>("[data-digit]")].map((item) => [item.dataset["shelfId"], item.dataset["digit"]]));
+    const key = (type: string, init: KeyboardEventInit) => act(() => { window.dispatchEvent(new KeyboardEvent(type, init)); });
+    const down = () => key("keydown", { key: "Control", ctrlKey: true });
+    const up = () => key("keyup", { key: "Control" });
+    const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    const base = { projects: [makeProject("a", "Work")], order: ["a"] };
+    const tabs = ["one", "two", "three"].map((id) => makeTab(id, "a"));
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); delete document.body.dataset["platform"]; });
+
+    it("show after a moment of Ctrl alone, stay for a digit and go with Ctrl", () => {
+      renderSidebar({ ...base, tabs });
+      down();
+      pass(HOLD_MS - 1);
+      expect(digits()).toEqual({});
+      pass(1);
+      expect(digits()).toEqual({ one: "1", two: "2", three: "3" });
+      key("keydown", { key: "2", code: "Digit2", ctrlKey: true });
+      // Another chat opens and its message box takes the focus.
+      act(() => { row("one")!.dispatchEvent(new FocusEvent("blur")); });
+      expect(Object.keys(digits())).toHaveLength(3);
+      up();
+      expect(digits()).toEqual({});
+    });
+
+    it("stay out of the way of other shortcuts, clicks and other windows", () => {
+      renderSidebar({ ...base, tabs });
+      const interruptions = [
+        () => key("keydown", { key: "c", code: "KeyC", ctrlKey: true }),
+        () => key("keydown", { key: "1", code: "Digit1", ctrlKey: true }),
+        () => act(() => { window.dispatchEvent(new Event("pointerdown")); }),
+        () => act(() => { window.dispatchEvent(new Event("wheel")); }),
+        () => act(() => { window.dispatchEvent(new Event("blur")); }),
+        up,
+      ];
+      for (const interrupt of interruptions) {
+        down();
+        pass(HOLD_MS - 1);
+        interrupt();
+        pass(HOLD_MS);
+        // Held down, a key repeats: that is no new press.
+        key("keydown", { key: "Control", ctrlKey: true, repeat: true });
+        pass(HOLD_MS);
+        expect(digits()).toEqual({});
+        up();
+      }
+      down();
+      pass(HOLD_MS);
+      expect(Object.keys(digits())).toHaveLength(3);
+      act(() => { window.dispatchEvent(new Event("blur")); });
+      expect(digits()).toEqual({});
+    });
+
+    it("wait for Command on a Mac", () => {
+      document.body.dataset["platform"] = "darwin";
+      renderSidebar({ ...base, tabs });
+      down();
+      pass(HOLD_MS);
+      expect(digits()).toEqual({});
+      up();
+      key("keydown", { key: "Meta", metaKey: true });
+      pass(HOLD_MS);
+      expect(Object.keys(digits())).toHaveLength(3);
+      key("keyup", { key: "Meta" });
+      expect(digits()).toEqual({});
+    });
+
+    it("count what the keys count, 9 for the last, and hold the rows still", () => {
+      const many = Array.from({ length: 11 }, (_, index) => makeTab(`t${index}`, "a"));
+      renderSidebar({ ...base, tabs: many });
+      down();
+      pass(HOLD_MS);
+      const before = names();
+      expect(digits()).toEqual({ ...Object.fromEntries(listedTabIds().slice(0, 8).map((id, index) => [id, String(index + 1)])), [listedTabIds().at(-1)!]: "9" });
+      // A reply arrives: the numbers still say what the keys open.
+      renderSidebar({ ...base, tabs: many.map((tab) => (tab.id === "t5" ? { ...tab, unread: true } : tab)) });
+      expect(names()).toEqual(before);
+      const shown = digits();
+      expect(listedTabIds().slice(0, 8).map((id) => shown[id])).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+      up();
+      expect(names()).not.toEqual(before);
+    });
   });
 });

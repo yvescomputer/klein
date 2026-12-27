@@ -13,11 +13,11 @@ import { ContextMenu, MENU_SEPARATOR, type MenuEntry } from "../../menu.js";
 import { usePets } from "../../pets.js";
 import { groupOf, projectGroups } from "../../project-groups.js";
 import { ProjectIcon } from "../../project-icon.js";
-import { keysFor } from "../../shortcuts.js";
+import { keysFor, useShortcutHeld } from "../../shortcuts.js";
 import { NEXT_CHAT_EVENT, revealActive, tabStopId } from "../../sidebar-navigation.js";
 import { snoozeOptions, wakeLabel } from "../../sidebar-shelves.js";
 import { coldTab, familyCut, formatAge, replaceableDraft, subthreadGroups, subthreadRows, visibleGroupTabs, type Tab } from "../../state.js";
-import { agentMenu, branchKey, describeBranch, groupTitle, showsBranch, useBranches } from "../../tab-sidebar.js";
+import { agentMenu, branchKey, describeBranch, groupTitle, numberRows, showsBranch, useBranches } from "../../tab-sidebar.js";
 import { lastResultLabel } from "../../turn-result.js";
 import type { TabMenuTarget } from "../../sidebar-navigation.js";
 import { DEFAULT_CHAT_FILTER, LOCAL_CONNECTION_ID, NO_PROJECT, type ChatFilter, type ChatSummary, type ConnectionInfo, type Project } from "../../../shared/ipc.js";
@@ -134,11 +134,13 @@ function NightSky() {
 
 export const Sidebar = memo(function Sidebar({
   nightly, tabs, computerChats, projects, connections, chats, runningProjects, activeTabId, collapsed, openThreads, hidden,
-  menuTabId, menuProjectId, filter, hold, projectOrder, onFilterChange, onReorderProjects, onActivate, onResume, onClose,
+  menuTabId, menuProjectId, filter, hold: walking, projectOrder, onFilterChange, onReorderProjects, onActivate, onResume, onClose,
   onNewTab, onMoveToProject, onToggleCollapse, onToggleSubthreads, onTabMenu, onMarkUnread, onProjectMenu, onTogglePin,
   onPinSaved, onSearch, onAddProject, remoteWorkspace = false, liveUi,
 }: SidebarProps) {
   const nav = useRef<HTMLElement>(null);
+  const numbered = useShortcutHeld();
+  const hold = walking || numbered;
   const scroller = useRef<HTMLDivElement>(null);
   const [scope, setScope] = useState<string>();
   const [drawer, setDrawer] = useState<Drawer | null>(null);
@@ -207,6 +209,9 @@ export const Sidebar = memo(function Sidebar({
     const active = tabs.find((tab) => tab.id === activeTabId);
     if (active) setScope((id) => (id === groupOf(active.projectId) ? id : undefined));
   }, [activeTabId, remoteWorkspace]);
+
+  // Every time the list is drawn, for rows that come or go while the numbers show.
+  useLayoutEffect(() => (numbered ? numberRows() : undefined));
 
   // Hiding makes the list inert, which would drop a focused row's focus on the page.
   useLayoutEffect(() => {

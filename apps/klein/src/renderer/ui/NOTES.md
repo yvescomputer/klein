@@ -85,6 +85,10 @@ Rows don't move while the pointer or the focus is in the list. What finishes mea
 and while the pointer is moving it waits even with that. A reply that was opened stays under Done until another
 chat is opened.
 
+Holding Ctrl (Cmd on a Mac) for half a second writes the digits of Ctrl+1 to 9 in the margin before the titles, 1 to 8
+from the top and 9 on the last row (`useShortcutHeld`, `numberRows`). Nothing makes room for them and no row moves
+until the key is let go.
+
 Ctrl/Cmd+Enter in the message box sends and goes on to the next row under Needs you, else under Done (`nextUp`),
 and stays put when there is none or the message didn't go out. On an approval the same keys allow it once, so
 they do nothing in the first moment a chat is on screen: a double press must not allow what nobody read.
