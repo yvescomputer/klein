@@ -22,6 +22,7 @@
     "test:gui": "pnpm --filter @klein-kit/computer build && KLEIN_GUI_TESTS=1 vitest run -c vitest.gui.config.ts --silent=false",
     "dist": "pnpm run build && electron-builder",
     "dist:mac": "KLEIN_MAC_ARCHS=\"arm64 x86_64\" pnpm run build && electron-builder --mac",
+    "dmg:local": "bash ../../scripts/dmg-local.sh",
     "dist:win": "pnpm run build && electron-builder --win",
     "dist:linux": "pnpm run build && electron-builder --linux",
     "dist:pacman": "pnpm run build && electron-builder --linux pacman"
@@ -149,6 +150,7 @@
       ],
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
+      "signIgnore": "\\.pak$",
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.inherit.plist",
       "notarize": true,

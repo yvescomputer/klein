@@ -59,9 +59,10 @@ jobs:
     with:
       release_sha: ${{ needs.validate.outputs.sha }}
 
+  # Runs beside CI to save time. Nothing is published until both pass.
   package:
-    if: github.run_attempt == 1
-    needs: [validate, ci]
+    if: github.run_attempt == 1 && needs.validate.outputs.tag != ''
+    needs: validate
     strategy:
       fail-fast: false
       matrix:
@@ -114,7 +115,7 @@ jobs:
 
   release:
     if: github.run_attempt == 1
-    needs: [validate, package]
+    needs: [validate, ci, package]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: release-signing

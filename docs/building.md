@@ -30,6 +30,7 @@ Installers are built with electron-builder (config in `apps/klein/package.json` 
 ```sh
 pnpm --filter klein dist        # current platform
 pnpm --filter klein dist:mac    # dmg + zip
+pnpm dmg:local                  # quick nightly dmg for this Mac
 pnpm --filter klein dist:win    # nsis installer
 pnpm --filter klein dist:linux  # AppImage + pacman package
 pnpm --filter klein dist:pacman # pacman package only
