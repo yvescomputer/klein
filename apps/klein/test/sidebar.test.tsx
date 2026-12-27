@@ -755,6 +755,29 @@ describe("Sidebar", () => {
       expect(place("quiet")).toBe("Chats");
     });
 
+    it("settles a quiet subthread with its parent, or by itself when that isn't listed", () => {
+      const old = Date.now() - 4 * 86_400_000;
+      vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      const good = { seen: old, unreviewed: false, end: "done" as const };
+      noteVisits([["chat-parent", { ...good, unreviewed: true }], ["chat-child", good], ["chat-orphan", good]]);
+      const tabs = [
+        makeTab("front", "a"), makeTab("parent", "a"),
+        makeTab("child", "a", { startedBy: "chat-parent" }), makeTab("orphan", "a", { startedBy: "chat-closed" }),
+      ];
+      renderSidebar({ ...base, tabs, chats: tabs.map((tab) => ({ id: tab.chatId!, updatedAt: old, title: tab.id }) as ChatSummary) });
+      expect(Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!))).toEqual(["chat-orphan"]);
+    });
+
+    it("draws thousands of subthreads without comparing each with every chat", () => {
+      const old = Date.now() - 2 * 86_400_000;
+      let reads = 0;
+      const tabs = Array.from({ length: 1_000 }, (_, i) =>
+        Object.defineProperty(makeTab(String(i), "a", { startedBy: `chat-closed-${i}` }), "chatId", { enumerable: true, get: () => (reads++, `chat-${i}`) }));
+      const chats = tabs.map((_, i) => ({ id: `chat-${i}`, updatedAt: old, title: String(i) }) as ChatSummary);
+      renderSidebar({ ...base, tabs, chats });
+      expect(reads / tabs.length).toBeLessThan(200);
+    });
+
     it("wakes an idle chat at the requested time and reactivates it on new work", () => {
       vi.useFakeTimers();
       try {
