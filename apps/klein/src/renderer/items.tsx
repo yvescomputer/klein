@@ -2318,7 +2318,7 @@ export const PermissionCard = memo(function Permission({
     <AskLine
       actions={
         <>
-          <Button size="sm" variant="ghost" aria-keyshortcuts="Escape" disabled={item.responding} onClick={() => onRespond(request.id, false, "once")}>
+          <Button size="sm" variant="ghost" disabled={item.responding} onClick={() => onRespond(request.id, false, "once")}>
             Deny
           </Button>
           <span className="split-button">
@@ -2360,12 +2360,6 @@ export const PermissionCard = memo(function Permission({
       )}
       summary={request.command || request.detail || paths.join(", ")}
       title={request.title}
-      onKeyDown={(event) => {
-        // Escape denies only from inside the line, so a stray one elsewhere can't.
-        if (event.key !== "Escape" || item.responding === true || event.nativeEvent.isComposing || event.defaultPrevented) return;
-        event.preventDefault();
-        onRespond(request.id, false, "once");
-      }}
     />
   );
 });

@@ -91,7 +91,12 @@ it("asks for a command on one line, with all of it a click away", () => {
   expect(host.querySelectorAll('[data-find="card:command"]')).toHaveLength(1);
   expect(answer).not.toHaveBeenCalled();
   act(() => host.querySelector<HTMLButtonElement>(".permission-actions .primary")!.click());
+  // Escape answers nothing: a denial can end the turn.
   key(line(), "Escape");
+  expect(answer.mock.calls).toEqual([["request", true, "once"]]);
+  const deny = [...host.querySelectorAll<HTMLButtonElement>(".permission-actions button")].find((button) => button.textContent === "Deny")!;
+  expect(deny.getAttribute("aria-keyshortcuts")).toBeNull();
+  act(() => deny.click());
   expect(answer.mock.calls).toEqual([["request", true, "once"], ["request", false, "once"]]);
 
   // A title that only repeats the command leaves it the line, until it opens.

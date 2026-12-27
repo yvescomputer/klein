@@ -3214,7 +3214,7 @@ export function App() {
     (tabId: string) => {
       const sessionId = tabsRef.current.find((tab) => tab.id === tabId)?.sessionId;
       if (sessionId !== undefined) {
-        // Escape often lands just as the turn ends, and then there's nothing left to stop.
+        // Stop often lands just as the turn ends, and then there's nothing left to stop.
         window.klein.interrupt(sessionId).catch((error: unknown) => {
           if (tabsRef.current.find((tab) => tab.id === tabId)?.running) addNotice(tabId, describeError(error));
         });

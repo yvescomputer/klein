@@ -1697,12 +1697,6 @@ export const Composer = memo(function Composer({
                   if (showSignInNote) dismissSignIn();
                   return;
                 }
-                // As in the agents' own CLIs: Escape stops the turn.
-                if (event.key === "Escape" && running) {
-                  event.preventDefault();
-                  onInterrupt();
-                  return;
-                }
                 if (
                   (event.key === "ArrowUp" || event.key === "ArrowDown")
                   && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
@@ -1817,7 +1811,7 @@ export const Composer = memo(function Composer({
                 </Button>
               )}
       send={running ? (
-                <SendButton stop onClick={onInterrupt} title="Stop  Esc" />
+                <SendButton stop onClick={onInterrupt} />
               ) : !hasDraft && !submitting ? (
                 <SendButton
                   aria-label={dictation.label}

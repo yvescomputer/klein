@@ -59,7 +59,6 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Stash or restore a draft | Ctrl+S | ⌘S |
 | Review changes | Ctrl+Shift+D | ⇧⌘D |
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
-| Stop the current turn from the message box | Esc | Esc |
 
 Close open menus or dialogs before using workspace shortcuts. When you take control of a remote desktop, keyboard input can go to that desktop. Return focus to Klein first.
 
