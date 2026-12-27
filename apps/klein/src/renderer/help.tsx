@@ -48,7 +48,7 @@ const TROUBLESHOOTING = [
   ["My agent is missing", "Choose Show welcome, install or sign in, then select Check again. For remote chats, check the host."],
   ["My chat is waiting", "Check for pending questions or approvals. Deny unexpected requests. If disconnected, check Machines → Connections before retrying."],
   ["I need to interrupt a task", "Choose Stop in the composer. Earlier edits remain, so review them before retrying."],
-  ["I closed a chat", "On the same computer or server, search by title or reopen the last closed chat."],
+  ["I closed a chat", "On the same computer or server, search by title or by words said in it, or reopen the last closed chat."],
   ["My account hit a limit", "Check Usage or your provider’s account page for the reset time."],
 ] as const;
 

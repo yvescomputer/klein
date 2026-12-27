@@ -58,7 +58,8 @@ import {
   ProjectScopeContext,
   WorkGroup,
 } from "./items.js";
-import { FindBar } from "./find-bar.js";
+import { FindBar, type FindTarget } from "./find-bar.js";
+import { foundMessage } from "./find.js";
 import { RevealBus, RevealContext, revealId } from "./find-reveal.js";
 import { PaneActiveContext } from "./orb.js";
 import {
@@ -136,6 +137,8 @@ export interface ChatViewProps {
   onSteerQueued: (tabId: string, turnId: string) => void;
   /** The tab's prefill reached the composer; it shouldn't come back on a remount. */
   onPrefillApplied: (tabId: string) => void;
+  /** The search match the chat was opened at has been dealt with; it shouldn't be shown again. */
+  onFoundShown?: (tabId: string) => void;
   /** True once it ran, or why it couldn't. */
   onBuiltin: (tabId: string, name: string, args: string) => true | string;
   /** Branch a new chat from the end of the turn this prompt started. */
@@ -284,6 +287,7 @@ function ChatPane({
   onEditQueued,
   onSteerQueued,
   onPrefillApplied,
+  onFoundShown,
   onBuiltin,
   onFork,
   onEdit,
@@ -315,6 +319,9 @@ function ChatPane({
   // A press in the thread (selecting text, dragging its scrollbar) holds the
   // view still, so the text doesn't slide out from under the pointer.
   const held = useRef(false);
+  // Find is bringing a match out. A scroll to the end from just before can
+  // still report in, and must not read as the reader going back there.
+  const finding = useRef(false);
   // A finger on the thread, whose scrolling is the reader's own.
   const touching = useRef(false);
   const scrollTop = useRef(reopenScroll.current?.top ?? 0);
@@ -458,6 +465,27 @@ function ChatPane({
     return () => onPaneSnapshot(tab.id, undefined);
   }, [onPaneSnapshot, snapshot, tab.id]);
 
+  // Opened from a search result: find in chat shows its match, once the history is there to look in.
+  const { found } = tab;
+  const foundId = useMemo(
+    () => (active && found !== undefined ? foundMessage(tab.items, found) : undefined),
+    [active, found, tab.items],
+  );
+  const findTarget = useMemo(
+    (): FindTarget | undefined =>
+      found !== undefined && foundId !== undefined ? { query: found.query, segment: foundId } : undefined,
+    [found, foundId],
+  );
+  const foundDone = useCallback(() => {
+    if (found !== undefined) onFoundShown?.(tab.id);
+  }, [found, onFoundShown, tab.id]);
+  // Until the session is up its history can still be replaced, as a server's is,
+  // which draws every row anew: the match is shown again then, unless the reader has moved on.
+  const settling = tab.status === "cold" || tab.status === "starting";
+  useEffect(() => {
+    if (active && !settling) foundDone();
+  }, [active, foundDone, settling]);
+
   const agent = tab.provider !== undefined ? PROVIDER_LABELS[tab.provider] : undefined;
   // Keep the submitting composer mounted throughout a handoff, including on failure.
   const waking = (tab.status === "starting" && !tab.handoff) || tab.status === "cold";
@@ -534,7 +562,8 @@ function ChatPane({
   const pendingId = pending?.id;
   useEffect(() => {
     const thread = threadRef.current;
-    if (!thread || !active || pendingId === undefined || pinnedToBottom.current) return;
+    // A chat opened at a match stays there; the jump button says what waits below.
+    if (!thread || !active || pendingId === undefined || pinnedToBottom.current || findTarget !== undefined) return;
     const cards = thread.querySelectorAll(".permission");
     cards[cards.length - 1]?.scrollIntoView({ block: "nearest" });
   }, [active, pendingId]);
@@ -614,7 +643,7 @@ function ChatPane({
   useEffect(() => {
     return revealBus.onReveal((request) => {
       const currentTurns = turnsForRevealRef.current;
-      if (currentTurns.length <= VIRTUALIZE_THRESHOLD) return;
+      if (currentTurns.length <= TAIL_PINNED_TURNS) return;
       const baseId = request.segment.split(":")[0]!;
       let targetKey: string | undefined;
       for (const turn of currentTurns) {
@@ -862,7 +891,12 @@ function ChatPane({
   const live = tab.status === "live" && !tab.ended;
   const selection = tab.handoff ?? tab;
 
-  const holdForFind = useCallback(() => pin(false), [pin]);
+  const holdForFind = useCallback(() => {
+    // Nor does a reopened chat go on to where it was last read.
+    reopenScroll.current = undefined;
+    finding.current = true;
+    pin(false);
+  }, [pin]);
   // The details panel's agent rows and background dock jump straight to their card here.
   const showAgentEntry = useCallback(
     (entry: AgentEntry) => {
@@ -991,6 +1025,7 @@ function ChatPane({
   );
   // A match shown at the very end leaves the thread following, as reaching the end by hand would.
   const findShown = useCallback(() => {
+    finding.current = false;
     const thread = threadRef.current;
     if (thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight <= PIN_SLACK) pin(true);
   }, [pin]);
@@ -1077,6 +1112,7 @@ function ChatPane({
         tabIndex={0}
         onPointerDown={(event) => {
           if (event.button === 0) held.current = true;
+          if (findTarget !== undefined) foundDone();
         }}
         onTouchStart={() => {
           touching.current = true;
@@ -1100,7 +1136,7 @@ function ChatPane({
           const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
           const movedUp = element.scrollTop < lastScrollTop.current;
           if (distance <= PIN_SLACK && !movedUp) {
-            if (!pinnedToBottom.current) pin(true);
+            if (!pinnedToBottom.current && !finding.current) pin(true);
           } else if (
             element.scrollTop < lastScrollTop.current - 1 &&
             (held.current || touching.current) &&
@@ -1133,6 +1169,7 @@ function ChatPane({
           // Let go on the wheel itself, before the smooth scroll it starts
           // has moved: the next streamed token would snap it back otherwise.
           const thread = event.currentTarget;
+          if (findTarget !== undefined) foundDone();
           if (event.deltaY < 0 && thread.scrollTop > 0 && !scrollsInside(event.target, thread)) pin(false);
         }}
       >
@@ -1286,7 +1323,9 @@ function ChatPane({
           onOpenChange={setFindOpen}
           onShowMatch={holdForFind}
           onShown={findShown}
+          onTakeOver={foundDone}
           pathBase={pathBase}
+          target={findTarget}
           threadRef={threadRef}
           turns={findOpen ? turns : EMPTY_TURNS_LIST}
         />

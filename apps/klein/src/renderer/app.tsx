@@ -142,6 +142,7 @@ import { actionIcon } from "./menu-icons.js";
 import { CommandPalette, type PaletteAction } from "./palette.js";
 import { MobileDialog } from "./mobile.js";
 import { draftAgent, effortLevels, fastModeEnabled, findModel, fitModelSettings, organizeModels, reportedEfforts, resolveDraftModel } from "./model-list.js";
+import type { FoundMessage } from "./find.js";
 import { hitHint } from "./palette-rank.js";
 import { focusMachines, showMachines, type MachineLocation } from "./machine-status.js";
 import { RemoteAccess } from "./remote-settings.js";
@@ -2097,15 +2098,17 @@ export function App() {
   /**
    * Open a stored chat: focus its tab if present, otherwise open a new one.
    * Opened from an untouched new-chat page, the chat takes that page's place.
+   * `found` is the search match to open it at.
    */
   const openChat = useCallback(
-    (chat: ChatSummary) => {
+    (chat: ChatSummary, found?: FoundMessage) => {
       const source = tabsRef.current.find((tab) => tab.id === activeRef.current);
       const replace = replaceableDraft(source) ? source?.id : undefined;
       const list = replace !== undefined ? tabsRef.current.filter((tab) => tab.id !== replace) : tabsRef.current;
       const existing = list.find((tab) => tab.chatId === chat.id);
       if (existing) {
         if (replace !== undefined) commitTabs(list);
+        if (found !== undefined) updateTab(existing.id, (current) => ({ ...current, found }));
         activate(existing.id);
         return;
       }
@@ -2122,6 +2125,7 @@ export function App() {
         ...(chat.pinned === true ? { pinned: true } : {}),
         ...(chat.startedBy !== undefined ? { startedBy: chat.startedBy } : {}),
         ...(closedEntry?.view !== undefined ? { reopened: closedEntry.view } : {}),
+        ...(found !== undefined ? { found } : {}),
       };
       commitTabs(insertTab(list, tab, replace === undefined ? activeRef.current : undefined, pinnedProjectIds()));
       select(tab.id, tab.projectId);
@@ -2132,7 +2136,7 @@ export function App() {
         chatId: chat.id,
       });
     },
-    [activate, commitClosed, commitTabs, pinnedProjectIds, select, start],
+    [activate, commitClosed, commitTabs, pinnedProjectIds, select, start, updateTab],
   );
 
   // `@` in a composer offers these chats; a reference to one opens it from its message.
@@ -2983,6 +2987,17 @@ export function App() {
       updateTab(tabId, (current) => {
         if (current.prefill === undefined) return current;
         const { prefill: _applied, ...rest } = current;
+        return rest;
+      }),
+    [updateTab],
+  );
+
+  /** The match a chat was opened at has been shown, or isn't there to show. */
+  const clearFound = useCallback(
+    (tabId: string) =>
+      updateTab(tabId, (current) => {
+        if (current.found === undefined) return current;
+        const { found: _shown, ...rest } = current;
         return rest;
       }),
     [updateTab],
@@ -5722,7 +5737,7 @@ export function App() {
   // ---- palette actions ----------------------------------------------------------------
 
   const chatAction = useCallback(
-    (group: string, chat: ChatSummary, hint?: string): PaletteAction => {
+    (group: string, chat: ChatSummary, hint?: string, found?: FoundMessage): PaletteAction => {
       const project = projects.find((entry) => entry.id === chat.projectId);
       const age = formatAge(Date.now() - chat.updatedAt, true);
       return {
@@ -5734,7 +5749,7 @@ export function App() {
         chatId: chat.id,
         swatch: project?.color ?? null,
         ...(chat.pinned === true ? { pinned: true } : {}),
-        run: () => openChat(chat),
+        run: () => openChat(chat, found),
       };
     },
     [openChat, projects],
@@ -5747,7 +5762,9 @@ export function App() {
       const hits = await window.klein.searchChats(query);
       return hits.flatMap((hit) => {
         const chat = chats.find((entry) => entry.id === hit.chatId);
-        return chat === undefined ? [] : [chatAction("Found in chats", chat, hitHint(hit.snippet, query))];
+        return chat === undefined ? [] : [
+          chatAction("Found in chats", chat, hitHint(hit.snippet, query), { query, role: hit.role, snippet: hit.snippet }),
+        ];
       });
     },
     [chatAction, chats],
@@ -6959,6 +6976,7 @@ export function App() {
           onEditQueued={editQueued}
           onSteerQueued={steerQueued}
           onPrefillApplied={clearPrefill}
+          onFoundShown={clearFound}
           onEdit={editMessage}
           onEffortChange={changeEffort}
           onFastModeChange={changeFastMode}
