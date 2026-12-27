@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TranscriptMessage } from "../shared/ipc.js";
-import { Database, removeDatabase } from "./database.js";
+import { Database, removeDatabase, setAside } from "./database.js";
 
 const VERSION = 1;
 const deletionKey = (id: string) => createHash("sha256").update(id).digest();
@@ -214,7 +214,15 @@ function clearPending(db: Database, chatIds: readonly string[]): void {
 export function forgetInOldWorkspace(userDataDir: string, chatIds: ReadonlySet<string>): void {
   const legacy = join(userDataDir, "sessions.json");
   if (existsSync(legacy)) {
-    const history = JSON.parse(readFileSync(legacy, "utf8")) as Array<{ id: string }>;
+    const contents = readFileSync(legacy, "utf8");
+    let history: Array<{ id: string }>;
+    try {
+      history = JSON.parse(contents);
+      if (!Array.isArray(history) || !history.every((chat) => typeof chat?.id === "string")) throw new Error("Invalid legacy history");
+    } catch {
+      setAside(legacy);
+      history = [];
+    }
     const kept = history.filter((chat) => !chatIds.has(chat.id));
     if (kept.length !== history.length) {
       writeFileSync(`${legacy}.tmp`, JSON.stringify(kept), { mode: 0o600 });
@@ -224,8 +232,9 @@ export function forgetInOldWorkspace(userDataDir: string, chatIds: ReadonlySet<s
   const path = oldWorkspacePath(userDataDir);
   if (!existsSync(path)) return;
   let old: { chats: Array<{ id: string }>; layout?: { tabs?: Array<{ chatId?: string }> }; removedProjects?: Array<{ chats: Array<{ id: string }> }> };
+  const contents = readFileSync(path, "utf8");
   try {
-    old = JSON.parse(readFileSync(path, "utf8"));
+    old = JSON.parse(contents);
     old.chats = old.chats.filter((chat) => !chatIds.has(chat.id));
     for (const entry of old.removedProjects ?? []) entry.chats = entry.chats.filter((chat) => !chatIds.has(chat.id));
     if (old.layout?.tabs) old.layout.tabs = old.layout.tabs.filter((tab) => tab.chatId === undefined || !chatIds.has(tab.chatId));

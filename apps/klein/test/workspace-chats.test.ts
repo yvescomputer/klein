@@ -146,6 +146,38 @@ describe("moving a workspace's chats into their database", () => {
     expect(back.chat("a")!.projectId).toBe("p");
   });
 
+  it("never deletes a chat from another project through an outdated removed project list", () => {
+    before();
+    const store = open();
+    const other = store.ensureProject("/other");
+    store.createChat({ id: "other", projectId: other.id, connectionId: "local", provider: "pi", transcript: [said("stay")] });
+    store.removeProject("p");
+    store.flush();
+    const data = readJson(at("workspace.json"));
+    data.removedProjects[0].chatIds.push("other");
+    writeFileSync(at("workspace.json"), JSON.stringify(data));
+    const again = open();
+    again.takeRemovedProjects();
+    again.flush();
+    expect(open().chat("other")?.transcript).toEqual([said("stay")]);
+  });
+
+  it("recovers malformed removed project chat ids before deciding which chats to delete", () => {
+    before();
+    const store = open();
+    store.removeProject("p");
+    store.flush();
+    store.flush();
+    const data = readJson(at("workspace.json"));
+    data.removedProjects[0].chatIds = { a: true };
+    writeFileSync(at("workspace.json"), JSON.stringify(data));
+    const again = open();
+    expect(again.loadState).toBe("recovered");
+    expect(again.takeRemovedProjects()).toEqual([]);
+    again.restoreProject("p");
+    expect(again.chat("a")!.transcript).toEqual(record("a").transcript);
+  });
+
   it("carries removed projects over, and gives their chats back", () => {
     const old = before();
     before({ removedProjects: [{ project: { ...old.projects[0], id: "q", path: "/work/beta" }, chats: [record("x", { projectId: "q" })], tabs: [], removedAt: 5 }] });
@@ -340,6 +372,18 @@ describe("chats in the database", () => {
     stale.updateChat("a", { title: "late" });
     stale.flush();
     expect(open().chat("a")).toBeUndefined();
+  });
+
+  it("finishes deleting when a damaged flat history was left beside a working workspace", () => {
+    before();
+    writeFileSync(at("sessions.json"), "[{");
+    const store = open();
+    store.flush();
+    store.deleteChat("a");
+    store.flush();
+    expect(store.writeError).toBeUndefined();
+    expect(readJson(at("workspace.json.before-sqlite")).chats.map((chat: ChatRecord) => chat.id)).not.toContain("a");
+    expect(everyFile().some((name) => name.startsWith("sessions.json.corrupt-"))).toBe(true);
   });
 
   it("takes deleted chats out of the flat history too", () => {

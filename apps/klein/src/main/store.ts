@@ -593,7 +593,12 @@ export class WorkspaceStore {
           if (at >= 0) list[at] = chat;
         }
         old.delete(chat.id);
-      } else (aside.get(chat.id)?.chats ?? kept).push(chat);
+      } else {
+        // The file and the database can be a save apart after a move.
+        const removed = aside.get(chat.id);
+        if (removed?.project.id === chat.projectId) removed.chats.push(chat);
+        else kept.push(chat);
+      }
     }
     for (const chat of old.values()) {
       // Its old copies need cleaning up even if deleted before the first save.
@@ -2255,7 +2260,11 @@ function readWorkspace(path: string, journal: string): ReadResult {
     if (parsed?.version === FILE_VERSION) {
       // Only worktrees are listed: the chats are in their database.
       parsed.chats = [];
-      for (const entry of parsed.removedProjects ?? []) entry.chats = [];
+      for (const entry of parsed.removedProjects ?? []) {
+        const ids = (entry as { chatIds?: unknown }).chatIds;
+        if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) return { ok: false, missing: false };
+        entry.chats = [];
+      }
     }
     if (!parsed || !Array.isArray(parsed.projects) || !parsed.projects.every(validProject)
       || !Array.isArray(parsed.chats) || !parsed.chats.every(validChat)
