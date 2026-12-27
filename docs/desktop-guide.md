@@ -26,6 +26,14 @@ For a first edit, try **Ask me first** in a clean Git project. Ask for one small
 
 Above the message box, **Running** shows background tasks and **Queued** shows messages waiting to be sent. Both start collapsed. Select either heading to show or hide its list. Hiding a list leaves the tasks and messages in place.
 
+## Write while the agent works
+
+With Claude, Codex or Antigravity, **Enter** adds your message to the turn under way. The agent reads it at its next step and keeps going. Until then it waits under **Queued**, where you can still edit or remove it. If the turn ends first, the message starts the next one.
+
+To hold a message until the turn is over, press **Alt+Enter** (**⌥Enter** on macOS) or click **Queue**. The arrow on a queued message adds it to the turn after all.
+
+Cursor, OpenCode and Pi cannot read a message mid-turn, so **Enter** queues it there. The same goes for slash commands, for Antigravity before 1.5, for older versions of Claude Code, for agents with several accounts, and for paired servers that run an older Klein. An empty message box tells you which one applies: **Add to this turn…** or **Queue a follow-up…**.
+
 ## Dictate a message
 
 Click the microphone in an empty message box and allow microphone access. The microphone turns into a line that moves with your voice. Speak in English, then click the waveform to stop or wait for the 90-second limit. The line shimmers while Klein transcribes. Press **Esc** to discard the recording. Typing, adding an attachment or switching chats also cancels dictation. Review the draft, especially names and commands, and press **Enter** to send it.
@@ -57,6 +65,7 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Find in the chat or document | Ctrl+F | ⌘F |
 | Restore a closed chat | Ctrl+Shift+T | ⇧⌘T |
 | Stash or restore a draft | Ctrl+S | ⌘S |
+| Queue a message for after the turn | Alt+Enter | ⌥Enter |
 | Review changes | Ctrl+Shift+D | ⇧⌘D |
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
 | Stop the current turn from the message box | Esc | Esc |

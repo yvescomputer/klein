@@ -19,6 +19,7 @@ import type {
   AgentSession,
   QueuedTurn,
   SessionOptions,
+  SteerOptions,
   StopReason,
   Turn,
   TurnOptions,
@@ -140,15 +141,29 @@ export abstract class BaseSession implements AgentSession {
    * once the agent has it: into the running turn, or as a turn of its own.
    * A throw puts the turn back at the front of the queue. Steering waits for
    * sendNative, so an adapter that steers must return from it once the
-   * prompt is with the agent, not when the turn ends.
+   * prompt is with the agent, not when the turn ends. With `join` the
+   * running turn must go on, however long it takes to read the input.
    */
-  protected async steerNative(_input: UserInput, _turnId: string): Promise<void> {
+  protected async steerNative(_input: UserInput, _turnId: string, _options: SteerOptions = {}): Promise<void> {
     throw new CapabilityUnsupportedError(this.provider, "steering");
   }
 
   /** Whether steer() goes through steerNative right now; otherwise it stops the turn and runs the steered one next. */
   protected get steerable(): boolean {
     return this.capabilities.steering === "native";
+  }
+
+  /**
+   * Ask the agent for a steered turn's input back while it is still unread;
+   * false when it can't be asked. Call steerLost() once it has let go of it.
+   */
+  protected withdrawSteer(_turnId: string): boolean {
+    return false;
+  }
+
+  /** Resolves once the agent has said whether it takes input mid-turn, for one that only says so as its turn runs. */
+  protected steeringKnown(): Promise<void> {
+    return Promise.resolve();
   }
 
   /** Only providers that target an existing turn and acknowledge it synchronously can opt in. */
@@ -389,7 +404,7 @@ export abstract class BaseSession implements AgentSession {
 
   cancelQueued(turnId: string): boolean {
     const index = this.#queue.findIndex((turn) => turn.turnId === turnId);
-    if (index < 0) return false;
+    if (index < 0) return this.#steering.some((turn) => turn.turnId === turnId) && this.withdrawSteer(turnId);
     this.#queue.splice(index, 1);
     this.#history.cancel(turnId);
     this.emit({
@@ -421,12 +436,14 @@ export abstract class BaseSession implements AgentSession {
     }
   }
 
-  async steer(turnId: string): Promise<boolean> {
+  async steer(turnId: string, { join = false }: SteerOptions = {}): Promise<boolean> {
+    if (join) await this.steeringKnown();
     // The running turn's prompt reaches the agent first, or the steer would
     // overtake it. (Stopping it instead copes with a prompt still on its way.)
-    if (this.steerable && this.#queue.some((turn) => turn.turnId === turnId)) await this.#sending;
+    if ((join || this.steerable) && this.#queue.some((turn) => turn.turnId === turnId)) await this.#sending;
     const index = this.#queue.findIndex((turn) => turn.turnId === turnId);
     if (this.#closed || index < 0) return false;
+    if (join && this.#activeTurn !== undefined && !this.steerable) return false;
     const [turn] = this.#queue.splice(index, 1) as [PendingTurn];
     if (this.#activeTurn === undefined || !this.steerable) {
       this.#queue.unshift(turn);
@@ -436,7 +453,7 @@ export abstract class BaseSession implements AgentSession {
     }
     this.#steering.push(turn);
     try {
-      await this.steerNative(turn.input, turn.turnId);
+      await this.steerNative(turn.input, turn.turnId, { join });
     } catch (error) {
       if (!this.#closed && this.#steering.includes(turn)) {
         this.emit({
@@ -447,7 +464,7 @@ export abstract class BaseSession implements AgentSession {
         this.steerDropped(turn.turnId);
       }
     }
-    return true;
+    return !join || !this.#queue.includes(turn);
   }
 
   /**

@@ -21,6 +21,7 @@ import type {
   ProviderCapabilities,
   ProviderId,
   QueuedTurn,
+  SteerOptions,
   TaskState,
   Turn,
   TurnOptions,
@@ -28,7 +29,7 @@ import type {
   Usage,
   UserInput,
 } from "@klein-kit/core";
-import type { InitialPrompt, OpName, OpParams, OpResult, Snapshot } from "@klein-kit/protocol";
+import type { InitialPrompt, OpName, OpParams, OpResult, Snapshot, WireCapability } from "@klein-kit/protocol";
 import { RemoteError } from "./errors.js";
 
 /** Events the mirror may synthesize locally, pre-envelope. Distributes over the union. */
@@ -52,6 +53,8 @@ type SynthesizedEvent = DistributedOmit<
 
 /** The slice of the client the session mirror talks through. */
 export interface SessionRpc {
+  /** What the server said it can do in its last hello. */
+  readonly serverCapabilities?: ReadonlySet<WireCapability>;
   /** `wait: false` fails at once while reconnecting instead of waiting for the link. */
   request<O extends OpName>(op: O, params: OpParams<O>, options?: { wait?: boolean }): Promise<OpResult<O>>;
   /** Like request("prompt", …) but parked and re-sent across reconnects. */
@@ -169,6 +172,11 @@ export class RemoteAgentSession implements AgentSession {
   /** Turns the server reported steered into a running or settled turn. */
   get steeredTurnIds(): readonly string[] {
     return this.#steeredTurnIds;
+  }
+
+  /** The server can put a prompt into the running turn without ever stopping the turn for it (`steer` with `join`). */
+  get joinsTurns(): boolean {
+    return this.#rpc.serverCapabilities?.has("steer-join") === true;
   }
 
   /** Input carried on a wire event frame (turn.started / turn.steered) for `turnId`, when present. */
@@ -329,6 +337,7 @@ export class RemoteAgentSession implements AgentSession {
           this.nativeSessionId = event.nativeSessionId ?? this.nativeSessionId;
           this.#model = event.model ?? this.#model;
           this.#permissionMode = event.mode ?? this.#permissionMode;
+          if (event.steering !== undefined) this.#capabilities = { ...this.#capabilities, steering: event.steering };
         }
         break;
       case "model.changed":
@@ -530,9 +539,11 @@ export class RemoteAgentSession implements AgentSession {
     return true;
   }
 
-  /** False when the turn isn't queued here, or the server had already started it. */
-  async steer(turnId: string): Promise<boolean> {
+  /** False when the turn isn't queued here, the server had already started it, or `join` left it queued. */
+  async steer(turnId: string, { join = false }: SteerOptions = {}): Promise<boolean> {
     if (this.#closed || this.#activeTurnId === turnId) return false;
+    // An older server would pass over `join` and might stop the turn.
+    if (join && !this.joinsTurns) return false;
     if (!this.#queued.some((queued) => queued.turnId === turnId)) {
       // A prompt just queued may still be on the wire ahead of its turn.queued
       // frame: wait for the server to accept it before sending steer.
@@ -547,7 +558,7 @@ export class RemoteAgentSession implements AgentSession {
         return false;
       }
     }
-    const { steered } = await this.#rpc.request("steer", { sessionId: this.id, turnId });
+    const { steered } = await this.#rpc.request("steer", { sessionId: this.id, turnId, ...(join ? { join } : {}) });
     return steered;
   }
 

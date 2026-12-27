@@ -165,7 +165,8 @@ Steps inside an opened group or agent keep the same left edge as the line above 
 Everything that appears there is one tab joined to the composer, the same as on a new chat: a
 notice, the checklist, what is running, the queue. "Running" and "Queued" start closed. Each heading
 is a muted word followed by a caret and opens its own list. Counts stay in the tooltip. A queued
-message has its files at the end of its line.
+message has its files at the end of its line. One the agent already has says "At the next step"
+there, in place of the arrow that would send it.
 
 The checklist has no word: its line is the step at hand, behind a ring for how far along it is (a tick
 when all is done, amber when it is stuck). Opened, the line has the list's name and the steps stand under
@@ -229,7 +230,9 @@ headings, pills or meters; what a model is good for is in its tooltip. (Tried an
 turned down: a wide panel of all agents, a scale for reasoning, options unfolding on the line itself.)
 
 - A box under 400px (`COMPACT_WIDTH`, `data-compact`) has one button for the model and its reasoning, which
-  opens from the last row of the model's menu. Queue is only its icon. Permission stays in sight.
+  opens from the last row of the model's menu. Queue is only its keys. Permission stays in sight.
+- Queue shows the keys that queue: Enter's sign, or Alt (⌥) and Enter's sign where Enter alone adds to the
+  running turn. The placeholder says which of the two Enter does.
 - The Vim mode is at the end of the prompt's first line, focused or not: its word, or its first three letters
   in a narrow box. It has a fill in every mode but Insert, where keys are text.
 - A mention in the text is a small button: it lights up and takes the press without moving the caret.

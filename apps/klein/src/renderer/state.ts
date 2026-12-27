@@ -167,6 +167,8 @@ export interface Tab {
   fastMode?: boolean | undefined;
   /** How the agent takes a steered prompt: mid-turn ("native"), or by stopping the turn for it. */
   steering?: "native" | "emulated";
+  /** Enter can put a message into the running turn without any risk of stopping it. */
+  joinsTurns?: boolean;
   /** Prompts sent while a turn was running, waiting their turn. */
   queue: QueuedPrompt[];
   usage?: Usage;
@@ -240,6 +242,8 @@ export interface QueuedPrompt {
   attachments: Attachment[];
   references?: Reference[];
   from?: MessageOrigin;
+  /** The agent has it, and reads it at the running turn's next step. */
+  joining?: boolean;
 }
 
 let tabCounter = 0;
@@ -832,6 +836,11 @@ export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?:
       if (event.model !== undefined) next.model = event.model;
       // An older remote server still sends the agent's native mode names.
       if (isPermissionMode(event.mode)) next.mode = event.mode;
+      // Claude Code says how it takes a steered prompt only once it runs.
+      if (event.steering !== undefined && event.steering !== "native") {
+        next.steering = "emulated";
+        next.joinsTurns = false;
+      }
       break;
     case "model.changed":
       next.model = event.model;

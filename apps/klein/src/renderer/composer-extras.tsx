@@ -250,7 +250,8 @@ export function QueueList({
                   || (entry.references?.[0] !== undefined ? referenceText(entry.references[0]).replace(/\s+/g, " ") : "")}
               </span>
               {entry.attachments.length > 0 && <QueuedFiles files={entry.attachments} />}
-              {onSteer !== undefined && (
+              {entry.joining && <span className="queue-joining">At the next step</span>}
+              {onSteer !== undefined && !entry.joining && (
                 <IconButton
                   size="xs"
                   aria-label="Steer with this message now"

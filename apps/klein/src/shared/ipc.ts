@@ -1657,6 +1657,8 @@ export interface StartSessionResult {
   effortSupported: boolean;
   /** How the agent takes a steered prompt: mid-turn ("native"), or by stopping the turn for it. */
   steering: "native" | "emulated";
+  /** A prompt can go into the running turn without any risk of stopping it; an older server can't promise that. */
+  joinsTurns: boolean;
   /** Runs on this machine, so git, files and checkpoints are reachable. */
   local: boolean;
   worktree?: WorktreeInfo;
@@ -2155,9 +2157,11 @@ export interface KleinApi {
   /**
    * Sends a queued prompt now: into the running turn where the agent can
    * take it mid-turn, otherwise by stopping that turn so this one runs next.
-   * Returns false when the turn was no longer queued (e.g. already started).
+   * With `join` it never stops the turn: the prompt stays queued instead.
+   * Returns false when the turn was no longer queued (e.g. already started),
+   * or stays there.
    */
-  steerQueued(sessionId: string, turnId: string): Promise<boolean>;
+  steerQueued(sessionId: string, turnId: string, join?: boolean): Promise<boolean>;
   interrupt(sessionId: string): Promise<void>;
   closeSession(sessionId: string): Promise<void>;
   /** Answers onAgentIdle. True once an idle agent whose chat the window let go of has ended; false while it still runs. */
