@@ -13,6 +13,7 @@ import type { ProviderId } from "@klein-kit/core";
 import { Button, IconButton, SendButton, TextArea } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
 import { Markdown, StepTimeline } from "./items.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { clampPlace, loadPlace, savePlace, type SidePlace } from "./side-chat-place.js";
 import { PROVIDER_LABELS } from "./state.js";
 import { applyEvent, nextId, type TimelineItem } from "./timeline.js";
@@ -267,11 +268,13 @@ export const SideChat = memo(function SideChat({
     const section = sectionRef.current;
     const pane = section?.parentElement;
     if (!section || !pane) return undefined;
-    const refit = () =>
+    const refit = () => {
+      if (inHiddenPane(section)) return;
       setPlace((current) => {
         const next = fit(current);
         return next.right === current.right && next.top === current.top ? current : next;
       });
+    };
     refit();
     // The pane resizing, or the side chat growing as answers come in.
     const observer = new ResizeObserver(refit);

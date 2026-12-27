@@ -62,6 +62,7 @@ import { findMentions, mentionsIn } from "../shared/mentions.js";
 import { findPassages, isPassage, passageReference, replacePassages } from "../shared/passages.js";
 import { isThreadReference, type InlineReference, type PassageReference } from "../shared/references.js";
 import type { SelectedPassage } from "./annotate.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { PassageEditor } from "./passage-editor.js";
 import {
   droppedFiles,
@@ -661,6 +662,7 @@ export const Composer = memo(function Composer({
     if (!shell) return;
     onHeightChange(Math.ceil(shell.getBoundingClientRect().height));
     const observer = new ResizeObserver((entries) => {
+      if (inHiddenPane(shell)) return;
       const entry = entries[0];
       const height = entry?.borderBoxSize?.[0]?.blockSize ?? shell.getBoundingClientRect().height;
       onHeightChange(Math.ceil(height));
