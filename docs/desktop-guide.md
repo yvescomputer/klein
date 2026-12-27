@@ -56,6 +56,7 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Back to the chat you were in before; hold Ctrl and press Tab again to go further | Ctrl+Tab | ⌃Tab |
 | Next or previous chat in the list | Ctrl+PageDown / PageUp | ⌃PageDown / PageUp |
 | Next chat that needs you | Ctrl+Shift+A | ⇧⌘A |
+| Open a chat by its number in the list. Hold Ctrl or ⌘ to see the numbers; 9 is the last chat | Ctrl+1 to 9 | ⌘1 to 9 |
 | Find in the chat or document | Ctrl+F | ⌘F |
 | Restore a closed chat | Ctrl+Shift+T | ⇧⌘T |
 | Stash or restore a draft | Ctrl+S | ⌘S |

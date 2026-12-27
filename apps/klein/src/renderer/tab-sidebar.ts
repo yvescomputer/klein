@@ -204,11 +204,29 @@ export function agentMenu(filter: ChatFilter, providers: ProviderId[], onChange:
  * groups (as the keyboard does): ⌘1–9 and ⌃PageDown go by what is shown.
  */
 export function listedTabIds(): string[] {
-  const rows = document.querySelectorAll<HTMLElement>('#chats-sidebar [data-tab-list] [role="tab"]');
-  // With the projects open, a chat can be listed twice; where it comes first counts.
-  return [...new Set([...rows].flatMap((row) =>
-    row.closest('[aria-hidden="true"], [inert]') === null && row.dataset["tabId"] !== undefined ? [row.dataset["tabId"]] : [],
-  ))];
+  return [...listedRows().keys()];
+}
+
+function listedRows(): Map<string, HTMLElement> {
+  const rows = new Map<string, HTMLElement>();
+  for (const row of document.querySelectorAll<HTMLElement>('#chats-sidebar [data-tab-list] [role="tab"]')) {
+    const id = row.dataset["tabId"];
+    // With the projects open, a chat can be listed twice; where it comes first counts.
+    if (id !== undefined && !rows.has(id) && row.closest('[aria-hidden="true"], [inert]') === null) rows.set(id, row);
+  }
+  return rows;
+}
+
+/**
+ * Write on each row the digit that opens it with ⌘ or Ctrl: 1 to 8 from the
+ * top, 9 on the last. On the rows themselves, so that what is shown is what
+ * the keys count.
+ */
+export function numberRows(): () => void {
+  const rows = [...listedRows().values()];
+  const numbered = rows.length > 8 ? [...rows.slice(0, 8), rows.at(-1)!] : rows;
+  numbered.forEach((row, index) => { row.dataset["digit"] = String(index + 1); });
+  return () => { for (const row of numbered) delete row.dataset["digit"]; };
 }
 
 /** The projects open at the sidebar's foot, top to bottom. */

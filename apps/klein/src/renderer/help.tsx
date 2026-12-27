@@ -35,7 +35,7 @@ function shortcuts(): [string, string][] {
     ["Snooze focused sidebar chat", "S"],
     ["Mark focused sidebar chat unread", "U"],
     ["New chat in this project", shortcutLabel("CmdOrCtrl+N")],
-    ["Jump to a chat by position", shortcutLabel("CmdOrCtrl+1–8")],
+    ["Jump to a chat by its number, shown while you hold the first key", shortcutLabel("CmdOrCtrl+1–8")],
     ["Jump to the last chat", shortcutLabel("CmdOrCtrl+9")],
     ["Next chat in the list", shortcutLabel("Ctrl+PageDown")],
     ["Previous chat in the list", shortcutLabel("Ctrl+PageUp")],
