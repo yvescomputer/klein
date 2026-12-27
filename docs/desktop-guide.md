@@ -7,12 +7,22 @@ Klein brings your coding agents into a single desktop window. You need one suppo
 1. Use the Klein installer you received for your operating system. On macOS, open the disk image and drag Klein to Applications. On Windows, run the installer. On Linux, make the AppImage executable in its file properties and open it, or install the Arch package with your package manager.
 2. Open Klein. Choose a theme and review the usage sharing checkbox. It starts checked. Clear it to opt out of product analytics and remote feature flag checks. You can change this in **Settings → General → Privacy and data** later.
 3. Choose **Get started**. Under **Agents**, expand the agent you use. Run the steps shown in a terminal on this computer, finish sign-in, then choose **Check again**. If Klein already lists an available agent, you can continue.
-4. Under **Workspace**, choose a folder you trust. A small example project works well. You can also import past chats from Claude Code or Codex, or start without a project. Adding the terminal command to PATH is optional.
+4. Under **Workspace**, choose a folder you trust. A small example project works well. You can also import past chats from Claude Code or Codex, or start without a folder. Adding the terminal command to PATH is optional.
 5. Choose **Open Klein**. From the main window, press **F1** and choose **Show welcome** to revisit setup at any time.
 
 In **Settings → Models**, choose a default model and reasoning effort for new chats. **Automatic** follows the last available provider you used. Expand a provider to show or hide individual models. Hiding your default switches it to **Automatic**. Existing chats keep their model.
 
 The toolbar shows the project and chat names when there’s room. If they disappear, widen the window or close a side pane to bring them back.
+
+## Choose a folder and a computer
+
+A new chat works without a folder. Type a message and send it, and Klein makes a folder for that chat.
+
+To work on a project, choose **Add folder** above the message box. Pinned projects come first, then the ones you used last. Type to filter the list, or choose **Open folder…** for one that isn't in it. The folder's name then stands above the message box. Select it to change folders, or the **×** beside it to go on without one. What you typed stays. With the keyboard, press **Ctrl+T** or **⌘T** on a new chat's page to step through your projects and a chat without a folder.
+
+Klein shows a computer above the message box only once you have connected another one. **This computer** is where chats start. Select it to choose a different computer, and its name shows there in place of **This computer** until you change it back. A chat on another computer needs a folder there. To connect your first one, open the folder list and choose **Use another computer…**, or go to **Settings → Machines → Connections**.
+
+In an empty message box, type `@` to mention a file, a model or a computer, and `/` for commands.
 
 ## Try a task you can verify
 

@@ -88,7 +88,8 @@ tokens when retiring a machine.
 ## How Klein picks a computer
 
 Work stays on the computer it starts on, however busy that computer is.
-A chat you start runs on the computer shown in the composer. The threads and
+A chat you start runs on the computer shown in the composer, or on this one
+when none is shown because no other is connected. The threads and
 commands its agent starts run there too, unless one of these says otherwise:
 
 - You or the agent name a computer for that thread, command or workflow step.
