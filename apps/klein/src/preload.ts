@@ -246,6 +246,7 @@ const api: KleinApi = {
   pendingApprovals: (approvals: PendingApproval[]) => invoke("app:pending-approvals", approvals),
 
   gitStatus: (target: DirTarget) => invoke("git:status", { target }),
+  gitUncommitted: (target: DirTarget) => invoke("git:uncommitted", { target }),
   gitBranch: (target: DirTarget) => invoke("git:branch", { target }),
   gitDiff: (target: DirTarget) => invoke("git:diff", { target }),
   gitStage: (target: DirTarget, paths: string[], stage: boolean) =>

@@ -4198,6 +4198,12 @@ function registerIpc(): void {
   ipcMain.handle("git:status", async (_event, { target }: { target: DirTarget }) =>
     gitOps.status(await dirFor(target)),
   );
+  ipcMain.handle("git:uncommitted", async (_event, { target }: { target: DirTarget }) => {
+    // A worktree deleted by hand has nothing left in it to commit.
+    const chat = target.chatId !== undefined ? store.chat(target.chatId) : undefined;
+    if (chat?.worktree !== undefined && chat.execution === undefined && !existsSync(chat.worktree.path)) return false;
+    return gitOps.worktreeDirty(await dirFor(target));
+  });
   ipcMain.handle("git:branch", async (_event, { target }: { target: DirTarget }) => {
     const dir = await dirFor(target).catch(() => undefined);
     if (dir === undefined) return null;

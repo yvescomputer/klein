@@ -876,24 +876,34 @@ describe("Sidebar", () => {
       expect(row("ask")?.querySelector('[aria-label="Pinned"]')).not.toBeNull();
     });
 
-    it("settles only chats that were read, reviewed, finished and left for days, and can undo it", () => {
-      const day = 86_400_000;
+    const day = 86_400_000;
+    const settled = () => Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!));
+    /** Chats read four days ago whose last turn changed files nobody opened. */
+    function quietWork(tabs: Tab[]) {
       const old = Date.now() - 4 * day;
       vi.spyOn(document, "hasFocus").mockReturnValue(true);
-      const ids = ["front", "quiet", "recent", "unreviewed", "failed", "unknown", "pinned", "unread"];
+      noteVisits(tabs.map((tab) => [tab.chatId!, { seen: old, unreviewed: true, end: "done" as const }]));
+      return { ...base, tabs: [makeTab("front", "a"), ...tabs], activeTabId: "front",
+        chats: tabs.map((tab) => ({ id: tab.chatId!, updatedAt: old, title: tab.title }) as ChatSummary) };
+    }
+    const worktree = (name: string) => ({ path: `/trees/${name}`, branch: `klein/${name}`, base: "main" });
+
+    it("settles only chats that were read, finished and left for days, changed files or not, and can undo it", () => {
+      const old = Date.now() - 4 * day;
+      vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      const ids = ["front", "quiet", "recent", "changed", "failed", "unknown", "pinned", "unread", "running"];
       const good = { seen: old, unreviewed: false, end: "done" as const };
       noteVisits([
         ["chat-front", good], ["chat-quiet", good], ["chat-pinned", good], ["chat-unread", good],
-        ["chat-recent", { ...good, seen: Date.now() - day }], ["chat-unreviewed", { ...good, unreviewed: true }],
-        ["chat-failed", { ...good, end: "failed" }], ["chat-unknown", { seen: old }],
+        ["chat-recent", { ...good, seen: Date.now() - day }], ["chat-changed", { ...good, unreviewed: true }],
+        ["chat-running", good], ["chat-failed", { ...good, end: "failed" }], ["chat-unknown", { seen: old }],
       ]);
-      const tabs = ids.map((id) => makeTab(id, "a", { pinned: id === "pinned", unread: id === "unread" }));
+      const tabs = ids.map((id) => makeTab(id, "a", { pinned: id === "pinned", unread: id === "unread", running: id === "running" }));
       const chats = ids.map((id) => ({ id: `chat-${id}`, updatedAt: old, title: id }) as ChatSummary);
       const workspace = { ...base, tabs, chats };
       renderSidebar(workspace);
-      const settled = () => Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!));
-      expect(settled()).toEqual(["chat-quiet"]);
-      expect(host.querySelector(".list-undo")?.textContent).toContain("Settled 1 quiet chat");
+      expect(settled()).toEqual(["chat-quiet", "chat-changed"]);
+      expect(host.querySelector(".list-undo")?.textContent).toContain("Settled 2 quiet chats");
       undo();
       renderSidebar(workspace);
       expect(settled()).toEqual([]);
@@ -904,7 +914,7 @@ describe("Sidebar", () => {
       const old = Date.now() - 4 * 86_400_000;
       vi.spyOn(document, "hasFocus").mockReturnValue(true);
       const good = { seen: old, unreviewed: false, end: "done" as const };
-      noteVisits([["chat-parent", { ...good, unreviewed: true }], ["chat-child", good], ["chat-orphan", good]]);
+      noteVisits([["chat-parent", { ...good, end: "failed" }], ["chat-child", good], ["chat-orphan", good]]);
       const tabs = [
         makeTab("front", "a"), makeTab("parent", "a"),
         makeTab("child", "a", { startedBy: "chat-parent" }), makeTab("orphan", "a", { startedBy: "chat-closed" }),
@@ -921,6 +931,55 @@ describe("Sidebar", () => {
       const chats = tabs.map((_, i) => ({ id: `chat-${i}`, updatedAt: old, title: String(i) }) as ChatSummary);
       renderSidebar({ ...base, tabs, chats });
       expect(reads / tabs.length).toBeLessThan(200);
+    });
+
+    it("keeps a quiet chat while its own worktree has uncommitted changes or can't be checked", async () => {
+      const answers: Record<string, () => Promise<boolean>> = {
+        "chat-dirty": async () => true, "chat-clean": async () => false, "chat-helper": async () => false, "chat-broken": async () => { throw new Error("git"); },
+      };
+      const gitUncommitted = vi.fn(({ chatId }: { chatId: string }) => answers[chatId]!());
+      Object.assign(window.klein, { gitUncommitted });
+      const workspace = quietWork([
+        makeTab("plain", "a"),
+        ...["dirty", "clean", "broken"].map((id) => makeTab(id, "a", { worktree: worktree(id) })),
+        // Works in the same folder as its parent, so it is asked about once.
+        makeTab("helper", "a", { worktree: worktree("clean"), startedBy: "chat-clean" }),
+      ]);
+      renderSidebar(workspace);
+      // Nothing leaves before every answer is in: one note takes them all back.
+      expect(settled()).toEqual([]);
+      await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      expect(settled().sort()).toEqual(["chat-clean", "chat-helper", "chat-plain"]);
+      expect(host.querySelector(".list-undo")?.textContent).toContain("Settled 2 quiet chats");
+      expect(gitUncommitted).toHaveBeenCalledTimes(3);
+      undo();
+      expect(settled()).toEqual([]);
+    });
+
+    it("asks again later, so a chat settles once its worktree is committed", async () => {
+      vi.useFakeTimers();
+      try {
+        let uncommitted = true;
+        const gitUncommitted = vi.fn(async () => uncommitted);
+        Object.assign(window.klein, { gitUncommitted });
+        renderSidebar(quietWork([makeTab("dirty", "a", { worktree: worktree("dirty") })]));
+        await act(() => vi.advanceTimersByTimeAsync(50 * 60_000));
+        expect(gitUncommitted).toHaveBeenCalledTimes(1);
+        uncommitted = false;
+        await act(() => vi.advanceTimersByTimeAsync(12 * 60_000));
+        expect(gitUncommitted).toHaveBeenCalledTimes(2);
+        expect(settled()).toEqual(["chat-dirty"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps a quiet chat whose copy is on another computer until its changes were looked at", () => {
+      const copy = { local: false, connectionId: "desk", execution: { id: "w1", cwd: "/copies/w1" } };
+      const workspace = quietWork([makeTab("away", "a", copy), makeTab("seen", "a", { ...copy, execution: { id: "w2", cwd: "/copies/w2" } })]);
+      noteVisits([["chat-seen", { unreviewed: false }]]);
+      renderSidebar(workspace);
+      expect(settled()).toEqual(["chat-seen"]);
     });
 
     it("wakes an idle chat at the requested time and reactivates it on new work", () => {

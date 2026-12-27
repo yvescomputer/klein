@@ -2238,6 +2238,8 @@ export interface KleinApi {
 
   /** Git status for the folder a chat runs in (its worktree, or the project). */
   gitStatus(target: DirTarget): Promise<GitStatus>;
+  /** Whether a chat's own copy of the files (its worktree) holds uncommitted work; true when git can't tell. */
+  gitUncommitted(target: DirTarget): Promise<boolean>;
   /** The branch the chat works on and its PR; null when that isn't a git repo or isn't reachable. */
   gitBranch(target: DirTarget): Promise<BranchInfo | null>;
   /** Working-tree diff against HEAD, untracked files included. */
