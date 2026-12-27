@@ -81,6 +81,11 @@ icon. An open one never replaces the list: its row rises and its chats unfold un
 over half the height at most, or more where the list above leaves it free. The list above keeps its place and
 only gets shorter.
 
+A chat settles by itself three quiet days after it was read. Its changed files don't keep it: that they had to
+be opened first kept chats that change files in the list for good. What must not be forgotten is uncommitted
+work in a chat's own worktree, so git is asked about that, for every chat that could go, before any goes. They
+leave together because the note's Undo only takes back the last lot.
+
 Rows don't move while the pointer or the focus is in the list. What finishes meanwhile joins the end of Done,
 and while the pointer is moving it waits even with that. A reply that was opened stays under Done until another
 chat is opened.
