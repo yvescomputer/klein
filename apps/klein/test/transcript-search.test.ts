@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { WorkspaceStore } from "../src/main/store.js";
+import { WorkspaceStore, removeProfile } from "./stores.js";
 
 vi.mock("electron", () => ({ safeStorage: { isEncryptionAvailable: () => false } }));
 
@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   store.flush();
-  rmSync(dir, { recursive: true, force: true });
+  removeProfile(dir);
 });
 
 function add(texts: string[]) {
