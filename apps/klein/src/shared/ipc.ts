@@ -183,6 +183,16 @@ export interface McpServerSetting extends McpServerConfig {
   enabled: boolean;
 }
 
+/** An MCP server that didn't connect when an agent last started it. */
+export interface McpStanding {
+  server: string;
+  provider: ProviderId;
+  /** The added account it ran on, by name. */
+  account?: string;
+  /** What is wrong, after the server's name: "needs you to sign in". */
+  message: string;
+}
+
 
 /** Render the original image or convert it to characters. */
 export type BackdropRendering = "ascii" | "image";
@@ -883,6 +893,12 @@ export interface WorkflowUpdate {
 export interface FileMatch {
   path: string;
   directory: boolean;
+}
+
+/** A folder dropped on a message box: its path in the chat's folder, as `@` has it, or its full path. */
+export interface DroppedFolder {
+  path: string;
+  inside: boolean;
 }
 
 /** A custom slash command found on disk (Claude commands/skills, Codex prompts). */
@@ -2216,6 +2232,8 @@ export interface KleinApi {
 
   /** Git status for the folder a chat runs in (its worktree, or the project). */
   gitStatus(target: DirTarget): Promise<GitStatus>;
+  /** Whether a chat's own copy of the files (its worktree) holds uncommitted work; true when git can't tell. */
+  gitUncommitted(target: DirTarget): Promise<boolean>;
   /** The branch the chat works on and its PR; null when that isn't a git repo or isn't reachable. */
   gitBranch(target: DirTarget): Promise<BranchInfo | null>;
   /** Working-tree diff against HEAD, untracked files included. */
@@ -2233,6 +2251,8 @@ export interface KleinApi {
   mergePreview(target: DirTarget): Promise<MergePreview>;
 
   listFiles(target: DirTarget, query: string): Promise<FileMatch[]>;
+  /** How a message names folders dropped on it; without a target, the chat has no folder of its own. */
+  placeFolders(target: DirTarget | null, folders: File[]): Promise<DroppedFolder[]>;
   /** Every file of the target's folder, for the side panel's Files tree. */
   listAllFiles(target: DirTarget): Promise<PanelFileList>;
   /** A file inside the target's folder, as text for the side panel's viewer. */
@@ -2371,6 +2391,8 @@ export interface KleinApi {
   fetchUsage(): Promise<ProviderUsage[]>;
   /** The same without reading any logs: only how much of each plan is used. */
   fetchPlans(): Promise<ProviderUsage[]>;
+  /** The MCP servers in Settings that don't connect, per agent. */
+  mcpStanding(): Promise<McpStanding[]>;
   listProviderAccounts(): Promise<ProviderAccount[]>;
   addProviderAccount(input: AddProviderAccount): Promise<ProviderAccount>;
   updateProviderAccount(id: string, enabled: boolean): Promise<void>;

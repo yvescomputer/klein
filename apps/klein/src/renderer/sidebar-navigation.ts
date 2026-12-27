@@ -1,9 +1,21 @@
 import type { KeyboardEvent } from "react";
+import type { MenuEntry } from "./menu.js";
 
 /** Menu and palette share the same action as the list's Settle button. */
 export const SETTLE_CHAT_EVENT = "klein:settle-chat";
 export function settleActiveChat(): void {
   window.dispatchEvent(new Event(SETTLE_CHAT_EVENT));
+}
+
+/** Ctrl+W: settle the open chat and leave it, for a new one if nothing else is open. False when it can't be settled. */
+export function putAwayActiveChat(): boolean {
+  return !window.dispatchEvent(new CustomEvent(SETTLE_CHAT_EVENT, { cancelable: true, detail: "leave" }));
+}
+
+/** Bring back the chat last settled by hand. False when none was settled since `after`. */
+export const REOPEN_SETTLED_EVENT = "klein:reopen-settled";
+export function reopenSettled(after: number): boolean {
+  return !window.dispatchEvent(new CustomEvent(REOPEN_SETTLED_EVENT, { cancelable: true, detail: after }));
 }
 
 /** On to the next chat in the list that waits for the user, or has something to read. */
@@ -26,9 +38,8 @@ export interface TabMenuTarget {
   tabId: string;
   /** A history row with no open tab. */
   savedChatId?: string;
-  /** Snapshot before the popup closes or a streaming update reorders rows. */
-  others: ReadonlySet<string>;
-  below: ReadonlySet<string>;
+  /** Settle and Snooze, or the way back from them. None for a row that can't be put away by itself. */
+  shelving?: MenuEntry[];
   x: number;
   y: number;
   /** Opened from the keyboard, so the menu takes focus. */
@@ -40,23 +51,6 @@ function visibleRows(row: HTMLElement): HTMLElement[] {
   return [...(list?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].filter(
     (entry) => entry.closest('[aria-hidden="true"]') === null,
   );
-}
-
-export function closeTargets(row: HTMLElement): Pick<TabMenuTarget, "others" | "below"> {
-  const others = new Set<string>();
-  const below = new Set<string>();
-  let after = false;
-  for (const entry of visibleRows(row)) {
-    if (entry === row) {
-      after = true;
-      continue;
-    }
-    const id = entry.dataset["tabId"];
-    if (!id || entry.dataset["pinned"] === "true") continue;
-    others.add(id);
-    if (after) below.add(id);
-  }
-  return { others, below };
 }
 
 /** Keep keyboard focus in this list. A filed parent takes its children with it. */
@@ -90,7 +84,7 @@ export function revealActive(list: HTMLElement, activeTabId: string | undefined,
 /**
  * Keyboard for a chat in the sidebar:
  * arrows and Home/End move focus along the list, Enter or Space opens the
- * chat, Delete closes it, and Shift+F10 or the menu key opens its context
+ * chat, Delete puts it away, and Shift+F10 or the menu key opens its context
  * menu under the row. E settles, S snoozes and U marks unread when available.
  */
 export function onTabKey(
@@ -144,6 +138,6 @@ export function onTabKey(
   } else if (key === "ContextMenu" || (key === "F10" && event.shiftKey)) {
     event.preventDefault();
     const box = row.getBoundingClientRect();
-    actions.onMenu({ ...closeTargets(row), tabId: id, x: box.left + 8, y: box.bottom, keyboard: true });
+    actions.onMenu({ tabId: id, x: box.left + 8, y: box.bottom, keyboard: true });
   }
 }

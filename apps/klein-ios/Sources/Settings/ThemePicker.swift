@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// Themes, each shown as the start of a thread. The page takes on the one
-/// that is tapped.
-struct ThemePicker: View {
+/// How the app looks. Themes are each shown as the start of a thread, and the
+/// page takes on the one that is tapped.
+struct AppearanceView: View {
     var body: some View {
         @Bindable var store = ThemeStore.shared
         let follows = store.followsDesktop && store.desktop != nil
-        GroupedList(title: "Theme") {
+        let backdrop = BackdropStore.shared
+        GroupedList(title: "Appearance") {
             if let desktop = store.desktop {
                 Section {
                     Toggle("Match \(desktop.computer)", isOn: $store.followsDesktop)
@@ -16,13 +17,17 @@ struct ThemePicker: View {
                     }
                 }
             }
-            if !follows {
-                Section {
-                    Picker("Appearance", selection: $store.appearance) {
+            Section {
+                if !follows {
+                    Picker("Mode", selection: $store.appearance) {
                         ForEach(ThemeStore.Appearance.allCases) { Text($0.label).tag($0) }
                     }
                     .disabled(store.palette.scheme != nil)
                 }
+                NavigationLink { BackdropPicker() } label: {
+                    ValueRow(title: "Background", value: backdrop.currentId == nil ? "None" : backdrop.style.label)
+                }
+                NavigationLink { PetPicker() } label: { ValueRow(title: "Pet", value: PetStore.shared.selected?.name ?? "None") }
             }
             if let desktop = store.desktop, !desktop.themes.isEmpty {
                 gallery("From \(desktop.computer)", desktop.themes)
