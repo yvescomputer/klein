@@ -311,13 +311,8 @@ export const SideChat = memo(function SideChat({
 
   const keyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
-    // Escape stops an answer first; a typed question is never thrown away by it.
-    if (running) {
-      event.preventDefault();
-      stop();
-      return;
-    }
-    if (draft.trim() !== "") return;
+    // Closing ends the copy, so not while it answers, nor over a typed question.
+    if (running || draft.trim() !== "") return;
     event.preventDefault();
     onClose();
   };
@@ -355,7 +350,7 @@ export const SideChat = memo(function SideChat({
         >
           <SquarePen size={14} />
         </IconButton>
-        <IconButton size="sm" aria-label="Close side chat" onClick={onClose} title="Close (Esc)">
+        <IconButton size="sm" aria-label="Close side chat" onClick={onClose} title={running ? "Close" : "Close (Esc)"}>
           <X size={14} />
         </IconButton>
       </header>
@@ -462,7 +457,7 @@ export const SideChat = memo(function SideChat({
           value={draft}
         />
         {running ? (
-          <SendButton compact stop onClick={stop} title="Stop (Esc)" />
+          <SendButton compact stop onClick={stop} />
         ) : (
           <SendButton compact aria-label="Ask" disabled={draft.trim() === ""} type="submit" />
         )}
