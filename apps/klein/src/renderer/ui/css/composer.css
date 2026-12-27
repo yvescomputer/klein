@@ -400,19 +400,47 @@
 
 .tab-line {
   align-items: center;
+  border-radius: var(--tab-row-radius);
   display: flex;
-  gap: 2px;
   padding-right: 4px;
 }
 
+.tab-line:is(:hover, :focus-within) {
+  background: var(--hover);
+}
+
 .tab-head {
+  align-items: center;
+  border-radius: inherit;
   color: var(--muted);
+  display: flex;
   flex: 1;
   font-size: var(--text-meta);
+  gap: 6px;
   line-height: 20px;
+  min-height: 30px;
   min-width: 0;
-  padding: 4px 10px 2px;
+  padding: 4px 10px;
   text-align: left;
+}
+
+.tab-head:hover {
+  color: var(--foreground);
+}
+
+.tab-head:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.dock-caret {
+  color: var(--muted);
+  flex: none;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.dock-caret[data-open="true"] {
+  transform: rotate(180deg);
 }
 
 :is(.queue-row, .bg-dock-row-btn, .cl-dock-row, .queue-item, .context-handoff-next) {
@@ -525,39 +553,9 @@
 /* The checklist: one line for the step at hand, its glyph and words on the same two
    edges as the steps it opens into. */
 
-.cl-dock-line {
-  align-items: center;
-  border-radius: var(--tab-row-radius);
-  display: flex;
-  padding-right: 4px;
-}
-
-.cl-dock-line:is(:hover, :focus-within) {
-  background: var(--hover);
-}
-
 .cl-dock-toggle {
-  align-items: center;
-  border-radius: inherit;
-  color: var(--muted);
-  display: flex;
-  flex: 1;
   font-size: var(--text-ui);
   gap: 10px;
-  line-height: 20px;
-  min-height: 30px;
-  min-width: 0;
-  padding: 4px 10px;
-  text-align: left;
-}
-
-.cl-dock-toggle:hover {
-  color: var(--foreground);
-}
-
-.cl-dock-toggle:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: -2px;
 }
 
 .cl-dock-mark {
@@ -583,9 +581,7 @@
   color: var(--foreground);
 }
 
-.cl-dock-caret {
-  color: var(--muted);
-  flex: none;
+.cl-dock-toggle .dock-caret {
   margin-left: -4px;
 }
 

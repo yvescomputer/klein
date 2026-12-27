@@ -15,6 +15,7 @@ import { Notice } from "../src/renderer/items.js";
 import { draftTab } from "../src/renderer/state.js";
 import { AsideHost } from "../src/renderer/ui/aside-host.js";
 import { ContextButton } from "../src/renderer/ui/context.js";
+import { BackgroundDock } from "../src/renderer/ui/thread/dock.js";
 import { ContextHandoff } from "../src/renderer/ui/thread/work.js";
 import { findMentions } from "../src/shared/mentions.js";
 import { passageReference } from "../src/shared/passages.js";
@@ -341,6 +342,42 @@ it("opens the exact token counts under the context row, and links the limits to 
   host.remove();
 });
 
+it("folds running tasks and queued messages independently, including when a task finishes", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const show = (status: "running" | "success") => composer({
+    running: true,
+    queue: [{ turnId: "a", text: "Next", attachments: [] }],
+    banner: <BackgroundDock turnRunning={false} onShowAgent={vi.fn()} turns={[{
+      user: null, origin: null, running: false, tail: [],
+      work: [{ kind: "subagent", agentKind: "shell", id: "job", subId: "job", task: "Build", native: true, startedAt: 1, status, items: [] }],
+    }]} />,
+  });
+  show("running");
+  const tasks = container.querySelector<HTMLButtonElement>(".bg-dock .tab-head")!;
+  const queue = container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!;
+  expect(tasks.textContent).toBe("Running");
+  expect(tasks.getAttribute("aria-expanded")).toBe("false");
+  expect(container.querySelector(".bg-dock-row")).toBeNull();
+  expect(queue.getAttribute("aria-expanded")).toBe("false");
+  expect(container.querySelector(".queue-row")).toBeNull();
+
+  act(() => tasks.click());
+  expect(container.querySelector(".bg-dock-row")?.textContent).toContain("Build");
+  expect(queue.getAttribute("aria-expanded")).toBe("false");
+  act(() => queue.click());
+  expect(container.querySelector(".queue-text")?.textContent).toBe("Next");
+  act(() => tasks.click());
+  show("success");
+  expect(tasks.textContent).toBe("Finished");
+  expect(tasks.getAttribute("aria-expanded")).toBe("false");
+  expect(queue.getAttribute("aria-expanded")).toBe("true");
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Dismiss finished background tasks"]')!.click());
+  expect(container.querySelector(".bg-dock")).toBeNull();
+  act(() => queue.click());
+  expect(queue.getAttribute("aria-expanded")).toBe("false");
+});
+
 describe("Queued messages", () => {
   const image = { id: "i", name: "shot.png", path: "/shot.png", kind: "image" as const, previewUrl: "klein://shot", size: 1, mimeType: "image/png" };
   const file = { id: "f", name: "notes.txt", path: "/notes.txt", kind: "file" as const, previewUrl: "", size: 1, mimeType: "text/plain" };
@@ -351,6 +388,7 @@ describe("Queued messages", () => {
       { turnId: "b", text: "Second", attachments: [image, file] },
     ] });
     expect(container.querySelector(".queue-tray .tab-head")!.textContent).toBe("Queued");
+    act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
     const rows = [...container.querySelectorAll(".queue-row")];
     expect(rows.map((row) => row.textContent)).toEqual(["First", "Second"]);
     expect(rows[0]!.querySelector(".queue-files")).toBeNull();
@@ -360,8 +398,24 @@ describe("Queued messages", () => {
     expect(files.querySelectorAll("img")).toHaveLength(1);
   });
 
+  it("stay open as messages arrive and start closed again after the queue drains", () => {
+    const show = (...ids: string[]) => composer({
+      running: true, queue: ids.map((turnId) => ({ turnId, text: turnId, attachments: [] })),
+    });
+    show("a");
+    act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
+    show("a", "b");
+    expect(container.querySelectorAll(".queue-row")).toHaveLength(2);
+    show();
+    expect(container.querySelector(".queue-tray")).toBeNull();
+    show("c");
+    expect(container.querySelector(".queue-tray .tab-head")?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector(".queue-row")).toBeNull();
+  });
+
   it("name their files where nothing was typed", () => {
     composer({ running: true, queue: [{ turnId: "a", text: "", attachments: [file] }] });
+    act(() => container.querySelector<HTMLButtonElement>(".queue-tray .tab-head")!.click());
     expect(container.querySelector(".queue-text")!.textContent).toBe("notes.txt");
   });
 });
