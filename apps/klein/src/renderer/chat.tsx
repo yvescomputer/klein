@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type WheelEvent,
 } from "react";
+import { useWholeItems } from "./bodies.js";
 import { ArrowDown, Loader2, RotateCcw, ShieldQuestion, TriangleAlert } from "./icons/index.js";
 import type { PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { Button, ItemButton } from "./controls.js";
@@ -576,14 +577,17 @@ function ChatPane({
     cards[cards.length - 1]?.scrollIntoView({ block: "nearest" });
   }, [active, pendingId]);
 
+  const [findOpen, setFindOpen] = useState(false);
+  // Find in chat searches what the folded rows leave out, too.
+  const { items, ready: findReady } = useWholeItems(tab.items, findOpen);
   // Incrementally derive grouped rows and turns, preserving unchanged prefix TurnBlock
   // object identities so settled turns never re-render during streaming.
   const derivedRef = useRef<DerivedTurns | null>(null);
   const derived = useMemo(() => {
-    const next = deriveTurns(derivedRef.current, tab.items, tab.running);
+    const next = deriveTurns(derivedRef.current, items, tab.running);
     derivedRef.current = next;
     return next;
-  }, [tab.items, tab.running]);
+  }, [items, tab.running]);
   const { rows, turns, settledTurns } = derived;
   const activeTurn = turns.length > 0 ? turns[turns.length - 1] : undefined;
   const reply = activeTurn?.tail[0];
@@ -607,7 +611,6 @@ function ChatPane({
   viewportRef.current = viewport;
   const scrollRafRef = useRef<number | undefined>(undefined);
   const [revealedKeys, setRevealedKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [findOpen, setFindOpen] = useState(false);
   const virtualize =
     turns.length > VIRTUALIZE_THRESHOLD || (turns.length > TAIL_PINNED_TURNS && tab.items.length > 150);
 
@@ -1336,6 +1339,7 @@ function ChatPane({
           onShown={findShown}
           onTakeOver={foundDone}
           pathBase={pathBase}
+          ready={findOpen && findReady}
           target={findTarget}
           threadRef={threadRef}
           turns={findOpen ? turns : EMPTY_TURNS_LIST}

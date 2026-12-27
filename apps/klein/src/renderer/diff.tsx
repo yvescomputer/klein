@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from "react";
+import { useWhole } from "./bodies.js";
 import {
   ChevronRight,
   ExternalLink,
@@ -311,7 +312,7 @@ type ChangesItem = Extract<TimelineItem, { kind: "changes" }>;
  * review.
  */
 export const ChangesCard = memo(function ChangesCard({
-  item,
+  item: card,
   latest,
   restoring,
   onOpenFile,
@@ -328,6 +329,8 @@ export const ChangesCard = memo(function ChangesCard({
   onRestore?: (turnId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [near, setNear] = useState(false);
+  const { item, ready } = useWhole(card, open || near);
   useReveal(revealId.changes(item.id), () => setOpen(true));
   const { additions, deletions, shown, numberedByFile } = useMemo(() => {
     let add = 0;
@@ -345,7 +348,7 @@ export const ChangesCard = memo(function ChangesCard({
   return (
     <div className="changes changes-inline" data-reverted={item.reverted ? "true" : "false"}>
       <div className="changes-head">
-        <ItemButton kind="disclosure" aria-expanded={open} className="changes-toggle" onClick={() => setOpen((value) => !value)}>
+        <ItemButton kind="disclosure" aria-expanded={open} className="changes-toggle" onClick={() => setOpen((value) => !value)} onFocus={() => setNear(true)} onPointerEnter={() => setNear(true)}>
           <ChevronRight className="changes-caret" data-open={open ? "true" : "false"} size={12} />
           <span className="changes-title">
             {item.reverted && "Reverted "}{count} {count === 1 ? "file" : "files"}
@@ -377,7 +380,7 @@ export const ChangesCard = memo(function ChangesCard({
           )}
         </span>
       </div>
-      {open && (
+      {open && ready && (
         <div className="changes-files">
           {shown.map((file, index) => (
             <FileDiffRow
