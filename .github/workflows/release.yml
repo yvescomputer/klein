@@ -2,8 +2,7 @@ name: Desktop release
 
 on:
   schedule:
-    - cron: '17 2 * * *' # nightly
-    - cron: '17 3 * * *' # main
+    - cron: '17 2 * * *' # nightly only; start stable releases by hand
   workflow_dispatch:
     inputs:
       source:
@@ -11,6 +10,11 @@ on:
         type: choice
         options: [nightly, main]
         default: nightly
+      bump:
+        description: For main, how much to raise the version when the manifest's is already released
+        type: choice
+        options: [patch, minor, major]
+        default: patch
       preview:
         description: Preview only. Uncheck to build now, even if already built or unchanged
         type: boolean
@@ -19,10 +23,10 @@ on:
 permissions:
   contents: read
 
-concurrency: desktop-${{ inputs.source || (github.event.schedule == '17 3 * * *' && 'main' || 'nightly') }}
+concurrency: desktop-${{ inputs.source || 'nightly' }}
 
 env:
-  SOURCE: ${{ inputs.source || (github.event.schedule == '17 3 * * *' && 'main' || 'nightly') }}
+  SOURCE: ${{ inputs.source || 'nightly' }}
 
 jobs:
   validate:
@@ -49,6 +53,7 @@ jobs:
       - id: spec
         env:
           GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
           PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.preview && 'true' || 'false' }}
         run: node scripts/daily-release.mjs
 

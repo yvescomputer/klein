@@ -4,8 +4,8 @@ The [desktop release workflow](../../.github/workflows/release.yml) builds Linux
 
 | Source | Trigger | Example tag | Update feeds | GitHub release |
 | --- | --- | --- | --- | --- |
-| `nightly` | Daily at 02:17 UTC | `v0.1.1-next.123` | `next-linux.yml`, `next-mac.yml` | Published prerelease |
-| `main` | Daily at 03:17 UTC | `v0.1.1` | `latest-linux.yml`, `latest-mac.yml` | Draft for review |
+| `nightly` | Daily at 02:17 UTC | `v1.1.0-next.123` | `next-linux.yml`, `next-mac.yml` | Published prerelease |
+| `main` | By hand | `v1.0.0` | `latest-linux.yml`, `latest-mac.yml` | Draft for review |
 
 ## Configure once
 
@@ -25,20 +25,32 @@ The [checksum verification key](Klein-Releases.asc) has fingerprint `DA99 8249 2
 
 ## Daily release checks
 
-Each branch gets at most one **scheduled** release build attempt per UTC calendar day. The scheduled check skips the build if the source tree matches the latest attempt, including a manual build. An empty commit or changes reverted before the check do not trigger a build. A failed or cancelled scheduled attempt still counts for that day.
+`nightly` gets at most one **scheduled** release build attempt per UTC calendar day. Stable releases are only built by hand. The scheduled check skips the build if the source tree matches the latest attempt, including a manual build. An empty commit or changes reverted before the check do not trigger a build. A failed or cancelled scheduled attempt still counts for that day.
 
-Use **Actions → Desktop release → Run workflow** on `main` and select `nightly` or `main` as the source. Leave **Preview only** checked to inspect the plan. Clear it to build immediately, even on the same commit or after another build that day. Each manual build gets a new version. Start a fresh **Run workflow** for each retry so it gets a new run number. Nightlies publish as prereleases and stable builds create review drafts.
+Use **Actions → Desktop release → Run workflow** on `main` and select `nightly` or `main` as the source. Leave **Preview only** checked to inspect the plan. Clear it to build immediately, even on the same commit or after another build that day. Each manual nightly gets a new version. Start a fresh **Run workflow** for each retry so it gets a new run number. Nightlies publish as prereleases and stable builds create review drafts.
 
 Manual attempts never use the scheduled allowance. If the branch changes after a manual build and today's scheduled attempt is still available, the scheduled check can build the new source. The workflow serializes builds per branch and records versions in GitHub Deployments (`desktop-nightly` or `desktop-main`, tasks `desktop-build` and `desktop-manual`). Keep these records for source comparisons and draft version tracking.
 
-Nightly builds keep the `-next.N` version suffix and `next` updater feeds for compatibility. The number comes from the workflow run. Stable builds take the next patch above the last reserved or tagged stable version, or use a higher version from `apps/klein/package.json`. With no prior version, the first build increments the manifest patch. The workflow applies versions during packaging and leaves the source and SDK manifests unchanged.
+Nightly builds keep the `-next.N` version suffix and `next` updater feeds for compatibility. The number comes from the workflow run. The workflow applies versions during packaging and leaves the source and SDK manifests unchanged.
 
 Both channels rerun CI on Ubuntu and macOS, verify the packaged Linux helpers, verify Mac signatures and notarization, compare installers against the SHA-512 update feeds and sign both SHA-256 manifests. Missing signing credentials or a failed build blocks publication. Once all assets are ready, a nightly is published as a prerelease and never marked latest.
 
+## Version numbers
+
+`apps/klein/package.json` names the next planned release. After it is published, versions count up from the newest stable tag, so the manifest needs no edit after a release.
+
+| Newest stable | Manifest | Next nightly | Next stable |
+| --- | --- | --- | --- |
+| None | `1.0.0` | `1.0.0-next.N` | `1.0.0` |
+| `1.0.0` | `1.0.0` | `1.1.0-next.N` | `1.0.1`, or `1.1.0` or `2.0.0` with **bump** |
+| `1.4.2` | `2.0.0` | `2.0.0-next.N` | `2.0.0` |
+
+Choose **patch** for fixes made on `main`, **minor** after merging `nightly` into `main`, and **major** for breaking changes. A draft keeps its version. A failed build gives it back.
+
 ## Review a stable release
 
-1. Merge the tested candidate into `main`. Set a higher desktop version in the manifest for a planned minor or major release. Use descriptive PR titles and [changelog labels](../../.github/release.yml). Forward-port stable fixes to `nightly`.
-2. Check the stable draft against the pinned commit, generated version and [launch checklist](launch-checklist.md). Publish only the reviewed candidate. An older draft can be superseded by a later daily build.
+1. Merge the tested candidate into `main`. Use descriptive PR titles and [changelog labels](../../.github/release.yml). Forward-port stable fixes to `nightly`.
+2. Check the stable draft against the pinned commit, generated version and [launch checklist](launch-checklist.md). Publish only the reviewed candidate. A later build gets the next version.
 3. Review the generated draft in [Releases](https://github.com/yvescomputer/klein/releases). Verify both platforms, test installation and updates, and add known issues, platform requirements, privacy changes, upgrade and rollback steps. Publish the draft as the latest stable release after approval.
 
 ## Verify and recover
