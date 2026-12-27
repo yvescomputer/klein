@@ -191,6 +191,7 @@ import type {
   ChatSummary,
   ConnectionInfo,
   DirTarget,
+  EarlierPrompt,
   FileDiff,
   FileLinkAction,
   ForkRequest,
@@ -3874,6 +3875,11 @@ function registerIpc(): void {
   ipcMain.handle(
     "chats:search",
     (_event, { query }: { query: string }): ChatSearchHit[] => store.searchChats(query),
+  );
+  ipcMain.handle(
+    "chats:earlier-prompts",
+    (_event, { projectId, chatId }: { projectId: string; chatId: string }): EarlierPrompt[] =>
+      store.earlierPrompts(projectId, chatId),
   );
   ipcMain.handle("chats:importable", (): Promise<ImportList> => imports.list());
   ipcMain.handle("chats:import", async (_event, { requests }: { requests: unknown }): Promise<ImportResult> => {

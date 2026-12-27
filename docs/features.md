@@ -36,7 +36,8 @@ New to Klein? Start with [your first chat](desktop-guide.md).
 - **Composer:** `@` to mention files, `/` for Klein's commands plus your own
   Claude Code commands and skills and Codex prompts. Follow-ups typed while a
   turn runs are queued; Esc stops the turn, and ↑ in an empty composer brings
-  back earlier prompts. Reasoning effort, a context/usage meter with rate
+  back earlier prompts, this chat's and then those from the project's other
+  chats. Reasoning effort, a context/usage meter with rate
   limits, and "allow for this chat" on approvals.
 - **Fork and edit.** Branch a chat from any reply, or edit an earlier message
   in a fork (optionally restoring the files too). Providers can't truncate

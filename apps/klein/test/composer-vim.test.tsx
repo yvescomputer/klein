@@ -17,6 +17,7 @@ import { AsideHost } from "../src/renderer/ui/aside-host.js";
 import { ContextButton } from "../src/renderer/ui/context.js";
 import { BackgroundDock } from "../src/renderer/ui/thread/dock.js";
 import { ContextHandoff } from "../src/renderer/ui/thread/work.js";
+import type { EarlierPrompt } from "../src/shared/ipc.js";
 import { findMentions } from "../src/shared/mentions.js";
 import { passageReference } from "../src/shared/passages.js";
 
@@ -981,6 +982,100 @@ describe("Vim mode in the composer", () => {
     expect(view().state.doc.toString()).toBe("first prompt");
     key("ArrowDown");
     expect(view().state.doc.toString()).toBe("second prompt");
+  });
+});
+
+describe.each([["with Vim", true], ["without Vim", false]])("Up into the project's other chats, %s", (_, vimMode) => {
+  const text = () => vimMode ? view().state.doc.toString() : container.querySelector("textarea")!.value;
+  const settle = () => act(async () => {});
+  const open = (patch: Partial<ComponentProps<typeof Composer>> = {}, prompts: EarlierPrompt[] = [{ text: "newest there" }, { text: "mine" }, { text: "oldest there" }]) => {
+    const earlierPrompts = vi.fn(async () => prompts);
+    vi.stubGlobal("klein", { earlierPrompts });
+    const props = composer({ vimMode, initialDraft: "", projectId: "project", ...patch });
+    if (vimMode) key("i");
+    return { props, earlierPrompts };
+  };
+  const type = (value: string) => act(() => {
+    if (vimMode) {
+      view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: value } });
+      return;
+    }
+    const field = container.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("walks this chat first, then the others, and back to the empty box", async () => {
+    const { earlierPrompts } = open({ history: ["older", "mine"] });
+    // Its own come at once, before the others are here.
+    key("ArrowUp");
+    expect(text()).toBe("mine");
+    await settle();
+    const walk = ["older", "newest there", "oldest there"];
+    for (const prompt of walk) {
+      expect(key("ArrowUp").defaultPrevented).toBe(true);
+      expect(text()).toBe(prompt);
+    }
+    // Nowhere further: the key is the text's again.
+    key("ArrowUp");
+    expect(text()).toBe("oldest there");
+    for (const prompt of ["newest there", "older", "mine", ""]) {
+      key("ArrowDown");
+      expect(text()).toBe(prompt);
+    }
+    expect(earlierPrompts).toHaveBeenCalledTimes(1);
+    expect(earlierPrompts).toHaveBeenCalledWith("project", "chat");
+  });
+
+  it("starts there in a new chat, and asks once for a held key", async () => {
+    const { earlierPrompts } = open();
+    key("ArrowUp");
+    key("ArrowUp");
+    expect(text()).toBe("");
+    await settle();
+    expect(text()).toBe("newest there");
+    expect(earlierPrompts).toHaveBeenCalledTimes(1);
+    key("ArrowDown");
+    expect(text()).toBe("");
+    // A new walk looks again: more may have been said since.
+    key("ArrowUp");
+    await settle();
+    expect(text()).toBe("newest there");
+    expect(earlierPrompts).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps what was typed while the prompts were on their way", async () => {
+    open();
+    key("ArrowUp");
+    type("hello");
+    await settle();
+    expect(text()).toBe("hello");
+    key("ArrowUp");
+    expect(text()).toBe("hello");
+  });
+
+  it("does nothing without a project, or when they can't be read", async () => {
+    const { earlierPrompts } = open({ projectId: "" });
+    key("ArrowUp");
+    expect(earlierPrompts).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.stubGlobal("klein", { earlierPrompts: async () => { throw new Error("gone"); } });
+    composer({ vimMode, initialDraft: "", projectId: "project" });
+    if (vimMode) key("i");
+    key("ArrowUp");
+    await settle();
+    expect(text()).toBe("");
+  });
+
+  it("brings the passages a prompt from another chat quotes", async () => {
+    const passage = passageReference("held until 18:00", "make it noon");
+    const onAddContext = vi.fn();
+    open({ onAddContext }, [{ text: `Change ${passage.label}`, passages: [passage] }]);
+    key("ArrowUp");
+    await settle();
+    expect(text()).toBe(`Change ${passage.label}`);
+    expect(onAddContext).toHaveBeenCalledWith({ kind: "message-reference", ...passage });
   });
 });
 

@@ -57,9 +57,12 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Find in the chat or document | Ctrl+F | ⌘F |
 | Restore a closed chat | Ctrl+Shift+T | ⇧⌘T |
 | Stash or restore a draft | Ctrl+S | ⌘S |
+| Bring back an earlier message, from an empty message box | ↑ | ↑ |
 | Review changes | Ctrl+Shift+D | ⇧⌘D |
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
 | Stop the current turn from the message box | Esc | Esc |
+
+Press ↑ again to go further back: first through what you sent in this chat, then through what you typed in the project's other chats, newest first. ↓ comes forward again. Messages from other threads or from Klein are left out. In a new chat ↑ starts with the project's other chats, and a chat without a project goes through the others without one. In Vim mode, use the arrows in Insert mode.
 
 Close open menus or dialogs before using workspace shortcuts. When you take control of a remote desktop, keyboard input can go to that desktop. Return focus to Klein first.
 

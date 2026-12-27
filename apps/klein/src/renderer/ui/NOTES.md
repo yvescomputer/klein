@@ -89,6 +89,11 @@ Ctrl/Cmd+Enter in the message box sends and goes on to the next row under Needs 
 and stays put when there is none or the message didn't go out. On an approval the same keys allow it once, so
 they do nothing in the first moment a chat is on screen: a double press must not allow what nobody read.
 
+Up in an empty message box walks the chat's own prompts, then what was typed in the project's other chats, newest
+first and each text once; Down walks back to the empty box. The other chats' prompts come from main, which holds the
+transcripts, and are asked for when Up starts a walk (`earlierPrompts`), never while typing or at launch. Nothing on
+screen says where a prompt came from.
+
 Unread is said by weight, not by a word or a dot. What runs is as quiet as what was read. A title fades where
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
 are Snooze and Settle, nothing else, Settle always at the row's edge; pin, close and the rest are in the

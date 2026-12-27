@@ -24,12 +24,16 @@ import { legacyScratchId } from "./legacy-chat-folders.js";
 import { changeLine, digest, journalHeader, replay, type Pieces } from "./workspace-journal.js";
 import type { PermissionMode, ProviderId, ReasoningEffort, ReplyMedia } from "@klein-kit/core";
 import { DEFAULT_SETTINGS, LOCAL_CONNECTION_ID, NO_PROJECT, normalizeAutoPermissionSettings, normalizeModelSelection, normalizeHiddenModels, normalizePinnedModels, PROJECT_COLORS } from "../shared/ipc.js";
+import { isChecklistPrompt } from "../shared/checklists.js";
+import { isPassage } from "../shared/passages.js";
+import { projectFamilies } from "../shared/project-families.js";
 import { normalizePresets } from "../shared/presets.js";
 import { normalizePetSettings } from "../shared/pets.js";
 import { promptTitle } from "../shared/title.js";
 import type {
   ChatSearchHit,
   ChatSummary,
+  EarlierPrompt,
   Layout,
   PersistedTab,
   Project,
@@ -932,6 +936,44 @@ export class WorkspaceStore {
     return hits;
   }
 
+  /**
+   * What the user typed in the project's other chats, newest first and each
+   * text once, for Up in the message box to go on to. The project is the one
+   * the sidebar shows: its clones on other machines count, and chats without a
+   * project are a group of their own. Left out is what the user didn't type:
+   * messages from threads and from Klein, and sessions mirrored from another
+   * machine, which don't say who wrote what.
+   */
+  earlierPrompts(projectId: string, exceptChatId: string, limit = 200): EarlierPrompt[] {
+    const families = projectFamilies(this.#data.projects);
+    const groupOf = (id: string) => families.get(id) ?? id;
+    const group = groupOf(projectId);
+    const typed: { at: number; message: TranscriptMessage }[] = [];
+    for (const chat of this.#data.chats) {
+      if (chat.id === exceptChatId || chat.sharedSession === true || groupOf(chat.projectId) !== group) continue;
+      // One saved without its time is as old as the next one that has it.
+      let at = chat.updatedAt;
+      for (let i = chat.transcript.length - 1; i >= 0; i -= 1) {
+        const message = chat.transcript[i]!;
+        if (message.role !== "user") continue;
+        at = message.at ?? at;
+        if (message.from === undefined) typed.push({ at, message });
+      }
+    }
+    typed.sort((a, b) => b.at - a.at);
+    const seen = new Set<string>();
+    const prompts: EarlierPrompt[] = [];
+    for (const { message } of typed) {
+      if (prompts.length >= limit) break;
+      const text = message.text.trim();
+      if (text === "" || seen.has(text) || isChecklistPrompt(text)) continue;
+      seen.add(text);
+      const passages = message.references?.filter(isPassage) ?? [];
+      prompts.push({ text: message.text, ...(passages.length > 0 ? { passages } : {}) });
+    }
+    return prompts;
+  }
+
   createChat(input: {
     id?: string;
     projectId: string;
@@ -1054,8 +1096,8 @@ export class WorkspaceStore {
     if (chat.transcript.length === 0 && message.role === "user") {
       chat.title = promptTitle(text, attachments, references);
     }
-    chat.transcript.push(message);
     chat.updatedAt = Date.now();
+    chat.transcript.push(message.role === "user" ? { ...message, at: chat.updatedAt } : message);
     this.#invalidateChats();
     this.save();
   }
