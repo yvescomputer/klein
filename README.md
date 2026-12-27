@@ -61,7 +61,7 @@ To install it like any other app, see [Building Klein](docs/building.md#packagin
 
 Your chats are stored on your computer. What you send goes to the agent you choose and its provider.
 
-Both `pnpm app` and packaged builds send usage data to Yves Computer by default. This includes feature use, token counts and reported costs. Prompts and replies stay out of analytics. You can turn this off during setup or in **Settings → General → Privacy and data**. See [exactly what is sent](docs/1.0/analytics-plan.md).
+Both `pnpm app` and packaged builds send usage data to Yves Computer by default. This includes the system country or region, feature use, token counts and reported costs. Prompts and replies stay out of analytics. You can turn this off during setup or in **Settings → General → Privacy and data**. See [exactly what is sent](docs/1.0/analytics-plan.md).
 
 ## Help and contributing
 

@@ -199,7 +199,7 @@ function WelcomeStep({ settings, onTheme, onTelemetry }: OnboardingProps) {
         <span>
           <span className="onb-sharing-title" id={title}>Share usage data and check feature flags</span>
           <span className="onb-sharing-detail" id={description}>
-            PostHog receives a random installation ID, usage events, token counts and reported costs.
+            PostHog receives random IDs, system country or region, usage events, token counts and reported costs.
             Prompts and replies stay out of analytics.
           </span>
         </span>

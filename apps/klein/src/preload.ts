@@ -165,6 +165,7 @@ const api: KleinApi = {
   revokeMobileDevices: () => invoke("mobile:revoke"),
 
   saveSettings: (settings: Settings) => invoke("settings:save", settings),
+  analyticsLink: (action, code) => invoke("analytics:link", action, code),
   patchSettings: (patch) => invoke("settings:patch", patch),
 
   searchWallhaven: (request: WallhavenSearch) => invoke("backdrops:search", request),
