@@ -45,7 +45,7 @@ for permissions and keyboard shortcuts.
 
 ## Keyboard reference
 
-Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **⌘K** to search chats, projects and commands. Move with the arrow keys, press Enter to select and Escape to dismiss.
+Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **⌘K** to search chats, projects and commands. Move with the arrow keys, press Enter to select and Escape to dismiss. A result under **Found in chats** opens the chat at the matching message, with find in chat ready to step through the other matches: **F3** for the next, **Shift+F3** for the previous.
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ No. Stop interrupts the current turn. Review any edits or external actions that 
 
 ### Where did my chat go?
 
-Closing a chat keeps its history. Search by title in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
+Closing a chat keeps its history. Search by title or by words from its messages in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
 
 ### Can I back up conversations?
 

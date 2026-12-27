@@ -27,6 +27,7 @@ import type {
 } from "../shared/ipc.js";
 import { isPermissionMode, NO_PROJECT, PROVIDER_LABELS } from "../shared/ipc.js";
 import type { ComposerContextItem } from "./composer-context.js";
+import type { FoundMessage } from "./find.js";
 import { groupOf } from "./project-groups.js";
 import { addComputerPrompt, applyEvent, DETACHED, getTimelineMeta, legacyOrigin, nextId, pendingPermission, reopenTurn, restoreTimeline, settleTurn, type TimelineItem } from "./timeline.js";
 import { lastTurnEnd } from "./attention.js";
@@ -177,6 +178,8 @@ export interface Tab {
   worktree?: WorktreeInfo;
   /** What to put in the composer, e.g. a message being edited in a fork; cleared once it is there. */
   prefill?: Prefill;
+  /** Opened from a search result: the match to show, until it has been. */
+  found?: FoundMessage;
   /** Drafts only: the composer holds text that hasn't been sent. */
   typed?: boolean;
   /** Drafts only: start the chat in its own git worktree. */
