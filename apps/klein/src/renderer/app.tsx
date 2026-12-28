@@ -529,7 +529,7 @@ export function App() {
   /** The import dialog, and the folder it was opened for (a new chat's project). */
   const [importing, setImporting] = useState<{ folder?: string } | null>(null);
   /** The first-run welcome is up: a fresh workspace that never finished it, or asked for from ⌘K. */
-  const [onboarding, setOnboarding] = useState(false);
+  const [onboarding, setOnboarding] = useState<boolean | "account">(false);
   // Each chat tab's side panel: its tabs, the one in front, the one stacked under it (panel-surfaces.ts).
   const panels = usePanels();
   const updatePanel = panels.update;
@@ -1567,6 +1567,11 @@ export function App() {
   useEffect(() => {
     if (onboarding) ensureProviders(LOCAL_CONNECTION_ID);
   }, [ensureProviders, onboarding]);
+
+  // An install or sign-in goes on when the welcome is closed, so the chat hears of its end too.
+  useEffect(() => window.klein.agentSetup.subscribe((state) => {
+    if (state.status === "done") void refreshProviders(LOCAL_CONNECTION_ID);
+  }), [refreshProviders]);
 
   // ---- session lifecycle --------------------------------------------------------
 
@@ -5549,8 +5554,18 @@ export function App() {
     setSettingsOpen(false);
     setSettingsSection((target) => typeof target === "string" ? target : "machines");
   }, []);
-  const finishOnboarding = () => {
+  const finishOnboarding = (provider?: ProviderId) => {
     setOnboarding(false);
+    if (provider !== undefined) {
+      // From the ref: a closure over this render's tab would keep its chat in memory after it closes.
+      const front = tabsRef.current.find((entry) => entry.id === activeRef.current);
+      if (front?.status === "draft" && front.workflow === undefined && front.connectionId === LOCAL_CONNECTION_ID) {
+        // The page behind the welcome goes on with this account, and what is typed there stays.
+        updateTab(front.id, ({ error: _solved, ...current }) => (provider === current.provider ? current
+          : { ...current, provider, model: null, effort: settingsRef.current.defaultEffort, fastMode: undefined }));
+        select(front.id, front.projectId);
+      } else newTab(NO_PROJECT, provider);
+    }
     if (!settingsRef.current.onboarded) patchSettings({ onboarded: true });
   };
 
@@ -7133,6 +7148,7 @@ export function App() {
           })()}
           onRetryModels={() => setProbeNonce((nonce) => nonce + 1)}
           onRecheckProviders={() => refreshProviders(tab.connectionId)}
+          onSetUpAccount={tab.connectionId === LOCAL_CONNECTION_ID ? () => setOnboarding("account") : undefined}
           signInDismissed={signInDismissed[tab.connectionId]}
           onDismissSignIn={(provider) =>
             setSignInDismissed((current) => ({
@@ -7501,7 +7517,13 @@ export function App() {
       {onboarding && (
         <Onboarding
           providers={providers[LOCAL_CONNECTION_ID] ?? null}
-          onRecheck={() => refreshProviders(LOCAL_CONNECTION_ID)}
+          onRecheck={async () => {
+            await window.klein.agentSetup.forget();
+            await refreshProviders(LOCAL_CONNECTION_ID);
+          }}
+          agentSetup={window.klein.agentSetup}
+          initialStep={onboarding === "account" ? "Account" : "Welcome"}
+          resume={activeTab !== undefined && (activeTab.status !== "draft" || activeTab.connectionId !== LOCAL_CONNECTION_ID)}
           settings={settings}
           onTheme={(theme) => patchSettings({ theme })}
           onTelemetry={(telemetryEnabled) => patchSettings({ telemetryEnabled })}

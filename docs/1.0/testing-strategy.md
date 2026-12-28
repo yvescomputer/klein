@@ -38,7 +38,7 @@ bash test/ui/machines.sh
 
 | Scenario | Required outcome |
 | --- | --- |
-| Onboarding | Keyboard navigation works in both themes and a telemetry opt-out survives completing setup. |
+| Onboarding | With stand-in agents, installing and signing in need their own confirmation, can be stopped and retried, and lead to a chat. Keyboard navigation works in both themes and a telemetry opt-out survives completing setup. |
 | Retry | Deny reaches the provider, a removed message stays removed, retry asks again, Stop withdraws approval, and a new reply appears exactly once after an error. |
 | Restart | The active agent survives reload, an update and a renderer crash. Answering a pending approval runs queued work once. |
 | Handoff | Canceling or failing a switch preserves the draft and original agent. Switching successfully sends context once. |

@@ -120,7 +120,9 @@ import { releaseChannel } from "../shared/releases.js";
 import { promptTitle } from "../shared/title.js";
 import { DEEP_LINK_SCHEME, findLinkedChat, findLinkedServer, historyTranscript, inputText, linksInArgv, parseDeepLink } from "./deep-links.js";
 import type { HostedSessionInfo } from "./connections.js";
-import { describeInstall, installCli } from "./cli-install.js";
+import { AgentSetup } from "./agent-setup.js";
+import type { AgentSetupRequest } from "../shared/agent-setup.js";
+import { describeInstall, installCli, systemIo } from "./cli-install.js";
 import { MobileGateway } from "./mobile.js";
 import { RemoteControls } from "./remote-control.js";
 import { loadScreenHost, registerRemoteIpc, remoteLog, RemoteViewers } from "./remote-ipc.js";
@@ -490,6 +492,20 @@ const handoff = new WindowHandoff((channel, payload) => {
 function send(channel: string, payload: unknown): void {
   if (quitPhase === "running") handoff.send(channel, payload);
 }
+
+/** The welcome's install and sign-in, which goes on if the welcome is closed meanwhile. */
+const agentSetup = new AgentSetup({
+  platform: process.platform,
+  env: process.env,
+  home: homedir(),
+  detect: async () => {
+    await ensureLoginShellEnv();
+    core.clearProviderDetectionCache();
+    return core.detectProviders();
+  },
+  emit: (state) => send("klein:agent-setup", state),
+  ...(systemIo.windowsUserPath !== undefined ? { userPath: systemIo.windowsUserPath.get } : {}),
+});
 
 function deliver(channel: string, payload: unknown): void {
   // Once quitting, the page may already be torn down under a window that isn't
@@ -3843,6 +3859,11 @@ function registerIpc(): void {
     if (connectionId === LOCAL_CONNECTION_ID) await ensureLoginShellEnv();
     return connections.get(connectionId).detect();
   });
+  ipcMain.handle("agent-setup:state", () => agentSetup.state);
+  ipcMain.handle("agent-setup:start", (_event, request: AgentSetupRequest) => agentSetup.start(request));
+  ipcMain.handle("agent-setup:stop", () => agentSetup.stop());
+  ipcMain.handle("agent-setup:signed-in", (_event, { provider }: { provider: ProviderId }) => agentSetup.signedIn(provider));
+  ipcMain.handle("agent-setup:forget", () => core.clearProviderDetectionCache());
 
   ipcMain.handle("projects:add", async (event): Promise<Project | null> => {
     const [path] = await showOpenDialog(window, {
@@ -6611,7 +6632,7 @@ function activeWork(): string {
     [
       [agents, "agent"],
       [workflows?.activeCount ?? 0, "workflow"],
-      [tools.activeRunCount() + (machines?.local.activeCommands ?? 0) + (mobile?.machine?.activeCommands ?? 0), "command"],
+      [tools.activeRunCount() + (agentSetup.installing ? 1 : 0) + (machines?.local.activeCommands ?? 0) + (mobile?.machine?.activeCommands ?? 0), "command"],
     ] as const
   ).filter(([count]) => count > 0);
   const parts = counts.map(([count, noun]) => `${count} ${noun}${count === 1 ? "" : "s"}`);
@@ -6699,6 +6720,7 @@ async function shutdown(): Promise<void> {
       await Promise.all([collectRenderer(), dictationAudio.setRecording(false)]);
       await releaseRenderer();
       warmMcpPool.dispose();
+      agentSetup.dispose();
       remoteViewers.closeAll();
       await Promise.allSettled([
         remote?.dispose(),

@@ -6210,8 +6210,10 @@ button.image-board-more:hover {
   font-size: var(--text-meta);
 }
 
-.agent-help-recheck {
-  align-self: flex-start;
+.agent-help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 2px;
 }
 

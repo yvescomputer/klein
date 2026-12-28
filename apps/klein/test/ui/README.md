@@ -18,9 +18,13 @@ workspace, pass a path to a snapshot with an open local chat.
 The first local chat becomes active. The copy opens with the sidebar visible and Vim enabled.
 The test never attaches to a running Klein window.
 
-With `UI_ONBOARDING=1` the runner uses an empty profile and two simulated
-agents. It checks keyboard navigation, both themes, and whether the telemetry
-opt-out survives changing the theme and finishing setup.
+With `UI_ONBOARDING=1` the runner uses an empty profile and a throwaway home
+with no agents. It connects an account by keyboard: a stand-in `curl` installs
+a sample Codex, whose sign-in waits as the real one does. The setup service is
+Klein's own. The check covers that nothing runs before it is confirmed, the
+sign-in page, stopping and retrying, both themes, narrow and short windows,
+and whether the telemetry opt-out survives until the first chat. Add
+`UI_CAPTURE=1 UI_FILM=1` to keep numbered frames of the flow for a video.
 
 - `seed.mjs` reads the projects, chats, layout and appearance from one JSON
   snapshot. Chat text and paths are private. Server configuration, mobile
