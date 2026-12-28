@@ -14,6 +14,8 @@ import type { BuiltinCommand } from "./composer-extras.js";
 import { useMinuteClock } from "./hooks.js";
 import { groupOf } from "./project-groups.js";
 import { formatAge, PROVIDER_LABELS, type AgentChoice, type Prefill } from "./state.js";
+import { isBrief } from "./problems.js";
+import { agentStartProblem, Recovery, type RecoveryAgent } from "./recovery.js";
 import { StartLayout } from "./ui/start.js";
 
 const NO_CONTEXT: never[] = [];
@@ -168,6 +170,17 @@ export const StartPage = memo(
 }) {
   const connection = connections.find((entry) => entry.id === connectionId);
   const local = connection?.kind !== "remote";
+  const machine = local ? undefined : connection?.label;
+  const offline = !local && connection?.status !== "connected";
+  const agent: RecoveryAgent | undefined = provider !== undefined
+    ? {
+        provider, status: providers?.find((entry) => entry.provider === provider), machine, offline, model,
+        canChooseModel: !starting, onRecheck: onRecheckProviders,
+      }
+    : undefined;
+  const problem = error !== undefined && agent !== undefined ? agentStartProblem(error, agent) : undefined;
+  // Said once: a start that failed for the sign-in has the same steps as the note before it.
+  const noted = problem === "sign-in" && provider !== undefined ? new Set(signInDismissed).add(provider) : signInDismissed;
   // Only a folder on the machine the chat runs on counts as picked.
   const project = projects.find(
     (entry) => entry.id === projectId && entry.connectionId === (local ? undefined : connectionId),
@@ -201,8 +214,10 @@ export const StartPage = memo(
             projectId,
             onOpen: onCheckAgents,
             onRecheck: onRecheckProviders,
-            signInDismissed,
+            signInDismissed: noted,
             onDismissSignIn,
+            machine,
+            offline,
           }}
           attachmentsSupported={provider !== undefined}
           {...(connection?.maxUploadBytes !== undefined ? { maxAttachmentBytes: connection.maxUploadBytes } : {})}
@@ -278,7 +293,9 @@ export const StartPage = memo(
         ) : error !== undefined ? (
           <div className="start-error" role="alert">
             <AlertCircle size={14} />
-            <span className="start-error-text">{error}</span>
+            {agent !== undefined && (problem !== undefined || !isBrief(error))
+              ? <Recovery agent={agent} key={error} message={error} problem={problem} title={problem === undefined ? `${PROVIDER_LABELS[agent.provider]} couldn't start.` : undefined} />
+              : <span className="start-error-text">{error}</span>}
           </div>
         ) : worktree && worktreeBlocked !== undefined && local ? (
           <div className="start-error" data-scrim="soft" data-tone="note">

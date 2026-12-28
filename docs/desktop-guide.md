@@ -120,9 +120,23 @@ Close open menus or dialogs before using workspace shortcuts. When you take cont
 
 Check the selected computer and agent. Open **Show welcome** and verify the agent is available. If it works in a terminal but Klein cannot find it after installation, let current tasks finish and relaunch Klein. For a remote chat, the agent must be installed and signed in on the remote computer. Remote chats need a folder there.
 
+### What can I do when a message fails?
+
+Klein says what went wrong in one line, with a button for what can help. **Show details** has the agent’s own message, to read or copy, and what helps less often. Nothing is sent, switched or paid for until you choose it. Your unsent text and files stay in the message box.
+
+| Klein says | What to do |
+| --- | --- |
+| The agent isn’t installed, or needs you to sign in | Choose **Open setup** and follow the steps for that agent. For a chat on another computer, run the command shown in a terminal there. Then choose **Retry** or **Try again**, or send your message again in a new chat. If you prefer a terminal on this computer, **Show details** has the command, and **Check again** looks for the agent without sending anything. |
+| A limit is used up | Wait for the reset, which Klein shows if the agent reported it, or select **Choose a model**. **See usage**, in the details, opens your limits. |
+| The model isn’t available | Select **Choose a model**, pick another, then choose **Retry**. |
+| The chat is too long | Start a new chat, or choose a model with more room. |
+| The service is busy, or its connection failed | Wait a minute or check the internet connection, then choose **Retry**. |
+
+For other errors you see the agent’s own words, or find them in the details if they are long. If the task had changed files or run commands, Klein says how many a retry may repeat. They stay as they are. **Retry** asks first and then sends the whole message again, so review earlier changes before you confirm. If you pick another agent, your next message goes to it with the conversation, while **Retry** stays with the agent that failed.
+
 ### Why did my chat stop progressing?
 
-Check for a question or approval using **Next chat that needs you**. Check **Settings → Usage** for account limits. Some agents expose only part of their usage, so verify any billing or reset time with the provider. For a disconnected session, check **Settings → Machines → Connections** and wait for reconnection. The server may still be working. Check its status before submitting the task again.
+Check for a question or approval using **Next chat that needs you**. Check **Settings → Usage** for account limits. Some agents expose only part of their usage, so verify any billing or reset time with the provider. For a disconnected session, Klein names the computer and what the agent was last seen doing. Klein reconnects by itself, and **Reconnect now** skips the wait. If Klein has no access to it any more, choose **Open connections**; **Show details** has the reason. The server may still be working. Check its status before submitting the task again.
 
 ### Why are an MCP server’s tools missing?
 

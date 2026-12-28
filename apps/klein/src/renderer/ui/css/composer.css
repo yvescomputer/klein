@@ -398,6 +398,21 @@
   overflow-y: auto;
 }
 
+/* One that says what would help stands taller; its Dismiss stays with the first line. */
+.composer-attachment-error:has(> .recovery) {
+  align-items: flex-start;
+}
+
+/* Its details open under the line. */
+.connection-notice {
+  flex-wrap: wrap;
+}
+
+.connection-notice > .queue-text {
+  flex: 1 1 200px;
+  white-space: normal;
+}
+
 /* Above the prompt: one tab on the box's top edge, like the one that says where a
    new chat runs. Each part is a muted word over its rows. */
 

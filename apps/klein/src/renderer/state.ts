@@ -1327,6 +1327,12 @@ export function connectionStatusText(connection: ConnectionInfo): string {
   }
 }
 
+/** The same for a chat on a server out of reach, by name and without the reason. */
+export function connectionLine({ label, status }: ConnectionInfo): string {
+  if (status === "blocked") return `No access to ${label}.`;
+  return status === "closed" ? `Can't reach ${label}.` : `Reconnecting to ${label}…`;
+}
+
 /** `~` for the home folder, but only at a path boundary: /home/ada-old stays as it is. */
 export function shortenPath(path: string, homeDir: string): string {
   const home = homeDir.replace(/[\\/]+$/, "");

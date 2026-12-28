@@ -114,8 +114,8 @@ describe("a chat whose agent isn't up", () => {
     expect(field().selectionStart).toBe("sent\n\ntyped".length);
     expect(onPrefillApplied).toHaveBeenCalledOnce();
     const alert = host.querySelector(".composer-shell [role=alert]")!;
-    expect(alert.textContent).toContain("Not signed in");
-    act(() => alert.querySelector("button")!.click());
+    expect(alert.textContent).toContain("Claude Code is signed out.");
+    act(() => [...alert.querySelectorAll("button")].find((entry) => entry.textContent!.includes("Try again"))!.click());
     expect(onRestart).toHaveBeenCalledExactlyOnceWith("tab");
   });
 

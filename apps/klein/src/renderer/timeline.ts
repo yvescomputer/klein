@@ -2,6 +2,7 @@ import type {
   AgentEvent,
   PermissionRequest,
   ChecklistItemStatus,
+  ErrorInfo,
   ProviderId,
   ToolKind,
 } from "@klein-kit/core";
@@ -154,6 +155,8 @@ export type TimelineItem =
       mcp?: string;
       /** The turn an error belongs to, so a retry's failure gets its own row. */
       turnId?: string;
+      /** The agent's code for an error, which says more surely than its words what would help. */
+      code?: string;
       /** A new worktree's setup: what it did, and whether its command still runs. */
       setup?: { report: WorktreeSetupReport; running: boolean };
     }
@@ -588,7 +591,7 @@ function settledChanges(item: Extract<TimelineItem, { kind: "tool" }>, result: u
  */
 function addError(
   items: TimelineItem[],
-  message: string,
+  { message, code }: ErrorInfo,
   retryable: boolean,
   turnId: string | undefined,
 ): TimelineItem[] {
@@ -603,6 +606,7 @@ function addError(
       ...last,
       ...(retryable ? { retryable: true } : {}),
       ...(turnId !== undefined ? { turnId } : {}),
+      ...(code !== undefined ? { code } : {}),
     };
     return [...items.slice(0, -1), merged];
   }
@@ -615,6 +619,7 @@ function addError(
       message,
       ...(retryable ? { retryable: true } : {}),
       ...(turnId !== undefined ? { turnId } : {}),
+      ...(code !== undefined ? { code } : {}),
     },
   ];
 }
@@ -1135,7 +1140,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
       if (event.error.code === "QUEUE_CANCELED" || event.error.code === DETACHED) return items;
       return addError(
         endTurn(closeStreams(expirePermissions(items), event.timestamp), event.timestamp, "failed"),
-        event.error.message,
+        event.error,
         true,
         event.turnId,
       );
@@ -1149,7 +1154,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
       // one. Its turn's end, or the session's, settles them.
       return addError(
         endTurn(closeStreams(items, event.timestamp), event.timestamp, "failed"),
-        event.error.message,
+        event.error,
         false,
         event.turnId,
       );

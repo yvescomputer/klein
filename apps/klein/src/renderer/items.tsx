@@ -69,6 +69,8 @@ import { CopyButton } from "./copy-button.js";
 import type { Attachment, FileLinkAction, MessageOrigin, PromptAnswer, ReplySummary } from "../shared/ipc.js";
 import { PROVIDER_LABELS } from "../shared/ipc.js";
 import type { Attention } from "./attention.js";
+import { isBrief, problemOf } from "./problems.js";
+import { Recovery, RecoveryContext } from "./recovery.js";
 import { ImageViewer } from "./image-viewer.js";
 import { ContextMenu, MENU_SEPARATOR, MenuButton, type MenuEntry } from "./menu.js";
 import type { ShownViz } from "../shared/visualizations.js";
@@ -2696,9 +2698,13 @@ export const Notice = memo(function Notice({
   onContinue,
   onShowOutput,
   onOpenSettings,
+  before,
 }: {
   item: NoticeRow;
+  /** The failure can be answered now: with it come what went wrong and what would help. */
   onRetry?: () => void;
+  /** What the turn did before it failed, which a retry goes over again. */
+  before?: string | undefined;
   onUndo?: () => void;
   onContinue?: () => void;
   /** A worktree setup's notice: open the Run panel its command streams to. */
@@ -2707,6 +2713,7 @@ export const Notice = memo(function Notice({
   onOpenSettings?: () => void;
 }) {
   const shown = useShown(item.id);
+  const agent = useContext(RecoveryContext);
   if (
     item.level === "info" && item.handoff &&
     Object.hasOwn(PROVIDER_LABELS, item.handoff.from) && Object.hasOwn(PROVIDER_LABELS, item.handoff.to)
@@ -2714,7 +2721,26 @@ export const Notice = memo(function Notice({
     return <div data-find={item.id}><ContextHandoff from={item.handoff.from} to={item.handoff.to} /></div>;
   }
   const running = item.setup?.running === true;
+  const problem = onRetry !== undefined && agent !== undefined ? problemOf(item.message, item.code) : undefined;
   const Icon = running ? Loader2 : item.level === "error" ? CircleAlert : item.level === "warning" ? TriangleAlert : null;
+  if (onRetry !== undefined && agent !== undefined && (problem !== undefined || before !== undefined || !isBrief(item.message))) {
+    return (
+      <div className="notice" data-level={item.level} {...(shown ? { "data-shown": "true" } : {})}>
+        <CircleAlert className="notice-icon" size={14} />
+        <Recovery
+          agent={agent}
+          before={before}
+          findId={item.id}
+          message={capitalize(item.message)}
+          problem={problem}
+        >
+          <Button size="sm" onClick={() => onRetry()}>
+            <RotateCcw size={12} /> Retry
+          </Button>
+        </Recovery>
+      </div>
+    );
+  }
   return (
     <div className="notice" data-level={item.level} {...(shown ? { "data-shown": "true" } : {})}>
       {Icon !== null && <Icon className={running ? "notice-icon spin" : "notice-icon"} size={14} />}

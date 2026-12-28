@@ -203,7 +203,7 @@ function rowSegments(
     case "plan":
       return cached(row, key, () => row.steps.flatMap((step, index) => segment(`${row.id}:${index}`, step.text, reveal, true)));
     case "notice":
-      return cached(row, key, () => segment(row.id, row.message, reveal, true));
+      return cached(row, key, () => segment(row.id, row.message, [...reveal, revealId.details(row.id)], true));
     case "changes":
       return cached(row, key, () => changesSegments(row, reveal));
     case "permission": {
