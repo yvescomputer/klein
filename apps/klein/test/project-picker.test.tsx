@@ -26,20 +26,32 @@ afterEach(() => {
 const project = (id: string, extra: Partial<Project> = {}): Project =>
   ({ id, path: `/home/me/code/${id}`, name: id, color: "blue", createdAt: 0, lastOpenedAt: 0, ...extra });
 
-function open(patch: Partial<ComposerSetup> = {}) {
+function show(patch: Partial<ComposerSetup> = {}) {
   const onPickProject = vi.fn();
   const onAddProject = vi.fn();
+  const onManageServers = vi.fn();
+  const onPicked = vi.fn();
   const setup: ComposerSetup = {
     projects: [project("atlas"), project("harbor"), project("notes")], projectId: NO_PROJECT,
     connections: [{ id: "local", kind: "local", label: "Desktop", status: "connected" }], connectionId: "local", homeDir: "/home/me",
     recentProjectIds: () => ["notes", "atlas", "harbor"],
-    onPickProject, onAddProject, serverFolders: [], onAddServerFolder: vi.fn(), onPickConnection: vi.fn(), onManageServers: vi.fn(),
+    onPickProject, onAddProject, serverFolders: [], onAddServerFolder: vi.fn(), onPickConnection: vi.fn(), onManageServers,
     ...patch,
   };
-  act(() => root.render(<ComposerTray setup={setup} onPicked={() => undefined} />));
-  act(() => host.querySelector<HTMLButtonElement>('[aria-label^="Project:"]')!.click());
-  return { onPickProject, onAddProject };
+  act(() => root.render(<ComposerTray setup={setup} onPicked={onPicked} />));
+  return { onPickProject, onAddProject, onManageServers, onPicked };
 }
+const click = (element: Element | undefined | null) => act(() => (element as HTMLButtonElement).click());
+function open(patch: Partial<ComposerSetup> = {}) {
+  const calls = show(patch);
+  click(pickers()[0]);
+  return calls;
+}
+const SERVER = { id: "build", kind: "remote", label: "Build box", status: "connected" } as const;
+const LOCAL = { id: "local", kind: "local", label: "Desktop", status: "connected" } as const;
+const pickers = () => [...host.querySelectorAll<HTMLButtonElement>(".composer-tray-item")];
+const labels = () => pickers().map((button) => button.getAttribute("aria-label"));
+const actions = () => [...host.querySelectorAll<HTMLButtonElement>("[data-menu-item]")];
 const field = () => host.querySelector<HTMLInputElement>('[role="combobox"]')!;
 const names = () => [...host.querySelectorAll('[role="option"] .mode-option-label')].map((item) => item.textContent);
 function type(text: string) {
@@ -54,15 +66,15 @@ function press(key: string) {
   return event;
 }
 
-it("lists the project last used first and no project last", () => {
+it("lists the project last used first", () => {
   open();
-  expect(names()).toEqual(["notes", "atlas", "harbor", "No project"]);
+  expect(names()).toEqual(["notes", "atlas", "harbor"]);
   expect(document.activeElement).toBe(field());
 });
 
 it("keeps pinned projects on top, as the sidebar does", () => {
   open({ projects: [project("atlas"), project("harbor", { pinned: true }), project("notes")] });
-  expect(names()).toEqual(["harbor", "notes", "atlas", "No project"]);
+  expect(names()).toEqual(["harbor", "notes", "atlas"]);
 });
 
 it("filters as you type, and Enter takes the first", () => {
@@ -76,7 +88,7 @@ it("filters as you type, and Enter takes the first", () => {
   type("code");
   expect(names()).toEqual(["notes", "atlas", "harbor"]);
   type("nothing like it");
-  expect(host.querySelector('.tray-menu [role="status"]')?.textContent).toBe("No project matches");
+  expect(host.querySelector('.tray-menu [role="status"]')?.textContent).toBe("No folder matches");
   press("Enter");
   expect(onPickProject).not.toHaveBeenCalled();
   expect(onAddProject).not.toHaveBeenCalled();
@@ -100,13 +112,60 @@ it("clears what was typed on the first Escape and closes on the second", () => {
   type("atlas");
   expect(press("Escape").defaultPrevented).toBe(true);
   expect(field().value).toBe("");
-  expect(names()).toHaveLength(4);
+  expect(names()).toHaveLength(3);
   press("Escape");
   expect(host.querySelector(".tray-menu")).toBeNull();
 });
 
-it("offers no project before a folder is opened, without a field to search one row", () => {
-  open({ projects: [], recentProjectIds: () => [] });
-  expect(names()).toEqual(["No project"]);
+it("asks for a folder before one is opened, without a field to search nothing", () => {
+  const { onAddProject } = open({ projects: [], recentProjectIds: () => [] });
+  expect(names()).toEqual([]);
   expect(field()).toBeNull();
+  expect(host.querySelector(".tray-menu-empty")?.textContent).toBe("No folders yet");
+  expect(document.activeElement).toBe(actions()[0]);
+  click(actions()[0]);
+  expect(onAddProject).toHaveBeenCalledOnce();
+});
+
+it("offers to add a folder, and to take the picked one away", () => {
+  show();
+  expect(labels()).toEqual(["Add folder"]);
+  expect(host.querySelector(".composer-tray-remove")).toBeNull();
+  const { onPickProject, onPicked } = show({ projectId: "atlas" });
+  expect(labels()).toEqual(["Folder: atlas"]);
+  const remove = host.querySelector('[aria-label="Remove folder atlas"]');
+  click(remove);
+  expect(onPickProject).toHaveBeenCalledExactlyOnceWith(NO_PROJECT);
+  // Back to the message: the button that was pressed is gone.
+  expect(onPicked).toHaveBeenCalledOnce();
+});
+
+it("leaves the computer out while there is only this one, and says where to add another", () => {
+  const { onManageServers } = open();
+  expect(labels()).toEqual(["Add folder"]);
+  expect(actions().map((item) => item.textContent)).toEqual(["Open folder…", "Use another computer…"]);
+  // Reached with the arrows too: past the folders, then past Open folder.
+  for (let i = 0; i < 5; i++) press("ArrowDown");
+  expect(document.activeElement).toBe(actions()[1]);
+  click(actions()[1]);
+  expect(onManageServers).toHaveBeenCalledOnce();
+});
+
+it("shows the computer once there are two, and marks a chat that goes to the other", () => {
+  open({ connections: [LOCAL, SERVER] });
+  expect(labels()).toEqual(["Add folder", "Computer: This computer"]);
+  expect(pickers()[1]!.dataset.away).toBeUndefined();
+  expect(actions().map((item) => item.textContent)).toEqual(["Open folder…"]);
+  // A chat there needs a folder, so that one can be changed and not taken away.
+  show({ connections: [LOCAL, SERVER], connectionId: "build", projects: [project("harbor", { connectionId: "build" })], projectId: "harbor" });
+  expect(labels()).toEqual(["Folder: harbor", "Computer: Build box"]);
+  expect(pickers()[1]!.dataset.away).toBe("true");
+  expect(host.querySelector(".composer-tray-remove")).toBeNull();
+  show({ connections: [LOCAL, SERVER], connectionId: "build", projectId: "" });
+  expect(labels()).toEqual(["Choose a folder", "Computer: Build box"]);
+});
+
+it("keeps the computer in sight when the chat's own is no longer known", () => {
+  show({ connectionId: "gone", projectId: "" });
+  expect(pickers()).toHaveLength(2);
 });

@@ -4948,6 +4948,22 @@ button.image-board-more:hover {
   margin-left: -2px;
 }
 
+/* The chat goes to another machine: said as plainly as the message itself. */
+.composer-tray-item[data-away="true"] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.composer-tray-item[data-away="true"] > svg:first-child {
+  color: var(--accent);
+}
+
+/* Takes away the folder it stands beside, so it stands close to it. */
+.composer-tray-remove {
+  flex: none;
+  margin-left: -4px;
+}
+
 /* Truncate long folder names before shortening the computer label. */
 .tray-picker {
   flex: none;

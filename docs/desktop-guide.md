@@ -14,6 +14,16 @@ In **Settings → Models**, choose a default model and reasoning effort for new 
 
 The toolbar shows the project and chat names when there’s room. If they disappear, widen the window or close a side pane to bring them back.
 
+## Choose a folder and a computer
+
+A new chat works without a folder. Type a message and send it, and Klein makes a folder for that chat.
+
+To work on a project, choose **Add folder** above the message box. Pinned projects come first, then the ones you used last. Type to filter the list, or choose **Open folder…** for one that isn't in it. The folder's name then stands above the message box. Select it to change folders, or the **×** beside it to go on without one. What you typed stays. With the keyboard, press **Ctrl+T** or **⌘T** on a new chat's page to step through your projects and a chat without a folder.
+
+Klein shows a computer above the message box only once you have connected another one. Select **This computer** to choose the other one. Its name then shows there in bold, so you can see where the chat will run before you send. A chat on another computer needs a folder there. To connect your first one, open the folder list and choose **Use another computer…**, or go to **Settings → Machines → Connections**.
+
+In the message box, type `@` to mention a file, a model or a computer, and `/` for commands.
+
 ## Try a task you can verify
 
 Choose the agent and model below the message box. Choose **Auto** to allow edits and prompt for risky actions. **Full access** lets the agent act without approval. A server can restrict these choices. Try this in a sample project with a README.

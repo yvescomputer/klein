@@ -5,10 +5,10 @@ import {
   Check,
   ChevronDown,
   Folder,
+  FolderPlus,
   FolderSearch,
   Laptop,
   Loader2,
-  MessageSquare,
   Pin,
   Plus,
   RotateCcw,
@@ -189,18 +189,24 @@ function TrayPicker({
   icon,
   purpose,
   label,
+  unset = false,
+  away = false,
   title,
   options,
   selectedId,
   emptyLabel,
   search,
-  footer,
+  footers,
   onOpen,
   onSelect,
 }: {
   icon: React.ReactNode;
   purpose: string;
   label: string;
+  /** Nothing is picked yet: the label says what a press does, and is the whole name. */
+  unset?: boolean;
+  /** The chat goes to another machine, which should not be missed. */
+  away?: boolean;
   title?: string | undefined;
   options: readonly TrayOption[];
   selectedId: string;
@@ -208,7 +214,8 @@ function TrayPicker({
   emptyLabel?: string;
   /** Shows a field that filters the list; typing on a row goes there too. */
   search?: { placeholder: string; empty: string };
-  footer: { label: string; icon: React.ReactNode; onSelect: () => void };
+  /** What the list can't answer itself, below the divider. */
+  footers: readonly { label: string; icon: React.ReactNode; onSelect: () => void }[];
   onOpen?: () => void;
   onSelect: (id: string) => void;
 }) {
@@ -273,8 +280,9 @@ function TrayPicker({
         kind="trigger"
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={`${purpose}: ${label}`}
+        aria-label={unset ? label : `${purpose}: ${label}`}
         className="composer-tray-item"
+        data-away={away || undefined}
         onClick={toggle}
         ref={triggerRef}
         title={title}
@@ -355,20 +363,23 @@ function TrayPicker({
           ) : (
             emptyLabel !== undefined && <div className="tray-menu-empty">{emptyLabel}</div>
           )}
-          <ItemButton
-            kind="row"
-            className="mode-option"
-            data-menu-item
-            onClick={() => {
-              setOpen(false);
-              footer.onSelect();
-            }}
-          >
-            {footer.icon}
-            <span className="mode-option-text">
-              <span className="mode-option-label">{footer.label}</span>
-            </span>
-          </ItemButton>
+          {footers.map((footer) => (
+            <ItemButton
+              kind="row"
+              className="mode-option"
+              data-menu-item
+              key={footer.label}
+              onClick={() => {
+                setOpen(false);
+                footer.onSelect();
+              }}
+            >
+              {footer.icon}
+              <span className="mode-option-text">
+                <span className="mode-option-label">{footer.label}</span>
+              </span>
+            </ItemButton>
+          ))}
         </div>
       )}
     </div>
@@ -404,23 +415,33 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
   const listed = [...here].sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || place(a) - place(b));
   const local = setup.connectionId === LOCAL_CONNECTION_ID;
   const projectless = local && setup.projectId === NO_PROJECT;
+  // With one computer there is nothing to choose: the folder list says how to get another.
+  const elsewhere = !local || setup.connections.some((entry) => entry.kind === "remote");
   const offered = remote
     ? setup.serverFolders.filter((folder) => !here.some((entry) => entry.path === folder.path))
     : [];
   return (
     <div className="composer-tray">
       <TrayPicker
-        purpose="Project"
-        footer={{
-          label: remote ? `Browse ${connection.label}…` : "Open folder…",
-          icon: remote ? <FolderSearch className="mode-option-icon" size={16} /> : <Plus className="mode-option-icon" size={16} />,
-          onSelect: setup.onAddProject,
-        }}
+        purpose="Folder"
+        footers={[
+          {
+            label: remote ? `Browse ${connection.label}…` : "Open folder…",
+            icon: remote ? <FolderSearch className="mode-option-icon" size={16} /> : <Plus className="mode-option-icon" size={16} />,
+            onSelect: setup.onAddProject,
+          },
+          ...(elsewhere ? [] : [{
+            label: "Use another computer…",
+            icon: <Server className="mode-option-icon" size={16} />,
+            onSelect: setup.onManageServers,
+          }]),
+        ]}
         emptyLabel={remote ? "No folders on this server yet" : "No folders yet"}
-        {...(listed.length + offered.length > 0 ? { search: { placeholder: "Search projects", empty: "No project matches" } } : {})}
+        {...(listed.length + offered.length > 0 ? { search: { placeholder: "Search folders", empty: "No folder matches" } } : {})}
         onOpen={() => setRecent(setup.recentProjectIds())}
-        icon={projectless ? <MessageSquare size={14} /> : <Folder size={14} />}
-        label={projectless ? "No project" : project?.name ?? "Choose a folder"}
+        icon={projectless ? <FolderPlus size={14} /> : <Folder size={14} />}
+        label={project?.name ?? (projectless ? "Add folder" : "Choose a folder")}
+        unset={project === undefined}
         options={[
           ...listed.map((entry) => ({
             id: entry.id,
@@ -429,23 +450,38 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
             ...(entry.pinned === true ? { pinned: true } : {}),
           })),
           ...offered.map((folder) => ({ id: `${SERVER_FOLDER}${folder.path}`, label: folder.name, sub: folder.path })),
-          ...(local ? [{ id: NO_PROJECT, label: "No project", sub: "Use a separate folder for this chat" }] : []),
         ]}
         selectedId={setup.projectId}
-        title={project !== undefined ? (remote ? project.path : shortenPath(project.path, setup.homeDir)) : undefined}
+        title={project !== undefined ? (remote ? project.path : shortenPath(project.path, setup.homeDir))
+          : projectless ? "Optional. Without one, Klein makes a folder for this chat." : undefined}
         onSelect={(id) => {
           if (id.startsWith(SERVER_FOLDER)) setup.onAddServerFolder(id.slice(SERVER_FOLDER.length));
           else setup.onPickProject(id);
           onPicked();
         }}
       />
-      <TrayPicker
-        purpose="Connection"
-        footer={{
+      {local && project !== undefined && (
+        <IconButton
+          size="sm"
+          aria-label={`Remove folder ${project.name}`}
+          className="composer-tray-remove"
+          title="Remove folder"
+          onClick={() => {
+            setup.onPickProject(NO_PROJECT);
+            onPicked();
+          }}
+        >
+          <X size={14} />
+        </IconButton>
+      )}
+      {elsewhere && <TrayPicker
+        purpose="Computer"
+        footers={[{
           label: "Manage connections…",
           icon: <Server className="mode-option-icon" size={16} />,
           onSelect: setup.onManageServers,
-        }}
+        }]}
+        away={remote}
         icon={remote ? <Server size={14} /> : <Laptop size={14} />}
         title={remote ? connection.label : "This computer"}
         label={remote ? connection.label : "This computer"}
@@ -462,7 +498,7 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
           setup.onPickConnection(id);
           onPicked();
         }}
-      />
+      />}
       {project && remote && view?.health?.compute && setup.onMachineIsolate && <ItemButton kind="trigger" className="composer-tray-item"
         aria-pressed={setup.machineIsolate} title="Start in an isolated copy of the remote project"
         onClick={() => setup.onMachineIsolate?.(!setup.machineIsolate)}>
@@ -1479,7 +1515,7 @@ export const Composer = memo(function Composer({
   };
 
   const agentName = provider !== undefined ? PROVIDER_LABELS[provider] : "the agent";
-  const askHint = `Ask anything. @ ${delegates ? "models, machines, files" : "files"}, / commands`;
+  const askHint = "Ask anything. @ to mention, / for commands";
 
   // After a pick from one of the card's menus, typing goes on in the prompt
   // rather than on the button the menu hands focus back to.

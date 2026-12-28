@@ -39,9 +39,11 @@ After a package upgrade, `klein --restart` alone starts the new desktop. Use `kl
 
 Press `Ctrl+N` (`⌘N` on macOS) to start a chat in the current project. From a project-less chat, it starts another chat without a project. You can also use the **+** beside a project's name in the list to start a chat there.
 
-**New chat** (`⌘T` or `Ctrl+T`) opens on the project you last used: the one of the chat you were last in. Press the shortcut again on that page to go to the project you used before it, and so on. What you typed, attached and chose stays. After the last project comes **No project**, then the first one again.
+**New chat** (`⌘T` or `Ctrl+T`) opens on the project you last used: the one of the chat you were last in. Press the shortcut again on that page to go to the project you used before it, and so on. What you typed, attached and chose stays. After the last project comes a chat without a folder, then the first project again.
 
-The project list above the composer has pinned projects first, then the most recently used, and **No project** last. Type to filter it. Before you open a folder, a new chat on this computer starts with **No project**, and you can send a message immediately. Remote chats still need a folder on the server.
+A folder is optional on this computer: a new chat can be sent as it is. **Add folder** above the composer lists pinned projects first, then the most recently used. Type to filter it, or choose **Open folder…** for another one. The **×** beside the folder takes it off again. Remote chats need a folder on the server.
+
+Once another computer is connected, the composer also shows where the chat will run: **This computer** or the other one's name. Until then, **Use another computer…** in the folder list opens the connection settings.
 
 Klein creates a working folder for each independent chat without a project on first send. Forks and subthreads share that folder. Hover over the title in the toolbar to see its path, or use **… → Open in editor**. Deleting the last chat that uses a folder removes it only if it is empty.
 

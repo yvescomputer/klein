@@ -125,6 +125,7 @@ days away, and an unsent message and stash across a quit. Set `UI_CAPTURE=1` for
 to walk every menu, panel, dialog and settings page of the synthetic workspace. It saves a picture of each part and the role and
 name of every control it met. Pass the folder of an earlier run as the second argument to list the
 controls that are gone. `studio/run.sh <scenario.cjs> <out>` runs a scenario of your own, and
-`studio/perf.cjs` measures a streaming reply. Both of those open a private copy of a
-profile in `~/.cache/klein-redesign/snapshot` unless `DATA=fixture` is set. Treat its pictures as
+`studio/perf.cjs` measures a streaming reply. `DATA=empty studio/run.sh studio/new-chat.cjs <out>` picks folders and
+a computer for a new chat, against a real Klein server on loopback. Without `DATA` these open a private copy of a
+profile in `~/.cache/klein-redesign/snapshot`. Treat its pictures as
 chat history.

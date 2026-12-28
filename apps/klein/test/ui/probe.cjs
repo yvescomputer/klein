@@ -702,19 +702,28 @@ async function run(win) {
     await wait(150);
     passed.push(await js(`${visible(".tray-picker")}.innerText.trim()`));
   }
-  assert.equal(passed.at(-2), "No project", "Ctrl+T should step through the projects: " + passed);
+  assert.equal(passed.at(-2), "Add folder", "Ctrl+T should step through the projects: " + passed);
   assert.equal(new Set(passed).size, passed.length, "Each project comes once: " + passed);
   if (typable) {
     assert.equal(await js(`${box}.textContent`), "Kept between projects");
     assert.ok(await js(`document.activeElement === ${box}`), "The focus stays in the message box");
     await js('document.execCommand("selectAll"); document.execCommand("delete")');
   }
-  // Typing finds a project, "No project" too.
+  // Typing finds a folder. The button beside the picked one takes it away again.
   await js(`${visible(".tray-picker button")}.click()`);
   await ready(".tray-menu-search");
-  await web.insertText("no project");
+  await web.insertText(sourceProject);
   await key("Enter");
   await wait(300);
+  assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), sourceProject);
+  await js(`${visible(".composer-tray-remove")}.focus()`);
+  await key("Enter");
+  await wait(300);
+  assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), "Add folder");
+  if (typable) {
+    assert.ok(await js(`document.activeElement === ${box}`), "Removing the folder goes back to the message box");
+    assert.equal(await js(`${box}.querySelector(".cm-placeholder").textContent`), "Ask anything. @ to mention, / for commands");
+  }
   await capture("new-chat", ".composer-tray");
   win.setSize(1280, 850);
   await wait(300);
@@ -734,13 +743,14 @@ async function run(win) {
     const bar = getComputedStyle(tray);
     const card = getComputedStyle(tray.closest(".composer-content").querySelector(".pearl"));
     return !tray.querySelector('[role="checkbox"]')
-      && tray.querySelectorAll(".tray-picker").length === 2
+      && tray.querySelectorAll(".tray-picker").length === 1
+      && !tray.querySelector(".composer-tray-remove")
       && bar.borderTopLeftRadius === card.borderTopLeftRadius
       && bar.borderTopRightRadius === card.borderTopRightRadius
       && bar.cornerTopLeftShape === card.cornerTopLeftShape
       && bar.borderBottomLeftRadius === "0px";
-  })()`), "Only folder and computer pickers should sit above the composer with matching corners");
-  assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), "No project");
+  })()`), "With one computer and no folder, only the folder picker should sit above the composer with matching corners");
+  assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), "Add folder");
   // A disabled wallpaper should leave neither the canvas nor the glow behind the heading.
   await key(",", ["control"]);
   await ready(".section-nav");
@@ -764,12 +774,16 @@ async function run(win) {
   await key("Escape");
   await ready('.panes[data-backdrop="false"] .start-inner');
   assert.equal(await js('document.querySelector(".chat-backdrop, .panes[data-backdrop-blur]") === null'), true);
-  for (const [index, name] of [[1, "folders"], [2, "connections"]]) {
-    await js(`${visible(".tray-picker:nth-child(" + index + ") button")}.click()`);
-    await capture(name, ".tray-menu");
-    await key("Escape");
-    await wait(200);
-  }
+  await js(`${visible(".tray-picker button")}.click()`);
+  await capture("folders", ".tray-menu");
+  // With one computer, the way to another is the last row here: Up from the field goes round to it.
+  await key("Up");
+  assert.equal(await js('document.activeElement.textContent'), "Use another computer…");
+  await key("Enter");
+  await ready(".section-nav");
+  await capture("connections", ".settings-content");
+  await key("Escape");
+  await ready(".composer-tray");
   // A real folder enables Run before the first message.
   await js(`${visible(".tray-picker button")}.click()`);
   await ready(".tray-menu");

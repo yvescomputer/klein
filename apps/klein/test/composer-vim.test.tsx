@@ -312,6 +312,14 @@ function composer(patch: Partial<ComponentProps<typeof Composer>> = {}) {
   return props;
 }
 
+it.each([true, false])("says the same short thing in an empty prompt, whatever @ offers (Vim %s)", (vimMode) => {
+  for (const delegates of [true, false]) {
+    composer({ vimMode, delegates, initialDraft: "", chatId: `chat-${delegates}` });
+    const said = container.querySelector(".cm-placeholder")?.textContent ?? container.querySelector("textarea")?.placeholder;
+    expect(said).toBe("Ask anything. @ to mention, / for commands");
+  }
+});
+
 it("lets Shift+Tab leave an open command list without accepting a suggestion", () => {
   const props = composer({ vimMode: false, initialDraft: "/se", builtins: [{ name: "settings", description: "Open settings" }] });
   const field = container.querySelector("textarea")!;
