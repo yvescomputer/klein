@@ -80,6 +80,8 @@ const type = (text: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
   box.dispatchEvent(new Event("input", { bubbles: true }));
 });
+/** What a new chat says when it couldn't start, in whatever words. */
+const failure = () => mount.querySelector(".start-error[role=alert]");
 const button = (name: string) => [...document.querySelectorAll("button")].find((entry) =>
   (entry.getAttribute("aria-label") ?? entry.textContent!.replace("↵", "").trim()) === name);
 async function press(name: string): Promise<void> {
@@ -122,12 +124,13 @@ it("keeps a new chat whose first message failed, now with the account picked", a
   await type("my first message");
   await press("Send");
   await until(() => expect(startAndPrompt).toHaveBeenCalledOnce());
-  await until(() => expect(mount.textContent).toContain("not signed in"));
+  await until(() => expect(failure()?.textContent).toMatch(/claude/i));
+  expect(visibleBox().value).toBe("my first message");
   const rows = mount.querySelectorAll("[data-tab-id]").length;
   await showWelcome();
   await press("Chat with ChatGPT");
   await closed();
   expect(visibleBox().value).toBe("my first message");
-  expect(mount.textContent).not.toContain("claude: not signed in");
+  expect(failure()).toBeNull();
   expect(mount.querySelectorAll("[data-tab-id]").length).toBe(rows);
 });
