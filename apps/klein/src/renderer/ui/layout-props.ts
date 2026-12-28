@@ -27,6 +27,8 @@ export interface ToolbarProps {
   /** A downloaded update, waiting for a restart. */
   update: { version: string } | null;
   onInstallUpdate: () => void;
+  /** Open Settings where updates are. */
+  onShowUpdates: () => void;
   /** Live UI's paused chip and its toolbar buttons. */
   liveUi: ReactNode;
   /** The chat's actions and details. */

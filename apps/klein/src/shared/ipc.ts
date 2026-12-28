@@ -1919,9 +1919,13 @@ export interface UpdateStatus {
   checkedAt?: number;
   /** The newer version, while it downloads, once it is ready, or when it is available. */
   version?: string;
+  /** How much of it has downloaded, 0 to 100, once the first part arrives. */
+  percent?: number;
   /** Where to get an `available` release. */
   url?: string;
   error?: string;
+  /** When Klein tries again after an `error`; absent once it waits for the next scheduled check. */
+  retryAt?: number;
   note?: string;
 }
 

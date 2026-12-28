@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   app: { isPackaged: true, getVersion: vi.fn(() => "") },
   updater: null as AppImageUpdater | null,
 }));
-vi.mock("electron", () => ({ app: mocks.app }));
+vi.mock("electron", () => ({ app: mocks.app, powerMonitor: { on: vi.fn() } }));
 vi.mock("electron-updater", () => ({ get autoUpdater() { return mocks.updater; } }));
 
 const platform = process.platform;
