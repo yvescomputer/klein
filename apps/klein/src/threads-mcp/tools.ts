@@ -3,7 +3,7 @@
 // (server.ts) and Klein's main process, which serves the same list over HTTP
 // on macOS and runs every call (main/threads.ts). No Node imports.
 
-import { MODE_OPTIONS } from "../shared/chat-modes.js";
+import { WORKING_MODE_OPTIONS } from "../shared/chat-modes.js";
 import type { ToolDefinition } from "@klein-kit/computer/mcp-server";
 
 /** The agent sees these tools as mcp__klein-threads__<tool>. */
@@ -40,7 +40,7 @@ export const ACTING_THREAD_TOOLS: ReadonlySet<string> = new Set<ThreadToolName>(
 export const THREAD_AGENTS = ["claude", "codex", "opencode", "cursor", "pi", "antigravity"] as const;
 
 /** Permission modes, least access first; a thread never starts with more than the one starting it. */
-export const THREAD_MODES = MODE_OPTIONS.map((option) => option.value);
+export const THREAD_MODES = WORKING_MODE_OPTIONS.map((option) => option.value);
 
 /** Threads one thread may have working for it at once (report_back on). */
 export const MAX_REPORTING_THREADS = 50;

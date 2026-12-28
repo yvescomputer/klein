@@ -60,7 +60,8 @@ and whole pastes, and keeps the usual line-editing keys. `/` opens a menu of
 Klein's commands and your own Claude Code commands and skills and Codex
 prompts; `@` finds files in the folder; `/model`, `/effort`, `/mode` and
 `/agent` open pickers. ↑ brings back earlier messages (kept across runs),
-Shift+Tab switches between **Auto** and **Full access**, and `?` lists the keys. Messages sent while a turn
+Shift+Tab goes through the [permissions](desktop-guide.md#try-a-task-you-can-verify) the agent can be held to
+(**Just looking**, **Ask first**, **Auto**, **Full access**), and `?` lists the keys. Messages sent while a turn
 runs wait under it (`/steer` sends one in now). Esc stops a turn, Ctrl+D
 quits, and on the way out it prints the command that goes on with the
 session. The line under the box shows the mode, model, effort, how full the

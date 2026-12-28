@@ -2,7 +2,7 @@ import { memo, useState } from "react";
 import { AlertCircle, Archive, ArchiveRestore, ChevronRight, GitBranch, Loader2, Trash2 } from "./icons/index.js";
 import type { PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { IconButton, ItemButton } from "./controls.js";
-import { allowedMode } from "../shared/ipc.js";
+import { allowedMode, allowsMore } from "../shared/ipc.js";
 import { canDelegate } from "../shared/model-names.js";
 import { LOCAL_CONNECTION_ID, NO_PROJECT } from "../shared/ipc.js";
 import type { ChatSummary, ConnectionInfo, Project, PromptInput, ProviderModels, ServerFolder } from "../shared/ipc.js";
@@ -197,6 +197,10 @@ export const StartPage = memo(
   ));
   const [archiveOpen, setArchiveOpen] = useState(false);
 
+  // A server that limits modes runs a stricter one, never one with more access than was picked.
+  const runsIn = allowedMode(connection?.permissionModes, mode);
+  const raised = allowsMore(runsIn, mode);
+
   const startingLabel = `Starting ${provider !== undefined ? PROVIDER_LABELS[provider] : "the agent"}…`;
 
   return (
@@ -235,8 +239,10 @@ export const StartPage = memo(
           fileTarget={local && project !== undefined ? { projectId } : null}
           focusRequest={0}
           focused={active}
-          mode={allowedMode(connection?.permissionModes, mode)}
+          mode={raised ? mode : runsIn}
           modes={connection?.permissionModes}
+          chooseMode={raised}
+          remote={!local}
           hiddenModels={hiddenModels}
           model={model}
           modelChangeSupported={provider !== undefined}

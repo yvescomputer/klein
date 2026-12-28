@@ -285,14 +285,20 @@ moves rows. Reduced motion turns all of it off.
 
 Model, reasoning and permission sit on the composer's line, each with one small menu: 28px rows of
 plain words, a tick on the one in use, at most a word or two at a row's end. The model has its agent's
-logo in the brand's own colours; permission is only an icon (a shield, ticked for Auto, struck out and
-orange for Full access) at the right, beside Send. "Auto" always means the permission: reasoning left to the model shows the
+logo in the brand's own colours; permission is an icon and its name at the right, beside Send: an
+eye for Just looking, a shield with a question mark for Ask first, ticked for Auto, struck out and orange for Full
+access. A stricter policy its agent isn't held to is a plain shield, "Restricted", and isn't offered (`modeHolds` in
+`shared/chat-modes.ts` says where, `test/permission-modes.test.ts` checks why). The words are the same in Settings,
+`/mode` and the terminal. "Auto" always means the permission: reasoning left to the model shows the
 level it gives, or "Default". Settings → Models controls the default model, reasoning effort and visible models. No descriptions,
 headings, pills or meters; what a model is good for is in its tooltip. (Tried and
 turned down: a wide panel of all agents, a scale for reasoning, options unfolding on the line itself.)
 
 - A box under 400px (`COMPACT_WIDTH`, `data-compact`) has one button for the model and its reasoning, which
-  opens from the last row of the model's menu. Queue is only its keys. Permission stays in sight.
+  opens from the last row of the model's menu. Queue is only its keys.
+- A box under 600px (`NAMED_MODE_WIDTH`) shows the permission as its icon alone: the model never gives it room.
+- Where the machine only allows more access than was picked, the permission says "Choose access" at every width,
+  and nothing starts until the user does.
 - The microphone is only shown in an empty box with no agent at work; its shortcut works whenever the box takes
   text. The waveform then stands in Send's place, or in Queue's beside a running agent's Stop, until the words are in.
   Enter ends the recording and sends nothing.

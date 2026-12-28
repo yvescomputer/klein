@@ -133,3 +133,7 @@ controls that are gone. `studio/run.sh <scenario.cjs> <out>` runs a scenario of 
 a computer for a new chat, against a real Klein server on loopback. Without `DATA` these open a private copy of a
 profile in `~/.cache/klein-redesign/snapshot`. Treat its pictures as
 chat history.
+
+`DATA=empty SIZE=1100x720 test/ui/studio/run.sh test/ui/studio/permissions.cjs <out>` checks and photographs the
+permission in the composer, its menu and Settings, and a second computer that only allows more access. It uses no
+private data. `TOUR_PART=film` saves the frames of a walk through it instead.

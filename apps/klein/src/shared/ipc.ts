@@ -1153,6 +1153,8 @@ export interface ChatSummary {
   model?: string;
   /** The reasoning level it last ran at, when one was picked. */
   effort?: ReasoningEffort;
+  /** The permission it was left in, and wakes up in. */
+  mode?: PermissionMode;
   createdAt: number;
   updatedAt: number;
   messageCount: number;
@@ -1305,6 +1307,11 @@ export function allowedMode(allowed: readonly PermissionMode[] | undefined, want
   );
 }
 
+/** Whether `mode` lets an agent do more than `than`. */
+export function allowsMore(mode: PermissionMode, than: PermissionMode): boolean {
+  return PERMISSION_MODES.indexOf(mode) > PERMISSION_MODES.indexOf(than);
+}
+
 /** One open tab, as persisted between launches. Restored tabs start cold. */
 /** Something attached to an unsent message (the renderer's ComposerContextItem). */
 export type SavedDraftItem =
@@ -1339,6 +1346,8 @@ export interface PersistedTab {
   /** When the user last had it open, to keep the last few at hand in the sidebar. */
   openedAt?: number;
   pinned?: boolean;
+  /** The permission picked for a chat that hasn't started; unset follows the default. */
+  mode?: PermissionMode;
   /** A result nobody has read, and how it ended when that wasn't well. */
   unread?: boolean;
   unreadEnd?: "failed" | "stopped";

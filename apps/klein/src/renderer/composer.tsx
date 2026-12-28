@@ -619,6 +619,8 @@ function queuedItems(entry: QueuedPrompt, text: string): readonly ComposerContex
 
 /** Narrower than this the box groups its controls: the reasoning joins the model, and Queue is an icon. */
 export const COMPACT_WIDTH = 400;
+/** Narrower than this the permission is only its icon, so the model keeps the room it needs. */
+export const NAMED_MODE_WIDTH = 600;
 
 export const Composer = memo(function Composer({
   followUp,
@@ -629,6 +631,9 @@ export const Composer = memo(function Composer({
   running,
   mode,
   modes,
+  modeUnknown = false,
+  remote = false,
+  chooseMode = false,
   provider,
   model,
   models,
@@ -699,6 +704,12 @@ export const Composer = memo(function Composer({
   mode: PermissionMode;
   /** The modes a remote server allows, when it limits them. */
   modes?: readonly PermissionMode[] | undefined;
+  /** The chat hasn't said which it was left in: `mode` is a placeholder. */
+  modeUnknown?: boolean;
+  /** The chat runs on another computer. */
+  remote?: boolean;
+  /** Its machine only allows more than `mode`, so the user has to pick. */
+  chooseMode?: boolean;
   provider: ProviderId | undefined;
   model: string | null;
   models: readonly ModelInfo[] | null;
@@ -846,6 +857,7 @@ export const Composer = memo(function Composer({
   const [insertMode, setInsertMode] = useState(!vimMode);
   const [vimLabel, setVimLabel] = useState<string | undefined>(undefined);
   const [compact, setCompact] = useState(false);
+  const [namesMode, setNamesMode] = useState(true);
   const draftAttachmentsRef = useRef<Attachment[]>([]);
   /** How far back Up has gone through the earlier prompts, from the newest; null when nothing is recalled. */
   const recall = useRef<number | null>(null);
@@ -912,7 +924,9 @@ export const Composer = memo(function Composer({
     // A pane out of sight has no width: it keeps what it had.
     const measure = () => {
       const { width } = box.getBoundingClientRect();
-      if (width > 0) setCompact(width < COMPACT_WIDTH);
+      if (width === 0) return;
+      setCompact(width < COMPACT_WIDTH);
+      setNamesMode(width >= NAMED_MODE_WIDTH);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -2166,9 +2180,14 @@ export const Composer = memo(function Composer({
                 />
               )}
       permission={<ModeMenu
-                disabled={(disabled || waiting !== undefined) && setup === undefined}
+                // One that couldn't start may be for want of another permission.
+                disabled={waiting !== "failed" && (disabled || waiting !== undefined) && setup === undefined}
+                compact={!namesMode}
                 mode={mode}
                 modes={modes}
+                remote={remote}
+                unknown={modeUnknown}
+                choose={chooseMode}
                 provider={provider}
                 onModeChange={(next) => {
                   onModeChange(next);

@@ -250,7 +250,7 @@ import { ComposerPet, PetContext, petIcon, usePetEnvironment, type PetEnvironmen
 import { HatchPetDialog, hatchPrompt } from "./pet-settings.js";
 import { applyTheme } from "./theme.js";
 import { bumpLiveUiEpoch, getLiveUiEpoch, liveUiShieldHeld, useLiveUiShieldCount } from "./live-ui-shield.js";
-import { MODE_OPTIONS, parseChatMode } from "../shared/chat-modes.js";
+import { MODE_OPTIONS, modeHolds, modeLabel, parseChatMode } from "../shared/chat-modes.js";
 import { createSettingsFlusher, mergeSettingsPatch, patchDelta, type SettingsPatch } from "./settings-patch.js";
 import { EMPTY_LIVE_UI_STATE, validateAction, type LiveUiState, type UiAction } from "../shared/live-ui.js";
 import {
@@ -350,7 +350,7 @@ const BUILTINS: BuiltinCommand[] = [
   { name: "run", description: "Run a command in this folder", argument: "[command]" },
   { name: "checklist", description: "Open or plan a live checklist for this chat", argument: "[goal]" },
   { name: "model", description: "Choose the agent and model", argument: "[name]" },
-  { name: "mode", description: "Permission mode", argument: "<auto|full-access>" },
+  { name: "mode", description: "Permission mode", argument: "<just-looking|ask-first|auto|full-access>" },
   { name: "effort", description: "Reasoning effort", argument: "<level|auto>" },
   { name: "fast", description: "Toggle Codex Fast mode (may use more credits)" },
   { name: "retry", description: "Run the last message again" },
@@ -3252,7 +3252,14 @@ export function App() {
     (tabId: string, mode: PermissionMode) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
       if (tab?.status === "draft") {
-        updateTab(tabId, (current) => ({ ...current, draftMode: mode }));
+        // It may not have started for want of this very choice.
+        updateTab(tabId, (current) => ({ ...withoutError(current), draftMode: mode }));
+        return;
+      }
+      // It couldn't start, maybe for want of a permission its machine allows: it tries again with this one.
+      if (tab?.status === "error" && tab.chatId !== undefined && tab.provider !== undefined) {
+        updateTab(tabId, (current) => ({ ...current, mode }));
+        void start(tabId, { provider: tab.provider, projectId: tab.projectId, connectionId: tab.connectionId, chatId: tab.chatId, mode });
         return;
       }
       if (!tab?.sessionId) return;
@@ -3266,7 +3273,7 @@ export function App() {
         }));
       });
     },
-    [updateTab],
+    [start, updateTab],
   );
 
   const changeModel = useCallback(
@@ -4055,6 +4062,10 @@ export function App() {
           if (!mode) return `Usage: /mode ${MODE_OPTIONS.map((option) => option.command).join("|")}`;
           const allowed = connectionsRef.current.find((entry) => entry.id === tab.connectionId)?.permissionModes;
           if (allowed && !allowed.includes(mode)) return "This machine doesn’t allow that mode.";
+          const agent = draft ? draftProvider(tab) : selection.provider;
+          if (!modeHolds(mode, agent, !tab.local)) {
+            return `${agent ? PROVIDER_LABELS[agent] : "This agent"} can’t be held to ${modeLabel(mode)}${agent === "cursor" ? "" : " on this machine"}.`;
+          }
           changeMode(tabId, mode);
           return true;
         }
@@ -7933,6 +7944,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     executionHint: _hint,
     execution: _execution,
     worktree: _oldTree,
+    modeUnknown: _placeholder,
     prefill,
     typed: _typed,
     draftContext: _drafted,

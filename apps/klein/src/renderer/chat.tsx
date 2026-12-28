@@ -1507,6 +1507,8 @@ function ChatPane({
           focused={active}
           mode={tab.mode}
           modes={connection?.permissionModes}
+          modeUnknown={tab.modeUnknown === true}
+          remote={!tab.local}
           hiddenModels={hiddenModels}
           model={selection.model}
           models={selection.models}

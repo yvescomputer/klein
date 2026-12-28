@@ -447,6 +447,10 @@ async function run(win) {
   ]) {
     await js(`${visible(button)}.click()`);
     await capture(name, selector);
+    if (name === "permission") {
+      assert.deepEqual(await js(`Array.from(document.querySelectorAll(".choices .choice-name"), e => e.textContent)`),
+        ["Just looking", "Ask first", "Auto", "Full access"], "Every permission says its name");
+    }
     if (name === "search") {
       const selection = () => js(`(() => {
         const input = document.activeElement;

@@ -38,6 +38,7 @@ export interface StartSitesOptions {
   send: (channel: string, payload: unknown) => void;
   /** The window can show a card now (it's open and has loaded the chats). */
   windowReady: () => boolean;
+  looksOnly: (chatId: string) => boolean;
 }
 
 /** The sites host, its IPC handlers registered. Call once, after app `ready`. */
@@ -51,6 +52,7 @@ export function startSites(options: StartSitesOptions): SitesHost {
     serverScript: options.serverScript,
     version: options.version,
     secrets: keyringBox,
+    looksOnly: options.looksOnly,
     onChange: (sites) => emit({ type: "list", sites }),
     ask: (question, signal) => {
       if (!options.windowReady()) return Promise.reject(new Error("Klein's window isn't open, so it can't ask where to publish. Ask the user to open Klein and try again."));

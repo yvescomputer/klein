@@ -161,7 +161,7 @@ describe("WorkspaceStore appearance presets", () => {
 });
 
 describe("WorkspaceStore permission defaults", () => {
-  it("uses Auto for new chats and legacy defaults, preserves Full access and leaves saved chats alone", () => {
+  it("uses Auto when nothing is saved, keeps every saved default and leaves saved chats alone", () => {
     const store = new WorkspaceStore(dir);
     expect(store.settings().defaultMode).toBe("accept-edits");
     const project = store.ensureProject("/work/alpha");
@@ -170,10 +170,9 @@ describe("WorkspaceStore permission defaults", () => {
     for (const defaultMode of ["read-only", "ask", "accept-edits", "full-auto"] as const) {
       store.saveSettings({ ...store.settings(), defaultMode });
       store.flush();
-      const expected = defaultMode === "full-auto" ? "full-auto" : "accept-edits";
       const reopened = new WorkspaceStore(dir);
-      expect(reopened.settings().defaultMode).toBe(expected);
-      expect(readJson(join(dir, "cli-defaults.json")).mode).toBe(expected);
+      expect(reopened.settings().defaultMode).toBe(defaultMode);
+      expect(readJson(join(dir, "cli-defaults.json")).mode).toBe(defaultMode);
       expect(reopened.chat(chat.id)?.mode).toBe("read-only");
     }
   });

@@ -6,7 +6,7 @@ import { editDiffs, entryAction, shortPath, toolDetail } from "../renderer/workg
 import type { PathBase, ToolItem } from "../renderer/workgroups.js";
 import type { RunStatus } from "../renderer/timeline.js";
 import { BUILTINS } from "./completions.js";
-import { MODE_INFO } from "./panels.js";
+import { modeLabel } from "../shared/chat-modes.js";
 import type { Entry } from "./controller.js";
 import { renderMarkdown } from "./markdown.js";
 import { hang, pad, truncate, visibleWidth } from "./style.js";
@@ -257,7 +257,7 @@ export function entryLines(entry: Entry, { width, style, base }: DrawContext): s
     case "banner": {
       const { settings } = entry;
       const agent = `${PROVIDER_LABELS[settings.provider]}${style.gray(" · ")}${settings.model ?? style.gray("default model")}`;
-      const details = [MODE_INFO[settings.mode].label, ...(settings.effort !== undefined ? [`${settings.effort} effort`] : [])].join(" · ");
+      const details = [modeLabel(settings.mode, settings.provider, entry.remote), ...(settings.effort !== undefined ? [`${settings.effort} effort`] : [])].join(" · ");
       if (entry.restarted) {
         return [style.gray(`── New session · `) + agent + style.gray(` · ${details} ──`)];
       }
