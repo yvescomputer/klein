@@ -383,6 +383,8 @@ describe("long-running single mega-turn performance & correctness", () => {
 
   it("collapsed WorkGroups unmount tool entries and ChatView streams inside a mega-turn fast", () => {
     setupDomGlobals();
+    // The steps in view: a working turn folds them otherwise.
+    localStorage.setItem("klein.thread.steps", "open");
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);

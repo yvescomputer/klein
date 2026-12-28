@@ -54,6 +54,14 @@ browser extension use `controls.css` on its own.
 parts here decide where they go. Messages, steps, plans, questions, the palette and menus
 are in `src/renderer` and only styled here.
 
+## A turn
+
+One line leads a turn. While it runs it says the step in plain words, then what is done so far and the time;
+the steps are folded behind it and the agent's last words stay below. Done, it says how long it took, and the
+result is under the reply: files, tests, Review changes, Undo. Say about tests only what a run showed
+(`turn-result.ts`): a pass is green while no edit followed it, amber after one, and grey where Klein can't tell.
+Each fact is said in one place: with changes shown, the head doesn't repeat the tests.
+
 ## Settings and dialogs
 
 A page is one column of rows between hairlines, under a heading in the title size. The

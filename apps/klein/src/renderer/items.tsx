@@ -1635,7 +1635,7 @@ export const WorkEntry = memo(function WorkEntry({ item: row, live = false }: { 
   });
 
   return (
-    <div className="work-entry" data-status={item.status}>
+    <div className="work-entry" data-call={item.id} data-status={item.status}>
       <ItemButton
         kind="row"
         {...(expandable ? { "aria-expanded": open } : {})}

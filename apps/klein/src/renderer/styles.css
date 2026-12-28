@@ -1700,7 +1700,8 @@ body[data-resizing="w-resize"] * {
 }
 
 /* A card shown from the overlay or dock lights up for a moment, so the eye finds it. */
-.subagent[data-flash="true"] .subagent-head {
+.subagent[data-flash="true"] .subagent-head,
+.work-entry[data-flash="true"] > .work-entry-row {
   animation: agent-flash 1200ms ease-out;
 }
 
@@ -1715,7 +1716,8 @@ body[data-resizing="w-resize"] * {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .subagent[data-flash="true"] .subagent-head {
+  .subagent[data-flash="true"] .subagent-head,
+  .work-entry[data-flash="true"] > .work-entry-row {
     animation: none;
   }
 }

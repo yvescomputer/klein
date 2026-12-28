@@ -4,7 +4,7 @@
  * kept beside it, to be read when the row opens. Cut or not, an item keeps its
  * shape, so everything that draws or counts rows works on either.
  */
-import { testOutcome } from "./checks.js";
+import { testResult, type TestCounts } from "./checks.js";
 
 /** On an item whose long text was cut: which stored body has the rest. */
 export interface Cut {
@@ -16,6 +16,8 @@ export interface Cut {
   was?: number;
   /** What a cut command's test run came to: only the whole command tells. */
   tests?: "passed" | "failed" | "run";
+  /** The totals that run printed, which the cut output may no longer hold. */
+  testCounts?: TestCounts;
 }
 
 /** The fields a cut item was cut in, whole. */
@@ -62,12 +64,6 @@ function clip(value: unknown, saved: { chars: number }): unknown {
 
 const CUT_FIELDS: Record<string, readonly string[]> = { tool: ["title", "input", "output"], changes: ["files"] };
 
-function commandOf(input: unknown): string | undefined {
-  const command = isObject(input) ? input["command"] : undefined;
-  if (typeof command === "string") return command;
-  return Array.isArray(command) && command.every((part) => typeof part === "string") ? command.join(" ") : undefined;
-}
-
 /**
  * An item without its long texts. `store` keeps what was taken out and returns
  * its id; `load` gives back an earlier body, for a cut item that has grown
@@ -111,10 +107,10 @@ export function lighten(value: unknown, store: (body: Body) => number, load: (id
   }
   if (light === undefined || body === undefined || (saved.chars < MIN_CUT && was === undefined)) return item;
   const cut: Cut = { id: store(body), ...(was !== undefined ? { was } : {}) };
-  if (item["toolKind"] === "shell" && (item["status"] === "success" || item["status"] === "error")) {
-    const command = commandOf(item["input"]);
-    const tests = command !== undefined ? testOutcome(command, item["status"] === "success") : undefined;
-    if (tests !== undefined) cut.tests = tests;
+  if (item["toolKind"] === "shell") {
+    const tests = testResult({ input: item["input"], output: item["output"], status: item["status"] });
+    if (tests !== undefined) cut.tests = tests.outcome;
+    if (tests?.counts !== undefined) cut.testCounts = tests.counts;
   }
   light.cut = cut;
   return light;
