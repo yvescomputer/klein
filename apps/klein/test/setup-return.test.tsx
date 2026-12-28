@@ -100,6 +100,7 @@ async function showWelcome(): Promise<void> {
   await until(() => expect(entry()).toBeDefined());
   await act(async () => entry()!.click());
   await until(() => expect(document.querySelector(".onb")).not.toBeNull());
+  await press("Begin");
 }
 const closed = () => until(() => expect(document.querySelector(".onb")).toBeNull());
 
