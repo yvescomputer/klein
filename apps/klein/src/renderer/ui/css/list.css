@@ -1,5 +1,4 @@
-/* The list: text on the ground. Every row starts at the same left edge as the
-   window's toggle icon, and says one thing on the right. */
+/* The list: text on the ground. Rows share a left edge and say one thing on the right. */
 
 .list {
   --inset: 8px;
@@ -15,6 +14,36 @@
 
 .list > * {
   width: var(--sidebar-w);
+}
+
+/* Below the combined minimum widths, open the list over the chat.
+   Keep the underlying column and its scroll position at full width. */
+.app[data-sidebar-overlay] {
+  --sidebar-w: min(300px, 88vw);
+  --chat-left: 0px;
+}
+
+.list-scrim {
+  background: var(--overlay);
+  inset: 0;
+  position: absolute;
+  z-index: var(--z-sheet);
+}
+
+.app[data-sidebar-overlay] .list {
+  background: var(--background);
+  box-shadow: var(--elevation-4);
+  inset: 0 auto 0 0;
+  position: absolute;
+  z-index: calc(var(--z-sheet) + 1);
+}
+
+.app[data-sidebar-overlay] :is(.toolbar, .live-ui-stage, .side-panel) {
+  interactivity: inert;
+}
+
+.app[data-sidebar-overlay] .sidebar-toggle {
+  z-index: calc(var(--z-sheet) + 2);
 }
 
 /* The width snaps, so a long thread is laid out once; only the text fades. */
@@ -38,6 +67,28 @@
   -webkit-app-region: drag;
   flex: none;
   height: var(--bar);
+}
+
+/* Leave the traffic lights and sidebar toggle clear, even at high zoom. */
+.list-drag:has(.night-sky) {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.night-sky {
+  width: 164px;
+  max-width: max(0px, 100% - env(titlebar-area-x, 0px) - 48px);
+  height: 100%;
+  pointer-events: none;
+  color: color-mix(in oklab, var(--accent) 60%, var(--foreground));
+  background:
+    radial-gradient(25% 55% at 78% 36%, color-mix(in oklab, var(--p-violet) 17%, transparent), transparent),
+    radial-gradient(45% 45% at 54% 46%, color-mix(in oklab, var(--accent) 10%, transparent), transparent);
+}
+
+body[data-platform="darwin"] .night-sky {
+  max-width: max(0px, 100% - 116px / var(--window-zoom, 1));
 }
 
 .list-nav {
@@ -291,6 +342,16 @@
   position: relative;
 }
 
+/* The digit that opens it, while Ctrl or Command is held: in the margin before
+   the title, where nothing has to make room. Not read out, it comes and goes. */
+.row[data-digit]::before {
+  color: var(--secondary);
+  content: attr(data-digit) / "";
+  font-size: 10px;
+  left: 3px;
+  position: absolute;
+}
+
 /* A long title fades out rather than ending in dots, which gives it two more
    letters and keeps the column quiet. */
 .row-title {
@@ -368,7 +429,7 @@
   color: var(--p-amber);
 }
 
-.row-state[data-kind="failed"] {
+.row-state:is([data-kind="failed"], [data-bad]) {
   color: var(--p-rose);
 }
 
@@ -380,6 +441,29 @@
 button.row-state:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* What a chat under Needs you asks, or why it failed. Out of the flow, so the
+   title's line stays as it is in every other row. */
+.row[data-line] {
+  padding-bottom: 25px;
+}
+
+.row-line {
+  -webkit-mask-image: linear-gradient(to left, transparent, black 16px);
+  bottom: 6px;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  left: var(--pad);
+  line-height: 18px;
+  overflow: hidden;
+  position: absolute;
+  right: var(--pad);
+  white-space: nowrap;
+}
+
+.row[data-nested] .row-line {
+  left: calc(var(--pad) + 16px);
 }
 
 .row-marks {

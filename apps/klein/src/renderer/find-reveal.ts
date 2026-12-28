@@ -15,6 +15,8 @@ export const revealId = {
   diff: (segmentId: string) => `diff:${segmentId}`,
   /** Text folded to its first lines; find opens it only when the match is in the folded part. */
   fold: (id: string) => `fold:${id}`,
+  /** An error's own words, behind the line that says what went wrong. */
+  details: (id: string) => `details:${id}`,
 };
 
 /** A match find wants on screen: the disclosures around it, and where it is. */
@@ -79,6 +81,9 @@ export class RevealBus {
 
 /** The chat's reveal bus; absent outside a chat (a workflow's steps), where nothing searches. */
 export const RevealContext = createContext<RevealBus | null>(null);
+
+/** Brings one call's row into view from elsewhere in the chat: the folds it sits behind, and its id. */
+export const ShowCallContext = createContext<((chain: readonly string[], id: string) => void) | undefined>(undefined);
 
 /** Open this disclosure when find shows a match behind it. `id` undefined opts out. */
 export function useReveal(id: string | undefined, onReveal: (request: RevealRequest) => void): void {

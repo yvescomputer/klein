@@ -14,7 +14,7 @@ import type { PigmentSound } from "./pigment-sound.js";
  * Klein, who drops and ploughs its name. During setup the same ground fills the
  * side panel, and Klein hops to a new place in it for every step.
  */
-export type SceneStep = "Opening" | "Welcome" | "Agents" | "Workspace";
+export type SceneStep = "Opening" | "Welcome" | "Account" | "Extras";
 
 export interface PigmentScene {
   go(step: SceneStep): void;
@@ -69,8 +69,8 @@ export function createPigmentScene(canvas: HTMLCanvasElement, calm: boolean, sou
   const spots: Record<SceneStep, { x: number; y: number }> = {
     Opening: dot,
     Welcome: dot,
-    Agents: { x: SLOT.x, y: SLOT.y - SLOT.down * 1.72 },
-    Workspace: GARDEN,
+    Account: { x: SLOT.x, y: SLOT.y - SLOT.down * 1.72 },
+    Extras: GARDEN,
   };
   const logos: Logo[] = LOGOS.map((_, i) => ({
     x: SLOT.x + ((i % 2) - 0.5) * SLOT.across,
@@ -131,8 +131,8 @@ export function createPigmentScene(canvas: HTMLCanvasElement, calm: boolean, sou
     const aspect = canvas.width / canvas.height;
     const wide = (w: number, h: number) => Math.max(w, h * aspect);
     if (step === "Welcome") return { x: dot.x + 0.1, y: dot.y - 0.35, w: wide(3.5, 5.2), pitch: 0.62, yaw: -0.14, sx: 0, sy: 0.02 };
-    if (step === "Agents") return { x: SLOT.x, y: SLOT.y - 0.7, w: wide(4.8, 9.2), pitch: 0.3, yaw: 0, sx: 0, sy: 0 };
-    if (step === "Workspace") return { x: GARDEN.x, y: GARDEN.y + 0.2, w: wide(5.4, 8), pitch: 0.58, yaw: 0.16, sx: 0, sy: 0 };
+    if (step === "Account") return { x: SLOT.x, y: SLOT.y - 0.7, w: wide(4.8, 9.2), pitch: 0.3, yaw: 0, sx: 0, sy: 0 };
+    if (step === "Extras") return { x: GARDEN.x, y: GARDEN.y + 0.2, w: wide(5.4, 8), pitch: 0.58, yaw: 0.16, sx: 0, sy: 0 };
     // Four places to watch from, each drifting on its own; the camera is always somewhere between two.
     const swing = (from: number, to: number) => glide(clamp((time - from) / (to - from)));
     const views: [number, Required<Camera>][] = [
@@ -291,7 +291,7 @@ export function createPigmentScene(canvas: HTMLCanvasElement, calm: boolean, sou
     LOGOS.forEach((id, i) => {
       const logo = logos[i]!;
       // They wait for the camera, then come up one after the other.
-      const up = ready.includes(id) && (step === "Agents" ? camera!.y < SLOT.y + 1.5 + i * 0.02 : step === "Workspace");
+      const up = ready.includes(id) && (step === "Account" ? camera!.y < SLOT.y + 1.5 + i * 0.02 : step === "Extras");
       const rise = up ? 1 : 0.3;
       const colour = up ? 1 : 0;
       if (Math.abs(logo.rise - rise) > 0.004 || Math.abs(logo.colour! - colour) > 0.004) moving = true;

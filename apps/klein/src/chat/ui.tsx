@@ -3,7 +3,8 @@ import { Box, Static, Text, useStdout } from "ink";
 import type { ModelInfo, PermissionMode, PermissionRequest, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { PROVIDER_IDS } from "@klein-kit/core";
 import type { CustomCommand, FileMatch } from "../shared/ipc.js";
-import { isPermissionMode, PERMISSION_MODES, PROVIDER_LABELS } from "../shared/ipc.js";
+import { MODE_OPTIONS, modeDetail, modeLabel, modeOptions, parseChatMode } from "../shared/chat-modes.js";
+import { PROVIDER_LABELS } from "../shared/ipc.js";
 import { expandCommand, findCustomCommand } from "../shared/composer-tokens.js";
 import { shortPath } from "../renderer/workgroups.js";
 import type { PathBase } from "../renderer/workgroups.js";
@@ -17,7 +18,7 @@ import { contextText, diffLines, drawEntry, formatElapsed, outputTail, shortHome
 import { recall } from "./history.js";
 import type { PromptHistory, Recall } from "./history.js";
 import { renderMarkdown } from "./markdown.js";
-import { approvalChoices, approvalTitle, MODE_INFO, nextMode, questionChoices, typedOnly, typedProblem } from "./panels.js";
+import { approvalChoices, approvalTitle, nextMode, questionChoices, typedOnly, typedProblem } from "./panels.js";
 import { pad, truncate, visibleWidth, wrap } from "./style.js";
 import type { Style } from "./style.js";
 
@@ -125,8 +126,7 @@ function withCaret(state: EditorState, style: Style, mask = false): string[] {
   return (before + caret + after).split("\n");
 }
 
-function modeLabel(mode: PermissionMode, style: Style): string {
-  const label = MODE_INFO[mode].label;
+function modeMark(mode: PermissionMode, label: string, style: Style): string {
   switch (mode) {
     case "accept-edits":
       return style.green(`⏵ ${label}`);
@@ -237,11 +237,13 @@ export function ChatUi(props: ChatUiProps) {
         ];
       }
       case "mode":
-        return PERMISSION_MODES.filter((mode) => controller.backend.permissionModes === undefined || controller.backend.permissionModes.includes(mode)).map((mode) => ({
-          value: mode,
-          detail: MODE_INFO[mode].detail,
-          current: mode === settings.mode,
-        }));
+        return modeOptions(controller.backend.permissionModes, settings.provider, controller.backend.remote)
+          .map(({ value, label, command, detail }) => ({
+            value: command,
+            label,
+            detail,
+            current: value === settings.mode,
+          }));
       case "agent":
         return (loaded.providers ?? providers ?? PROVIDER_IDS.map((provider) => ({ provider, installed: true }) as ProviderStatus)).map((status) => ({
           value: status.provider,
@@ -276,6 +278,10 @@ export function ChatUi(props: ChatUiProps) {
     }
     if (command === "agent") loaded.providers = await loadProviders();
     const options = valueOptions(command, loaded);
+    if (command === "mode" && options.length === 0) {
+      controller.note("Permissions are restricted on this machine.");
+      return;
+    }
     const titles: Record<ValueCommand, string> = { model: "Model", effort: "Reasoning effort", mode: "Mode", agent: "Agent" };
     const current = Math.max(0, options.findIndex((option) => option.current));
     commit({ ...uiRef.current, panel: { kind: "picker", title: titles[command], options, index: current, command } });
@@ -295,11 +301,13 @@ export function ChatUi(props: ChatUiProps) {
           controller.setEffort(value as ReasoningEffort | "default");
           controller.note(`Effort: ${value}`);
           break;
-        case "mode":
-          if (!isPermissionMode(value)) throw new Error(`No mode "${value}"; pick one of ${PERMISSION_MODES.join(", ")}`);
-          await controller.setMode(value);
-          controller.note(`Mode: ${MODE_INFO[value].label}. ${MODE_INFO[value].detail}.`);
+        case "mode": {
+          const mode = parseChatMode(value);
+          if (!mode) throw new Error(`Choose ${MODE_OPTIONS.map((option) => option.command).join(", ")}.`);
+          await controller.setMode(mode);
+          controller.note(`Mode: ${modeLabel(mode)}. ${modeDetail(mode)}`);
           break;
+        }
         case "agent": {
           const id = value.toLowerCase();
           if (!isProvider(id)) throw new Error(`No agent "${value}"`);
@@ -319,7 +327,7 @@ export function ChatUi(props: ChatUiProps) {
       ["agent", `${PROVIDER_LABELS[settings.provider]} (${settings.provider})`],
       ["model", controller.currentModel ?? "default"],
       ["effort", controller.currentEffort ?? "default"],
-      ["mode", `${MODE_INFO[settings.mode].label}: ${MODE_INFO[settings.mode].detail}`],
+      ["mode", `${modeLabel(settings.mode, settings.provider, controller.backend.remote)}: ${modeDetail(settings.mode, settings.provider, controller.backend.remote)}`],
       ["folder", where(settings) + (branch ? ` (${branch})` : "")],
       ["session", live.nativeSessionId ?? (live.hasSession ? "begins with the first message" : "none")],
     ];
@@ -647,8 +655,8 @@ export function ChatUi(props: ChatUiProps) {
       return commit({ ...state, armed: { key: "esc", at: now }, hint: "Press esc again to clear" });
     }
     if (key.name === "tab" && key.shift) {
-      const mode = nextMode(live.settings.mode, controller.backend.permissionModes);
-      void controller.setMode(mode).catch((error: unknown) => controller.note((error as Error).message, "warning"));
+      const mode = nextMode(live.settings.mode, controller.backend.permissionModes, live.settings.provider, controller.backend.remote);
+      if (mode !== live.settings.mode) void controller.setMode(mode).catch((error: unknown) => controller.note((error as Error).message, "warning"));
       return commit(state);
     }
     if (key.ctrl && key.name === "d") {
@@ -777,7 +785,7 @@ export function ChatUi(props: ChatUiProps) {
             )}
           </>
         )}
-        {suggestions.length === 0 && ui.panel?.kind !== "help" && <Footer live={live} style={style} width={width} hint={ui.hint} branch={branch} where={props.where} model={controller.currentModel} effort={controller.currentEffort} />}
+        {suggestions.length === 0 && ui.panel?.kind !== "help" && <Footer live={live} style={style} width={width} mode={modeLabel(live.settings.mode, live.settings.provider, controller.backend.remote)} hint={ui.hint} branch={branch} where={props.where} model={controller.currentModel} effort={controller.currentEffort} />}
       </Box>
     </>
   );
@@ -943,6 +951,7 @@ function Footer({
   live,
   style,
   width,
+  mode,
   hint,
   branch,
   where,
@@ -952,13 +961,14 @@ function Footer({
   live: LiveState;
   style: Style;
   width: number;
+  mode: string;
   hint: string | undefined;
   branch: string | undefined;
   where: string;
   model: string | undefined;
   effort: string | undefined;
 }) {
-  const left = hint !== undefined ? style.yellow(hint) : `${modeLabel(live.settings.mode, style)} ${style.gray("· shift+tab")}`;
+  const left = hint !== undefined ? style.yellow(hint) : `${modeMark(live.settings.mode, mode, style)} ${style.gray("· shift+tab")}`;
   const context = contextText(live.usage);
   const right = [model ?? "default model", effort, context, branch ? `⎇ ${branch}` : where].filter(Boolean).join(" · ");
   const room = width - visibleWidth(left) - 4;

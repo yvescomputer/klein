@@ -1,3 +1,4 @@
+import { modeHolds, modeLabel } from "../shared/chat-modes.js";
 import type {
   AgentEvent,
   AgentSession,
@@ -20,7 +21,7 @@ import type {
   Usage,
 } from "@klein-kit/core";
 import { resultOnly } from "@klein-kit/core";
-import { allowedMode } from "../shared/ipc.js";
+import { allowedMode, allowsMore, PROVIDER_LABELS } from "../shared/ipc.js";
 import { thoughtHeadline } from "../renderer/workgroups.js";
 import type { RunStatus } from "../renderer/timeline.js";
 import { splitSettled } from "./markdown.js";
@@ -48,7 +49,7 @@ export interface ChatSettings {
 
 /** One printed piece of the transcript. Once added it never changes: the terminal has it. */
 export type Entry = { id: number } & (
-  | { kind: "banner"; settings: ChatSettings; where: string; restarted: boolean }
+  | { kind: "banner"; settings: ChatSettings; where: string; restarted: boolean; remote?: boolean }
   | { kind: "user"; text: string }
   | { kind: "markdown"; text: string }
   | { kind: "tool"; tool: ToolInvocation; status: RunStatus; output: string; nested: boolean }
@@ -219,8 +220,11 @@ export class ChatController {
   async open(resume?: string): Promise<void> {
     let settings = this.#live.settings;
     const mode = allowedMode(this.#backend.permissionModes, settings.mode);
+    if (allowsMore(mode, settings.mode)) {
+      throw new Error(`${this.#backend.label} doesn't allow ${modeLabel(settings.mode)}. Pick another permission with --mode.`);
+    }
     if (mode !== settings.mode) {
-      this.note(`${this.#backend.label} doesn't allow ${settings.mode}; using ${mode}.`, "warning");
+      this.note(`${this.#backend.label} doesn't allow ${modeLabel(settings.mode)}. Using ${modeLabel(mode)}.`, "warning");
       settings = { ...settings, mode };
       this.#update({ settings });
     }
@@ -271,7 +275,7 @@ export class ChatController {
 
   /** The banner: what runs where. */
   banner(where: string, restarted = false): void {
-    this.post({ kind: "banner", settings: this.#live.settings, where, restarted });
+    this.post({ kind: "banner", settings: this.#live.settings, where, restarted, remote: this.#backend.remote });
   }
 
   /** Close this session and start another with these settings. */
@@ -445,7 +449,10 @@ export class ChatController {
 
   async setMode(mode: PermissionMode): Promise<void> {
     if (this.#backend.permissionModes !== undefined && !this.#backend.permissionModes.includes(mode)) {
-      throw new Error(`${this.#backend.label} doesn't allow ${mode}`);
+      throw new Error(`${this.#backend.label} doesn't allow ${modeLabel(mode)}`);
+    }
+    if (!modeHolds(mode, this.#live.settings.provider, this.#backend.remote)) {
+      throw new Error(`${PROVIDER_LABELS[this.#live.settings.provider]} can't be held to ${modeLabel(mode)}${this.#backend.remote ? " there" : ""}`);
     }
     await this.#session?.setPermissionMode(mode);
     this.#update({ settings: { ...this.#live.settings, mode } });
@@ -454,8 +461,12 @@ export class ChatController {
   // ---- approvals ------------------------------------------------------------
 
   #ask(request: PermissionRequest): Promise<PermissionResponse> {
+    // Only looking: refused without asking, except what is the user's to answer.
+    if (this.#live.settings.mode === "read-only" && request.kind !== "question" && request.requiresUserInteraction !== true) {
+      return Promise.resolve({ behavior: "deny", message: "session is read-only" });
+    }
     if (!this.#interactive) {
-      this.note(`Denied ${request.title}: nobody is here to ask. Try --mode accept-edits or full-auto.`, "warning");
+      this.note(`Denied ${request.title}: nobody is here to ask. Try --mode auto or full-access.`, "warning");
       return Promise.resolve({ behavior: "deny", message: "The user isn't there to approve this; it was denied." });
     }
     this.#flushText();

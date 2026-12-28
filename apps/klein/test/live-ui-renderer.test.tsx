@@ -1447,7 +1447,7 @@ describe("permission-mode pickers", () => {
     expect(liveUiShieldHeld()).toBe(true);
     expect(css()).toBe("");
     // Klein's own wording for the most permissive mode, unstyled.
-    expect(container.textContent).toContain("Full Access");
+    expect(container.textContent).toContain("Full access");
     act(() => trigger.click());
     expect(liveUiShieldHeld()).toBe(false);
     expect(css()).toContain("--column");
@@ -1482,7 +1482,7 @@ describe("permission-mode pickers", () => {
   it("include Settings' default mode and the Klein MCP key's highest mode", () => {
     const enabledShield = /(?:\s|\n)shield(?:\s*=\s*\{\s*true\s*\}|(?!\s*=)(?=[\s/>]))/;
     const settings = readFileSync(join(process.cwd(), "src/renderer/settings.tsx"), "utf8");
-    const row = settings.indexOf('<Row title="Permission mode">');
+    const row = settings.indexOf('title="Permission for new chats"');
     expect(settings.slice(row, row + 300)).toMatch(/<Select\s+\{\.\.\.label\}\s+shield(?:\s*=\s*\{\s*true\s*\}|(?!\s*=)(?=[\s/>]))/);
     const mcp = readFileSync(join(process.cwd(), "src/renderer/mcp-host.tsx"), "utf8");
     expect(mcp).toMatch(/aria-label="Highest permission mode"\s+shield(?:\s*=\s*\{\s*true\s*\}|(?!\s*=)(?=[\s/>]))/);

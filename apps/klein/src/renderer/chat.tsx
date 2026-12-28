@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type WheelEvent,
 } from "react";
+import { useWholeItems } from "./bodies.js";
 import { ArrowDown, Loader2, RotateCcw, ShieldQuestion, TriangleAlert } from "./icons/index.js";
 import type { PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { Button, ItemButton } from "./controls.js";
@@ -24,10 +25,12 @@ import type {
 import { NO_PROJECT } from "../shared/ipc.js";
 import { canDelegate } from "../shared/model-names.js";
 import { isPassage } from "../shared/passages.js";
+import type { Reference } from "../shared/references.js";
+import { awaitingAnswer } from "./attention.js";
 import { ReturnLine } from "./ui/thread/return-line.js";
-import { resultLabel, turnResult } from "./turn-result.js";
+import { blockResult, testFactInline, type TestRun } from "./turn-result.js";
 import { listAgents, SHOW_AGENT_EVENT, turnAgentSummary, type AgentEntry, type ShowAgentDetail } from "./agents.js";
-import { showAgent } from "./agent-rows.js";
+import { showAgent, showCall } from "./agent-rows.js";
 import { BackgroundDock } from "./ui/thread/dock.js";
 import { ChecklistDock } from "./ui/thread/checklist-dock.js";
 import type { ChatChecklist, ChecklistStep } from "../shared/checklists.js";
@@ -58,11 +61,17 @@ import {
   ProjectScopeContext,
   WorkGroup,
 } from "./items.js";
-import { FindBar } from "./find-bar.js";
-import { RevealBus, RevealContext, revealId } from "./find-reveal.js";
+import { showMachines } from "./machine-status.js";
+import { lastSeen, workBefore } from "./problems.js";
+import { RecoveryContext, type RecoveryAgent } from "./recovery.js";
+import { FindBar, type FindTarget } from "./find-bar.js";
+import { foundMessage } from "./find.js";
+import { RevealBus, RevealContext, revealId, ShowCallContext } from "./find-reveal.js";
 import { PaneActiveContext } from "./orb.js";
 import {
   currentStep,
+  latestWords,
+  pluralize,
   deriveTurns,
   drawsWork,
   retryableNotice,
@@ -82,7 +91,8 @@ import { getTimelineMeta } from "./timeline.js";
 import { ChatLayout } from "./ui/thread/layout.js";
 import { Subagent } from "./ui/thread/subagent.js";
 import { ContextHandoff, Permission, TurnWork } from "./ui/thread/work.js";
-import { connectionStatusText, handoffBlocker, PROVIDER_LABELS, type AgentChoice, type Tab } from "./state.js";
+import { awaitsAgent } from "./held-prompts.js";
+import { connectionLine, handoffBlocker, PROVIDER_LABELS, type AgentChoice, type Tab } from "./state.js";
 
 export interface ChatViewProps {
   composerSuggestions?: boolean;
@@ -101,8 +111,12 @@ export interface ChatViewProps {
   onPickProvider: (tabId: string, provider: ProviderId, choice?: AgentChoice) => void;
   /** Look again for the agents this chat's connection can run. */
   onCheckAgents: (connectionId: string) => void;
+  /** The same now, whatever was found last, once an agent was installed or signed into. */
+  onRecheckAgents?: (connectionId: string) => Promise<void>;
+  /** Dial a remote chat's server again now. */
+  onReconnect?: (connectionId: string) => void;
   builtins: readonly BuiltinCommand[];
-  onSend: (tabId: string, input: PromptInput, options?: { steer?: boolean }) => Promise<void>;
+  onSend: (tabId: string, input: PromptInput, options?: { steer?: boolean; join?: boolean }) => Promise<void>;
   /** A message went out with Ctrl/Cmd+Enter, which leaves for the next chat. */
   onSentAway: (tabId: string) => void;
   onInterrupt: (tabId: string) => void;
@@ -130,12 +144,18 @@ export interface ChatViewProps {
   /** Model ids Settings left out of this agent's menu. */
   hiddenModels?: readonly string[];
   onCancelQueued: (tabId: string, turnId: string) => void;
-  /** Take a queued prompt back into the composer to change it. */
-  onEditQueued: (tabId: string, turnId: string) => void;
-  /** Send a queued prompt now, into the running turn. */
+  /** Keep a queued prompt from starting while it is edited in its row, or let it go. */
+  onHoldQueued: (tabId: string, turnId: string, held: boolean) => Promise<boolean>;
+  /** Give a queued prompt new words at its place in the queue. */
+  onEditQueued: (tabId: string, turnId: string, input: PromptInput) => Promise<boolean>;
+  /** A queued prompt left the queue before its edit was saved. */
+  onQueuedEditMissed: (tabId: string, text: string, references: readonly Reference[]) => void;
+  /** Send a queued prompt now, into the running turn if there is one. */
   onSteerQueued: (tabId: string, turnId: string) => void;
   /** The tab's prefill reached the composer; it shouldn't come back on a remount. */
   onPrefillApplied: (tabId: string) => void;
+  /** The search match the chat was opened at has been dealt with; it shouldn't be shown again. */
+  onFoundShown?: (tabId: string) => void;
   /** True once it ran, or why it couldn't. */
   onBuiltin: (tabId: string, name: string, args: string) => true | string;
   /** Branch a new chat from the end of the turn this prompt started. */
@@ -160,7 +180,7 @@ export interface ChatViewProps {
   checklist?: ChatChecklist | undefined;
   /** Whether the Checklist side panel is currently open. */
   checklistPanelOpen?: boolean;
-  /** Set on opening the chat after a day or more away: when it was last on screen. */
+  /** Set on coming back to the chat after a while, if there is something to say: when it was last on screen. */
   returnedFrom?: number | undefined;
   onReturnDismiss?: () => void;
   onToggleChecklistStep?: (chatId: string, itemId: string) => void;
@@ -265,6 +285,8 @@ function ChatPane({
   connection,
   onPickProvider,
   onCheckAgents,
+  onRecheckAgents,
+  onReconnect,
   onSend,
   onSentAway,
   onInterrupt,
@@ -281,9 +303,12 @@ function ChatPane({
   onRetryModels,
   hiddenModels = [],
   onCancelQueued,
+  onHoldQueued,
   onEditQueued,
+  onQueuedEditMissed,
   onSteerQueued,
   onPrefillApplied,
+  onFoundShown,
   onBuiltin,
   onFork,
   onEdit,
@@ -315,6 +340,9 @@ function ChatPane({
   // A press in the thread (selecting text, dragging its scrollbar) holds the
   // view still, so the text doesn't slide out from under the pointer.
   const held = useRef(false);
+  // Find is bringing a match out. A scroll to the end from just before can
+  // still report in, and must not read as the reader going back there.
+  const finding = useRef(false);
   // A finger on the thread, whose scrolling is the reader's own.
   const touching = useRef(false);
   const scrollTop = useRef(reopenScroll.current?.top ?? 0);
@@ -355,9 +383,23 @@ function ChatPane({
       connectionId: tab.connectionId,
       projectId: tab.projectId,
       onOpen: () => onCheckAgents(tab.connectionId),
+      ...(onRecheckAgents !== undefined ? { onRecheck: () => onRecheckAgents(tab.connectionId) } : {}),
+      machine: connection?.label,
+      offline: connection !== undefined && connection.status !== "connected",
     }),
-    [blockedReason, onCheckAgents, onPickProvider, providers, tab.connectionId, tab.id, tab.projectId],
+    [blockedReason, connection?.label, connection?.status, onCheckAgents, onPickProvider, onRecheckAgents, providers, tab.connectionId, tab.id, tab.projectId],
   );
+  // For the failure at the end of the thread, which is the current agent's, whatever is chosen next.
+  const recovering = useMemo((): RecoveryAgent | undefined => tab.provider === undefined ? undefined : {
+    provider: tab.provider,
+    status: providers?.find((status) => status.provider === tab.provider),
+    machine: connection?.label,
+    model: tab.model,
+    limits: tab.limits,
+    canChooseModel: blockedReason === undefined,
+    next: tab.handoff?.provider,
+    onRecheck: agents.onRecheck,
+  }, [agents.onRecheck, blockedReason, connection?.label, providers, tab.handoff?.provider, tab.limits, tab.model, tab.provider]);
   // O(1) cached timeline metadata propagated across streaming deltas: prompt
   // history, open permission, restorable checkpoints, and subagent presence.
   const meta = getTimelineMeta(tab.items);
@@ -414,9 +456,17 @@ function ChatPane({
     if (active) {
       thread.scrollTop = pinnedToBottom.current ? thread.scrollHeight : scrollTop.current;
       lastScrollTop.current = thread.scrollTop;
-      return;
+      // The turns are laid out in steps from here, and scroll anchoring can take the text along from one
+      // to the next. An observer is told once they are, before anything is painted.
+      const observer = new ResizeObserver(() => {
+        observer.disconnect();
+        if (!pinnedToBottom.current) thread.scrollTop = scrollTop.current;
+      });
+      observer.observe(thread);
+      return () => observer.disconnect();
     }
     scrollTop.current = lastScrollTop.current;
+    return;
   }, [active]);
 
   // Until its history is long enough to get back there, a reopened chat sits as far down as it can.
@@ -458,19 +508,39 @@ function ChatPane({
     return () => onPaneSnapshot(tab.id, undefined);
   }, [onPaneSnapshot, snapshot, tab.id]);
 
+  // Opened from a search result: find in chat shows its match, once the history is there to look in.
+  const { found } = tab;
+  const foundId = useMemo(
+    () => (active && found !== undefined ? foundMessage(tab.items, found) : undefined),
+    [active, found, tab.items],
+  );
+  const findTarget = useMemo(
+    (): FindTarget | undefined =>
+      found !== undefined && foundId !== undefined ? { query: found.query, segment: foundId } : undefined,
+    [found, foundId],
+  );
+  const foundDone = useCallback(() => {
+    if (found !== undefined) onFoundShown?.(tab.id);
+  }, [found, onFoundShown, tab.id]);
+  // Until the session is up its history can still be replaced, as a server's is,
+  // which draws every row anew: the match is shown again then, unless the reader has moved on.
+  const settling = tab.status === "cold" || tab.status === "starting";
+  useEffect(() => {
+    if (active && !settling) foundDone();
+  }, [active, foundDone, settling]);
+
   const agent = tab.provider !== undefined ? PROVIDER_LABELS[tab.provider] : undefined;
   // Keep the submitting composer mounted throughout a handoff, including on failure.
   const waking = (tab.status === "starting" && !tab.handoff) || tab.status === "cold";
   const failed = tab.status === "error";
-  // A chat with history keeps showing it while it starts or fails to; the
-  // status takes the composer's place instead of the conversation's. A
-  // stored chat counts from its first frame, before its history has loaded,
-  // so the composer mounts once, when the chat goes live.
   const hasHistory = tab.items.length > 0;
-  const statusBar = (tab.chatId !== undefined || hasHistory) && (waking || failed);
+  // A stored chat without an agent yet keeps its conversation and its
+  // composer, from its first frame and before its history has loaded: the
+  // composer mounts once and goes live in place, with what was typed meanwhile.
+  const stored = (tab.chatId !== undefined || hasHistory) && awaitsAgent(tab);
   // The composer floats over the thread, which keeps room for it; an ended
   // chat's bar sits below the thread instead and needs none.
-  const composerMounted = !statusBar && !(tab.ended && tab.status !== "error");
+  const composerMounted = stored || !tab.ended;
 
   useEffect(() => {
     if (active) follow();
@@ -534,19 +604,23 @@ function ChatPane({
   const pendingId = pending?.id;
   useEffect(() => {
     const thread = threadRef.current;
-    if (!thread || !active || pendingId === undefined || pinnedToBottom.current) return;
+    // A chat opened at a match stays there; the jump button says what waits below.
+    if (!thread || !active || pendingId === undefined || pinnedToBottom.current || findTarget !== undefined) return;
     const cards = thread.querySelectorAll(".permission");
     cards[cards.length - 1]?.scrollIntoView({ block: "nearest" });
   }, [active, pendingId]);
 
+  const [findOpen, setFindOpen] = useState(false);
+  // Find in chat searches what the folded rows leave out, too.
+  const { items, ready: findReady } = useWholeItems(tab.items, findOpen);
   // Incrementally derive grouped rows and turns, preserving unchanged prefix TurnBlock
   // object identities so settled turns never re-render during streaming.
   const derivedRef = useRef<DerivedTurns | null>(null);
   const derived = useMemo(() => {
-    const next = deriveTurns(derivedRef.current, tab.items, tab.running);
+    const next = deriveTurns(derivedRef.current, items, tab.running);
     derivedRef.current = next;
     return next;
-  }, [tab.items, tab.running]);
+  }, [items, tab.running]);
   const { rows, turns, settledTurns } = derived;
   const activeTurn = turns.length > 0 ? turns[turns.length - 1] : undefined;
   const reply = activeTurn?.tail[0];
@@ -570,7 +644,6 @@ function ChatPane({
   viewportRef.current = viewport;
   const scrollRafRef = useRef<number | undefined>(undefined);
   const [revealedKeys, setRevealedKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [findOpen, setFindOpen] = useState(false);
   const virtualize =
     turns.length > VIRTUALIZE_THRESHOLD || (turns.length > TAIL_PINNED_TURNS && tab.items.length > 150);
 
@@ -614,7 +687,7 @@ function ChatPane({
   useEffect(() => {
     return revealBus.onReveal((request) => {
       const currentTurns = turnsForRevealRef.current;
-      if (currentTurns.length <= VIRTUALIZE_THRESHOLD) return;
+      if (currentTurns.length <= TAIL_PINNED_TURNS) return;
       const baseId = request.segment.split(":")[0]!;
       let targetKey: string | undefined;
       for (const turn of currentTurns) {
@@ -659,7 +732,7 @@ function ChatPane({
   }
 
   const send = useCallback(
-    (input: PromptInput, options?: { steer?: boolean }) => {
+    (input: PromptInput, options?: { steer?: boolean; join?: boolean }) => {
       pin(true);
       return onSend(tab.id, input, options);
     },
@@ -766,6 +839,7 @@ function ChatPane({
     [onEdit, tab.id],
   );
   const review = useCallback(() => onReview(tab.id), [onReview, tab.id]);
+  const leaveEnd = useCallback(() => pin(false), [pin]);
   const openFile = useCallback((path: string) => onOpenFile(tab.id, path), [onOpenFile, tab.id]);
   const openLink = useCallback(
     (path: string, action: FileLinkAction = "open") => onOpenFile(tab.id, path, action),
@@ -784,7 +858,12 @@ function ChatPane({
   );
   const cancelQueued = useCallback((turnId: string) => onCancelQueued(tab.id, turnId), [onCancelQueued, tab.id]);
   const builtin = useCallback((name: string, args: string) => onBuiltin(tab.id, name, args), [onBuiltin, tab.id]);
-  const editQueued = useCallback((turnId: string) => onEditQueued(tab.id, turnId), [onEditQueued, tab.id]);
+  const holdQueued = useCallback((turnId: string, held: boolean) => onHoldQueued(tab.id, turnId, held), [onHoldQueued, tab.id]);
+  const editQueued = useCallback((turnId: string, input: PromptInput) => onEditQueued(tab.id, turnId, input), [onEditQueued, tab.id]);
+  const queuedEditMissed = useCallback(
+    (text: string, references: readonly Reference[]) => onQueuedEditMissed(tab.id, text, references),
+    [onQueuedEditMissed, tab.id],
+  );
   const steerQueued = useCallback((turnId: string) => onSteerQueued(tab.id, turnId), [onSteerQueued, tab.id]);
   const prefillApplied = useCallback(() => onPrefillApplied(tab.id), [onPrefillApplied, tab.id]);
   const retryModels = useCallback(() => onRetryModels(tab.id), [onRetryModels, tab.id]);
@@ -862,7 +941,12 @@ function ChatPane({
   const live = tab.status === "live" && !tab.ended;
   const selection = tab.handoff ?? tab;
 
-  const holdForFind = useCallback(() => pin(false), [pin]);
+  const holdForFind = useCallback(() => {
+    // Nor does a reopened chat go on to where it was last read.
+    reopenScroll.current = undefined;
+    finding.current = true;
+    pin(false);
+  }, [pin]);
   // The details panel's agent rows and background dock jump straight to their card here.
   const showAgentEntry = useCallback(
     (entry: AgentEntry) => {
@@ -870,6 +954,15 @@ function ChatPane({
       if (thread === null) return;
       pin(false);
       showAgent(thread, revealBus, entry);
+    },
+    [pin, revealBus],
+  );
+  const showCallRow = useCallback(
+    (chain: readonly string[], id: string) => {
+      const thread = threadRef.current;
+      if (thread === null) return;
+      pin(false);
+      showCall(thread, revealBus, chain, id);
     },
     [pin, revealBus],
   );
@@ -975,6 +1068,8 @@ function ChatPane({
   }
   const petTab = petSnapshotRef.current.tab;
   const composerPet = useMemo(() => <ComposerPet tab={petTab} variant="dock" />, [petTab]);
+  const startError = tab.error ?? "Could not start this session.";
+  const startAgain = useCallback(() => onRestart(tab.id), [onRestart, tab.id]);
   const closeFind = useCallback(() => {
     if (composerMounted) setFocusRequest((current) => current + 1);
     else threadRef.current?.focus();
@@ -991,6 +1086,7 @@ function ChatPane({
   );
   // A match shown at the very end leaves the thread following, as reaching the end by hand would.
   const findShown = useCallback(() => {
+    finding.current = false;
     const thread = threadRef.current;
     if (thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight <= PIN_SLACK) pin(true);
   }, [pin]);
@@ -1027,19 +1123,31 @@ function ChatPane({
   const offline = connection !== undefined && live && connection.status !== "connected";
   // A remote chat whose server is no longer saved: Resume has nowhere to go.
   const serverRemoved = !tab.local && connection === undefined;
+  const dropped = offline || tab.lost?.reattaching === true;
+  const seen = useMemo(() => {
+    const step = dropped ? lastSeen(activeTurn, pathBase) : undefined;
+    return step !== undefined ? `Last seen: ${step}` : undefined;
+  }, [activeTurn, dropped, pathBase]);
+  // The dial under way needs no second one; a refused token needs a new one, which Connections takes.
+  const reconnection = useMemo(() => {
+    if (connection === undefined) return undefined;
+    if (connection.status === "blocked") return { label: "Open connections", run: () => showMachines({ section: "Connections" }) };
+    if (onReconnect === undefined || connection.status === "connecting" || connection.status === "connected") return undefined;
+    return { label: "Reconnect now", run: () => onReconnect(connection.id) };
+  }, [connection, onReconnect]);
   const connectionNotice = useMemo(
     () =>
       offline
         ? {
             status: connection.status,
             failed: connection.error !== undefined,
-            text:
-              connection.status === "connecting" || connection.status === "reconnecting"
-                ? `${connection.label} is reconnecting… Messages will send when it's back.`
-                : `${connection.label}: ${connectionStatusText(connection)}`,
+            // What its agent was at says more than where messages go, which the prompt shows once there is one.
+            text: `${connectionLine(connection)} ${seen ?? "Messages will send when it's back."}`,
+            detail: connection.error,
+            action: reconnection,
           }
         : undefined,
-    [connection, offline],
+    [connection, offline, reconnection, seen],
   );
 
   const stickyGroupId = tab.running && lastRow?.kind === "group" ? lastRow.id : undefined;
@@ -1050,6 +1158,7 @@ function ChatPane({
   // Announce transitions once. Reading a live transcript on every token
   // would drown out the user typing into the composer.
   function progress() {
+    if (active && stored && waking) return startingLabel(agent);
     if (!active || !live || offline) return "";
     if (pending?.computer?.kind === "handoff" || pending?.computer?.kind === "screen") return "Waiting for you to take over";
     if (pending) return pending.request.kind === "question" ? "Waiting for your answer" : "Waiting for your approval";
@@ -1077,6 +1186,7 @@ function ChatPane({
         tabIndex={0}
         onPointerDown={(event) => {
           if (event.button === 0) held.current = true;
+          if (findTarget !== undefined) foundDone();
         }}
         onTouchStart={() => {
           touching.current = true;
@@ -1100,7 +1210,7 @@ function ChatPane({
           const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
           const movedUp = element.scrollTop < lastScrollTop.current;
           if (distance <= PIN_SLACK && !movedUp) {
-            if (!pinnedToBottom.current) pin(true);
+            if (!pinnedToBottom.current && !finding.current) pin(true);
           } else if (
             element.scrollTop < lastScrollTop.current - 1 &&
             (held.current || touching.current) &&
@@ -1133,16 +1243,19 @@ function ChatPane({
           // Let go on the wheel itself, before the smooth scroll it starts
           // has moved: the next streamed token would snap it back otherwise.
           const thread = event.currentTarget;
+          if (findTarget !== undefined) foundDone();
           if (event.deltaY < 0 && thread.scrollTop > 0 && !scrollsInside(event.target, thread)) pin(false);
         }}
       >
         {hasHistory ? (
           <PathBaseContext.Provider value={pathBase}>
+          <RecoveryContext.Provider value={recovering}>
             <RevealContext.Provider value={revealBus}>
+              <ShowCallContext.Provider value={showCallRow}>
               <OpenFileContext.Provider value={tab.local ? openLink : undefined}>
                 <ToolImageContext.Provider value={readImage}>
                 <ProjectScopeContext.Provider value={tab.local && tab.projectId !== NO_PROJECT && tab.mode !== "read-only"}>
-                  <div className="thread-inner" ref={setInner} style={{ paddingBottom: composerMounted ? composerHeight + 60 : 32 }}>
+                  <div className="thread-inner" ref={setInner} style={{ paddingBottom: composerMounted ? "calc(var(--composer-height) + var(--thread-gap))" : 32 }}>
                     {settledTurns.length > 0 && (
                       <SettledTurnsList
                         boardImages={boardImages}
@@ -1230,8 +1343,17 @@ function ChatPane({
                         turnKey={turnKeyOf(activeTurn)}
                       />
                     )}
-                    {returnedFrom !== undefined && onReturnDismiss !== undefined && !tab.running && (
-                      <ReturnLine checklist={checklist} items={tab.items} since={returnedFrom} onDismiss={onReturnDismiss} />
+                    {returnedFrom !== undefined && onReturnDismiss !== undefined && (!tab.running || awaitingAnswer(tab)) && (
+                      <ReturnLine
+                        checklist={checklist}
+                        since={returnedFrom}
+                        tab={tab}
+                        thread={threadRef}
+                        onDismiss={onReturnDismiss}
+                        onLeaveEnd={leaveEnd}
+                        onReview={review}
+                        onRunStep={onRunChecklistStep}
+                      />
                     )}
                     {composerMounted && (
                       <ReplyAnnotator
@@ -1248,12 +1370,14 @@ function ChatPane({
                 </ProjectScopeContext.Provider>
                 </ToolImageContext.Provider>
               </OpenFileContext.Provider>
+              </ShowCallContext.Provider>
             </RevealContext.Provider>
+          </RecoveryContext.Provider>
           </PathBaseContext.Provider>
-        ) : statusBar ? null : waking ? (
+        ) : stored ? null : waking ? (
           <div className="pane-status" role="status">
             <Loader2 className="spin" size={16} />
-            <span>{wakingLabel(tab.status, agent)}</span>
+            <span>{startingLabel(agent)}</span>
           </div>
         ) : failed ? (
           <div className="pane-status">
@@ -1286,7 +1410,10 @@ function ChatPane({
           onOpenChange={setFindOpen}
           onShowMatch={holdForFind}
           onShown={findShown}
+          onTakeOver={foundDone}
           pathBase={pathBase}
+          ready={findOpen && findReady}
+          target={findTarget}
           threadRef={threadRef}
           turns={findOpen ? turns : EMPTY_TURNS_LIST}
         />
@@ -1317,29 +1444,17 @@ function ChatPane({
           </ItemButton>
         </div>
       )}
-      footer={statusBar && failed ? (
-        <div className="ended-bar" data-tone="error" role="alert">
-          <TriangleAlert size={14} />
-          <span className="ended-bar-message" title={tab.error}>
-            {tab.error ?? "Could not start this session."}
-          </span>
-          <Button size="sm" onClick={() => onRestart(tab.id)}>
-            <RotateCcw size={12} /> Try again
-          </Button>
-        </div>
-      ) : statusBar ? (
+      footer={!composerMounted && serverRemoved ? (
         <div className="ended-bar" role="status">
-          <Loader2 className="spin" size={12} />
-          <span>{wakingLabel(tab.status, agent)}</span>
-        </div>
-      ) : !composerMounted && serverRemoved ? (
-        <div className="ended-bar" role="status">
-          <span>This chat's server was removed. Add it again under Manage connections… to continue.</span>
+          <span>Server removed. Add it again in Settings → Machines → Connections.</span>
         </div>
       ) : !composerMounted && tab.lost?.reattaching === true ? (
         <div className="ended-bar" role="status">
           <Loader2 className="spin" size={12} />
-          <span>Connection lost. Reattaching when the server is back…</span>
+          <span className="ended-text">
+            {connection !== undefined ? connectionLine(connection) : "Reconnecting…"}{seen !== undefined && ` ${seen}`}
+          </span>
+          {reconnection !== undefined && <Button size="sm" onClick={reconnection.run}>{reconnection.label}</Button>}
         </div>
       ) : tab.ended && tab.status !== "error" && tab.expired === true ? (
         <div className="ended-bar">
@@ -1382,22 +1497,18 @@ function ChatPane({
           {...(connection?.maxUploadBytes !== undefined ? { maxAttachmentBytes: connection.maxUploadBytes } : {})}
           chatId={tab.chatId ?? ""}
           contextItems={composerContext.items}
-          disabled={!live || (tab.handoff !== undefined && blockedReason !== undefined)}
-          disabledReason={
-            tab.handoff ? blockedReason : tab.status === "cold"
-              ? "Waking this chat…"
-              : tab.status === "starting"
-                ? "Starting…"
-                : tab.status === "error"
-                  ? "This chat isn't running"
-                  : undefined
-          }
+          disabled={!stored && (!live || (tab.handoff !== undefined && blockedReason !== undefined))}
+          disabledReason={tab.handoff ? blockedReason : undefined}
+          waiting={stored ? waking ? "starting" : "failed" : undefined}
+          {...(stored && failed ? { startError, onStartAgain: startAgain } : {})}
           initialDraft={draft.current}
           hasHistory={tab.items.length > 0}
           focusRequest={focusRequest}
           focused={active}
           mode={tab.mode}
           modes={connection?.permissionModes}
+          modeUnknown={tab.modeUnknown === true}
+          remote={!tab.local}
           hiddenModels={hiddenModels}
           model={selection.model}
           models={selection.models}
@@ -1414,6 +1525,7 @@ function ChatPane({
           fastMode={selection.fastMode}
           queue={tab.queue}
           {...(tab.steering !== undefined ? { steering: tab.steering } : {})}
+          joinsTurns={tab.joinsTurns === true}
           {...(composerBanner !== undefined ? { banner: composerBanner } : {})}
           prefill={tab.prefill}
           fileTarget={fileTarget}
@@ -1432,8 +1544,10 @@ function ChatPane({
           onEffortChange={changeEffort}
           onFastModeChange={changeFastMode}
           onCancelQueued={cancelQueued}
+          onHoldQueued={holdQueued}
           onEditQueued={editQueued}
-          {...(tab.running ? { onSteerQueued: steerQueued } : {})}
+          onQueuedEditMissed={queuedEditMissed}
+          {...(tab.running || tab.queue.some((entry) => entry.held) ? { onSteerQueued: steerQueued } : {})}
           onPrefillApplied={prefillApplied}
           onBuiltin={builtin}
           onDraftChange={draftChange}
@@ -1447,9 +1561,7 @@ function ChatPane({
   );
 }
 
-/** "Waking Codex…" for a chat coming back from history, "Starting Codex…" otherwise. */
-function wakingLabel(status: Tab["status"], agent: string | undefined): string {
-  if (status === "cold") return agent !== undefined ? `Waking ${agent}…` : "Waking this chat…";
+function startingLabel(agent: string | undefined): string {
   return agent !== undefined ? `Starting ${agent}…` : "Starting…";
 }
 
@@ -1694,6 +1806,8 @@ interface RowRenderContext {
   local: boolean;
   restoring: string | undefined;
   latestChanges: string | undefined;
+  /** The turn's last test run, for its changes; null when it is known to have run none. */
+  tests?: TestRun | null;
   stickyGroupId: string | undefined;
   retryReplyId: string | undefined;
   retryableId: string | undefined;
@@ -1703,6 +1817,8 @@ interface RowRenderContext {
   turnRunning: boolean;
   originId: string | undefined;
   tailLastNoticeIndex: number;
+  /** What the turn did before it failed. */
+  before?: string | undefined;
   forkFrom: (userItemId: string) => () => void;
   summaryFor: (itemId: string) => (summary: ReplySummary | undefined) => void;
   onReference: (text: string, from?: Element) => void;
@@ -1762,6 +1878,7 @@ function renderTimelineRow(
           item={item}
           key={item.id}
           latest={item.id === ctx.latestChanges}
+          {...(ctx.tests !== undefined ? { tests: ctx.tests } : {})}
           {...(ctx.restoring !== undefined ? { restoring: ctx.restoring === item.turnId ? "this" : "other" } : {})}
           {...(ctx.local ? { onOpenFile: ctx.onOpenFile, onReview: ctx.onReview } : {})}
           {...(ctx.local && !ctx.chatRunning ? { onRestore: ctx.onRestoreTurn } : {})}
@@ -1794,7 +1911,7 @@ function renderTimelineRow(
         <Notice
           item={item}
           key={item.id}
-          {...(item.id === ctx.retryableId ? { onRetry: ctx.onRetry } : {})}
+          {...(item.id === ctx.retryableId ? { onRetry: ctx.onRetry, before: ctx.before } : {})}
           {...(canUndo ? { onUndo: () => ctx.onUndoRestore(item.id) } : {})}
           {...(canContinue ? { onContinue: ctx.onContinue } : {})}
           {...(item.setup?.report.runId !== undefined && ctx.local ? { onShowOutput: ctx.onShowRun } : {})}
@@ -1929,10 +2046,16 @@ const TurnSection = memo(function TurnSection({
   }, [observeHeight, turnKey]);
 
   const workCount = useMemo(() => turn.work.filter(drawsWork).length, [turn.work]);
-  const agentsSummary = useMemo(() => (!turn.running
-    // The changes card under the reply counts the files.
-    ? [resultLabel({ ...turnResult(turn.work), files: 0 }), turnAgentSummary(turn.work)].filter(Boolean).join(" · ") || undefined
-    : undefined), [turn.running, turn.work]);
+  const result = useMemo(() => blockResult(turn.work, turn.earlier, turn.user), [turn.earlier, turn.user, turn.work]);
+  // The changes under the reply have the files and the tests; the head says the rest.
+  const changesShown = turn.tail.some((row) => row.kind === "changes");
+  const facts = useMemo(() => {
+    const { run, edited } = result;
+    const parts = turn.running
+      ? [edited > 0 ? `${pluralize(edited, "file")} edited` : undefined, run !== undefined && !run.stale ? testFactInline(run) : undefined]
+      : [run !== undefined && !changesShown && turn.cutAt === undefined ? testFactInline(run) : undefined, turnAgentSummary(turn.work)?.replaceAll(" · ", ", ")];
+    return parts.filter(Boolean).join(", ") || undefined;
+  }, [changesShown, result, turn.cutAt, turn.running, turn.work]);
   const awaitingWork = useMemo(
     () => turn.work.some((row) => row.kind === "permission" && row.resolved === undefined),
     [turn.work],
@@ -1954,6 +2077,10 @@ const TurnSection = memo(function TurnSection({
     }
     return last;
   }, [allowContinue, turn.tail]);
+
+  // What the turn did before the failure that can be retried now.
+  const failedHere = retryableId !== undefined && turn.tail.some((row) => row.id === retryableId);
+  const before = useMemo(() => (failedHere ? workBefore([...turn.work, ...turn.tail]) : undefined), [failedHere, turn.work, turn.tail]);
 
   // Keep `workPrefixCtx` stable while `stickyGroupId` or `turn.tail` changes so
   // `WorkRowPrefix` skips earlier rows in a mega-turn in O(1); only the trailing
@@ -2028,9 +2155,11 @@ const TurnSection = memo(function TurnSection({
 
   const tailCtx: RowRenderContext = {
     ...workLastCtx,
+    before,
     retryReplyId,
     retryableId,
     tailLastNoticeIndex,
+    ...(result.run !== undefined ? { tests: result.run } : result.complete ? { tests: null } : {}),
   };
 
   const workChildren = useMemo(
@@ -2040,6 +2169,11 @@ const TurnSection = memo(function TurnSection({
       ) : null,
     [turn.user, turn.work, workLastCtx, workPrefixCtx],
   );
+
+  // Folded, the agent's last words stay where they were read until its next ones.
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const words = useMemo(() => (turn.running && !stepsOpen && turn.user !== null && !turn.tail.some((row) => row.kind === "assistant") ? latestWords(turn.work) : undefined),
+    [stepsOpen, turn.running, turn.tail, turn.user, turn.work]);
 
   const base = useContext(PathBaseContext);
   const step = turn.running ? turn.tail.some((item) => item.kind === "assistant" && item.streaming) ? "Writing" : currentStep(turn.work, base) : undefined;
@@ -2085,7 +2219,8 @@ const TurnSection = memo(function TurnSection({
       {turn.user !== null && (
         <Collapse open={turn.running || workCount > 0 || outcome !== undefined}>
           <TurnWork
-            agentsSummary={agentsSummary}
+            facts={facts}
+            onOpen={setStepsOpen}
             awaiting={awaitingWork}
             count={workCount}
             endedAt={turn.cutAt ?? turn.origin?.turnEndedAt}
@@ -2103,7 +2238,9 @@ const TurnSection = memo(function TurnSection({
       )}
       {turn.user === null && workChildren}
       {mediaPreview}
-      {turn.tail.map((item, index) =>
+      {[
+        ...(words !== undefined ? [renderTimelineRow(words, true, -1, workPrefixCtx)] : []),
+        ...turn.tail.map((item, index) =>
         renderTimelineRow(
           item,
           false,
@@ -2112,8 +2249,8 @@ const TurnSection = memo(function TurnSection({
           index === 0 && boardOnReply
             ? { images: boardImages(item.id, turn.work), visualizations: boardVisualizations(item.id, turn.work) }
             : undefined,
-        ),
-      )}
+        )),
+      ]}
     </div>
   );
 });

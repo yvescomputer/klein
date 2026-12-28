@@ -6,7 +6,7 @@
 
 **A home for your coding agents.**
 
-[Website](https://klein.yves.computer) · [Your first chat](docs/desktop-guide.md) · [Features](docs/features.md) · [Contributing](CONTRIBUTING.md)
+[Download](https://github.com/yvescomputer/klein/releases/latest) · [Website](https://klein.yves.computer) · [Your first chat](docs/desktop-guide.md) · [Features](docs/features.md) · [Contributing](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="marketing/site/assets/desktop-dark.webp">
@@ -30,11 +30,16 @@ Klein is a desktop app for the coding agents you already use: **Claude Code, Cod
 
 ## Get started
 
-There's no installer to download yet, so you build Klein yourself. You need:
+[Download the latest release](https://github.com/yvescomputer/klein/releases/latest) for macOS or Linux.
 
-- Linux, macOS or Windows
-- [Node.js 24](https://nodejs.org) and [pnpm](https://pnpm.io/installation)
-- at least one of the agents above, installed and signed in
+- **Mac** — Choose the `arm64.dmg` for Apple silicon or the `x64.dmg` for Intel. Open it and drag Klein to Applications.
+- **Linux (x86-64)** — Download the AppImage, make it executable and open it. On Arch Linux, you can also install the `.pacman` package.
+
+Open Klein and [connect an account to start your first chat](docs/desktop-guide.md#install-and-sign-in).
+
+### Build from source
+
+On Windows, macOS or Linux, install [Node.js 24](https://nodejs.org) and [pnpm](https://pnpm.io/installation), then run
 
 ```sh
 git clone https://github.com/yvescomputer/klein.git
@@ -61,7 +66,7 @@ To install it like any other app, see [Building Klein](docs/building.md#packagin
 
 Your chats are stored on your computer. What you send goes to the agent you choose and its provider.
 
-Both `pnpm app` and packaged builds send usage data to Yves Computer by default. This includes feature use, token counts and reported costs. Prompts and replies stay out of analytics. You can turn this off during setup or in **Settings → General → Privacy and data**. See [exactly what is sent](docs/1.0/analytics-plan.md).
+Both `pnpm app` and packaged builds send usage data to Yves Computer by default. This includes the system country or region, feature use, token counts and reported costs. Prompts and replies stay out of analytics. You can turn this off during setup or in **Settings → General → Privacy and data**. See [exactly what is sent](docs/1.0/analytics-plan.md).
 
 ## Help and contributing
 

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Bot, Check, Cpu, Loader2, MemoryStick, RefreshCw, Terminal, Zap } from "./icons/index.js";
 import type { ChatSummary, Project } from "../shared/ipc.js";
-import type { MachineCalls, MachineSettings, MachineView } from "../shared/machines.js";
+import { taskSlotLabel, type MachineCalls, type MachineSettings, type MachineView } from "../shared/machines.js";
 import { Facts } from "./facts.js";
 import { Button, Disclosure, IconButton, ItemButton, Row, SelectField } from "./controls.js";
 import { useMediaQuery } from "./hooks.js";
@@ -110,7 +110,7 @@ function Overview({ view, go, run, agent, chat, reconnect, wake, suggestion, has
       {view.error && <p className="mc-error" role="alert">{view.error}</p>}
       {offline ? (
         <div className="mc-notice">
-          {c.error !== view.error && c.error ? c.error : "Activity will refresh when this computer reconnects."}
+          {c.error !== view.error && c.error ? c.error : "Activity updates on reconnect."}
           <div className="mc-row">
             <Button variant="primary" onClick={reconnect}>Reconnect</Button>
             {wake && <Button onClick={wake}><Zap size={14} /> Wake</Button>}
@@ -130,7 +130,7 @@ function Overview({ view, go, run, agent, chat, reconnect, wake, suggestion, has
                 </strong>
                 <small><Facts text={machineBrief(suggestion)} /></small>
               </div>
-              <p>The new session keeps your chat history and uses a separate copy of the project.</p>
+              <p>Keeps chat history and uses a copy of the project.</p>
               <Button variant="primary" onClick={() => run("Preparing transfer…", async () => {
                 const moved = await window.klein.machines.call("move", { action: "after", connectionId: suggestion.connection.id, chatId: chat.id });
                 go({ section: "Transfer" });
@@ -148,7 +148,7 @@ function Overview({ view, go, run, agent, chat, reconnect, wake, suggestion, has
         <section className="mc-activity">
           <div className="mc-row">
             <h3 className="mc-grow">Activity</h3>
-            {h && (local || h.compute) && <small>{h.slots} task {h.slots === 1 ? "slot" : "slots"} free</small>}
+            {h && (local || h.compute) && <small>{taskSlotLabel(h.slots)}</small>}
           </div>
           {hasTerminal && (
             <ItemButton kind="row" className="mc-row mc-expand" onClick={() => go({ section: "Terminal" })}>
@@ -179,7 +179,7 @@ function Overview({ view, go, run, agent, chat, reconnect, wake, suggestion, has
       {!offline && h && !h.compute && (
         <Row
           title="Background compute is off"
-          hint={local ? "Let trusted devices open terminals, run jobs and sync projects." : "Enable it on the host computer to use terminals, jobs and project copies."}
+          hint={local ? "Let trusted devices open terminals, run jobs and sync projects." : "Enable on the host for terminals, jobs and project copies."}
         >
           {() => local && <Button onClick={() => go({ section: "Compute" })}>Set up…</Button>}
         </Row>
@@ -413,7 +413,7 @@ export function MachinesSection({
       )}
       {section === "Connections" ? connections((id) => go({ id, section: "Terminal" })) : section === "Sites" ? (
         <>
-          <p className="settings-blurb">Pages your agents published. Each one asks before anything is uploaded.</p>
+          <p className="settings-blurb">You approve each upload.</p>
           {sites}
         </>
       ) : !data ? (

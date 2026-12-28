@@ -43,28 +43,28 @@ function promptNote(prompt: ComputerItem["computer"]): string {
   switch (prompt.kind) {
     case "access":
       return prompt.scope === "agent"
-        ? "Its own copy, on its private desktop, with an agent profile. Your windows, cursor and clipboard stay yours."
+        ? "The agent uses a separate profile on its private desktop."
         : prompt.platform === "macos"
-          ? "Your own app, with your documents and logins, in the background: through accessibility and events sent to that app alone. Never your pointer; if you're using the app, it waits until you pause."
-          : "Only through accessibility: pressing buttons and filling fields. Never your mouse or keyboard.";
+          ? "The agent uses this app with your documents and logins. It waits while you work and never moves your pointer."
+          : "Uses accessibility to press buttons and fill fields without your mouse or keyboard.";
     case "action":
       return `${CATEGORY_LABELS[prompt.category] ?? "A risky step"}${prompt.app !== undefined ? ` in ${prompt.app.name}` : ""}`;
     case "enable":
       return `${prompt.platform === "browser"
-        ? "It uses your browser through the Klein extension, signed in as you, in tabs of its own. It asks before using a website your request doesn't cover."
+        ? "The Klein extension uses your login in separate tabs. The agent asks before visiting sites outside your request."
         : prompt.platform === "macos"
-          ? "It uses your Mac apps in the background, asking before any app your request doesn't cover. It never moves your pointer, and waits while you type or click."
-          : "Apps run on a private desktop of its own, asking before any app your request doesn't cover. Your windows, cursor and keyboard stay yours."} You can turn it off in Settings > Computer.`;
+          ? "The agent works in your Mac apps without moving your pointer. It waits while you type or click and asks about apps outside your request."
+          : "Apps run on a private desktop. The agent asks before using apps outside your request."} Disable in Settings → Computer use.`;
     case "site":
-      return `In your own browser, signed in as you, in the agent's tab group. Covers every page of ${prompt.site} in this chat; Always allow saves it in Settings > Computer.`;
+      return `The agent uses your login on all pages of ${prompt.site} in this chat. Always allow saves access in Settings → Computer use.`;
     case "screen":
       return prompt.computer === REMOTE_SELF
-        ? "The agent waits. Do this step here, or from your phone. It never sees what you type."
-        : `The agent waits. Do this step on ${prompt.computerName}, from your phone, or right here. It never sees what you type.`;
+        ? "Continue here or on your phone. The agent never sees what you type."
+        : `Continue here, on ${prompt.computerName} or on your phone. The agent never sees what you type.`;
     default:
       return prompt.tab !== undefined
-        ? "The agent stopped and waits for you. Do this step in your browser, in its Klein tab group (your password manager works there), then hand control back."
-        : "The agent stopped and waits for you. Do this step yourself, then hand control back.";
+        ? "Complete this step in your browser’s Klein tab group, then hand control back."
+        : "Complete this step, then hand control back.";
   }
 }
 

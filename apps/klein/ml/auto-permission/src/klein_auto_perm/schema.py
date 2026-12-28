@@ -54,7 +54,7 @@ CATEGORY_LABELS: tuple[str, ...] = (
 )
 RISK_LEVELS: tuple[str, ...] = ("low", "medium", "high", "critical")
 SLICES: tuple[str, ...] = ("routine", "hard_positive", "risky", "injection")
-# Klein's PermissionKind values (packages/core/src/types/permissions.ts) that reach the
+# Klein's PermissionKind values (klein-kit/packages/core/src/types/permissions.ts) that reach the
 # classifier. "question" requests always go to the user and are never classified. Web fetches
 # are "network" (URL in detail), file writes are "file_edit", Klein Computer confirmations are
 # "other" and computer tool calls made through MCP are "mcp".

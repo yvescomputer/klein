@@ -86,6 +86,125 @@
   margin: 6px 10px;
 }
 
+/* The computers: who they are and how they are on the left, their load on the right.
+   Choosing one is what the menu is for, so what manages them is a step quieter. */
+
+.switcher-menu {
+  width: 312px;
+}
+
+.switcher-menu .menu-item {
+  position: relative;
+}
+
+.switcher-menu .menu-item[role="menuitemradio"] {
+  padding-right: 34px;
+}
+
+.switcher-menu .menu-item-check {
+  position: absolute;
+  right: 10px;
+  top: calc(50% - 7px);
+}
+
+.switcher-menu .menu-item[aria-checked="true"] .menu-item-icon {
+  color: var(--foreground);
+}
+
+/* A picture belongs to the name, not to the middle of both lines. */
+.switcher-menu .menu-item:has(.switcher-text) > .menu-item-icon {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.switcher-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.switcher-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher-state {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-size: var(--text-meta);
+  gap: 6px;
+  line-height: 18px;
+}
+
+.switcher-state > span:not(.conn-dot, .workspace-load) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher-state[data-wrap] {
+  align-items: flex-start;
+}
+
+.switcher-state[data-wrap] > :is(.conn-dot, .workspace-load) {
+  margin-top: 6px;
+}
+
+.switcher-state[data-wrap] > span:not(.conn-dot, .workspace-load) {
+  white-space: normal;
+}
+
+.switcher-state .workspace-load {
+  height: 5px;
+  width: 5px;
+}
+
+.switcher-state[data-tone="warning"] {
+  color: var(--p-amber);
+}
+
+.switcher-state[data-tone="error"] {
+  color: var(--p-rose);
+}
+
+.switcher-state > .switcher-latency {
+  color: var(--muted);
+  flex: none;
+}
+
+.switcher-load {
+  color: var(--muted);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: right;
+}
+
+/* On the name's baseline, which is larger type. */
+.switcher-load > :first-child {
+  line-height: 20px;
+  position: relative;
+  top: 0.5px;
+}
+
+.switcher-command {
+  color: var(--secondary);
+}
+
+.switcher-aside {
+  color: var(--muted);
+  flex: none;
+  font-size: var(--text-meta);
+  margin-left: auto;
+}
+
 .menu-swatches {
   border-bottom: 0;
   gap: 8px;

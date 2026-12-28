@@ -18,6 +18,38 @@ async function controllerWithSession(interactive = true) {
 }
 
 describe("ChatController", () => {
+  it("starts nothing where the machine would only allow more than was picked", async () => {
+    const backend = new FakeBackend();
+    backend.permissionModes = ["accept-edits", "full-auto"];
+    await expect(new ChatController(backend, settings, true).open()).rejects.toThrow("doesn't allow Ask first");
+    expect(backend.sessions).toEqual([]);
+    backend.permissionModes = ["read-only"];
+    const stricter = new ChatController(backend, settings, true);
+    await stricter.open();
+    expect(backend.session.mode).toBe("read-only");
+    expect(stricter.snapshot().live.settings.mode).toBe("read-only");
+  });
+
+  it("refuses changes without asking while only looking, but still puts questions to the user", async () => {
+    const backend = new FakeBackend();
+    const controller = new ChatController(backend, { ...settings, mode: "read-only" }, true);
+    await controller.open();
+    const ask = backend.session.onPermissionRequest!;
+    expect(await ask({ id: "1", kind: "shell", title: "Bash", command: "touch a", raw: {} })).toMatchObject({ behavior: "deny" });
+    expect(controller.snapshot().live.approvals).toHaveLength(0);
+    void ask({ id: "2", kind: "question", title: "Which one?", raw: {} });
+    void ask({ id: "3", kind: "other", title: "Ready to leave plan mode?", requiresUserInteraction: true, raw: {} });
+    expect(controller.snapshot().live.approvals).toHaveLength(2);
+  });
+
+  it("won't switch an agent to a permission it can't be held to", async () => {
+    const backend = new FakeBackend();
+    const controller = new ChatController(backend, { ...settings, provider: "cursor", mode: "accept-edits" }, true);
+    await controller.open();
+    await expect(controller.setMode("ask")).rejects.toThrow("Cursor can't be held to Ask first");
+    expect(controller.snapshot().live.settings.mode).toBe("accept-edits");
+  });
+
   it("prints the reply block by block as it settles, the last one live", async () => {
     const { controller, session } = await controllerWithSession();
     controller.send("hi");
@@ -141,7 +173,7 @@ describe("ChatUi", () => {
   it("draws the box, the footer and the placeholder", async () => {
     const { screen } = await mountUi();
     expect(screen()).toContain("Ask Claude Code · / for commands · @ for files");
-    expect(screen()).toContain("◆ ask · shift+tab");
+    expect(screen()).toContain("◆ Ask first · shift+tab");
     expect(screen()).toContain("⎇ main");
   });
 
@@ -244,7 +276,15 @@ describe("ChatUi", () => {
     await key("tab", { shift: true });
     await flush();
     expect(session.mode).toBe("accept-edits");
-    expect(screen()).toContain("⏵ accept edits");
+    expect(screen()).toContain("⏵ Auto");
+    await key("tab", { shift: true });
+    await flush();
+    expect(session.mode).toBe("full-auto");
+    expect(screen()).toContain("⏵⏵ Full access");
+    await key("tab", { shift: true });
+    await flush();
+    expect(session.mode).toBe("read-only");
+    expect(screen()).toContain("◇ Just looking");
   });
 
   it("stops a turn with esc, and quits on a second ctrl+c", async () => {

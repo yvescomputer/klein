@@ -167,7 +167,11 @@ private struct NewKeyView: View {
     private var form: some View {
         Section {
             TextField("Name", text: $name)
-            Picker("May at Most", selection: $mode) { ForEach(connection.allowedPermissionModes) { Text($0.label).tag($0.id) } }
+            if !connection.allowedPermissionModes.isEmpty {
+                Picker("May at Most", selection: $mode) { ForEach(connection.allowedPermissionModes) { Text($0.label).tag($0.id) } }
+            } else {
+                Text("Key creation is restricted on this computer.")
+            }
         } footer: {
             Footer {
                 Text("Name it after what will use it.")
@@ -211,6 +215,7 @@ private struct NewKeyView: View {
 
     private var canCreate: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !creating && connection.status == .connected
+            && connection.allowedPermissionModes.contains { $0.id == mode }
     }
 
     private func create() {

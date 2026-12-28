@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelInfo } from "@klein-kit/core";
 import {
   DEFAULT_EFFORTS,
+  draftAgent,
   effortLevels,
   fastModeEnabled,
   findModel,
@@ -26,6 +27,21 @@ const claude: ModelInfo[] = [
 ];
 
 const names = (models: ModelInfo[]) => models.map((model) => model.displayName);
+
+describe("draftAgent", () => {
+  const preferred = { provider: "codex", model: "gpt-6" } as const;
+  const statuses = [{ provider: "claude", installed: true }, { provider: "codex", installed: true }] as const;
+  const chats = [{ connectionId: "local", provider: "claude" }] as const;
+  it("uses a configured provider before recent history but keeps an explicit pick", () => {
+    expect(draftAgent(undefined, preferred, statuses, chats, "local")).toBe("codex");
+    expect(draftAgent("claude", preferred, statuses, chats, "local")).toBe("claude");
+    expect(draftAgent(undefined, null, statuses, chats, "local")).toBe("claude");
+  });
+  it("falls back on connections where the default is unavailable", () => {
+    expect(draftAgent(undefined, preferred, [statuses[0]], chats, "remote")).toBe("claude");
+    expect(draftAgent(undefined, preferred, [statuses[0], { ...statuses[1], authenticated: false }], chats, "local")).toBe("claude");
+  });
+});
 
 describe("resolveDraftModel", () => {
   it("uses the preference before and after discovery until the user picks a model", () => {

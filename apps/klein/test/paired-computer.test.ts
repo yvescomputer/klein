@@ -14,7 +14,7 @@ import { ConnectionRegistry } from "../src/main/connections.js";
 import type { WorkspaceStore } from "../src/main/store.js";
 import { createTlsIdentity } from "../src/main/tls-identity.js";
 
-const fake = fileURLToPath(new URL("../../../packages/computer/test/fixtures/fake-mac.mjs", import.meta.url));
+const fake = fileURLToPath(new URL("./fixtures/fake-mac.mjs", import.meta.url));
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();

@@ -1,9 +1,9 @@
 // Apps an agent may never use on macOS, whatever the user's settings say,
 // and the classes Klein only allows behind a warning. The tables live in
-// PolicyData.swift, generated from packages/computer/assets/macos-policy.json
+// PolicyData.swift, generated from klein-kit/packages/computer/assets/macos-policy.json
 // (the same file Klein's TypeScript side reads through
-// packages/computer/src/macos/policy.ts), so both sides agree; a test on each
-// side runs the same cases (packages/computer/test/fixtures/macos-policy-cases.json).
+// klein-kit/packages/computer/src/macos/policy.ts), so both sides agree; a test on each
+// side runs the same cases (klein-kit/packages/computer/test/fixtures/macos-policy-cases.json).
 //
 // The helper enforces hard blocks itself, below Klein's own policy layer: it
 // refuses to read, capture or act on a blocked app's windows even if asked.

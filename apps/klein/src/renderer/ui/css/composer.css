@@ -82,6 +82,32 @@
   padding: 0;
 }
 
+/* Keep the conversation visible above the prompt on short screens.
+   Long drafts and the activity above them scroll independently. */
+@media (max-height: 480px) {
+  .composer-content {
+    padding-bottom: 10px;
+  }
+
+  .composer-shell[data-variant="dock"] .composer-dock-row {
+    max-height: clamp(40px, 50vh - 90px, 140px);
+  }
+
+  .pearl-editor {
+    padding-block: 10px 4px;
+  }
+
+  .pearl-editor textarea {
+    min-height: 32px;
+    max-height: max(32px, 50vh - 96px);
+  }
+
+  .composer-vim .cm-scroller {
+    min-height: 24px;
+    max-height: max(24px, 50vh - 104px);
+  }
+}
+
 /* Controls: small buttons without edges. A word where one is needed, else an icon. */
 
 .pearl-controls {
@@ -97,7 +123,21 @@
 
 .pearl-trailing {
   flex: none;
+  gap: 2px;
+}
+
+/* As close to its neighbours as the icons are to each other. */
+.pearl-controls .queue-button {
   gap: 4px;
+  margin-left: 0;
+  padding-inline: 6px;
+}
+
+.queue-keys {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  gap: 2px;
 }
 
 .pearl-leading .mode-wrap:has(.model-trigger) {
@@ -133,6 +173,7 @@
 
 .pearl-controls .attachment-trigger {
   color: var(--muted);
+  flex: none;
   margin-inline-end: 2px;
 }
 
@@ -145,8 +186,16 @@
   display: none;
 }
 
-.pearl-controls .permission-trigger[data-mode="full-auto"] {
+.pearl-controls .permission-trigger {
+  flex: none;
+}
+
+.pearl-controls .permission-trigger[data-mode="full-auto"]:not([data-choose]) {
   color: var(--p-orange);
+}
+
+.pearl-controls .permission-trigger[data-choose] {
+  color: var(--p-amber);
 }
 
 .model-trigger-label {
@@ -224,10 +273,54 @@
   }
 }
 
+/* The Vim mode has a place of its own at the end of the first line, as wide as its
+   longest word, so changing it moves nothing. */
+.pearl-editor:has(> .composer-vim-mode) {
+  padding-right: 76px;
+}
+
 .composer-vim-mode {
+  border-radius: var(--radius-sm);
   color: var(--muted);
   font-size: var(--text-meta);
+  line-height: 20px;
   padding-inline: 6px;
+  position: absolute;
+  right: 10px;
+  top: 15px;
+}
+
+/* Where keys are commands, not text, it is a step stronger. */
+.composer-vim-mode:not([data-mode="insert"]) {
+  background: var(--selected);
+  color: var(--foreground);
+}
+
+.pearl[data-compact="true"] .pearl-editor:has(> .composer-vim-mode) {
+  padding-right: 52px;
+}
+
+.pearl[data-compact="true"] .composer-vim-mode {
+  padding-inline: 5px;
+}
+
+.pearl[data-compact="true"] .composer-vim-mode-rest {
+  display: none;
+}
+
+/* A narrow box: the model and its reasoning are one button, and the name gives way first. */
+.model-trigger-level {
+  color: var(--muted);
+  flex: none;
+}
+
+.pearl[data-compact="true"] .pearl-controls {
+  gap: 4px;
+}
+
+.pearl[data-compact="true"] .queue-button {
+  min-width: 28px;
+  padding: 0 4px;
 }
 
 .composer-vim .cm-selectionBackground {
@@ -307,6 +400,27 @@
   padding: 10px 12px 0 16px;
 }
 
+/* An agent's own words for why it didn't start can run long; they scroll rather than push the prompt away. */
+.composer-attachment-error > span {
+  max-height: 5lh;
+  overflow-y: auto;
+}
+
+/* One that says what would help stands taller; its Dismiss stays with the first line. */
+.composer-attachment-error:has(> .recovery) {
+  align-items: flex-start;
+}
+
+/* Its details open under the line. */
+.connection-notice {
+  flex-wrap: wrap;
+}
+
+.connection-notice > .queue-text {
+  flex: 1 1 200px;
+  white-space: normal;
+}
+
 /* Above the prompt: one tab on the box's top edge, like the one that says where a
    new chat runs. Each part is a muted word over its rows. */
 
@@ -348,19 +462,47 @@
 
 .tab-line {
   align-items: center;
+  border-radius: var(--tab-row-radius);
   display: flex;
-  gap: 2px;
   padding-right: 4px;
 }
 
+.tab-line:is(:hover, :focus-within) {
+  background: var(--hover);
+}
+
 .tab-head {
+  align-items: center;
+  border-radius: inherit;
   color: var(--muted);
+  display: flex;
   flex: 1;
   font-size: var(--text-meta);
+  gap: 6px;
   line-height: 20px;
+  min-height: 30px;
   min-width: 0;
-  padding: 4px 10px 2px;
+  padding: 4px 10px;
   text-align: left;
+}
+
+.tab-head:hover {
+  color: var(--foreground);
+}
+
+.tab-head:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.dock-caret {
+  color: var(--muted);
+  flex: none;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.dock-caret[data-open="true"] {
+  transform: rotate(180deg);
 }
 
 :is(.queue-row, .bg-dock-row-btn, .cl-dock-row, .queue-item, .context-handoff-next) {
@@ -413,6 +555,12 @@
   margin-right: 4px;
 }
 
+.queue-joining {
+  color: var(--muted);
+  flex: none;
+  margin-right: 4px;
+}
+
 .queue-file {
   align-items: center;
   background: var(--selected);
@@ -433,6 +581,23 @@
 
 .queue-files-more {
   color: var(--muted);
+}
+
+/* Its words, open in the row: a sent message's editor, at the queue's size. */
+.queue-tray .message-editor {
+  margin-block: 2px;
+  padding: 8px 9px;
+}
+
+.queue-tray .message-editor textarea {
+  font-size: var(--text-ui);
+  line-height: 20px;
+  max-height: 6lh;
+  min-height: 1lh;
+}
+
+.queue-tray .message-editor > div {
+  margin-top: 6px;
 }
 
 .queue-item {
@@ -473,39 +638,9 @@
 /* The checklist: one line for the step at hand, its glyph and words on the same two
    edges as the steps it opens into. */
 
-.cl-dock-line {
-  align-items: center;
-  border-radius: var(--tab-row-radius);
-  display: flex;
-  padding-right: 4px;
-}
-
-.cl-dock-line:is(:hover, :focus-within) {
-  background: var(--hover);
-}
-
 .cl-dock-toggle {
-  align-items: center;
-  border-radius: inherit;
-  color: var(--muted);
-  display: flex;
-  flex: 1;
   font-size: var(--text-ui);
   gap: 10px;
-  line-height: 20px;
-  min-height: 30px;
-  min-width: 0;
-  padding: 4px 10px;
-  text-align: left;
-}
-
-.cl-dock-toggle:hover {
-  color: var(--foreground);
-}
-
-.cl-dock-toggle:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: -2px;
 }
 
 .cl-dock-mark {
@@ -531,9 +666,7 @@
   color: var(--foreground);
 }
 
-.cl-dock-caret {
-  color: var(--muted);
-  flex: none;
+.cl-dock-toggle .dock-caret {
   margin-left: -4px;
 }
 

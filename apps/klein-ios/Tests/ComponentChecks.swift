@@ -20,16 +20,48 @@ private enum ComponentChecks {
         try checkModeChanges()
         checkIssueDraft()
         checkTables()
+        checkSyntax()
         try checkReplyMedia()
         checkFileLinks()
+        checkDiffs()
         RemoteChecks.run()
         let paths = Array(CommandLine.arguments.dropFirst())
         try checkSources(paths)
-        print("Checked \(sizes.count) button sizes, permission changes, tables, reply media, file links, the issue draft and \(paths.count) app sources.")
+        print("Checked \(sizes.count) button sizes, permission changes, tables, reply media, file links, diffs, the issue draft and \(paths.count) app sources.")
     }
 
     /// `precondition` can't take a throwing expression.
     private static func check(_ holds: Bool, _ message: String = "Reply media") { precondition(holds, message) }
+
+    private static func checkDiffs() {
+        func read(_ diff: String) -> [String] {
+            DiffLine.parse(diff).map { line in
+                let mark = switch line.kind { case .same: " "; case .added: "+"; case .removed: "-"; case .gap: "~" }
+                return "\(mark)\(line.number.map(String.init) ?? "")|\(line.text)"
+            }
+        }
+        // Numbers of the new file, and of the old one where a line is gone. The lengths in the heading are wrong.
+        check(read("--- a/x.swift\n+++ b/x.swift\n@@ -18,99 +20,1 @@ class X {\n a\n-b\n+c\n+d\n e\n@@ -30,2 +33,2 @@\n--- f\n+g\n\\ No newline at end of file\n")
+            == ["~|class X {", " 20|a", "-19|b", "+21|c", "+22|d", " 23|e", "~|9 unchanged lines", "-30|-- f", "+33|g"], "Numbers")
+        check(read("@@ -1,2 +1,2 @@\n-a\n+b\n\n c") == ["-1|a", "+1|b", " 2|", " 3|c"], "From the top, with a bare empty line")
+        // Two edits of one file, the second further up.
+        check(read("@@ -9 +9 @@\n+a\n@@ -2 +2 @@\n+b") == ["~|8 unchanged lines", "+9|a", "~|", "+2|b"], "Two edits")
+        // Codex says at most what an edit is inside of.
+        check(read("@@ func a()\n-b\n+c") == ["~|func a()", "-|b", "+|c"] && read("@@\n+c") == ["+|c"], "Without places")
+        check(read("+a\n+\n+b\n") == ["+1|a", "+2|", "+3|b"] && read("-a") == ["-1|a"], "A whole file")
+        check(read("diff --git a/x b/y\nsimilarity index 100%\nrename from x\nrename to y").isEmpty && read("").isEmpty, "Only a new name")
+        check(read("plain\n words") == [" |plain", " | words"], "Not a diff")
+
+        check("/work/app/src/a.ts".path(in: "/work/app") == "src/a.ts" && "/work/app/a.ts".path(in: "/work/app/") == "a.ts", "Inside the project")
+        check("/work/app".path(in: "/work/app") == "" && "/work/apple/a".path(in: "/work/app") == "/work/apple/a" && "a.ts".path(in: nil) == "a.ts", "Outside it")
+    }
+
+    /// A name is no keyword or number, whatever it is spelled like.
+    private static func checkSyntax() {
+        func read(_ code: String, _ language: String) -> [String] { SyntaxTokens.tokenize(code, language: language).map { "\($0.kind) \(code[$0.range])" } }
+        check(read("for x in a.map { $0 + 1 }", "swift") == ["keyword for", "keyword in", "number 1"], "$0")
+        check(read("find(of: a, for: b)\ncase .default: nil\ndefault: 2", "swift") == ["keyword case", "keyword nil", "keyword default", "number 2"], "Labels and members")
+    }
 
     private static func checkTables() {
         let source = #"""
@@ -91,7 +123,7 @@ private enum ComponentChecks {
         return 1.05 / (light + 0.05)
     }
 
-    /// The same cases as `packages/server/test/linked-files.test.ts`: both
+    /// The same cases as `klein-kit/packages/server/test/linked-files.test.ts`: both
     /// ends must read a link alike.
     private static func checkFileLinks() {
         for (link, path, line, page) in [
@@ -119,7 +151,13 @@ private enum ComponentChecks {
     private static func checkModeChanges() throws {
         let ids = ComposerOptions.modes.map(\.id)
         let all = Set(ids)
-        precondition(all.count == ids.count)
+        precondition(ids == ["accept-edits", "full-auto"])
+        precondition(ComposerOptions.modes.map(\.label) == ["Auto", "Full access"])
+        precondition(ComposerOptions.allowedModes(["ask", "read-only"]).isEmpty)
+        precondition(ComposerOptions.allowedModes(["ask", "accept-edits"]).map(\.id) == ["accept-edits"])
+        precondition(ComposerOptions.clampedMode("ask", allowed: nil) == "accept-edits")
+        precondition(ComposerOptions.clampedMode("full-auto", allowed: ["accept-edits"]) == "accept-edits")
+        precondition(ComposerOptions.clampedMode("accept-edits", allowed: ["ask", "full-auto"]) == "ask")
         for id in ids {
             let last = ComposerOptions.permissionPatch(for: id, isOn: false, enabled: [id])
             precondition(last == nil, "At least one mode must remain available")

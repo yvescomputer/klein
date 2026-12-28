@@ -157,7 +157,7 @@ export function LiveUiSection({
         </Button>
       </div>
       <p className="live-ui-settings-note">
-        Agents can restyle Klein and add buttons, dialogs, banners and widgets with the klein-ui tools. Everything they add shows up here.
+        Agents can customize Klein’s appearance and controls.
       </p>
 
       <div className="settings-group">
@@ -165,7 +165,7 @@ export function LiveUiSection({
           <div className="settings-label">
             <span id={`${pauseId}-title`}>Pause all custom UI</span>
             <small id={`${pauseId}-hint`}>
-              Hides every custom style and element without removing them. {keysFor("toggle-live-ui")}
+              Hides changes without deleting them. {keysFor("toggle-live-ui")}
             </small>
           </div>
           <div className="settings-control live-ui-settings-control">
@@ -239,7 +239,7 @@ export function LiveUiSection({
       )}
       {surfaces.length === 0 ? (
         <div className="settings-empty live-ui-empty">
-          <span>Ask an agent to add something to Klein, install a starter, or add an element yourself.</span>
+          <span>Ask an agent to add an element or choose a starter.</span>
         </div>
       ) : (
         <div className="settings-group live-ui-surfaces" data-suspended={liveUi.suspended ? "true" : undefined}>

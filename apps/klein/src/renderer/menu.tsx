@@ -74,6 +74,10 @@ export interface MenuItem {
   disabled?: boolean;
   /** A second, muted line; says why a disabled item can't be used. */
   hint?: string;
+  /** Drawn in place of the picture, label and hint, for a row that shows more than words. */
+  content?: React.ReactNode;
+  /** What a screen reader says, when `content` needs more than its text. */
+  name?: string;
   /** A choice that is on or off, ticked when on; `radio` for one of a set. */
   checked?: boolean;
   radio?: boolean;
@@ -166,12 +170,17 @@ export function ContextMenu({
   items,
   swatches,
   keyboard = false,
+  className,
+  name = "Actions",
   onClose,
 }: ({ x: number; y: number; anchor?: never } | { anchor: HTMLButtonElement; x?: never; y?: never }) & {
   items: MenuEntry[];
   swatches?: MenuSwatch[];
   /** Opened with Shift+F10 or the menu key rather than a right click. */
   keyboard?: boolean;
+  className?: string;
+  /** The menu's name for screen readers. */
+  name?: string;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -244,8 +253,8 @@ export function ContextMenu({
 
   return (
     <div
-      aria-label="Actions"
-      className="menu"
+      aria-label={name}
+      className={className === undefined ? "menu" : `menu ${className}`}
       ref={ref}
       role="menu"
       style={anchor ? { ...position, transformOrigin: "top right" } : position}
@@ -314,6 +323,7 @@ export function ContextMenu({
             <ItemButton
               kind="row"
               {...(item.checked !== undefined ? { "aria-checked": item.checked } : {})}
+              {...(item.name !== undefined ? { "aria-label": item.name } : {})}
               className="menu-item"
               data-danger={item.danger ? "true" : "false"}
               disabled={item.disabled ?? false}
@@ -325,8 +335,7 @@ export function ContextMenu({
                 item.onSelect();
               }}
             >
-              {picture(item)}
-              {item.label}
+              {item.content ?? <>{picture(item)}{item.label}</>}
               {item.hint !== undefined && <span className="menu-item-hint"><Facts text={item.hint} /></span>}
               {item.checked === true && <Check className="menu-item-check" size={14} />}
             </ItemButton>

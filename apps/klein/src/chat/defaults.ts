@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, resolve, sep, win32 } from "node:path";
 import type { PermissionMode, ProviderId, ReasoningEffort } from "@klein-kit/core";
-import { isPermissionMode, LOCAL_CONNECTION_ID } from "../shared/ipc.js";
+import { defaultChatMode } from "../shared/chat-modes.js";
+import { isPermissionMode, LOCAL_CONNECTION_ID, normalizeModelSelection } from "../shared/ipc.js";
 import { isEffort, isProvider } from "./args.js";
 
 /** Electron's userData for Klein, where the desktop app keeps workspace.json. */
@@ -19,7 +20,7 @@ export function kleinDataDir(
 /** What a new chat in the desktop app would start with, for `klein chat` to start the same way. */
 export interface DesktopDefaults {
   provider?: ProviderId;
-  /** The model of the chat the agent came from: it is that agent's. */
+  /** The selected provider’s model. */
   model?: string;
   mode?: PermissionMode;
   effort?: ReasoningEffort;
@@ -56,7 +57,7 @@ function readFastCliDefaults(folder: string, dataDir: string): DesktopDefaults |
   }
   if (raw === null || typeof raw !== "object" || raw.version !== 1) return undefined;
   const defaults: DesktopDefaults = {};
-  if (typeof raw.mode === "string" && isPermissionMode(raw.mode)) defaults.mode = raw.mode;
+  if (typeof raw.mode === "string" && isPermissionMode(raw.mode)) defaults.mode = defaultChatMode(raw.mode);
   if (typeof raw.effort === "string" && isEffort(raw.effort)) defaults.effort = raw.effort;
 
   const here = resolve(folder);
@@ -80,7 +81,7 @@ function readFastCliDefaults(folder: string, dataDir: string): DesktopDefaults |
 }
 
 /**
- * The agent of the latest local chat in the folder's project (else of the
+ * The configured default, else the latest local chat in this project (or the
  * latest local chat anywhere), and the default mode and effort from
  * Settings. Read-only, and empty when Klein never ran here: the file is the
  * app's, and a CLI that can't read it just starts with less.
@@ -96,9 +97,12 @@ export function readDesktopDefaults(folder: string, dataDir = kleinDataDir()): D
     return {};
   }
   const defaults: DesktopDefaults = {};
-  const settings = (data.settings ?? {}) as { defaultMode?: unknown; defaultEffort?: unknown };
-  if (typeof settings.defaultMode === "string" && isPermissionMode(settings.defaultMode)) defaults.mode = settings.defaultMode;
+  const settings = (data.settings ?? {}) as { defaultMode?: unknown; defaultEffort?: unknown; defaultModel?: unknown };
+  if (typeof settings.defaultMode === "string" && isPermissionMode(settings.defaultMode)) defaults.mode = defaultChatMode(settings.defaultMode);
   if (typeof settings.defaultEffort === "string" && isEffort(settings.defaultEffort)) defaults.effort = settings.defaultEffort;
+
+  const selected = normalizeModelSelection(settings.defaultModel);
+  if (selected) return { ...defaults, ...selected };
 
   const projects = Array.isArray(data.projects) ? (data.projects as { id?: unknown; path?: unknown }[]) : [];
   const here = resolve(folder);

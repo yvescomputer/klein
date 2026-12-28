@@ -25,7 +25,8 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { WorkspaceStore, writeAtomic } = await import("../src/main/store.js");
+const { writeAtomic } = await import("../src/main/store.js");
+const { WorkspaceStore, removeProfile } = await import("./stores.js");
 
 let dir: string;
 const file = () => join(dir, "workspace.json");
@@ -39,9 +40,7 @@ beforeEach(() => {
   keyring.asked = 0;
 });
 
-afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
+afterEach(() => removeProfile(dir));
 
 /** A store with one project, flushed twice so both the file and its backup exist. */
 function seeded(): void {
@@ -161,19 +160,69 @@ describe("WorkspaceStore appearance presets", () => {
   });
 });
 
-describe("WorkspaceStore chat models", () => {
-  it("persists a default per agent and ignores invalid preferences", () => {
+describe("WorkspaceStore permission defaults", () => {
+  it("uses Auto when nothing is saved, keeps every saved default and leaves saved chats alone", () => {
     const store = new WorkspaceStore(dir);
-    expect(store.settings().defaultModels).toEqual({});
-    const defaultModels = { claude: "sonnet", codex: "gpt-6" };
-    store.saveSettings({ ...store.settings(), defaultModels });
-    store.flush();
-    expect(new WorkspaceStore(dir).settings().defaultModels).toEqual(defaultModels);
+    expect(store.settings().defaultMode).toBe("accept-edits");
+    const project = store.ensureProject("/work/alpha");
+    const chat = store.createChat({ projectId: project.id, connectionId: "local", provider: "claude" });
+    store.updateChat(chat.id, { mode: "read-only" });
+    for (const defaultMode of ["read-only", "ask", "accept-edits", "full-auto"] as const) {
+      store.saveSettings({ ...store.settings(), defaultMode });
+      store.flush();
+      const reopened = new WorkspaceStore(dir);
+      expect(reopened.settings().defaultMode).toBe(defaultMode);
+      expect(readJson(join(dir, "cli-defaults.json")).mode).toBe(defaultMode);
+      expect(reopened.chat(chat.id)?.mode).toBe("read-only");
+    }
+  });
+});
 
+describe("WorkspaceStore chat models", () => {
+  it("persists one default and rejects invalid providers and model IDs", () => {
+    const store = new WorkspaceStore(dir);
+    expect(store.settings().defaultModel).toBeNull();
+    const defaultModel = { provider: "claude", model: "sonnet" } as const;
+    store.saveSettings({ ...store.settings(), defaultModel, defaultEffort: "high" });
+    store.flush();
+    expect(new WorkspaceStore(dir).settings()).toMatchObject({ defaultModel, defaultEffort: "high" });
+    expect(readJson(join(dir, "cli-defaults.json"))).toMatchObject({ ...defaultModel, effort: "high" });
     const saved = readJson(file());
-    saved.settings.defaultModels = { claude: " sonnet ", codex: 4, pi: " ", cursor: "x".repeat(301), other: "bad" };
+    for (const choice of [{ provider: "bad", model: "test" }, { provider: "pi", model: " " }, { provider: "cursor", model: "x".repeat(301) }]) {
+      saved.settings.defaultModel = choice;
+      writeFileSync(file(), JSON.stringify(saved));
+      expect(new WorkspaceStore(dir).settings().defaultModel).toBeNull();
+    }
+  });
+
+  it("migrates legacy defaults using the most recent local agent and respects a later reset", () => {
+    const store = new WorkspaceStore(dir);
+    const project = store.ensureProject("/work/alpha");
+    store.createChat({ projectId: project.id, connectionId: "local", provider: "claude" });
+    store.flush();
+    const saved = readJson(file());
+    saved.settings = { defaultModels: { codex: "gpt-6", claude: " sonnet ", other: "bad" } };
     writeFileSync(file(), JSON.stringify(saved));
-    expect(new WorkspaceStore(dir).settings().defaultModels).toEqual({ claude: "sonnet" });
+    const loaded = new WorkspaceStore(dir);
+    expect(loaded.settings().defaultModel).toEqual({ provider: "claude", model: "sonnet" });
+    loaded.flush();
+    expect(readJson(file()).settings).toEqual({ defaultModel: { provider: "claude", model: "sonnet" } });
+    loaded.saveSettings({ ...loaded.settings(), defaultModel: null });
+    loaded.flush();
+    expect(readJson(file()).settings).not.toHaveProperty("defaultModels");
+    expect(new WorkspaceStore(dir).settings().defaultModel).toBeNull();
+  });
+
+  it("does not bring a hidden legacy default back into the picker", () => {
+    const store = new WorkspaceStore(dir);
+    store.ensureProject("/work/alpha");
+    store.flush();
+    const saved = readJson(file());
+    saved.settings = { defaultModels: { codex: "gpt-6" }, hiddenModels: { codex: ["gpt-6"] } };
+    writeFileSync(file(), JSON.stringify(saved));
+    const loaded = new WorkspaceStore(dir);
+    expect(loaded.settings().defaultModel).toBeNull();
+    loaded.flush();
   });
 
   it("shows every model until some are hidden, and drops a list that isn't ids", () => {
@@ -934,7 +983,7 @@ describe("WorkspaceStore moving project-less chats", () => {
 
 
 describe("workspace recovery boundaries", () => {
-  it.each([{}, { chats: [null] }, { projects: {} }, { layout: { tabs: [null] } }, { removedProjects: [{}] }, { servers: [null] }])(
+  it.each([{}, { version: 2, chats: [null] }, { projects: {} }, { layout: { tabs: [null] } }, { removedProjects: [{}] }, { servers: [null] }])(
     "recovers from a structurally damaged workspace %j", (invalid) => {
       seeded();
       const value = Object.keys(invalid).length ? { ...readJson(file()), ...invalid } : invalid;
@@ -950,7 +999,7 @@ describe("workspace recovery boundaries", () => {
 
   it("leaves a newer workspace and its older backup in place across an attempted downgrade", () => {
     seeded();
-    const future = { ...readJson(file()), version: 3 };
+    const future = { ...readJson(file()), version: 4 };
     const prior = readJson(backup());
     writeFileSync(file(), JSON.stringify(future));
     const store = new WorkspaceStore(dir);

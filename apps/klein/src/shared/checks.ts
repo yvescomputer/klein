@@ -78,6 +78,15 @@ function toolOf(command: string): CheckKind | undefined {
   return TOOLS.find(([name]) => command === name || command.startsWith(`${name} `))?.[1];
 }
 
+/**
+ * The check a command that ran was: also a tool a package manager starts by its
+ * own name (`pnpm vitest run`). Approvals go by `checkOf`, which leaves those out.
+ */
+function checkRun(command: string): CheckKind | undefined {
+  const direct = /^(?:pnpm|yarn|bun)\s+(?:(?:--filter|-F)\s+\S+\s+|--filter=\S+\s+|-\w\s+)*(.+)$/.exec(command.trim())?.[1];
+  return checkOf(command) ?? (direct !== undefined && !/\s--(?:fix|write|update)\b/.test(direct) ? toolOf(direct) : undefined);
+}
+
 /** Anything a shell does beyond running one program with these arguments. */
 const SHELL_SYNTAX = /[;&|<>`$(){}\\\n\r]/;
 
@@ -134,9 +143,67 @@ function parts(command: string): { text: string; next: string }[] {
 export function testOutcome(command: string, succeeded: boolean): "passed" | "failed" | "run" | undefined {
   const plain = unwrapShell(command).replace(/\d?>&\d|&>>?\s*\S+|\d?>>?\s*[^\s&|;]+/g, " ");
   const steps = parts(plain);
-  const tests = steps.filter((step) => checkOf(step.text) === "test");
+  const tests = steps.filter((step) => checkRun(step.text) === "test");
   if (tests.length === 0) return undefined;
   if (steps.some((step) => step.next !== "" && step.next !== "&&")) return "run";
   if (succeeded) return "passed";
-  return steps.every((step) => checkOf(step.text) === "test" || /^cd\s/.test(step.text)) ? "failed" : "run";
+  return steps.every((step) => checkRun(step.text) === "test" || /^cd\s/.test(step.text)) ? "failed" : "run";
+}
+
+/** How many tests a run says it ran, from its own summary. */
+export interface TestCounts {
+  passed: number;
+  failed: number;
+}
+
+const ANSI = /\u001b\[[0-9;]*m/g;
+/** The totals line of vitest, jest, pytest, cargo and node's own runner. */
+const SUMMARY = /^(?:\s*Tests:?\s+\d.*|=*\s*(?:\d+ \w+, )*\d+ \w+ in [\d.]+m?s\b.*|test result: .*|(?:#|\u2139) (?:pass|fail) \d+)$/;
+
+/** The totals in a test run's output, or undefined where it prints none Klein knows. */
+export function testCounts(output: string): TestCounts | undefined {
+  let found = false;
+  const counts = { passed: 0, failed: 0 };
+  for (const raw of output.replace(ANSI, "").split("\n")) {
+    const line = raw.trimEnd();
+    if (line.length > 300 || !SUMMARY.test(line)) continue;
+    const passed = /(\d+) passed|pass (\d+)/.exec(line);
+    const failed = /(\d+) failed|fail (\d+)/.exec(line);
+    if (passed === null && failed === null) continue;
+    found = true;
+    counts.passed += Number(passed?.[1] ?? passed?.[2] ?? 0);
+    counts.failed += Number(failed?.[1] ?? failed?.[2] ?? 0);
+  }
+  return found && counts.passed + counts.failed > 0 ? counts : undefined;
+}
+
+export interface TestResult {
+  outcome: "passed" | "failed" | "run";
+  counts?: TestCounts;
+}
+
+function commandOf(input: unknown): string | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  const command = (input as { command?: unknown }).command;
+  if (typeof command === "string") return command;
+  return Array.isArray(command) && command.every((part) => typeof part === "string") ? command.join(" ") : undefined;
+}
+
+/** What a finished shell call proves about the tests; undefined when it ran none. */
+export function testResult(call: { input: unknown; output: unknown; status: unknown }): TestResult | undefined {
+  if (call.status !== "success" && call.status !== "error") return undefined;
+  const command = commandOf(call.input);
+  const outcome = command === undefined ? undefined : testOutcome(command, call.status === "success");
+  if (outcome === undefined) return undefined;
+  // Sent to the background, the call returned before the tests did.
+  if ((call.input as { run_in_background?: unknown }).run_in_background === true) return { outcome: "run" };
+  const counts = outcome === "run" || typeof call.output !== "string" ? undefined : testCounts(call.output);
+  // Totals that say otherwise than the exit status are not repeated.
+  return counts !== undefined && counts.failed > 0 === (outcome === "failed") ? { outcome, counts } : { outcome };
+}
+
+/** What a command checks, however it is wrapped: for saying "Running tests" rather than the script. */
+export function checkIn(command: string): CheckKind | undefined {
+  const kinds = parts(unwrapShell(command)).flatMap((step) => checkRun(step.text) ?? []);
+  return kinds.includes("test") ? "test" : kinds[0];
 }

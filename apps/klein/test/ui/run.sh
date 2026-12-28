@@ -12,6 +12,7 @@ scratch=$(mktemp -d /tmp/klein-ui.XXXXXXXX)
 cleanup() {
   if [[ -n ${captures:-} ]]; then
     cp "$scratch"/shots/*.png "$captures/" 2>/dev/null || true
+    [[ ! -d "$scratch/shots/film" ]] || cp -r "$scratch/shots/film" "$captures/"
   fi
   rm -rf "$scratch"
 }
@@ -47,5 +48,5 @@ timeout 120 bwrap --unshare-all --die-with-parent --clearenv \
   --dev /dev --proc /proc --tmpfs /tmp --dir /tmp/.X11-unix --tmpfs /run --dir /var/lib/xkb --dir /home/test \
   --ro-bind "$repo" "$repo" --bind "$scratch" /work --chdir /work \
   --ro-bind "$(command -v Xvfb)" /tools/Xvfb --ro-bind "$(command -v xvfb-run)" /tools/xvfb-run \
-  --setenv PATH /tools:/usr/bin --setenv HOME /home/test --setenv LANG C.UTF-8 \
+  --setenv PATH /tools:/usr/bin --setenv HOME /home/test --setenv LANG C.UTF-8 --setenv UI_FILM "${UI_FILM:-0}" \
   xvfb-run -a -s '-extension GLX -screen 0 1920x1200x24' node_modules/electron/dist/electron --no-sandbox --disable-gpu --log-level=3 --user-data-dir=/work/profile probe.cjs

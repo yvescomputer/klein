@@ -2,7 +2,7 @@ import { memo, useState } from "react";
 import { AlertCircle, Archive, ArchiveRestore, ChevronRight, GitBranch, Loader2, Trash2 } from "./icons/index.js";
 import type { PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
 import { IconButton, ItemButton } from "./controls.js";
-import { allowedMode } from "../shared/ipc.js";
+import { allowedMode, allowsMore } from "../shared/ipc.js";
 import { canDelegate } from "../shared/model-names.js";
 import { LOCAL_CONNECTION_ID, NO_PROJECT } from "../shared/ipc.js";
 import type { ChatSummary, ConnectionInfo, Project, PromptInput, ProviderModels, ServerFolder } from "../shared/ipc.js";
@@ -14,6 +14,8 @@ import type { BuiltinCommand } from "./composer-extras.js";
 import { useMinuteClock } from "./hooks.js";
 import { groupOf } from "./project-groups.js";
 import { formatAge, PROVIDER_LABELS, type AgentChoice, type Prefill } from "./state.js";
+import { isBrief } from "./problems.js";
+import { agentStartProblem, Recovery, type RecoveryAgent } from "./recovery.js";
 import { StartLayout } from "./ui/start.js";
 
 const NO_CONTEXT: never[] = [];
@@ -42,6 +44,7 @@ export const StartPage = memo(
   onRetryModels,
   hiddenModels = [],
   onRecheckProviders,
+  onSetUpAccount,
   signInDismissed,
   onDismissSignIn,
   model,
@@ -61,6 +64,7 @@ export const StartPage = memo(
   contextItems,
   onAddContext,
   onRemoveContext,
+  recentProjectIds,
   onPickProject,
   onAddProject,
   serverFolders,
@@ -108,6 +112,8 @@ export const StartPage = memo(
   hiddenModels?: readonly string[];
   /** Look for agents again, after installing or signing into one. */
   onRecheckProviders: () => Promise<void>;
+  /** Opens the welcome at its accounts; left out for another computer's. */
+  onSetUpAccount?: (() => void) | undefined;
   /** Agents whose sign-in note was dismissed on this connection. */
   signInDismissed: ReadonlySet<ProviderId> | undefined;
   onDismissSignIn: (provider: ProviderId) => void;
@@ -128,6 +134,7 @@ export const StartPage = memo(
   worktreeBlocked: string | undefined;
   /** Changes not yet committed here, which a worktree (cut from the last commit) won't have. */
   uncommitted: number;
+  recentProjectIds: () => readonly string[];
   onPickProject: (projectId: string) => void;
   onAddProject: () => void;
   /** Folders the selected server offers that aren't projects here yet are listed too. */
@@ -166,6 +173,17 @@ export const StartPage = memo(
 }) {
   const connection = connections.find((entry) => entry.id === connectionId);
   const local = connection?.kind !== "remote";
+  const machine = local ? undefined : connection?.label;
+  const offline = !local && connection?.status !== "connected";
+  const agent: RecoveryAgent | undefined = provider !== undefined
+    ? {
+        provider, status: providers?.find((entry) => entry.provider === provider), machine, offline, model,
+        canChooseModel: !starting, onRecheck: onRecheckProviders,
+      }
+    : undefined;
+  const problem = error !== undefined && agent !== undefined ? agentStartProblem(error, agent) : undefined;
+  // Said once: a start that failed for the sign-in has the same steps as the note before it.
+  const noted = problem === "sign-in" && provider !== undefined ? new Set(signInDismissed).add(provider) : signInDismissed;
   // Only a folder on the machine the chat runs on counts as picked.
   const project = projects.find(
     (entry) => entry.id === projectId && entry.connectionId === (local ? undefined : connectionId),
@@ -178,6 +196,10 @@ export const StartPage = memo(
     chat.projectId === projectId ? chat.connectionId === connectionId : group !== undefined && groupOf(chat.projectId) === group
   ));
   const [archiveOpen, setArchiveOpen] = useState(false);
+
+  // A server that limits modes runs a stricter one, never one with more access than was picked.
+  const runsIn = allowedMode(connection?.permissionModes, mode);
+  const raised = allowsMore(runsIn, mode);
 
   const startingLabel = `Starting ${provider !== undefined ? PROVIDER_LABELS[provider] : "the agent"}…`;
 
@@ -199,8 +221,10 @@ export const StartPage = memo(
             projectId,
             onOpen: onCheckAgents,
             onRecheck: onRecheckProviders,
-            signInDismissed,
+            signInDismissed: noted,
             onDismissSignIn,
+            machine,
+            offline,
           }}
           attachmentsSupported={provider !== undefined}
           {...(connection?.maxUploadBytes !== undefined ? { maxAttachmentBytes: connection.maxUploadBytes } : {})}
@@ -215,8 +239,10 @@ export const StartPage = memo(
           fileTarget={local && project !== undefined ? { projectId } : null}
           focusRequest={0}
           focused={active}
-          mode={allowedMode(connection?.permissionModes, mode)}
+          mode={raised ? mode : runsIn}
           modes={connection?.permissionModes}
+          chooseMode={raised}
+          remote={!local}
           hiddenModels={hiddenModels}
           model={model}
           modelChangeSupported={provider !== undefined}
@@ -236,6 +262,7 @@ export const StartPage = memo(
             connections,
             connectionId,
             homeDir,
+            recentProjectIds,
             onPickProject,
             onAddProject,
             serverFolders,
@@ -265,7 +292,7 @@ export const StartPage = memo(
       // Nothing to start a chat with: say how to get an agent going, not just that one is missing.
       agentHelp={providers !== null && provider === undefined && (
           <div className="start-agents">
-            <AgentHelp providers={providers} onRecheck={onRecheckProviders} />
+            <AgentHelp providers={providers} onRecheck={onRecheckProviders} onSetUp={onSetUpAccount} />
           </div>
         )}
       status={starting ? (
@@ -275,7 +302,9 @@ export const StartPage = memo(
         ) : error !== undefined ? (
           <div className="start-error" role="alert">
             <AlertCircle size={14} />
-            <span className="start-error-text">{error}</span>
+            {agent !== undefined && (problem !== undefined || !isBrief(error))
+              ? <Recovery agent={agent} key={error} message={error} problem={problem} title={problem === undefined ? `${PROVIDER_LABELS[agent.provider]} couldn't start.` : undefined} />
+              : <span className="start-error-text">{error}</span>}
           </div>
         ) : worktree && worktreeBlocked !== undefined && local ? (
           <div className="start-error" data-scrim="soft" data-tone="note">

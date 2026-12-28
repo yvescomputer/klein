@@ -739,3 +739,22 @@ describe("the site service", () => {
     expect(removed).toBe(1);
   });
 });
+
+it("doesn't publish or update a site from a chat that is only looking", async () => {
+  const root = await tempDir("klein-sites-");
+  let looking = true;
+  const host = new SitesHost({
+    root, mcpScript: "x.mjs", platform: "linux", secrets, looksOnly: () => looking,
+    ask: async () => ({ host: ["Cloudflare Pages"], access: ["Anyone with the link"] }),
+    find: async (name) => `/usr/bin/${name}`,
+    hosts: { cloudflare: { deploy: async ({ id }: { id: string }) => ({ url: `https://${id}.example/`, remote: { project: id } }) } as never },
+  });
+  const publish = () => host.call("chat-1", "publish_site", { title: "Notes", html: "<h1>Hi</h1>" });
+  const refused = await publish();
+  expect(refused.isError).toBe(true);
+  expect(JSON.stringify(refused.content)).toContain("READ_ONLY");
+  expect(await host.list()).toEqual([]);
+  expect((await host.call("chat-1", "list_sites", {})).isError).not.toBe(true);
+  looking = false;
+  expect(JSON.stringify((await publish()).content)).not.toContain("READ_ONLY");
+});

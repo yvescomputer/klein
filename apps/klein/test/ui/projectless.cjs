@@ -34,8 +34,8 @@ exports.run = async ({ web, js, visible, pass }) => {
   // Settled is a row at the foot of the list that opens in place.
   const settled = async () => js(`Array.from(document.querySelectorAll(".drawer-row button")).find(b => b.textContent.startsWith("Settled")).click()`);
   if (!existsSync("/work/first")) {
-    await visible("No project");
-    assert.equal(await js(`${await element(".tray-picker")}.innerText.trim()`), "No project");
+    await visible("Add folder");
+    assert.equal(await js(`${await element(".tray-picker")}.innerText.trim()`), "Add folder");
     const first = await send("First question");
     assert.match(first, /^\/work\/profile\/chats\/(?:compat-)?[a-f0-9-]+$/);
     if (existsSync("/work/dist/old-host.js")) assert.match(first, /\/compat-/);
@@ -46,7 +46,7 @@ exports.run = async ({ web, js, visible, pass }) => {
     writeFileSync("/work/first", first);
     await js(`${await element(".pearl textarea:enabled")}.focus()`);
     for (const type of ["keyDown", "keyUp"]) web.sendInputEvent({ type, keyCode: "n", modifiers: ["control"] });
-    assert.equal(await js(`${await element(".tray-picker")}.innerText.trim()`), "No project");
+    assert.equal(await js(`${await element(".tray-picker")}.innerText.trim()`), "Add folder");
     const second = await send("Second question");
     assert.notEqual(first, second);
     assert.ok(!existsSync(second + "/answer.txt"));

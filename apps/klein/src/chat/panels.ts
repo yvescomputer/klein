@@ -1,5 +1,6 @@
 // What the approval and question panels offer, and what each choice answers.
-import type { PermissionMode, PermissionQuestion, PermissionRequest, PermissionResponse } from "@klein-kit/core";
+import type { PermissionMode, PermissionQuestion, PermissionRequest, PermissionResponse, ProviderId } from "@klein-kit/core";
+import { modeOptions } from "../shared/chat-modes.js";
 import { shortPath } from "../renderer/workgroups.js";
 import type { PathBase } from "../renderer/workgroups.js";
 
@@ -88,18 +89,10 @@ export function typedOnly(question: PermissionQuestion): boolean {
   return question.options.length === 0;
 }
 
-export const MODE_INFO: Record<PermissionMode, { label: string; detail: string }> = {
-  ask: { label: "ask", detail: "Ask before edits and commands" },
-  "accept-edits": { label: "accept edits", detail: "Edit files without asking; ask before commands" },
-  "full-auto": { label: "full auto", detail: "Do anything without asking" },
-  "read-only": { label: "read only", detail: "Read and answer; change nothing" },
-};
-
-/** Shift+Tab's order. */
-export const MODE_CYCLE: readonly PermissionMode[] = ["ask", "accept-edits", "full-auto", "read-only"];
-
-export function nextMode(mode: PermissionMode, allowed: readonly PermissionMode[] | undefined): PermissionMode {
-  const usable = MODE_CYCLE.filter((candidate) => allowed === undefined || allowed.includes(candidate));
+/** The next choice for Shift+Tab. From a mode that isn't offered, the one with the least access. */
+export function nextMode(mode: PermissionMode, allowed: readonly PermissionMode[] | undefined, provider?: ProviderId, remote = false): PermissionMode {
+  const usable: PermissionMode[] = modeOptions(allowed, provider, remote).map((entry) => entry.value);
+  if (!usable.length) return mode;
   const index = usable.indexOf(mode);
   return usable[(index + 1) % usable.length] ?? mode;
 }

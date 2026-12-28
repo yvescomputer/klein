@@ -1,6 +1,6 @@
 // What `--remote-screen` reads and writes (docs/remote-control-internals.md):
 // one JSON object per line in, records of kind, length and payload out. The
-// messages are packages/protocol/src/remote.ts's.
+// messages are klein-kit/packages/protocol/src/remote.ts's.
 
 import Foundation
 

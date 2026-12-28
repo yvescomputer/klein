@@ -55,6 +55,14 @@ browser extension use `controls.css` on its own.
 parts here decide where they go. Messages, steps, plans, questions, the palette and menus
 are in `src/renderer` and only styled here.
 
+## A turn
+
+One line leads a turn. While it runs it says the step in plain words, then what is done so far and the time;
+the steps are folded behind it and the agent's last words stay below. Done, it says how long it took, and the
+result is under the reply: files, tests, Review changes, Undo. Say about tests only what a run showed
+(`turn-result.ts`): a pass is green while no edit followed it, amber after one, and grey where Klein can't tell.
+Each fact is said in one place: with changes shown, the head doesn't repeat the tests.
+
 ## Settings and dialogs
 
 A page is one column of rows between hairlines, under a heading in the title size. The
@@ -62,6 +70,9 @@ accent is for finishing something: a dialog's or form's main button. Buttons tha
 start something in Settings are neutral, even when Klein marks them primary. The page
 takes focus so the arrow keys scroll it; a line along the page's top shows it. Settings
 is an overlay: a click beside it, the X and Escape close it.
+
+A standing problem is told once, in the chat that met it, and then stays where it is set
+right: an MCP server that needs a sign-in is an amber line under its own row, no badge.
 
 Klein joins facts with " · ". `Facts` (`src/renderer/facts.tsx`) wraps that dot, and
 the look hides it and leaves space. Its parent must not be a flex row, or the row's gap adds to the space; put it in a span there.
@@ -82,18 +93,44 @@ icon. An open one never replaces the list: its row rises and its chats unfold un
 over half the height at most, or more where the list above leaves it free. The list above keeps its place and
 only gets shorter.
 
+A chat settles by itself three quiet days after it was read. Its changed files don't keep it: that they had to
+be opened first kept chats that change files in the list for good. What must not be forgotten is uncommitted
+work in a chat's own worktree, so git is asked about that, for every chat that could go, before any goes. They
+leave together because the note's Undo only takes back the last lot.
+
 Rows don't move while the pointer or the focus is in the list. What finishes meanwhile joins the end of Done,
 and while the pointer is moving it waits even with that. A reply that was opened stays under Done until another
 chat is opened.
+
+Holding Ctrl (Cmd on a Mac) for half a second writes the digits of Ctrl+1 to 9 in the margin before the titles, 1 to 8
+from the top and 9 on the last row (`useShortcutHeld`, `numberRows`). Nothing makes room for them and no row moves
+until the key is let go.
 
 Ctrl/Cmd+Enter in the message box sends and goes on to the next row under Needs you, else under Done (`nextUp`),
 and stays put when there is none or the message didn't go out. On an approval the same keys allow it once, so
 they do nothing in the first moment a chat is on screen: a double press must not allow what nobody read.
 
+Ctrl+Tab goes by when a chat was last on screen, not by the list, whose rows move: one press is the chat before,
+each further Tab one older until Ctrl is let go (`chat-walk.ts`). Chats passed on the way don't count as opened, and
+one settled or snoozed since isn't gone back to. Ctrl+PageDown and PageUp still go down and up the list.
+
+Up in an empty message box walks the chat's own prompts, then what was typed in the project's other chats, newest
+first and each text once; Down walks back to the empty box. The other chats' prompts come from main, which holds the
+transcripts, and are asked for when Up starts a walk (`earlierPrompts`), never while typing or at launch. Nothing on
+screen says where a prompt came from.
+
+Only a row under Needs you has a second line: the command to allow, the question, or why it failed
+(`attentionLine`). There are few of them and each is a decision, so it can be made, or put off, without opening
+the chat. The reply under every title stays turned down. A finished chat that wasn't read says one fact on the
+right, `Tests failed` before `2 files`; reading it takes the fact away. The rest is in the tooltip. What a chat
+left behind is kept with its last visit as counts, never as text, so the row knows it before the history loads.
+
 Unread is said by weight, not by a word or a dot. What runs is as quiet as what was read. A title fades where
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
-are Snooze and Settle, nothing else, Settle always at the row's edge; pin, close and the rest are in the
-menu. An `Approval` is never covered. What a chat started is behind a count that shows on hover.
+are Snooze and Settle, nothing else, Settle always at the row's edge; both are in the menu too, with pin and
+the rest. Chats aren't tabs: Ctrl/Cmd+W, middle click and Delete settle, which stops nothing, and only what
+can't be settled (not sent yet, a workflow, a subthread, a chat that waits for an answer) closes, asking if an agent works.
+Ctrl/Cmd+Shift+T brings back the last one settled by hand or closed. An `Approval` is never covered. What a chat started is behind a count that shows on hover.
 Drop a row on Pinned, Snoozed or Settled at the foot, or on a project; projects are dragged in their drawer.
 The note with Undo sits between the two. `focusPrompt` (from the row) puts the cursor in the message
 box when a chat is picked with the pointer.
@@ -144,6 +181,14 @@ or an offer to help (the user asked for that gone). Behind it a
 curve of light crosses the whole window, in focus at one point and blurred away from it.
 `start-line-draw.ts` has its motion and shader, `start-line.tsx` when it runs.
 
+- It opens on the project last used (`recent-projects.ts`): where the user last was, not where an agent
+  last wrote. Ctrl+T on the page moves the page to the project before that, with everything on it. The
+  New chat button never steps, so a double click can't. "No project" comes last, and first only when
+  there are no folders.
+- The project list has a field to filter it; its rows are the ones it always had.
+
+The curve of light:
+
 - It enters quickly, lingers in the middle and leaves again (`travel`), then rests in the dark; each
   crossing takes another curve. Never let it move at one speed.
 - It is WebGL at a capped size. Without WebGL, or with a wallpaper, the page is simply without it.
@@ -161,11 +206,28 @@ Nothing opens by itself, running or not: a group of steps is one line until it i
 as the user left it. Rows of work follow each other without a gap; text has 20px around it.
 Steps inside an opened group or agent keep the same left edge as the line above them, no indent.
 
+Back in a chat after a day, or after an hour if it finished or asked something meanwhile, up to three short rows
+end it: what was asked, how it went, what is next (`return-line.ts`). The first goes to the message, the second
+opens the changes, Continue starts the checklist's open step. A chat that waits leaves out the middle row, because the
+request is right above. Sending or answering takes them away.
+
 ## Above the prompt
 
 Everything that appears there is one tab joined to the composer, the same as on a new chat: a
-notice, the checklist, what is running, the queue. Each part is a muted word ("Queued", "Running")
-and its rows. No counts. A queued message has its files at the end of its line.
+notice, the checklist, what is running, the queue. "Running" and "Queued" start closed. Each heading
+is a muted word followed by a caret and opens its own list. Counts stay in the tooltip. A queued
+message has its files at the end of its line. One the agent already has says "At the next step"
+there, in place of the arrow that would send it.
+After Stop the queue waits for the user, and its word says so ("Queued for after your next message"); the
+rows stay as they are, with Send now in the place of Steer. An open list stays open through it.
+
+A chat has its composer from the first frame, before its agent is up, and it doesn't move when the agent is.
+The placeholder says who is starting; a row over the box would move the conversation as it left. What is sent
+meanwhile waits in the queue, which then starts open and says what it waits for. If the agent doesn't start, the
+reason and Try again are in the box, over the text that came back. Only an ended chat has a bar instead.
+
+A queued message is edited in its row, in a sent message's editor at the row's text size. The draft in
+the box stays as it is, and the message box has the keyboard again afterwards.
 
 The checklist has no word: its line is the step at hand, behind a ring for how far along it is (a tick
 when all is done, amber when it is stuck). Opened, the line has the list's name and the steps stand under
@@ -217,19 +279,38 @@ moves rows. Reduced motion turns all of it off.
 - A `:has()` rule whose last part names no element or class (`> :first-child`, `> *`)
   doubles the style work while a reply streams. Run `perf.cjs` after adding a `:has()`.
 - Never put `container-type` above the panes: it crashes the renderer.
+- A chat behind the open one has no layout (`parked-pane.ts`): everything in it measures 0. What measures
+  in a pane from an observer or a timer asks `inHiddenPane` first, and keeps what it had.
 
 ## The composer's menus (`choice-menu.tsx`)
 
 Model, reasoning and permission sit on the composer's line, each with one small menu: 28px rows of
 plain words, a tick on the one in use, at most a word or two at a row's end. The model has its agent's
-logo in the brand's own colours; permission is only an icon (a shield, ticked for Auto, struck out and
-orange for Full Access) at the right, beside Send. "Auto" always means the permission: reasoning left to the model shows the
-level it gives, or "Default". Setting an agent up is in Settings, under Models. No descriptions,
+logo in the brand's own colours; permission is an icon and its name at the right, beside Send: an
+eye for Just looking, a shield with a question mark for Ask first, ticked for Auto, struck out and orange for Full
+access. A stricter policy its agent isn't held to is a plain shield, "Restricted", and isn't offered (`modeHolds` in
+`shared/chat-modes.ts` says where, `test/permission-modes.test.ts` checks why). The words are the same in Settings,
+`/mode` and the terminal. "Auto" always means the permission: reasoning left to the model shows the
+level it gives, or "Default". Settings → Models controls the default model, reasoning effort and visible models. No descriptions,
 headings, pills or meters; what a model is good for is in its tooltip. (Tried and
 turned down: a wide panel of all agents, a scale for reasoning, options unfolding on the line itself.)
 
+- A box under 400px (`COMPACT_WIDTH`, `data-compact`) has one button for the model and its reasoning, which
+  opens from the last row of the model's menu. Queue is only its keys.
+- A box under 600px (`NAMED_MODE_WIDTH`) shows the permission as its icon alone: the model never gives it room.
+- Where the machine only allows more access than was picked, the permission says "Choose access" at every width,
+  and nothing starts until the user does.
+- The microphone is only shown in an empty box with no agent at work; its shortcut works whenever the box takes
+  text. The waveform then stands in Send's place, or in Queue's beside a running agent's Stop, until the words are in.
+  Enter ends the recording and sends nothing.
+- Queue shows the keys that queue: Enter's sign, or Alt (⌥) and Enter's sign where Enter alone adds to the
+  running turn. The placeholder says which of the two Enter does.
+- The Vim mode is at the end of the prompt's first line, focused or not: its word, or its first three letters
+  in a narrow box. It has a fill in every mode but Insert, where keys are text.
 - A mention in the text is a small button: it lights up and takes the press without moving the caret.
   A press does nothing yet. The plain field does it by position (`chipPointer`), Vim's by the chip.
+- A folder dropped on the chat becomes its `@` mention at the cursor, or its full path in quotes when it is outside the
+  chat's folder. Only a chat on another machine says no, and why.
 - Models (`model-menu.tsx`): the pinned ones, whichever agent runs them, each with its agent's logo; under
   them only the agents, always in one order, whose models open beside their names, older ones apart. Nothing
   else goes above the agents: the model in use is on the composer already. With one agent and nothing pinned

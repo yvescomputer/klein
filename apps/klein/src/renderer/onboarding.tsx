@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,38 +9,42 @@ import {
   Loader2,
   Monitor,
   Moon,
-  RefreshCw,
   Sun,
   Terminal,
   Volume2,
 } from "./icons/index.js";
 import type { ProviderId, ProviderStatus } from "@klein-kit/core";
+import type { AgentSetupApi } from "../shared/agent-setup.js";
+import { AccountStep, accountName, useAccounts } from "./account-step.js";
 import { Facts } from "./facts.js";
 import { Button, Checkbox, ItemButton, Radio } from "./controls.js";
-import { CopyButton } from "./copy-button.js";
 import { Select } from "./select.js";
 import { editorName } from "../shared/editors.js";
 import type { Settings, ThemeSetting } from "../shared/ipc.js";
-import { PROVIDER_LABELS } from "../shared/ipc.js";
-import { BrandIcon, PROVIDER_BRANDS } from "./brand-icons.js";
-import { agentReady, agentSteps } from "./agent-setup.js";
+import { agentConfirmed, agentReady } from "./agent-setup.js";
 import { editorIcon } from "./editor-icons.js";
 import { useModal } from "./hooks.js";
 import { KleinMark } from "./klein-mark.js";
 import { Pigment } from "./pigment.js";
 import { keysFor } from "./shortcuts.js";
 
-// Show the privacy choice before any path out, including Skip. Every step
-// is optional and “Show welcome” in the command palette reopens the tour.
-const STEPS = ["Welcome", "Agents", "Workspace"] as const;
-
-/** Shown first, in this order; any other agent found follows. */
-const FIRST_CLASS: readonly ProviderId[] = ["claude", "codex", "opencode", "cursor", "pi", "antigravity"];
+// The way in is two steps: the privacy choice, then an account. Someone already
+// signed in can chat from the first one. Folders, editor and command line are
+// extras behind their own button. “Show welcome” in the command palette reopens it.
+type StepName = "Welcome" | "Account" | "Extras";
+const STEPS: readonly StepName[] = ["Welcome", "Account", "Extras"];
+const EXTRAS = STEPS.length - 1;
 
 export interface OnboardingProps {
   /** What this computer has installed; null while it is still looking. */
   providers: ProviderStatus[] | null;
   onRecheck: () => Promise<void>;
+  /** Installs agents and signs in to them, once the person has agreed to the command. */
+  agentSetup: AgentSetupApi;
+  /** Where to begin: at the accounts, for someone who came to connect one. */
+  initialStep?: StepName;
+  /** Opened over a chat that goes on afterwards: finishing leads back to it, not to a new one. */
+  resume?: boolean;
   settings: Settings;
   onTheme: (theme: ThemeSetting) => void;
   onTelemetry: (enabled: boolean) => void;
@@ -53,33 +57,41 @@ export interface OnboardingProps {
   onAddProject: () => Promise<string | undefined>;
   onImport: () => void;
   onInstallCli: () => Promise<string>;
-  /** Done (or skipped): the welcome won't show again on its own. */
-  onFinish: () => void;
+  /** Done (or skipped): the welcome won't show again on its own. With an agent: chat with that one. */
+  onFinish: (provider?: ProviderId) => void;
 }
 
 export function Onboarding(props: OnboardingProps) {
-  const { providers, onFinish } = props;
-  // Before the steps: a moment that asks for nothing.
-  const [opening, setOpening] = useState(true);
+  const { providers, onFinish, settings } = props;
+  // Opening an account directly from a chat skips the first-run scene.
+  const [opening, setOpening] = useState((props.initialStep ?? "Welcome") === "Welcome");
   const [reaching, setReaching] = useState(false);
   const [muted, setMuted] = useState(false);
-  // The first step waits for the pigment to get out of its way.
-  const [arriving, setArriving] = useState(true);
-  const [index, setIndex] = useState(0);
+  const [arriving, setArriving] = useState(opening);
+  const [index, setIndex] = useState(STEPS.indexOf(props.initialStep ?? "Welcome"));
   const [direction, setDirection] = useState<"forward" | "back">("forward");
   const [leaving, setLeaving] = useState(false);
   const step = STEPS[index]!;
-  const ready = providers?.filter(agentReady).map((status) => status.provider) ?? [];
-  const readyCount = ready.length;
+  const accounts = useAccounts(props.agentSetup, providers, props.onRecheck);
+  const usable = accounts.list?.filter(agentReady) ?? [];
+  const ready = usable.map((status) => status.provider);
+  const confirmed = usable.filter(agentConfirmed);
+  const [picked, setPicked] = useState<ProviderId>();
+  // Whoever just connected an account means to use it.
+  const connected = accounts.setup?.status === "done" && accounts.setup.action === "signIn" ? accounts.setup.provider : undefined;
+  // One Klein can't tell about may work too, but never goes before one it is sure of.
+  const startable = confirmed.length > 0 ? confirmed : usable;
+  const chosen = [picked, connected, settings.defaultModel?.provider]
+    .map((provider) => startable.find((status) => status.provider === provider))
+    .find((status) => status !== undefined) ?? startable[0];
   const finishTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(finishTimer.current), []);
-  const finish = () => {
+  const finish = (provider?: ProviderId) => {
     if (finishTimer.current !== undefined) return;
     setLeaving(true);
     const quick = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    finishTimer.current = window.setTimeout(onFinish, quick ? 0 : 180);
+    finishTimer.current = window.setTimeout(() => onFinish(provider), quick ? 0 : 180);
   };
-  // Escape can't leave from the opening: the privacy choice comes after it.
   const rootRef = useModal(() => opening ? setOpening(false) : finish());
   const stageRef = useRef<HTMLElement>(null);
   const go = (next: number) => {
@@ -88,14 +100,24 @@ export function Onboarding(props: OnboardingProps) {
     setDirection(next > index ? "forward" : "back");
     setIndex(next);
   };
-  const last = index === STEPS.length - 1;
-  const next = () => opening ? setOpening(false) : last ? finish() : go(index + 1);
-  const primary = last ? "Open Klein" : step === "Welcome" ? "Get started"
-    : readyCount === 0 && providers !== null ? "Set up later" : "Continue";
+  // Straight from the first step only for a sign-in Klein is sure of.
+  const first = step === "Welcome" && confirmed.length === 0;
+  const chat = first || props.resume ? undefined : chosen?.provider;
+  const next = () => opening ? setOpening(false) : first ? go(index + 1) : finish(chat);
+  const primary = first ? "Get started" : props.resume ? "Back to chat"
+    : chat !== undefined ? `Chat with ${accountName(chat)}` : "Set up later";
 
   useEffect(() => {
     stageRef.current?.focus({ preventScroll: true });
   }, [index, opening]);
+
+  // The button just pressed gave way to the next thing to do: the keyboard goes on there.
+  useEffect(() => {
+    if (step !== "Account" || document.activeElement !== document.body) return;
+    const root = rootRef.current;
+    (root?.querySelector<HTMLElement>('.onb-agent[data-open="true"] [data-next]:not(:disabled)')
+      ?? root?.querySelector<HTMLElement>(".onb-foot [data-next]"))?.focus({ preventScroll: true });
+  });
 
   return (
     <div
@@ -132,7 +154,7 @@ export function Onboarding(props: OnboardingProps) {
       ) : <>
       <header className="onb-top">
         <nav className="onb-progress" aria-label="Setup steps">
-          {STEPS.map((id, at) => (
+          {STEPS.slice(0, Math.max(EXTRAS, index + 1)).map((id, at) => (
             <ItemButton
               kind="tile"
               aria-current={at === index ? "step" : undefined}
@@ -146,24 +168,33 @@ export function Onboarding(props: OnboardingProps) {
             </ItemButton>
           ))}
         </nav>
-        {!last && (
-          <Button size="sm" variant="ghost" className="onb-skip" onClick={finish}>
+        {step === "Welcome" && (
+          <Button size="sm" variant="ghost" className="onb-skip" onClick={() => finish()}>
             Skip setup
           </Button>
         )}
       </header>
 
       <main
-        aria-label={`${step}, step ${index + 1} of ${STEPS.length}`}
+        aria-label={index === EXTRAS ? "Extras, optional" : `${step}, step ${index + 1} of ${EXTRAS}`}
         className="onb-stage"
         data-direction={direction}
         key={step}
         tabIndex={-1}
         ref={stageRef}
       >
-        {step === "Welcome" && <WelcomeStep {...props} />}
-        {step === "Agents" && <AgentsStep providers={providers} readyCount={readyCount} onRecheck={props.onRecheck} />}
-        {step === "Workspace" && <ProjectsStep {...props} />}
+        {step === "Welcome" && <WelcomeStep {...props} accounts={accounts.list} confirmed={confirmed} />}
+        {step === "Account" && (
+          <AccountStep
+            accounts={accounts}
+            startable={startable}
+            chosen={props.resume ? undefined : chosen?.provider}
+            onChoose={setPicked}
+            onRecheck={props.onRecheck}
+            head={(title, muted) => <StepHead eyebrow="Step 2 · Account" title={title} muted={muted} />}
+          />
+        )}
+        {step === "Extras" && <ExtrasStep {...props} />}
       </main>
 
       {props.saveError !== null && (
@@ -177,7 +208,18 @@ export function Onboarding(props: OnboardingProps) {
             </Button>
           )}
         </div>
-        <Button size="lg" variant="primary" onClick={next}>
+        {step === "Welcome" && !first && (
+          <Button size="lg" variant="ghost" onClick={() => go(1)}>Accounts</Button>
+        )}
+        {step === "Account" && (
+          <Button size="lg" variant="ghost" onClick={() => go(EXTRAS)}>Extras</Button>
+        )}
+        <Button
+          size="lg"
+          variant={step === "Welcome" || confirmed.length > 0 ? "primary" : "secondary"}
+          data-next
+          onClick={next}
+        >
           {primary}
           <ArrowRight size={16} />
           <kbd className="onb-kbd" aria-hidden="true">↵</kbd>
@@ -198,7 +240,10 @@ function StepHead({ eyebrow, title, muted }: { eyebrow: string; title: string; m
   );
 }
 
-function WelcomeStep({ settings, onTheme, onTelemetry }: OnboardingProps) {
+function WelcomeStep({ settings, onTheme, onTelemetry, accounts, confirmed }: OnboardingProps & {
+  accounts: readonly ProviderStatus[] | null;
+  confirmed: readonly ProviderStatus[];
+}) {
   const description = useId();
   const title = useId();
   return (
@@ -210,8 +255,15 @@ function WelcomeStep({ settings, onTheme, onTelemetry }: OnboardingProps) {
         Welcome to Klein.
       </h1>
       <p className="onb-lede onb-rise" style={{ "--rise": 2 } as React.CSSProperties}>
-        Use your coding agents side by side, with chats and files grouped by project.
+        Chat with the AI accounts you already have, in one window.
       </p>
+      <output className="onb-found onb-rise" style={{ "--rise": 2 } as React.CSSProperties}>
+        {accounts === null ? (
+          <><Loader2 className="spin" size={14} /> Looking for accounts on this computer…</>
+        ) : confirmed.length > 0 ? (
+          <><Check className="onb-ready" size={14} /> Signed in to {confirmed.map((status) => accountName(status.provider)).join(", ")}. You can start right away.</>
+        ) : "Next, connect an account like ChatGPT, Claude or Cursor."}
+      </output>
       <label className="onb-sharing onb-rise" aria-labelledby={title} style={{ "--rise": 3 } as React.CSSProperties}>
         <Checkbox
           aria-labelledby={title}
@@ -222,210 +274,12 @@ function WelcomeStep({ settings, onTheme, onTelemetry }: OnboardingProps) {
         <span>
           <span className="onb-sharing-title" id={title}>Share usage data and check feature flags</span>
           <span className="onb-sharing-detail" id={description}>
-            Klein sends a random installation ID, usage events, token counts and reported costs to our PostHog server.
-            Prompts and replies stay out of analytics. You can change this in Settings.
+            PostHog receives random IDs, system country or region, usage events, token counts and reported costs.
+            Prompts and replies stay out of analytics.
           </span>
         </span>
       </label>
       <Appearance settings={settings} onTheme={onTheme} />
-    </div>
-  );
-}
-
-function sortedAgents(providers: readonly ProviderStatus[]): ProviderStatus[] {
-  const rank = (status: ProviderStatus) => {
-    const known = FIRST_CLASS.indexOf(status.provider);
-    return known === -1 ? FIRST_CLASS.length : known;
-  };
-  return [...providers].sort((a, b) => Number(agentReady(b)) - Number(agentReady(a)) ||
-    Number(b.installed) - Number(a.installed) || rank(a) - rank(b));
-}
-
-function AgentsStep({
-  providers,
-  readyCount,
-  onRecheck,
-}: {
-  providers: ProviderStatus[] | null;
-  readyCount: number;
-  onRecheck: () => Promise<void>;
-}) {
-  const [checking, setChecking] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const agents = useMemo(() => (providers === null ? null : sortedAgents(providers)), [providers]);
-  // Undefined follows the suggestion, null means the user explicitly closed it.
-  const [choice, setChoice] = useState<ProviderId | null>();
-  const open = choice === undefined && readyCount === 0 ? agents?.[0]?.provider : choice;
-
-  const recheck = async () => {
-    setChecking(true);
-    setFailed(false);
-    try {
-      await onRecheck();
-    } catch {
-      setFailed(true);
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  return (
-    <div className="onb-body">
-      <StepHead
-        eyebrow="Step 2 · Agents"
-        title={readyCount > 0 ? "Your agents." : "Connect an agent."}
-        muted={readyCount > 0 ? "You can switch agents when you start a chat."
-          : "Use your own account. Run the commands in a terminal, then check again."}
-      />
-      <div className="onb-list onb-rise" style={{ "--rise": 1 } as React.CSSProperties}>
-        <div className="onb-row onb-row-muted">
-          <output>
-            {checking || agents === null ? (
-              <><Loader2 className="spin" size={16} /> Looking for agents on this computer…</>
-            ) : failed || agents.length === 0 ? (
-              "Couldn’t check your agents. Try again or set up later."
-            ) : readyCount > 0 ? (
-              <span className="onb-ready"><Check size={14} /> {readyCount} {readyCount === 1 ? "agent" : "agents"} available</span>
-            ) : "Set up one agent to start chatting."}
-          </output>
-          <Button size="sm" disabled={checking} onClick={() => void recheck()}>
-            <RefreshCw size={14} /> Check again
-          </Button>
-        </div>
-        {agents?.map((status, at) => (
-          <AgentRow
-            key={status.provider}
-            open={open === status.provider && !agentReady(status)}
-            rise={at}
-            status={status}
-            onToggle={() => setChoice(open === status.provider ? null : status.provider)}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function AgentRow({
-  status,
-  open,
-  rise,
-  onToggle,
-}: {
-  status: ProviderStatus;
-  open: boolean;
-  rise: number;
-  onToggle: () => void;
-}) {
-  const panelId = useId();
-  const ready = agentReady(status);
-  const label = PROVIDER_LABELS[status.provider];
-  // Offer both commands in one visit, without waiting for another scan.
-  const signIn = agentSteps({ ...status, installed: true });
-  return (
-    <div className="onb-agent" data-open={open ? "true" : "false"} style={{ "--i": rise } as React.CSSProperties}>
-      <div className="onb-row">
-        <span className="onb-row-icon">
-          <BrandIcon brand={PROVIDER_BRANDS[status.provider]} size={20} />
-        </span>
-        <span className="onb-row-text">
-          <span className="onb-row-name">{label}</span>
-          <span className="onb-row-detail">
-            {ready ? (
-              <>
-                <span className="onb-ready"><Check size={14} /> {status.authenticated === true ? "Ready" : "Installed"}</span>
-                {status.version !== undefined && <span><Facts text={` · v${status.version.replace(/^v/, "")}`} /></span>}
-                {status.authMethod !== undefined && <span><Facts text={` · ${status.authMethod}`} /></span>}
-              </>
-            ) : open ? (
-              status.installed ? "Sign in" : "Install and sign in"
-            ) : status.installed ? (
-              <span><Facts text="Installed · needs sign-in" /></span>
-            ) : (
-              "Not installed"
-            )}
-          </span>
-        </span>
-        {!ready && (
-          <Button
-            size="sm"
-            aria-expanded={open}
-            aria-label={open ? `Hide ${label} setup` : `Set up ${label}`}
-            aria-controls={panelId}
-            onClick={onToggle}
-          >
-            {open ? "Hide" : "Set up"}
-          </Button>
-        )}
-      </div>
-      {!ready && (
-        <div className="onb-collapse" id={panelId} aria-hidden={!open} data-open={open ? "true" : "false"}>
-          <div className="onb-collapse-inner">
-            {open && <ol className="onb-steps">
-              {!status.installed && (
-                <StepItem n={1} state="current" title={`Install ${label}`} text="Run this in your terminal.">
-                  <CommandBlock command={agentSteps(status)[0]!} />
-                </StepItem>
-              )}
-              <StepItem
-                n={status.installed ? 1 : 2}
-                state={status.installed ? "current" : "todo"}
-                title={`Sign in to ${label}`}
-                text={signIn.length > 1 ? "Start the agent, then enter the second command inside it." : "Run this command and follow the sign-in instructions."}
-              >
-                <div className="onb-commands">
-                  {signIn.map((command) => <CommandBlock command={command} key={command} />)}
-                </div>
-              </StepItem>
-            </ol>}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function StepItem({
-  n,
-  state,
-  title,
-  text,
-  children,
-}: {
-  n: number;
-  state: "current" | "todo";
-  title: string;
-  text: string;
-  children?: React.ReactNode;
-}) {
-  return (
-    <li className="onb-step" data-state={state}>
-      <span className="onb-step-badge" aria-hidden="true">{n}</span>
-      <div className="onb-step-body">
-        <div className="onb-step-title">{title}</div>
-        <div className="onb-step-text">{text}</div>
-        {children !== undefined && children !== false && <div className="onb-step-actions">{children}</div>}
-      </div>
-    </li>
-  );
-}
-
-function CommandBlock({ command }: { command: string }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <div>
-      <div className="onb-command">
-        <span className="onb-command-prompt" aria-hidden="true">{command.startsWith("/") ? "›" : "$"}</span>
-        <code className="onb-command-text">{command}</code>
-        <CopyButton
-          size="sm"
-          variant="ghost"
-          appearance="both"
-          label="Copy"
-          aria-label={`Copy ${command}`}
-          text={command} onResult={(copied) => setFailed(!copied)} />
-      </div>
-      {failed && <span role="alert">Couldn’t copy. Select the command and copy it manually.</span>}
     </div>
   );
 }
@@ -479,7 +333,7 @@ export function editorOptions(editors: readonly string[], defaultEditor: string 
   return [...byName].map(([label, value]) => ({ label, value }));
 }
 
-function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, providers, settings, editors, defaultEditor, onEditor }: OnboardingProps) {
+function ExtrasStep({ projectNames, onAddProject, onImport, onInstallCli, settings, editors, defaultEditor, onEditor }: OnboardingProps) {
   const editorLabel = useId();
   const choices = editorOptions(editors, defaultEditor, settings.editorCommand);
   const EditorIcon = editorIcon(choices.find((choice) => choice.value === settings.editorCommand)?.label ?? "") ?? CodeXml;
@@ -510,7 +364,7 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
   const latest = selected ?? projectNames[0];
   return (
     <div className="onb-body">
-      <StepHead eyebrow="Step 3 · Workspace" title="Bring in your work." muted="Choose a folder for your first chat or open Klein and pick one later." />
+      <StepHead eyebrow="Extras" title="Extras, if you want them." muted="None of this is needed to chat. All of it is in Klein later." />
       <div className="onb-list onb-rise" style={{ "--rise": 1 } as React.CSSProperties}>
         <div className="onb-row">
           <span className="onb-row-icon"><FolderPlus size={20} /></span>
@@ -520,7 +374,7 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
               {failed ? "Couldn’t open that folder. Try again." : latest !== undefined ? (
                 <><span className="onb-ready"><Check size={14} /> {selected ? "Added" : "Available"}</span><span><Facts text={` · ${projectNames.length > 1 ? `${latest} and ${projectNames.length - 1} more` : latest}`} /></span></>
               ) : (
-                "Your agent can work with files in the folder you choose."
+                "Agents can read and edit files here."
               )}
             </output>
           </span>
@@ -532,7 +386,7 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
           <span className="onb-row-icon"><Download size={20} /></span>
           <span className="onb-row-text">
             <span className="onb-row-name">Import past chats</span>
-            <span className="onb-row-detail">Choose chats to bring in from Claude Code or Codex.</span>
+            <span className="onb-row-detail">From Claude Code or Codex.</span>
           </span>
           <Button size="sm" onClick={onImport}>
             Import…
@@ -543,7 +397,6 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
             <span className="onb-row-icon"><EditorIcon size={20} /></span>
             <span className="onb-row-text">
               <span className="onb-row-name" id={editorLabel}>Code editor</span>
-              <span className="onb-row-detail">Where Klein opens your folders and files.</span>
             </span>
             <Select className="onb-select" aria-labelledby={editorLabel} options={choices} value={settings.editorCommand} onChange={onEditor} />
           </div>
@@ -551,9 +404,9 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
         <div className="onb-row">
           <span className="onb-row-icon"><Terminal size={20} /></span>
           <span className="onb-row-text">
-            <span className="onb-row-name">Use <code className="onb-code">klein</code> from any terminal</span>
+            <span className="onb-row-name">Open folders with <code className="onb-code">klein .</code></span>
             <span className="onb-row-detail" data-tone={cli.failed ? "error" : undefined} role={cli.failed ? "alert" : "status"}>
-              {cli.message ?? "Run klein . to open a folder. This may update your shell profile or PATH."}
+              {cli.message ?? "Setup may change your shell profile or PATH."}
             </span>
           </span>
           {cli.message === undefined || cli.failed ? (
@@ -567,10 +420,7 @@ function ProjectsStep({ projectNames, onAddProject, onImport, onInstallCli, prov
         </div>
       </div>
       <div className="onb-hints onb-rise" style={{ "--rise": 2 } as React.CSSProperties}>
-        <p>{providers?.some(agentReady)
-          ? "Try asking your agent “What does this project do?”"
-          : "You can set up an agent from the model menu when you’re ready."}</p>
-        <p>To revisit setup, press <kbd className="onb-kbd">{keysFor("search")}</kbd> and choose “Show welcome”.</p>
+        <p>Revisit setup with <kbd className="onb-kbd">{keysFor("search")}</kbd> → Show welcome.</p>
       </div>
     </div>
   );

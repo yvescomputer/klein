@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 import { editorIcon } from "./editor-icons.js";
 import {
-  AppWindow, Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Bell, BookOpen, Check, CircleCheck, CircleHelp,
+  AppWindow, Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Bell, BookOpen, Check, CircleCheck, CircleHelp, Clock3,
   CircleStop, CodeXml, Copy, Download, ExternalLink, FileText, Folder, FolderCog, FolderOpen, FolderPlus, Gauge,
   GitCompare, GitFork, Globe, Image, LayoutTemplate, Layers, ListChecks, MessageCircleQuestion, MessageSquare, MessagesSquare,
   Minimize2, Maximize2, Monitor, MonitorSmartphone, Network, Palette, PanelLeft, Pencil, Pin, PinOff, Plug, RefreshCw, RotateCcw,
@@ -22,7 +22,8 @@ const ACTIONS: readonly (readonly [RegExp, KleinIcon])[] = [
   [/^(rename|edit)/i, Pencil],
   [/^archive/i, Archive],
   [/^settle/i, CircleCheck],
-  [/^reopen/i, Undo2],
+  [/^snooze/i, Clock3],
+  [/^(reopen|wake)/i, Undo2],
   [/^stop/i, CircleStop],
   [/^(close|quit|revoke)/i, X],
   [/^tell me/i, Bell],

@@ -1,7 +1,8 @@
 import type { PendingApproval } from "../shared/ipc.js";
-import { askingUser, attentionOf, awaitingAnswer, isWaiting, openApprovals, openRequestIds } from "./attention.js";
+import { askingUser, attentionLine, attentionOf, awaitingAnswer, isWaiting, openApprovals, openRequestIds } from "./attention.js";
 import { awaitingApproval, type Tab } from "./state.js";
 import { getTimelineMeta } from "./timeline.js";
+import { lastResultLabel } from "./turn-result.js";
 import { pendingApprovals } from "./workflow-state.js";
 
 export interface TabsDerived {
@@ -48,13 +49,24 @@ function samePersistedTab(a: Tab, b: Tab): boolean {
     a.workflow?.runId === b.workflow?.runId &&
     a.openedAt === b.openedAt &&
     (a.pinned === true) === (b.pinned === true) &&
+    savedMode(a) === savedMode(b) &&
     savedAttention(a) === savedAttention(b)
   );
+}
+
+/** The permission the layout saves: the one picked for a chat that hasn't started. */
+function savedMode(tab: Tab): Tab["draftMode"] {
+  return tab.status === "draft" ? tab.draftMode : undefined;
 }
 
 /** What the layout saves of a reply nobody has read yet: that it is unread, and why. */
 function savedAttention(tab: Tab): string {
   return tab.unread ? (attentionOf(tab) ?? "unread") : "";
+}
+
+/** What the row of a finished chat says it left behind. */
+function unreadResult(tab: Tab): string | undefined {
+  return tab.unread && !tab.running ? lastResultLabel(tab.items) : undefined;
 }
 
 function sameSidebarTab(a: Tab, b: Tab): boolean {
@@ -77,6 +89,9 @@ function sameSidebarTab(a: Tab, b: Tab): boolean {
     a.workflow?.phase === b.workflow?.phase &&
     (a.typed === true) === (b.typed === true) &&
     attentionOf(a) === attentionOf(b) &&
+    // One request can follow another, and the files a turn changed are counted after it ended.
+    attentionLine(a) === attentionLine(b) &&
+    unreadResult(a) === unreadResult(b) &&
     awaitingApproval(a) === awaitingApproval(b)
   );
 }

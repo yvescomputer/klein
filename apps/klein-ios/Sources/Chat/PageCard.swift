@@ -17,6 +17,12 @@ struct PageCard: View {
             if let html {
                 PageView(id: media.id, html: html, isInline: true, height: $height, ask: ask)
                     .frame(height: height ?? PageView.heights[media.id] ?? 240)
+                    // Clear until it has drawn itself, which can take a moment.
+                    .background {
+                        RoundedRectangle(cornerRadius: Metrics.inner, style: .continuous)
+                            .fill(Theme.quieter)
+                            .opacity(height == nil ? 1 : 0)
+                    }
                     .accessibilityLabel(media.title)
             } else {
                 RoundedRectangle(cornerRadius: Metrics.inner, style: .continuous)

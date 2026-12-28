@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound, Loader2, Plus, Server } from "./icons/index.js";
-import type { PermissionMode } from "@klein-kit/core";
 import { Button, Row, Segmented, TextField, Toggle } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
 import { Facts } from "./facts.js";
 import type { ConnectionInfo, McpHostAction, McpHostStatus, McpKeyInfo } from "../shared/ipc.js";
 import { Select } from "./select.js";
-import { MODE_LABELS } from "./state.js";
+import { WORKING_MODE_OPTIONS, modeLabel, type ChatMode } from "../shared/chat-modes.js";
 
 const HOST_KEY = "klein.mcpHost";
 
@@ -109,7 +108,7 @@ function KeyRow({ entry, onRevoke }: { entry: McpKeyInfo; onRevoke: () => Promis
       <div className="settings-label">
         <span>{entry.name}</span>
         <small>
-          <code>{entry.prefix}…</code><Facts text={` · ${MODE_LABELS[entry.maxMode]} · created ${relative(entry.createdAt)} · `} />
+          <code>{entry.prefix}…</code><Facts text={` · ${modeLabel(entry.maxMode)} · created ${relative(entry.createdAt)} · `} />
           {entry.lastUsedAt !== undefined ? `used ${relative(entry.lastUsedAt)}` : "never used"}
         </small>
       </div>
@@ -154,7 +153,7 @@ export function KleinMcpSection({
   const [error, setError] = useState<string | null>(null);
   const [publicUrl, setPublicUrl] = useState("");
   const [keyName, setKeyName] = useState("");
-  const [keyMode, setKeyMode] = useState<PermissionMode>("accept-edits");
+  const [keyMode, setKeyMode] = useState<ChatMode>("accept-edits");
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<{ secret: string } | null>(null);
 
@@ -203,7 +202,7 @@ export function KleinMcpSection({
     return (
       <div className="settings-empty">
         <Server size={20} />
-        <p>Klein MCP runs inside <code>klein serve</code> on one of your servers. Add a server first.</p>
+        <p>Klein MCP requires a server running <code>klein serve</code>.</p>
         <Button variant="primary" onClick={onAddServer}>
           <Plus size={14} /> Add a server
         </Button>
@@ -213,10 +212,12 @@ export function KleinMcpSection({
 
   const address = status?.publicUrl ?? status?.url ?? "";
 
+  const canIssue = (value: ChatMode) => host.permissionModes?.includes(value) ?? true;
+  const ceiling = canIssue(keyMode) ? keyMode : WORKING_MODE_OPTIONS.find(({ value }) => canIssue(value))?.value;
   const createKey = async () => {
-    if (!keyName.trim() || creating) return;
+    if (!keyName.trim() || creating || !ceiling) return;
     setCreating(true);
-    const result = await run({ kind: "create-key", name: keyName.trim(), maxMode: keyMode });
+    const result = await run({ kind: "create-key", name: keyName.trim(), maxMode: ceiling });
     setCreating(false);
     if (result?.created !== undefined) {
       setCreated({ secret: result.created.secret });
@@ -228,7 +229,7 @@ export function KleinMcpSection({
     <>
       <section className="settings-section">
         <div className="settings-group">
-          <Row hint="Each server has its own endpoint and keys." title="Server">
+          <Row title="Server">
             {(label) => (
               <Select
                 {...label}
@@ -247,7 +248,7 @@ export function KleinMcpSection({
             </div>
           ) : status === null ? null : (
             <>
-              <Row hint="Answer MCP clients that present one of the keys below." title="Serve MCP clients">
+              <Row hint="Clients need an API key." title="Serve MCP clients">
                 {(label) => (
                   <Toggle
                     {...label}
@@ -256,7 +257,7 @@ export function KleinMcpSection({
                   />
                 )}
               </Row>
-              <Row hint={status.publicUrl !== undefined ? "Through the public URL." : "As the server binds it."} title="Address">
+              <Row title="Address">
                 {() => (
                   <span className="mcp-address">
                     <code title={address}>{address}</code>
@@ -264,7 +265,7 @@ export function KleinMcpSection({
                   </span>
                 )}
               </Row>
-              <Row hint="Where clients reach it instead, e.g. through a reverse proxy." title="Public URL">
+              <Row hint="Use the proxy address if the server is behind one." title="Public URL">
                 {(label) => (
                 <TextField
                   mono
@@ -296,13 +297,12 @@ export function KleinMcpSection({
         <section className="settings-section">
           <h3>API keys</h3>
           <p className="settings-note">
-            Every key can read the sessions on {host.label}. What it can run is capped by its mode; sessions started from
-            the Klein app in a wider mode can be watched, not driven.
+            Every key can read all sessions on {host.label}. Sessions with broader permissions are read-only.
           </p>
           {created !== null && <NewKey secret={created.secret} url={address} onDone={() => setCreated(null)} />}
           <div className="settings-group">
             {status.keys.length === 0 && (
-              <div className="settings-row settings-loading">No keys yet. Clients need one to connect.</div>
+              <div className="settings-row settings-loading">No keys yet.</div>
             )}
             {status.keys.map((entry) => (
               <KeyRow
@@ -313,33 +313,35 @@ export function KleinMcpSection({
                 }}
               />
             ))}
-            <div className="settings-row mcp-new-key">
-              <TextField
-                placeholder="New key, e.g. Claude on my laptop"
-                value={keyName}
-                onChange={(event) => setKeyName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void createKey();
-                }}
-              />
-              <Select
-                aria-label="Highest permission mode"
-                shield
-                options={(Object.keys(MODE_LABELS) as PermissionMode[]).map((mode) => ({
-                  value: mode,
-                  label: `Up to ${MODE_LABELS[mode]}`,
-                }))}
-                value={keyMode}
-                onChange={setKeyMode}
-              />
-              <Button
-                variant="primary"
-                disabled={creating || !keyName.trim()}
-                onClick={() => void createKey()}
-              >
-                {creating ? <Loader2 className="spin" size={14} /> : <Plus size={14} />} Create
-              </Button>
-            </div>
+            {ceiling === undefined ? <p className="settings-note">Key creation is restricted on this server.</p> : (
+              <div className="settings-row mcp-new-key">
+                <TextField
+                  placeholder="New key, e.g. Claude on my laptop"
+                  value={keyName}
+                  onChange={(event) => setKeyName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void createKey();
+                  }}
+                />
+                <Select
+                  aria-label="Highest permission mode"
+                  shield
+                  options={WORKING_MODE_OPTIONS.filter(({ value }) => canIssue(value)).map(({ value, label }) => ({
+                    value,
+                    label: `Up to ${label}`,
+                  }))}
+                  value={ceiling}
+                  onChange={setKeyMode}
+                />
+                <Button
+                  variant="primary"
+                  disabled={creating || !keyName.trim()}
+                  onClick={() => void createKey()}
+                >
+                  {creating ? <Loader2 className="spin" size={14} /> : <Plus size={14} />} Create
+                </Button>
+              </div>
+            )}
           </div>
         </section>
       )}

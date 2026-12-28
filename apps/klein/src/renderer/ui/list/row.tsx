@@ -1,7 +1,9 @@
 // One chat, one line: its title, and on the right a word if it waits for the
-// user, a spinner while it works, or its age where that says something. That
-// gives way to what can be done with the chat while the pointer or the
-// keyboard is on the row.
+// user, what it left behind if that wasn't read yet, a spinner while it works,
+// or its age where that says something. Only a chat under Needs you has a
+// second line: what it asks, or why it failed. What is on the right gives way
+// to what can be done with the chat while the pointer or the keyboard is on
+// the row.
 
 import { memo } from "react";
 import { Check, ChevronRight, Clock3, GitBranch, Laptop, Loader2, Monitor, Pin, Server, Workflow } from "../../icons/index.js";
@@ -9,7 +11,7 @@ import type { ProviderId } from "@klein-kit/core";
 import { ATTENTION_DESCRIPTIONS, ATTENTION_LABELS, isWaiting, type Attention } from "../../attention.js";
 import { IconButton, ItemButton } from "../../controls.js";
 import { ListPet, listPetState } from "../../pets.js";
-import { closeTargets, onTabKey, type TabMenuTarget } from "../../sidebar-navigation.js";
+import { onTabKey, type TabMenuTarget } from "../../sidebar-navigation.js";
 import { PROVIDER_LABELS, type TabStatus } from "../../state.js";
 import type { PrCheck, PrState } from "../../../shared/ipc.js";
 import type { PetInfo } from "../../../shared/pets.js";
@@ -44,6 +46,11 @@ export interface RowProps {
   time: string;
   /** What its last turn left behind. */
   result: string | undefined;
+  /** The one of those facts the row shows. */
+  fact: string | undefined;
+  factBad: boolean;
+  /** What it asks or why it failed, under the title. */
+  line: string | undefined;
   projectName: string | undefined;
   branch: PrState | undefined;
   branchLabel: string;
@@ -87,7 +94,7 @@ export const Row = memo(function Row(p: RowProps) {
   const menu = (row: HTMLElement, at?: { x: number; y: number }) => {
     const box = row.getBoundingClientRect();
     p.onMenu(
-      { ...closeTargets(row), tabId: p.id, ...(at ? {} : { keyboard: true }), x: at?.x ?? box.left + 12, y: at?.y ?? box.bottom },
+      { tabId: p.id, ...(at ? {} : { keyboard: true }), x: at?.x ?? box.left + 12, y: at?.y ?? box.bottom },
       p.saved ? p.chatId : undefined,
     );
   };
@@ -108,6 +115,7 @@ export const Row = memo(function Row(p: RowProps) {
       data-active={p.active}
       data-busy={p.snoozing ? "" : undefined}
       data-draft={p.status === "draft"}
+      data-line={p.line !== undefined ? "" : undefined}
       data-menu-open={p.menuOpen}
       data-nested={p.nested}
       data-pinned={p.pinned}
@@ -124,6 +132,7 @@ export const Row = memo(function Row(p: RowProps) {
         [p.projectName, p.provider && PROVIDER_LABELS[p.provider], p.machine !== undefined && `on ${p.machine}`].filter(Boolean).join(", "),
         p.branchLabel.replaceAll(" · ", ", "),
         p.result,
+        p.line,
         p.attention && ATTENTION_DESCRIPTIONS[p.attention],
       ].filter(Boolean).join("\n")}
       onClick={(event) => {
@@ -215,8 +224,8 @@ export const Row = memo(function Row(p: RowProps) {
           {p.jumpLabel}
         </ItemButton>
       ) : (
-        <span className="row-state" data-kind={kind ?? (p.running ? "working" : undefined)}>
-          {kind && kind !== "done" ? ATTENTION_LABELS[kind] : p.running || (p.subthreadsRunning > 0 && p.subthreadsCollapsed) ? <Loader2 className="spin" size={14} /> : p.time}
+        <span className="row-state" data-bad={p.factBad ? "" : undefined} data-kind={kind ?? (p.running ? "working" : undefined)}>
+          {kind && kind !== "done" ? ATTENTION_LABELS[kind] : p.running || (p.subthreadsRunning > 0 && p.subthreadsCollapsed) ? <Loader2 className="spin" size={14} /> : p.fact ?? p.time}
         </span>
       )}
       <span className="row-actions" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.preventDefault()}>
@@ -234,6 +243,7 @@ export const Row = memo(function Row(p: RowProps) {
           <IconButton size="xs" aria-label="Settle" title="Settle" onClick={(event) => p.act("settle", p.id, event.currentTarget, false)}><Check size={14} /></IconButton>
         )}
       </span>
+      {p.line !== undefined && <span className="row-line">{p.line}</span>}
     </div>
   );
 });

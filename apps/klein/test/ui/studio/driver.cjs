@@ -27,7 +27,7 @@ app.once("browser-window-created", (_, win) => {
   stub("providers:list", () => ["claude", "codex", "cursor", "antigravity"].map((provider) => ({ provider, installed: true, authenticated: true, version: "1.0.0" })));
   stub("session:start", (_, r) => ({
     ...r, ...chats.find((c) => c.id === r.chatId), sessionId: "s-" + r.chatId, cwd: "/work", local: true, running: false,
-    modelChangeSupported: true, modelDiscoverySupported: true, attachmentsSupported: true, effortSupported: true, steering: "native",
+    modelChangeSupported: true, modelDiscoverySupported: true, attachmentsSupported: true, effortSupported: true, steering: "native", joinsTurns: true,
   }));
   // What the app asks while it starts, a scenario answers from here.
   require("./scenario.cjs").setup?.(stub);

@@ -39,18 +39,32 @@ exports.run = async ({ web, js, visible, pass }) => {
     writeFileSync("/work/seeded", "1");
     const seen = Date.now() - 3 * 86_400_000;
     await until(`!!${field}`, "live chat");
+    // The message box is there before the agent is, and Klein won't reload while a chat starts.
+    await session(FIRST);
     // After the page has noted, on its way out, that the chat was just seen.
     await js(`addEventListener("pagehide", () => localStorage.setItem("klein.chats.visits.v1", ${JSON.stringify(JSON.stringify({ [FIRST]: { seen } }))}))`);
+    // Klein won't reload while a chat's agent is still starting.
+    await wait(2000);
     await js("void klein.reload()");
     return;
   }
   if (!existsSync("/work/quit")) {
-    // Back after three days: one line, gone once dismissed.
+    // Back after three days: what was asked, how it went and what is next, gone once dismissed.
     await visible("Last here");
-    const line = await js('document.querySelector(".return-line").innerText');
+    // Its three rows, read as one text.
+    const line = await js(`(() => {
+      const [asked, ended, next] = [...document.querySelectorAll(".return-line dd")].map((row) => row.firstElementChild.innerText);
+      return document.querySelector(".return-since").innerText + ". You asked " + asked + ". " + ended + ". Next: " + next;
+    })()`);
     assert.match(line, /3d ago|3 days ago/);
     assert.match(line, /You asked Fix the login redirect\. Finished, 2 files, tests passed\. Next: Update the docs/);
-    assert.match(await js('document.querySelector(".turnwork-head").innerText'), /tests passed/);
+    // How the tests went stands by the files, and opens the run it speaks of.
+    assert.match(await js('document.querySelector(".changes-head").innerText'), /2 files changed[\s\S]*Tests passed[\s\S]*Review changes/);
+    assert.doesNotMatch(await js('document.querySelector(".changes-head").innerText'), /Undo/, "No checkpoint, no undo");
+    assert.doesNotMatch(await js('document.querySelector(".turnwork-head").innerText'), /tests/);
+    await js('document.querySelector("button.changes-tests").click()');
+    await until(`[...document.querySelectorAll('[data-call] .tool-command')].some((e) => e.checkVisibility() && e.textContent === "pnpm test")`, "the test run");
+    await js('document.querySelector(".turnwork-head").click()');
     await capture("return-line");
     await press("Dismiss");
     await until('!document.querySelector(".return-line")', "dismissed line");
@@ -62,6 +76,7 @@ exports.run = async ({ web, js, visible, pass }) => {
     await open("tab");
     await ask("pnpm test");
     await until(`document.querySelector('${asking}')?.innerText.includes("Approval")`, "Needs you row");
+    assert.match(await js(`${row("two")}.querySelector(".row-line").textContent`), /pnpm test/);
     await capture("needs-you-projects");
     // Ctrl+Enter sends from the chat on screen and goes to the one that asks. A second press lands
     // on its request before anyone could read it, and must not allow it.

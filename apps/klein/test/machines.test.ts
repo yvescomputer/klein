@@ -12,7 +12,8 @@ import { executionHint, machineTool } from "../src/main/machine-tools.js";
 import { machineHandlers } from "../src/main/machines-ipc.js";
 import { checkedSettings, MachineState } from "../src/main/machine-state.js";
 import type { FleetOptions } from "../src/main/machine-fleet.js";
-import { WorkspaceStore, type ChatRecord } from "../src/main/store.js";
+import type { ChatRecord } from "../src/main/store.js";
+import { WorkspaceStore, closeStores } from "./stores.js";
 
 vi.mock("electron", () => ({ safeStorage: { isEncryptionAvailable: () => false } }));
 let base: string;
@@ -58,6 +59,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await fleet?.close();
   store?.flush();
+  closeStores();
   await remote?.close();
   await server?.close();
   // Windows keeps a closed shell's folder busy for a moment.
@@ -92,6 +94,21 @@ it.each(["tracked", "untracked"])("refuses to transfer a project with a %s neste
   expect(fleet.reserved.size).toBe(0);
   expect(await remote.request("workspace.list", {})).toEqual([]);
 }, 15000);
+
+it("allows delegated threads past eight active agents unless the host sets a limit", async () => {
+  fleet.options.active = () => Array.from({ length: 11 }, (_, i) => ({ id: String(i), title: "Task", provider: "codex" }));
+  const request = { projectId: project.id, provider: "codex" as const, connectionId: "local", startedBy: chat.id };
+  const thread = await fleet.prepare(request, "ask");
+  try {
+    expect(thread?.connectionId).toBe("local");
+    expect(await run("list_machines", {})).toMatchObject({
+      machines: expect.arrayContaining([expect.objectContaining({ id: "local", agents: 11, slots: "unlimited" })]),
+    });
+    expect(fleet.preview({ projectId: project.id })[0]?.reason).toContain("No task limit");
+  } finally { thread?.release(); }
+  await fleet.configure({ budget: { maxTasks: 11 } });
+  await expect(fleet.prepare(request, "ask")).rejects.toThrow("Task limit reached");
+});
 
 it("alerts on sustained overload and keeps work here unless another computer is picked", async () => {
   // Sharing takes the first sample. Start both machines at rest even on a

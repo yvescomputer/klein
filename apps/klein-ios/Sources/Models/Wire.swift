@@ -124,7 +124,7 @@ struct ToolInvocation: Decodable, Hashable {
     let kind: String
     var title: String?
     /// One-line detail mined like the desktop's toolDetail: the provided
-    /// title, else the input's command/path/pattern/query/url.
+    /// title, else the input's command/path/pattern/query/url/title.
     var detail: String?
     /// True when the detail came from a `query` input (steers the web verb).
     var isQuery = false
@@ -141,6 +141,8 @@ struct ToolInvocation: Decodable, Hashable {
         var pattern: JSONFragment?
         var query: JSONFragment?
         var url: JSONFragment?
+        /// What was shown, by Klein's own tools.
+        var title: JSONFragment?
     }
 
     init(from decoder: Decoder) throws {
@@ -154,7 +156,7 @@ struct ToolInvocation: Decodable, Hashable {
         } else if let plain = try? c.decode(String.self, forKey: .input), !plain.isEmpty {
             detail = plain
         } else if let hints = try? c.decode(InputHints.self, forKey: .input) {
-            // Decode only the 7 hint keys instead of materializing huge file
+            // Decode only the hint keys instead of materializing huge file
             // write payloads (`content`, `old_string`, `new_string`) into JSONFragment trees.
             let candidates: [(key: String, value: JSONFragment?)] = [
                 ("command", hints.command),
@@ -164,6 +166,7 @@ struct ToolInvocation: Decodable, Hashable {
                 ("pattern", hints.pattern),
                 ("query", hints.query),
                 ("url", hints.url),
+                ("title", hints.title),
             ]
             for (key, fragment) in candidates {
                 if let value = fragment?.stringValue, !value.isEmpty {
@@ -744,21 +747,6 @@ struct EmptyParams: Encodable {}
 
 // MARK: - remote server settings & MCP
 
-struct DesktopRemoteSettings: Codable, Equatable {
-    var theme: String
-    var colorTheme: String
-    var petId: String
-    var defaultMode: String
-    var defaultEffort: String?
-    var notifications: Bool
-    var notificationStyle: String?
-    var composerVimMode: Bool
-    var checkpoints: Bool
-    var worktreeByDefault: Bool
-    var generatedTitles: Bool
-    var computerEnabled: Bool
-}
-
 struct ServerSettings: Decodable, Equatable {
     let kind: String
     var permissionModes: [String]?
@@ -766,8 +754,8 @@ struct ServerSettings: Decodable, Equatable {
     var retainClosedMs: Double?
     var maxUploadBytes: Int?
     var attachAllowHosts: [String]?
-    var desktop: DesktopRemoteSettings?
 
+    /// Klein's own app, which has its settings itself.
     var isDesktop: Bool { kind == "desktop" }
 }
 
@@ -785,28 +773,12 @@ enum PatchValue<Value: Encodable>: Encodable {
     }
 }
 
-struct DesktopRemoteSettingsPatch: Encodable {
-    var theme: String?
-    var colorTheme: String?
-    var petId: String?
-    var defaultMode: String?
-    var defaultEffort: PatchValue<String>?
-    var notifications: Bool?
-    var notificationStyle: String?
-    var composerVimMode: Bool?
-    var checkpoints: Bool?
-    var worktreeByDefault: Bool?
-    var generatedTitles: Bool?
-    var computerEnabled: Bool?
-}
-
 struct ServerSettingsPatch: Encodable {
     var permissionModes: PatchValue<[String]>?
     var idleSessionTimeoutMs: Double?
     var retainClosedMs: Double?
     var maxUploadBytes: Int?
     var attachAllowHosts: [String]?
-    var desktop: DesktopRemoteSettingsPatch?
 }
 
 struct McpKeyInfo: Decodable, Identifiable, Equatable {

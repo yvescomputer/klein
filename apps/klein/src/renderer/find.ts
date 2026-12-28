@@ -17,9 +17,12 @@ import {
   type TurnBlock,
   type WorkGroupRow,
 } from "./workgroups.js";
+import type { ChatSearchHit } from "../shared/ipc.js";
 import { drawnPrompt } from "../shared/passages.js";
+import { searchSnippet } from "../shared/search-snippet.js";
 import { MAX_ROWS, parsePatch } from "./diff.js";
 import { revealId } from "./find-reveal.js";
+import type { TimelineItem } from "./timeline.js";
 
 /**
  * A stretch of a chat that find searches: one piece of text the thread draws
@@ -165,6 +168,13 @@ function subagentSegments(item: SubagentItem, reveal: readonly string[], base: P
   return out;
 }
 
+type MessageItem = Extract<TimelineItem, { kind: "user" | "steer" | "assistant" }>;
+
+/** What a message says once drawn: a prompt with its quotes, a reply without its markdown. */
+function messageText(item: MessageItem): string {
+  return item.kind === "assistant" ? markdownSearchText(item.text) : drawnPrompt(item.text, item.references ?? []);
+}
+
 /**
  * What one row of the thread draws, as segments. `kept` is whether reasoning
  * stays once it settles (inside a turn's work or a subagent) rather than
@@ -181,9 +191,9 @@ function rowSegments(
   switch (row.kind) {
     case "user":
     case "steer":
-      return cached(row, key, () => segment(row.id, drawnPrompt(row.text, row.references ?? []), reveal, true));
+      return cached(row, key, () => segment(row.id, messageText(row), reveal, true));
     case "assistant":
-      return cached(row, key, () => segment(row.id, markdownSearchText(row.text), reveal, false));
+      return cached(row, key, () => segment(row.id, messageText(row), reveal, false));
     case "reasoning":
       return kept ? cached(row, key, () => reasoningSegments(row, reveal)) : [];
     case "group":
@@ -193,7 +203,7 @@ function rowSegments(
     case "plan":
       return cached(row, key, () => row.steps.flatMap((step, index) => segment(`${row.id}:${index}`, step.text, reveal, true)));
     case "notice":
-      return cached(row, key, () => segment(row.id, row.message, reveal, true));
+      return cached(row, key, () => segment(row.id, row.message, [...reveal, revealId.details(row.id)], true));
     case "changes":
       return cached(row, key, () => changesSegments(row, reveal));
     case "permission": {
@@ -288,6 +298,34 @@ export function matchFrom(
   if (at < 0) return 0;
   const index = matches.findIndex((match) => match.segment > at || (match.segment === at && match.start >= origin.start));
   return index < 0 ? 0 : index;
+}
+
+/** A result of searching all chats: what was looked for, and the message it was found in. */
+export interface FoundMessage extends Pick<ChatSearchHit, "role" | "snippet"> {
+  query: string;
+}
+
+/**
+ * The message a search result stands for, by the id of its row. Search reads
+ * the stored transcript, whose messages carry no ids the thread shares, so
+ * it is told by its snippet; failing that (a reply the thread holds in
+ * parts), it is the first message of that side with the text. Undefined when
+ * the thread doesn't show the match: it is only in a link's address, say.
+ */
+export function foundMessage(items: readonly TimelineItem[], found: FoundMessage): string | undefined {
+  const needle = normalizeQuery(found.query);
+  if (needle === "") return undefined;
+  const shows = (item: MessageItem) => messageText(item).toLowerCase().includes(needle);
+  let first: MessageItem | undefined;
+  for (const item of items) {
+    if (item.kind !== "user" && item.kind !== "steer" && item.kind !== "assistant") continue;
+    if ((item.kind === "assistant") !== (found.role === "assistant")) continue;
+    const at = item.text.toLowerCase().indexOf(needle);
+    if (at < 0) continue;
+    if (searchSnippet(item.text, at, needle.length) === found.snippet) return shows(item) ? item.id : undefined;
+    if (first === undefined && shows(item)) first = item;
+  }
+  return first?.id;
 }
 
 /** A run of text on screen: what it says, and where it starts in its segment's `text` (exact segments). */

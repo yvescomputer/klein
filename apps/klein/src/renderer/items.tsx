@@ -16,6 +16,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import DOMPurify from "dompurify";
+import { useWhole } from "./bodies.js";
 import {
   ArrowRight,
   Blocks,
@@ -68,6 +69,8 @@ import { CopyButton } from "./copy-button.js";
 import type { Attachment, FileLinkAction, MessageOrigin, PromptAnswer, ReplySummary } from "../shared/ipc.js";
 import { PROVIDER_LABELS } from "../shared/ipc.js";
 import type { Attention } from "./attention.js";
+import { isBrief, problemOf } from "./problems.js";
+import { Recovery, RecoveryContext } from "./recovery.js";
 import { ImageViewer } from "./image-viewer.js";
 import { ContextMenu, MENU_SEPARATOR, MenuButton, type MenuEntry } from "./menu.js";
 import type { ShownViz } from "../shared/visualizations.js";
@@ -91,6 +94,7 @@ import { DiffStat, DiffView, parsePatch, patchHasPositions, type DiffLine } from
 import type { TimelineItem } from "./timeline.js";
 import { markdownBlocks, toggleCodeWrap, type BlockCache } from "./markdown.js";
 import { isMathReady, onMathReady } from "./math-engine.js";
+import { inHiddenPane } from "./parked-pane.js";
 import { SUMMARY_MIN_CHARS, SummaryCard, useReplySummary } from "./summary.js";
 import { revealId } from "./find.js";
 import { useReveal } from "./find-reveal.js";
@@ -1164,7 +1168,9 @@ export function Folded({
   useLayoutEffect(() => {
     const body = ref.current;
     if (!body || expanded) return;
-    const measure = () => setOverflows(body.scrollHeight > body.clientHeight + 1);
+    const measure = () => {
+      if (!inHiddenPane(body)) setOverflows(body.scrollHeight > body.clientHeight + 1);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(body);
@@ -1587,9 +1593,12 @@ const WorkEntryBody = memo(function WorkEntryBody({
  * diff (under the error, when it failed); input shows only when it says more
  * than the row already does. A call with nothing more to show doesn't open.
  * `live` keeps a lone row that heads its group in motion between steps.
+ * A saved call comes without its long texts; pointing at the row reads them.
  */
-export const WorkEntry = memo(function WorkEntry({ item, live = false }: { item: ToolItem; live?: boolean }) {
+export const WorkEntry = memo(function WorkEntry({ item: row, live = false }: { item: ToolItem; live?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [near, setNear] = useState(false);
+  const { item, ready } = useWhole(row, open || near);
   const [full, setFull] = useState(false);
   const running = item.status === "running";
   const moving = running || live;
@@ -1628,7 +1637,7 @@ export const WorkEntry = memo(function WorkEntry({ item, live = false }: { item:
   });
 
   return (
-    <div className="work-entry" data-status={item.status}>
+    <div className="work-entry" data-call={item.id} data-status={item.status}>
       <ItemButton
         kind="row"
         {...(expandable ? { "aria-expanded": open } : {})}
@@ -1636,6 +1645,8 @@ export const WorkEntry = memo(function WorkEntry({ item, live = false }: { item:
         aria-description={failed ? "Failed" : running ? "Running" : item.status === "canceled" ? "Stopped" : undefined}
         disabled={!expandable}
         onClick={() => setOpen((value) => !value)}
+        onFocus={() => setNear(true)}
+        onPointerEnter={() => setNear(true)}
       >
         <Icon className="work-entry-icon" size={14} />
         <span className={`work-entry-action${moving ? " shimmer-text" : ""}`}>
@@ -1665,7 +1676,7 @@ export const WorkEntry = memo(function WorkEntry({ item, live = false }: { item:
           }}
         />
       )}
-      <Collapse open={open && expandable}>
+      <Collapse open={open && expandable && ready}>
         <>
           {image !== null && (
             <ItemButton
@@ -1819,6 +1830,7 @@ const ClampedList = memo(function ClampedList({
     const list = listRef.current;
     if (!list) return;
     const measure = () => {
+      if (inHiddenPane(list)) return;
       const childrenNodes = list.children;
       const len = childrenNodes.length;
       const visible = Math.min(len, MAX_VISIBLE_GROUP_ITEMS);
@@ -2154,7 +2166,9 @@ export function useTruncated(ref: { current: HTMLElement | null }, text: string 
       setTruncated(false);
       return undefined;
     }
-    const measure = () => setTruncated(element.scrollWidth > element.clientWidth + 1);
+    const measure = () => {
+      if (!inHiddenPane(element)) setTruncated(element.scrollWidth > element.clientWidth + 1);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -2306,7 +2320,7 @@ export const PermissionCard = memo(function Permission({
     <AskLine
       actions={
         <>
-          <Button size="sm" variant="ghost" aria-keyshortcuts="Escape" disabled={item.responding} onClick={() => onRespond(request.id, false, "once")}>
+          <Button size="sm" variant="ghost" disabled={item.responding} onClick={() => onRespond(request.id, false, "once")}>
             Deny
           </Button>
           <span className="split-button">
@@ -2348,12 +2362,6 @@ export const PermissionCard = memo(function Permission({
       )}
       summary={request.command || request.detail || paths.join(", ")}
       title={request.title}
-      onKeyDown={(event) => {
-        // Escape denies only from inside the line, so a stray one elsewhere can't.
-        if (event.key !== "Escape" || item.responding === true || event.nativeEvent.isComposing || event.defaultPrevented) return;
-        event.preventDefault();
-        onRespond(request.id, false, "once");
-      }}
     />
   );
 });
@@ -2690,9 +2698,13 @@ export const Notice = memo(function Notice({
   onContinue,
   onShowOutput,
   onOpenSettings,
+  before,
 }: {
   item: NoticeRow;
+  /** The failure can be answered now: with it come what went wrong and what would help. */
   onRetry?: () => void;
+  /** What the turn did before it failed, which a retry goes over again. */
+  before?: string | undefined;
   onUndo?: () => void;
   onContinue?: () => void;
   /** A worktree setup's notice: open the Run panel its command streams to. */
@@ -2701,6 +2713,7 @@ export const Notice = memo(function Notice({
   onOpenSettings?: () => void;
 }) {
   const shown = useShown(item.id);
+  const agent = useContext(RecoveryContext);
   if (
     item.level === "info" && item.handoff &&
     Object.hasOwn(PROVIDER_LABELS, item.handoff.from) && Object.hasOwn(PROVIDER_LABELS, item.handoff.to)
@@ -2708,7 +2721,26 @@ export const Notice = memo(function Notice({
     return <div data-find={item.id}><ContextHandoff from={item.handoff.from} to={item.handoff.to} /></div>;
   }
   const running = item.setup?.running === true;
+  const problem = onRetry !== undefined && agent !== undefined ? problemOf(item.message, item.code) : undefined;
   const Icon = running ? Loader2 : item.level === "error" ? CircleAlert : item.level === "warning" ? TriangleAlert : null;
+  if (onRetry !== undefined && agent !== undefined && (problem !== undefined || before !== undefined || !isBrief(item.message))) {
+    return (
+      <div className="notice" data-level={item.level} {...(shown ? { "data-shown": "true" } : {})}>
+        <CircleAlert className="notice-icon" size={14} />
+        <Recovery
+          agent={agent}
+          before={before}
+          findId={item.id}
+          message={capitalize(item.message)}
+          problem={problem}
+        >
+          <Button size="sm" onClick={() => onRetry()}>
+            <RotateCcw size={12} /> Retry
+          </Button>
+        </Recovery>
+      </div>
+    );
+  }
   return (
     <div className="notice" data-level={item.level} {...(shown ? { "data-shown": "true" } : {})}>
       {Icon !== null && <Icon className={running ? "notice-icon spin" : "notice-icon"} size={14} />}

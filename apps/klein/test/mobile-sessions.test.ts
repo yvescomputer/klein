@@ -21,6 +21,7 @@ class EchoSession extends BaseSession {
     this.emit({ type: "session.started", model: "echo-model" });
   }
   protected async sendNative(input: UserInput, _options: TurnOptions, turnId: string): Promise<void> {
+    if (input === "wait") return;
     this.emit({ type: "message.completed", text: `echo: ${String(input)}`, turnId });
     this.completeTurn();
   }
@@ -91,6 +92,10 @@ function workspace(withHandoff = false, timeline?: SavedTimeline, restoreMedia?:
     prompt: async (host, params) => {
       pending.set(params.turnId, params.input);
       return host.prompt(params.turnId, params.input, params.options);
+    },
+    replaceQueued: async (host, turnId, input) => {
+      pending.set(turnId, input);
+      return host.replaceQueued(turnId, input);
     },
     ...(withHandoff ? {
       threadActions: ["handoff"],
@@ -390,6 +395,24 @@ describe("desktop/mobile shared sessions", () => {
     expect(state.chats[0]!.transcript.filter((message) => message.text === "From phone")).toHaveLength(1);
     const snapshot = (await client.request("session.attach", { sessionId: "saved-chat" })).snapshot;
     expect(snapshot.settledTurns.map((turn) => turn.input)).toEqual(["Before restart", "From desktop", "From phone"]);
+  });
+
+  it("stores the new words of a queued prompt that a paired computer edits", async () => {
+    const state = workspace();
+    state.bind(state.chats[0]!);
+    const server = await startServer({ port: 0, sessionSource: state.source });
+    cleanups.push(() => server.close());
+    const client = await phone(server);
+    const sessionId = "saved-chat";
+    await client.request("session.attach", { sessionId, afterSeq: 0 });
+    await client.request("prompt", { sessionId, turnId: "running", input: "wait" });
+    await client.request("prompt", { sessionId, turnId: "queued", input: "old words" });
+    expect(await client.request("holdQueued", { sessionId, turnId: "queued", held: true })).toEqual({ queued: true });
+    expect(await client.request("replaceQueued", { sessionId, turnId: "queued", input: "new words" })).toEqual({ replaced: true });
+    await client.request("interrupt", { sessionId });
+    await expect.poll(() => state.chats[0]!.transcript.at(-1)?.text).toBe("echo: new words");
+    expect(state.chats[0]!.transcript.filter((message) => message.turnId === "queued").map((message) => message.text))
+      .toEqual(["new words", "echo: new words"]);
   });
 
   it("says when a phone uses a chat, and starts one whose agent ended meanwhile", async () => {

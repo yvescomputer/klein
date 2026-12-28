@@ -47,7 +47,13 @@ describe("parseChatArgs", () => {
 
   it("reports what it can't use before any agent starts", () => {
     expect(parseChatArgs(["-a", "gpt"], root)).toMatchObject({ kind: "error", message: expect.stringContaining('no agent "gpt"') });
-    expect(parseChatArgs(["--mode", "yolo"], root)).toMatchObject({ kind: "error" });
+    for (const mode of ["yolo", "plan"]) {
+      expect(parseChatArgs(["--mode", mode], root)).toMatchObject({ kind: "error" });
+    }
+    expect(parseChatArgs(["--mode", "just-looking"], root)).toMatchObject({ options: { mode: "read-only" } });
+    expect(parseChatArgs(["--mode", "ask"], root)).toMatchObject({ options: { mode: "ask" } });
+    expect(parseChatArgs(["--mode", "auto"], root)).toMatchObject({ options: { mode: "accept-edits" } });
+    expect(parseChatArgs(["--mode", "full-access"], root)).toMatchObject({ options: { mode: "full-auto" } });
     expect(parseChatArgs(["-e", "huge"], root)).toMatchObject({ kind: "error" });
     expect(parseChatArgs(["missing"], root)).toMatchObject({ kind: "error", message: "no such folder: missing" });
     expect(parseChatArgs(["notes.txt"], root)).toMatchObject({ kind: "error", message: "notes.txt is not a folder" });
@@ -101,6 +107,17 @@ describe("desktop defaults", () => {
       settings: { defaultMode: "full-auto", defaultEffort: "high" },
     }),
   );
+
+  it("prefers the configured model over project history even without a CLI sidecar", () => {
+    const dir = join(root, "configured");
+    mkdirSync(dir);
+    const defaultModel = { provider: "claude", model: "opus" };
+    writeFileSync(join(dir, "workspace.json"), JSON.stringify({
+      chats: [{ connectionId: "local", provider: "codex", updatedAt: 10 }],
+      settings: { defaultModel, defaultEffort: "high" },
+    }));
+    expect(readDesktopDefaults(repo, dir)).toEqual({ ...defaultModel, effort: "high" });
+  });
 
   it("starts with the agent and model of the latest local chat in the folder's project", () => {
     expect(readDesktopDefaults(repo, data)).toEqual({ provider: "codex", model: "gpt-6.1-sol", mode: "full-auto", effort: "high" });
@@ -358,9 +375,14 @@ describe("panels", () => {
   });
 
   it("cycles modes within what the machine allows", () => {
-    expect(nextMode("ask", undefined)).toBe("accept-edits");
     expect(nextMode("read-only", undefined)).toBe("ask");
+    expect(nextMode("ask", undefined)).toBe("accept-edits");
+    expect(nextMode("accept-edits", undefined)).toBe("full-auto");
+    expect(nextMode("full-auto", undefined)).toBe("read-only");
     expect(nextMode("ask", ["ask", "read-only"])).toBe("read-only");
+    expect(nextMode("full-auto", undefined, "cursor")).toBe("accept-edits");
+    expect(nextMode("read-only", undefined, "cursor")).toBe("accept-edits");
+    expect(nextMode("full-auto", undefined, "claude", true)).toBe("ask");
   });
 });
 

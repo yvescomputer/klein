@@ -29,9 +29,9 @@ enum WorkWords {
         case "question":
             return running ? "Asking you" : "Asked you"
         case "mcp":
-            return (running ? "Using " : "Used ") + mcpServer(call.name)
+            return (running ? "Using " : "Used ") + (kleinPlace(call.name) ?? mcpServer(call.name))
         default:
-            return (running ? "Using " : "Used ") + call.name
+            return (running ? "Using " : "Used ") + (kleinPlace(call.name) ?? call.name)
         }
     }
 
@@ -68,6 +68,25 @@ enum WorkWords {
             return running ? guess.now : guess.then
         }
         return running ? "Running a command" : "Ran a command"
+    }
+
+    /// What one of Klein's own tools used, in the desktop's words. Every agent
+    /// spells the names its own way: "mcp__klein-computer__browser_open",
+    /// "klein-computer/browser_open", "klein-computer_browser_open".
+    private static func kleinPlace(_ name: String) -> String? {
+        let name = name.replacingOccurrences(of: "klein_", with: "klein-")
+        guard let match = name.firstMatch(of: #/^(?:mcp__?)?klein-(computer|threads|sites|ui|visualize|checklist)(?:__?|/)([a-z][a-z_]*)$/#) else { return nil }
+        let tool = String(match.2)
+        if tool.hasPrefix("browser_") { return "the Browser" }
+        if ["list_machines", "run_remote", "remote_job", "stop_remote", "remote_changes"].contains(tool) { return "Machines" }
+        return switch match.1 {
+        case "computer": "the Computer"
+        case "threads": "Threads"
+        case "sites": "Sites"
+        case "ui": "Klein’s UI"
+        case "visualize": "Visuals"
+        default: "the Checklist"
+        }
     }
 
     private static func mcpServer(_ name: String) -> String {
@@ -151,19 +170,5 @@ enum WorkWords {
         default: joined = parts.dropLast().joined(separator: ", ") + " and " + parts.last!
         }
         return joined.prefix(1).uppercased() + joined.dropFirst()
-    }
-
-    /// The symbol beside a step.
-    static func symbol(_ call: ToolCall) -> String {
-        switch call.kind {
-        case "file_read": return "doc.text"
-        case "search": return "magnifyingglass"
-        case "file_edit": return "pencil"
-        case "shell": return "terminal"
-        case "web": return "globe"
-        case "task": return "person.2"
-        case "question": return "questionmark.bubble"
-        default: return "wrench.and.screwdriver"
-        }
     }
 }

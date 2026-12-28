@@ -17,8 +17,8 @@ they start with `klein remote control:` and never contain what you type.
 1. Open **Settings → Machines → Screen**.
    - *Should:* no system prompt appears by itself. **Screen Recording** and
      **Accessibility** each say **Granted** or show **Allow…**.
-2. If one is missing, look at the Mac on the phone: the **Screens** button on
-   the home screen.
+2. If one is missing, look at the Mac on the phone: **… → Screens** in the
+   thread list.
    - *Should:* the Mac can't be opened, and the line under it says what to
      allow for *Klein Computer*.
 3. Press **Allow…**, turn both on in System Settings, then **Check again**.

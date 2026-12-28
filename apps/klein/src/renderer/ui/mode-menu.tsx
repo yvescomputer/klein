@@ -1,48 +1,57 @@
-// What the agent may do: an icon that says it, and one short menu.
+// What the agent may do: an icon and a word that say it, and one short menu.
 
 import type { PermissionMode, ProviderId } from "@klein-kit/core";
 import { ItemButton } from "../controls.js";
-import { Shield, ShieldCheck, ShieldOff } from "../icons/index.js";
+import { Eye, Shield, ShieldCheck, ShieldOff, ShieldQuestion } from "../icons/index.js";
 import { LiveUiShield } from "../live-ui-shield.js";
-import { MODE_LABELS } from "../state.js";
+import { modeHint, modeHolds, modeLabel, modeNote, modeOptions } from "../../shared/chat-modes.js";
 import { ChoiceMenu, useChoice } from "./choice-menu.js";
 
 interface Props {
   mode: PermissionMode;
-  /** No session to change yet: what it shows may only be a placeholder. */
+  /** No session to change yet. */
   disabled: boolean;
+  /** What the chat was left in isn't known before it runs, so `mode` is only a placeholder. */
+  unknown?: boolean;
   provider: ProviderId | undefined;
   /** The modes the chat's machine allows; all when undefined. */
   modes: readonly PermissionMode[] | undefined;
+  /** The chat runs on another computer. */
+  remote?: boolean;
+  /** The machine only allows more than `mode`: nothing starts until the user picks. */
+  choose?: boolean;
+  /** A narrow box: only the icon, unless a choice is needed. */
+  compact?: boolean;
   onModeChange: (mode: PermissionMode) => void;
 }
 
-const MODES = [
-  { value: "accept-edits", label: "Auto", hint: "Asks first if risky", icon: ShieldCheck },
-  { value: "full-auto", label: "Full Access", hint: "Never asks", icon: ShieldOff },
-] as const;
+const ICONS = { "read-only": Eye, ask: ShieldQuestion, "accept-edits": ShieldCheck, "full-auto": ShieldOff };
 
-export function ModeMenu({ mode, disabled, modes, onModeChange }: Props) {
+export function ModeMenu({ mode, disabled, unknown = false, provider, modes, remote = false, choose = false, compact = false, onModeChange }: Props) {
   const { wrapRef, open, show, close } = useChoice();
-  const available = MODES.filter((option) => modes === undefined || modes.includes(option.value));
-  // Older chats and restricted machines can have a stricter policy than Auto.
-  const active = MODES.find((option) => option.value === mode);
-  const label = active?.label ?? MODE_LABELS[mode];
-  const Icon = active?.icon ?? Shield;
+  const available = modeOptions(modes, provider, remote);
+  // Older chats, restricted machines and agents Klein can't hold to it have a stricter policy without a name.
+  const label = modeLabel(mode, provider, remote);
+  const Icon = (!unknown && !choose && modeHolds(mode, provider, remote) ? ICONS[mode] : undefined) ?? Shield;
+  const named = choose || (!compact && !unknown);
   return (
     <div className="mode-wrap" ref={wrapRef}>
       <ItemButton
         kind="trigger"
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={`Permissions: ${label}`}
-        className="mode-trigger mode-trigger-icon-only permission-trigger"
-        data-mode={mode}
+        aria-label={choose ? `Choose a permission: ${label} isn’t allowed on this computer` : unknown ? "Permissions" : `Permissions: ${label}`}
+        className={`mode-trigger permission-trigger${named ? "" : " mode-trigger-icon-only"}`}
+        data-choose={choose || undefined}
+        data-mode={unknown ? undefined : mode}
         disabled={disabled || available.length === 0}
         onClick={() => (open ? close() : show())}
-        title={disabled ? "Can be changed once the chat is running" : [label, active?.hint].filter(Boolean).join("\n")}
+        title={choose
+          ? `This computer doesn’t allow ${label}`
+          : [!unknown && label, disabled ? "Can be changed once the chat is running" : modeHint(mode, provider, remote)].filter(Boolean).join("\n")}
       >
         <Icon size={16} />
+        {named && <span className="permission-trigger-label">{choose ? "Choose access" : label}</span>}
       </ItemButton>
       {/* Picking here can raise what the agent may do: custom CSS and surfaces stand aside meanwhile. */}
       {open && <LiveUiShield />}
@@ -52,15 +61,19 @@ export function ModeMenu({ mode, disabled, modes, onModeChange }: Props) {
           label="Permissions"
           close={close}
           align="end"
-          items={available.map((option) => ({
-            key: option.value,
-            name: option.label,
-            text: option.label,
-            lead: <option.icon size={14} />,
-            hint: option.hint,
-            selected: option.value === mode,
-            run: () => onModeChange(option.value),
-          }))}
+          note={modeNote(modes, provider, remote)}
+          items={available.map((option) => {
+            const Lead = ICONS[option.value];
+            return {
+              key: option.value,
+              name: option.label,
+              text: option.label,
+              lead: <Lead size={14} />,
+              hint: modeHint(option.value, provider, remote),
+              selected: !choose && option.value === mode,
+              run: () => onModeChange(option.value),
+            };
+          })}
         />
       )}
     </div>

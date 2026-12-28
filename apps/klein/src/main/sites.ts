@@ -116,6 +116,8 @@ export interface SitesHostOptions {
   /** MCP transport: loopback HTTP (default on all OSes) or legacy Unix socket bridge. */
   transport?: "http" | "bridge";
   ask: AskUser;
+  /** A read-only chat may list sites, not publish one: updating its own wouldn't ask. */
+  looksOnly?: (chatId: string) => boolean;
   secrets: SecretBox;
   /** The list changed (a site published, updated or removed). */
   onChange?: (sites: SiteSummary[]) => void;
@@ -324,6 +326,9 @@ export class SitesHost {
     try {
       if (tool === SITES_LIST_TOOL) return textResult(await this.#describeAll());
       if (tool !== SITES_PUBLISH_TOOL) return errorResult(`INVALID_ARGUMENT: no tool ${tool}.`);
+      if (this.#options.looksOnly?.(chatId) === true) {
+        return errorResult("READ_ONLY: this chat is only looking, so it can't publish. Tell the user; they can switch the chat to another permission.");
+      }
       return textResult(await this.#publish(chatId, args, cwd, signal));
     } catch (error) {
       if (error instanceof SiteError || error instanceof SiteSetupError) return errorResult(error.message);

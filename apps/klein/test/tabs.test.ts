@@ -7,6 +7,7 @@ import {
   canSleep,
   draftTab,
   dropDuplicateDrafts,
+  emptyNewChatPage,
   freshDraft,
   initialTimeline,
   isBusy,
@@ -97,6 +98,14 @@ describe("closing tabs", () => {
     expect(afterClose(cold, new Set(["a2", "a3"]), "a3").select?.id).toBe("a1");
   });
 
+  it("never goes to a chat that is settled or snoozed", () => {
+    const chats = [tab("a1", "a", { chatId: "one" }), tab("a2", "a"), tab("a3", "a", { chatId: "three" })];
+    expect(afterClose(chats, new Set(["a2"]), "a2", new Set(), new Set(["three"])).select?.id).toBe("a1");
+    const { survivors, select } = afterClose(chats, new Set(["a2"]), "a2", new Set(), new Set(["one", "three"]));
+    expect(ids(survivors)).toEqual(["a1", "a3"]);
+    expect(select).toBeUndefined();
+  });
+
   it("leaves nothing to select when every tab goes", () => {
     const { survivors, select } = afterClose(tabs, new Set(ids(tabs)), "a1");
     expect(survivors).toEqual([]);
@@ -152,6 +161,26 @@ describe("blank drafts", () => {
       { ...draftTab("b", "local"), id: "d3" },
     ];
     expect(ids(dropDuplicateDrafts(tabs))).toEqual(["d1", "a1", "d3"]);
+  });
+
+  it("restores every draft with something on it, though a new chat's page can move into another's project", () => {
+    const file = { id: "f", kind: "message-reference" as const, text: "quoted" };
+    const tabs = [
+      { ...draftTab("a", "local"), id: "d1", typed: true },
+      { ...draftTab("a", "local"), id: "d2" },
+      { ...draftTab("a", "local"), id: "d3", typed: true },
+      { ...draftTab("a", "local"), id: "d4", draftContext: [file] },
+    ];
+    expect(ids(dropDuplicateDrafts(tabs))).toEqual(["d1", "d3", "d4"]);
+  });
+
+  it("knows a page with nothing on it to lose", () => {
+    const page = draftTab("a", "local");
+    expect(emptyNewChatPage(page)).toBe(true);
+    for (const kept of [
+      { typed: true }, { pinned: true }, { error: "spawn claude ENOENT" }, { prefill: { text: "x", nonce: 1 } }, { petStudio: "/pets/cat" },
+      { draftContext: [{ id: "f", kind: "message-reference", text: "quoted" }] }, { chatId: "c" },
+    ] as Partial<Tab>[]) expect(emptyNewChatPage({ ...page, ...kept })).toBe(false);
   });
 });
 

@@ -33,7 +33,7 @@ app.once("browser-window-created", (_, win) => {
     ...request, ...chats.find(c => c.id === request.chatId),
     sessionId: "test-" + request.chatId, cwd: "/work", local: true,
     modelChangeSupported: true, modelDiscoverySupported: true,
-    attachmentsSupported: true, effortSupported: true, steering: "native",
+    attachmentsSupported: true, effortSupported: true, steering: "native", joinsTurns: true,
   }));
   win.webContents.once("did-finish-load", () => {
     run(win).then(() => app.exit(0), error => {
@@ -104,11 +104,11 @@ async function run(win) {
       const rect = selector => editor.querySelector(selector).getBoundingClientRect();
       const view = rect(".cm-scroller"), caret = rect(".cm-cursor");
       const toolbar = editor.closest(".pearl").querySelector(".pearl-controls");
-      const mode = toolbar.querySelector(".composer-vim-mode").getBoundingClientRect();
+      const mode = editor.closest(".pearl").querySelector(".composer-vim-mode").getBoundingClientRect();
       return { x: Math.round(caret.left), y: Math.round(caret.top + caret.height / 2),
         top: caret.top-view.top, bottom: view.bottom-caret.bottom,
         left: caret.left-view.left, right: view.right-caret.right, width: caret.width,
-        height: caret.height, gap: mode.top-view.bottom, overflow: toolbar.scrollWidth-toolbar.clientWidth };
+        height: caret.height, gap: mode.left-view.right, overflow: toolbar.scrollWidth-toolbar.clientWidth };
     })()`);
     console.log("caret", JSON.stringify(metrics));
     assert.ok(metrics.left >= 0 && metrics.right >= 0 && metrics.width >= 1 && metrics.height > 0);
@@ -214,6 +214,16 @@ async function run(win) {
     return bar.closest(".pearl-controls").querySelector(".model-trigger").checkVisibility() && bar.querySelector(".queue-button").textContent.includes("Queue")
       && bar.lastElementChild.getAttribute("aria-label") === "Stop" && bar.scrollWidth <= bar.clientWidth + 1;
   })()`), "Running controls should fit the compact composer");
+  // The narrowest window groups the reasoning with the model and keeps only Queue's keys.
+  win.setSize(720, 650);
+  await capture("grouped", '.pearl[data-compact="true"]');
+  assert.ok(await js(`(() => {
+    const box = ${visible('.pearl[data-compact="true"]')};
+    const bar = box.querySelector(".pearl-controls");
+    return !box.querySelector(".level-trigger") && box.querySelector(".model-trigger-level").checkVisibility()
+      && box.querySelector(".queue-button").textContent.trim() === "Alt" && box.querySelector(".composer-vim-mode").checkVisibility()
+      && box.querySelector(".permission-trigger").checkVisibility() && bar.scrollWidth <= bar.clientWidth + 1;
+  })()`), "A narrow composer groups its controls without hiding the Vim mode or permission");
   // The chat's context stays away until its button or the window's edge asks for it.
   const card = '.aside[data-shown="true"]';
   assert.equal(await js(`document.querySelector('${card}')`), null, "The context starts out of sight");
@@ -258,6 +268,22 @@ async function run(win) {
   await js(`${visible(".composer-reply .composer-context-remove")}.click()`);
   web.send("klein:checklist", { chatId, checklist: null });
   win.setSize(760, 650);
+  // Enter puts the message into the running turn and stays in the chat.
+  const sent = [], joined = [];
+  stub("session:prompt", (_, request) => { sent.push(request.input.turnId); });
+  stub("session:steer-queued", (_, request) => { joined.push(request); return true; });
+  await js(`${visible(".composer-vim .cm-content")}.focus()`);
+  await key("Enter");
+  await js(`${visible(".queue-tray .tab-head")}.click()`);
+  await ready(".queue-joining");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(joined, [{ sessionId: "test-" + chatId, turnId: sent[0], join: true }]);
+  web.send("klein:event", {
+    sessionId: "test-" + chatId,
+    event: { type: "turn.steered", turnId: sent[0], intoTurnId: "test-turn", timestamp: Date.now() },
+  });
+  await ready(".message-steered");
+  assert.equal(await js('document.querySelector(".queue-row")'), null, "A message the agent read leaves the queue");
   // A settled turn can clip both sides of a wide frame even when its bounds look right.
   writeFileSync("/work/wide.html", '<div style="height:80px;background:teal"></div>');
   const text = 'Preview\n\nvisualize{"path":"/work/wide.html","mode":"wide"}';
@@ -291,15 +317,46 @@ async function run(win) {
   assert.ok(await js('document.activeElement.matches(".viz-expand")'));
   win.setSize(760, 650);
   await wait(100);
+  // A transient sidebar must leave the desktop layout intact.
+  win.setSize(720, 520);
+  web.setZoomFactor(2);
+  await ready('.app[data-chats="hidden"]');
+  await js('document.querySelector(".sidebar-toggle").click()');
+  await ready(".list-scrim");
+  assert.ok(await js('document.activeElement.closest("#chats-sidebar") !== null'));
+  await key("Escape");
+  await ready('.app[data-chats="hidden"]');
+  assert.ok(await js('document.activeElement.matches(".sidebar-toggle")'));
+  web.setZoomFactor(1);
+  win.setSize(760, 650);
+  await ready('.app[data-chats="shown"]');
   // Exercise the computer menu without starting a server or pairing a device.
   web.send("klein:mobile", { running: true, phones: 1 });
-  await ready(".toolbar-switcher .workspace-mobile");
+  await ready(".toolbar-switcher");
   assert.equal(await js('document.querySelectorAll(".toolbar-switcher").length'), 1);
   assert.equal(await js('document.querySelector(".toolbar").innerText.includes("Mobile on")'), false);
   await js('document.querySelector(".toolbar-switcher").click()');
   await capture("computers", ".toolbar .menu");
   assert.ok(await js('document.querySelector(".toolbar .menu").innerText.includes("Stop mobile server")'));
   await key("Escape");
+  // At 200% zoom a long computer name gives way before anything leaves the toolbar.
+  web.setZoomFactor(2);
+  await wait(250);
+  assert.ok(await js(`(() => {
+    const label = document.querySelector(".workspace-switcher-label");
+    const name = label.textContent;
+    try {
+      label.textContent = "Upstairs Studio Workstation";
+      const button = label.parentElement.getBoundingClientRect();
+      return document.querySelector(".bar-tools").getBoundingClientRect().right <= innerWidth
+        && button.height === 28
+        && [...label.parentElement.children].every(e => e.getBoundingClientRect().right <= button.right);
+    } finally {
+      label.textContent = name;
+    }
+  })()`), "The computer switcher fits a narrow toolbar at 200% zoom");
+  web.setZoomFactor(1);
+  await wait(250);
   await js('document.querySelector(".context-pin").click()');
   await capture("chat-actions", card);
   const actions = await js(`document.querySelector('${card}').innerText`);
@@ -390,6 +447,10 @@ async function run(win) {
   ]) {
     await js(`${visible(button)}.click()`);
     await capture(name, selector);
+    if (name === "permission") {
+      assert.deepEqual(await js(`Array.from(document.querySelectorAll(".choices .choice-name"), e => e.textContent)`),
+        ["Just looking", "Ask first", "Auto", "Full access"], "Every permission says its name");
+    }
     if (name === "search") {
       const selection = () => js(`(() => {
         const input = document.activeElement;
@@ -566,11 +627,45 @@ async function run(win) {
   await capture("hidden-sidebar", ".toolbar .bar-lead button");
   assert.equal(await js('document.querySelectorAll(".toolbar .toolbar-switcher").length'), 1);
   assert.ok(await js('document.querySelector("#chats-sidebar").inert'));
+  const breadcrumbs = () => js('[".bar-project", ".bar-chat"].map(s => document.querySelector(s).checkVisibility())');
+  assert.deepEqual(await breadcrumbs(), [false, false], "Hide both breadcrumbs in a narrow toolbar");
+  win.setSize(1180, 650);
+  await ready(".bar-chat");
+  assert.deepEqual(await breadcrumbs(), [true, true], "Restore the breadcrumbs when the toolbar widens");
+  win.setSize(760, 650);
+  await wait(250);
+  // Exercise the macOS inset at 200% zoom on the Linux runner.
+  assert.ok(await js(`(() => {
+    const body = document.body;
+    const platform = body.dataset.platform;
+    try {
+      body.dataset.platform = "darwin";
+      body.style.setProperty("--window-zoom", "2");
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const toggle = rect(".sidebar-toggle");
+      const chat = rect(".bar-lead button");
+      return toggle.left === 42 && toggle.right <= chat.left && toggle.top === chat.top
+        && toggle.width === chat.width && toggle.height === chat.height
+        && rect(".sidebar-toggle svg").width === rect(".bar-lead button svg").width;
+    } finally {
+      body.dataset.platform = platform;
+      body.style.removeProperty("--window-zoom");
+    }
+  })()`), "The Mac sidebar button matches New chat and clears the traffic lights at 200% zoom");
   assert.ok(await js(`(() => {
     const toggle = document.querySelector(".sidebar-toggle");
     const r = toggle.getBoundingClientRect();
     return toggle.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
   })()`), "The toolbar obscures the toggle when the sidebar is hidden");
+  web.setZoomFactor(2);
+  await wait(250);
+  assert.ok(await js(`[".sidebar-toggle", ".bar-lead button", ".panel-toggle", ".toolbar-switcher"].every(selector => {
+    const button = document.querySelector(selector);
+    const r = button.getBoundingClientRect();
+    return r.right <= innerWidth && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  })`), "Workspace actions must still fit at 200% zoom");
+  web.setZoomFactor(1);
+  await wait(250);
   await js('document.querySelector(".sidebar-toggle").click()');
   await capture("sidebar", current);
   assert.ok(await js(`(() => {
@@ -580,7 +675,7 @@ async function run(win) {
   })()`), "Active chat is obscured after restoring the sidebar");
   await js(`${visible(current)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`);
   await capture("chat-menu", ".menu");
-  assert.ok(await js('Array.from(document.querySelectorAll(".menu-item")).some(e => e.textContent.includes("Close below"))'));
+  assert.ok(await js('Array.from(document.querySelectorAll(".menu-item")).some(e => e.textContent.includes("Snooze…"))'));
   await key("Escape");
   if (await js('!!document.querySelector(".list-scroll [data-shelf] .list-more[aria-expanded]")')) {
     const count = () => js('document.querySelectorAll("#chats-sidebar .row").length');
@@ -588,13 +683,51 @@ async function run(win) {
     await js('document.querySelector(".list-scroll [data-shelf] .list-more[aria-expanded]").click()');
     assert.ok(await count() > before);
   }
-  // Ctrl+N follows the conversation. The global button still starts outside a project.
+  // Ctrl+N follows the conversation. New chat goes to the project last used, which it was in too.
   const sourceProject = await js('document.querySelector(".bar-project").textContent.trim()');
   await js(`${visible(current)}.focus()`);
   await key("n", ["control"]);
   await ready(".composer-tray");
   assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), sourceProject, "Ctrl+N should keep the active project");
   await js(`${visible(".list-nav > button")}.click()`);
+  assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), sourceProject, "New chat should open on the project last used");
+  // Ctrl+T there goes on to other projects, ends without one and starts over, with what was typed.
+  // Without an agent on this machine (CI) the box takes no text, and the page says how to get one.
+  const box = visible(".start .cm-content[contenteditable=true]");
+  await ready(".start .cm-content[contenteditable=true], .start-agents");
+  const typable = await js(`!!${box}`);
+  if (typable) {
+    await js(`${box}.focus()`);
+    await web.insertText("Kept between projects");
+  }
+  const passed = [];
+  while (passed.length < 50 && passed.at(-1) !== sourceProject) {
+    web.send("klein:menu", "new-tab");
+    await wait(150);
+    passed.push(await js(`${visible(".tray-picker")}.innerText.trim()`));
+  }
+  assert.equal(passed.at(-2), "Add folder", "Ctrl+T should step through the projects: " + passed);
+  assert.equal(new Set(passed).size, passed.length, "Each project comes once: " + passed);
+  if (typable) {
+    assert.equal(await js(`${box}.textContent`), "Kept between projects");
+    assert.ok(await js(`document.activeElement === ${box}`), "The focus stays in the message box");
+    await js('document.execCommand("selectAll"); document.execCommand("delete")');
+  }
+  // Typing finds a folder. The button beside the picked one takes it away again.
+  await js(`${visible(".tray-picker button")}.click()`);
+  await ready(".tray-menu-search");
+  await web.insertText(sourceProject);
+  await key("Enter");
+  await wait(300);
+  assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), sourceProject);
+  await js(`${visible(".composer-tray-remove")}.focus()`);
+  await key("Enter");
+  await wait(300);
+  assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), "Add folder");
+  if (typable) {
+    assert.ok(await js(`document.activeElement === ${box}`), "Removing the folder goes back to the message box");
+    assert.equal(await js(`${box}.querySelector(".cm-placeholder").textContent`), "Ask anything. @ to mention, / for commands");
+  }
   await capture("new-chat", ".composer-tray");
   win.setSize(1280, 850);
   await wait(300);
@@ -614,13 +747,14 @@ async function run(win) {
     const bar = getComputedStyle(tray);
     const card = getComputedStyle(tray.closest(".composer-content").querySelector(".pearl"));
     return !tray.querySelector('[role="checkbox"]')
-      && tray.querySelectorAll(".tray-picker").length === 2
+      && tray.querySelectorAll(".tray-picker").length === 1
+      && !tray.querySelector(".composer-tray-remove")
       && bar.borderTopLeftRadius === card.borderTopLeftRadius
       && bar.borderTopRightRadius === card.borderTopRightRadius
       && bar.cornerTopLeftShape === card.cornerTopLeftShape
       && bar.borderBottomLeftRadius === "0px";
-  })()`), "Only folder and computer pickers should sit above the composer with matching corners");
-  assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), "No project");
+  })()`), "With one computer and no folder, only the folder picker should sit above the composer with matching corners");
+  assert.equal(await js(`${visible(".tray-picker")}.innerText.trim()`), "Add folder");
   // A disabled wallpaper should leave neither the canvas nor the glow behind the heading.
   await key(",", ["control"]);
   await ready(".section-nav");
@@ -644,12 +778,16 @@ async function run(win) {
   await key("Escape");
   await ready('.panes[data-backdrop="false"] .start-inner');
   assert.equal(await js('document.querySelector(".chat-backdrop, .panes[data-backdrop-blur]") === null'), true);
-  for (const [index, name] of [[1, "folders"], [2, "connections"]]) {
-    await js(`${visible(".tray-picker:nth-child(" + index + ") button")}.click()`);
-    await capture(name, ".tray-menu");
-    await key("Escape");
-    await wait(200);
-  }
+  await js(`${visible(".tray-picker button")}.click()`);
+  await capture("folders", ".tray-menu");
+  // With one computer, the way to another is the last row here: Up from the field goes round to it.
+  await key("Up");
+  assert.equal(await js('document.activeElement.textContent'), "Use another computer…");
+  await key("Enter");
+  await ready(".section-nav");
+  await capture("connections", ".settings-content");
+  await key("Escape");
+  await ready(".composer-tray");
   // A real folder enables Run before the first message.
   await js(`${visible(".tray-picker button")}.click()`);
   await ready(".tray-menu");
