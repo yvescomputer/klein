@@ -18,9 +18,13 @@ workspace, pass a path to a snapshot with an open local chat.
 The first local chat becomes active. The copy opens with the sidebar visible and Vim enabled.
 The test never attaches to a running Klein window.
 
-With `UI_ONBOARDING=1` the runner uses an empty profile and two simulated
-agents. It checks keyboard navigation, both themes, and whether the telemetry
-opt-out survives changing the theme and finishing setup.
+With `UI_ONBOARDING=1` the runner uses an empty profile and a throwaway home
+with no agents. It connects an account by keyboard: a stand-in `curl` installs
+a sample Codex, whose sign-in waits as the real one does. The setup service is
+Klein's own. The check covers that nothing runs before it is confirmed, the
+sign-in page, stopping and retrying, both themes, narrow and short windows,
+and whether the telemetry opt-out survives until the first chat. Add
+`UI_CAPTURE=1 UI_FILM=1` to keep numbered frames of the flow for a video.
 
 - `seed.mjs` reads the projects, chats, layout and appearance from one JSON
   snapshot. Chat text and paths are private. Server configuration, mobile
@@ -125,6 +129,11 @@ days away, and an unsent message and stash across a quit. Set `UI_CAPTURE=1` for
 to walk every menu, panel, dialog and settings page of the synthetic workspace. It saves a picture of each part and the role and
 name of every control it met. Pass the folder of an earlier run as the second argument to list the
 controls that are gone. `studio/run.sh <scenario.cjs> <out>` runs a scenario of your own, and
-`studio/perf.cjs` measures a streaming reply. Both of those open a private copy of a
-profile in `~/.cache/klein-redesign/snapshot` unless `DATA=fixture` is set. Treat its pictures as
+`studio/perf.cjs` measures a streaming reply. `DATA=empty studio/run.sh studio/new-chat.cjs <out>` picks folders and
+a computer for a new chat, against a real Klein server on loopback. Without `DATA` these open a private copy of a
+profile in `~/.cache/klein-redesign/snapshot`. Treat its pictures as
 chat history.
+
+`DATA=empty SIZE=1100x720 test/ui/studio/run.sh test/ui/studio/permissions.cjs <out>` checks and photographs the
+permission in the composer, its menu and Settings, and a second computer that only allows more access. It uses no
+private data. `TOUR_PART=film` saves the frames of a walk through it instead.

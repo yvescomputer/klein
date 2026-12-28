@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useContext, useMemo, useState } from "react";
 import { useWhole } from "./bodies.js";
 import {
   ChevronRight,
@@ -12,7 +12,8 @@ import {
 import { Button, IconButton, ItemButton } from "./controls.js";
 import type { FileDiff } from "../shared/ipc.js";
 import type { TimelineItem } from "./timeline.js";
-import { revealId, useReveal } from "./find-reveal.js";
+import { revealId, ShowCallContext, useReveal } from "./find-reveal.js";
+import { testFact, wantsTests, type TestFact, type TestRun } from "./turn-result.js";
 
 /** Rows a list of changed files renders; a vendored tree with no .gitignore can change thousands. */
 export const MAX_ROWS = 400;
@@ -306,14 +307,17 @@ export const FileDiffRow = memo(function FileDiffRow({
 
 type ChangesItem = Extract<TimelineItem, { kind: "changes" }>;
 
+const NO_TESTS: TestFact = { text: "No test run seen", tone: "unknown", why: "Klein saw no command in this turn that it knows as a test run." };
+
 /**
- * A turn's footprint under its reply: which files it touched, each
- * expandable to its diff, with the turn's undo and a door into the full
- * review.
+ * A turn's result under its reply: which files it touched, each expandable
+ * to its diff, how the last test run on them went, the turn's undo and a door
+ * into the full review.
  */
 export const ChangesCard = memo(function ChangesCard({
   item: card,
   latest,
+  tests,
   restoring,
   onOpenFile,
   onReview,
@@ -322,6 +326,8 @@ export const ChangesCard = memo(function ChangesCard({
   item: ChangesItem;
   /** The newest turn's card: its undo is a plain undo, not a rewind past later turns. */
   latest: boolean;
+  /** The turn's last test run; null when it is known to have run none. */
+  tests?: TestRun | null;
   /** The chat's files are being put back right now: to before this card's turn, or another's. */
   restoring?: "this" | "other";
   onOpenFile?: (path: string) => void;
@@ -345,20 +351,39 @@ export const ChangesCard = memo(function ChangesCard({
   }, [item.files, item.source]);
   const count = item.files.length + (item.more ?? 0);
   const unlisted = count - shown.length;
+  const showCall = useContext(ShowCallContext);
+  // Once the files are back as they were, a run on the changed ones says nothing.
+  const fact = item.reverted === true || tests === undefined ? undefined
+    : tests !== null ? testFact(tests)
+      : wantsTests(item.files.map((file) => file.path)) ? NO_TESTS : undefined;
   return (
     <div className="changes changes-inline" data-reverted={item.reverted ? "true" : "false"}>
       <div className="changes-head">
         <ItemButton kind="disclosure" aria-expanded={open} className="changes-toggle" onClick={() => setOpen((value) => !value)} onFocus={() => setNear(true)} onPointerEnter={() => setNear(true)}>
           <ChevronRight className="changes-caret" data-open={open ? "true" : "false"} size={12} />
           <span className="changes-title">
-            {item.reverted && "Reverted "}{count} {count === 1 ? "file" : "files"}
+            {item.reverted ? "Reverted " : ""}{count} {count === 1 ? "file" : "files"}{item.reverted ? "" : " changed"}
           </span>
           <DiffStat additions={additions} deletions={deletions} />
         </ItemButton>
+        {fact !== undefined && (tests && showCall !== undefined ? (
+          <ItemButton
+            kind="inline"
+            aria-description={fact.why}
+            className="changes-tests"
+            data-tone={fact.tone}
+            onClick={() => showCall(tests.chain, tests.itemId)}
+            title={`${fact.why} Click to see the run.`}
+          >
+            {fact.text}
+          </ItemButton>
+        ) : (
+          <span className="changes-tests" data-tone={fact.tone} title={fact.why}>{fact.text}</span>
+        ))}
         <span className="changes-actions">
           {onReview !== undefined && (
-            <Button size="sm" variant="ghost" onClick={onReview} title="Review all changes">
-              Review
+            <Button size="sm" variant="ghost" onClick={onReview} title="See every change in this project">
+              Review changes
             </Button>
           )}
           {item.restorable && !item.reverted && onRestore !== undefined && (
@@ -397,7 +422,7 @@ export const ChangesCard = memo(function ChangesCard({
             </div>
           )}
           {item.source === "agent" && (
-            <div className="changes-note">As reported by the agent; there was no checkpoint to compare against.</div>
+            <div className="changes-note">As reported by the agent. There was no checkpoint to compare against, so Klein can’t undo these.</div>
           )}
         </div>
       )}

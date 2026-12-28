@@ -32,7 +32,7 @@ afterEach(() => {
 const noop = () => undefined;
 type Props = ComponentProps<typeof ChatView>;
 
-const cold: Tab = { ...draftTab("p", "local"), id: "tab", chatId: "chat", provider: "claude", status: "cold", title: "Chat" };
+const cold: Tab = { ...draftTab("p", "local"), id: "tab", chatId: "chat", provider: "claude", status: "cold", modeUnknown: true, title: "Chat" };
 const live = (tab: Tab): Tab => ({ ...tab, status: "live", sessionId: "s", attachmentsSupported: true });
 
 function show(tab: Tab, extra: Partial<Props> = {}) {
@@ -81,7 +81,7 @@ describe("a chat whose agent isn't up", () => {
     expect(field().placeholder).toBe("Ask a follow-up while Claude Code starts…");
     expect(host.querySelector(".chat > [role=status]")!.textContent).toBe("Starting Claude Code…");
     for (const label of ["Attach files", "Model", "Permissions", "Dictate"]) expect(button(label).disabled).toBe(true);
-    // The mode isn't known yet, so none is claimed.
+    // A chat from before modes were kept: it isn't known yet, so none is claimed.
     expect(button("Permissions").getAttribute("aria-label")).toBe("Permissions");
     type("fix the date");
     await enter();
@@ -114,8 +114,8 @@ describe("a chat whose agent isn't up", () => {
     expect(field().selectionStart).toBe("sent\n\ntyped".length);
     expect(onPrefillApplied).toHaveBeenCalledOnce();
     const alert = host.querySelector(".composer-shell [role=alert]")!;
-    expect(alert.textContent).toContain("Not signed in");
-    act(() => alert.querySelector("button")!.click());
+    expect(alert.textContent).toContain("Claude Code is signed out.");
+    act(() => [...alert.querySelectorAll("button")].find((entry) => entry.textContent!.includes("Try again"))!.click());
     expect(onRestart).toHaveBeenCalledExactlyOnceWith("tab");
   });
 

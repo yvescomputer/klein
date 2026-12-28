@@ -5,10 +5,10 @@ import {
   Check,
   ChevronDown,
   Folder,
+  FolderPlus,
   FolderSearch,
   Laptop,
   Loader2,
-  MessageSquare,
   Pin,
   Plus,
   RotateCcw,
@@ -59,7 +59,8 @@ import {
   type ComposerContextDraft,
   type ComposerContextItem,
 } from "./composer-context.js";
-import { AGENT_SETUP } from "./agent-setup.js";
+import { isBrief } from "./problems.js";
+import { agentStartProblem, Recovery, useDetails, type RecoveryAgent } from "./recovery.js";
 import { matchThreads, threadLabel, threadSource } from "./thread-mentions.js";
 import { matchMachines, matchModels, useMentionCatalog } from "./mention-catalog.js";
 import { findMentions, mentionsIn } from "../shared/mentions.js";
@@ -144,6 +145,10 @@ export interface ComposerAgents {
   onOpen?: () => void;
   /** Look for agents again, after one was installed or signed into. */
   onRecheck?: () => Promise<void>;
+  /** The server they run on, by name; absent for this computer. */
+  machine?: string | undefined;
+  /** That server is out of reach. */
+  offline?: boolean;
   /** Agents whose sign-in note was dismissed; it stays dismissed for later new chats. */
   signInDismissed?: ReadonlySet<ProviderId> | undefined;
   onDismissSignIn?: (provider: ProviderId) => void;
@@ -189,18 +194,24 @@ function TrayPicker({
   icon,
   purpose,
   label,
+  unset = false,
+  away = false,
   title,
   options,
   selectedId,
   emptyLabel,
   search,
-  footer,
+  footers,
   onOpen,
   onSelect,
 }: {
   icon: React.ReactNode;
   purpose: string;
   label: string;
+  /** Nothing is picked yet: the label says what a press does, and is the whole name. */
+  unset?: boolean;
+  /** The chat goes to another machine, which should not be missed. */
+  away?: boolean;
   title?: string | undefined;
   options: readonly TrayOption[];
   selectedId: string;
@@ -208,7 +219,8 @@ function TrayPicker({
   emptyLabel?: string;
   /** Shows a field that filters the list; typing on a row goes there too. */
   search?: { placeholder: string; empty: string };
-  footer: { label: string; icon: React.ReactNode; onSelect: () => void };
+  /** What the list can't answer itself, below the divider. */
+  footers: readonly { label: string; icon: React.ReactNode; onSelect: () => void }[];
   onOpen?: () => void;
   onSelect: (id: string) => void;
 }) {
@@ -273,8 +285,9 @@ function TrayPicker({
         kind="trigger"
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={`${purpose}: ${label}`}
+        aria-label={unset ? label : `${purpose}: ${label}`}
         className="composer-tray-item"
+        data-away={away || undefined}
         onClick={toggle}
         ref={triggerRef}
         title={title}
@@ -355,20 +368,23 @@ function TrayPicker({
           ) : (
             emptyLabel !== undefined && <div className="tray-menu-empty">{emptyLabel}</div>
           )}
-          <ItemButton
-            kind="row"
-            className="mode-option"
-            data-menu-item
-            onClick={() => {
-              setOpen(false);
-              footer.onSelect();
-            }}
-          >
-            {footer.icon}
-            <span className="mode-option-text">
-              <span className="mode-option-label">{footer.label}</span>
-            </span>
-          </ItemButton>
+          {footers.map((footer) => (
+            <ItemButton
+              kind="row"
+              className="mode-option"
+              data-menu-item
+              key={footer.label}
+              onClick={() => {
+                setOpen(false);
+                footer.onSelect();
+              }}
+            >
+              {footer.icon}
+              <span className="mode-option-text">
+                <span className="mode-option-label">{footer.label}</span>
+              </span>
+            </ItemButton>
+          ))}
         </div>
       )}
     </div>
@@ -404,23 +420,33 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
   const listed = [...here].sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || place(a) - place(b));
   const local = setup.connectionId === LOCAL_CONNECTION_ID;
   const projectless = local && setup.projectId === NO_PROJECT;
+  // With one computer there is nothing to choose: the folder list says how to get another.
+  const elsewhere = !local || setup.connections.some((entry) => entry.kind === "remote");
   const offered = remote
     ? setup.serverFolders.filter((folder) => !here.some((entry) => entry.path === folder.path))
     : [];
   return (
     <div className="composer-tray">
       <TrayPicker
-        purpose="Project"
-        footer={{
-          label: remote ? `Browse ${connection.label}…` : "Open folder…",
-          icon: remote ? <FolderSearch className="mode-option-icon" size={16} /> : <Plus className="mode-option-icon" size={16} />,
-          onSelect: setup.onAddProject,
-        }}
+        purpose="Folder"
+        footers={[
+          {
+            label: remote ? `Browse ${connection.label}…` : "Open folder…",
+            icon: remote ? <FolderSearch className="mode-option-icon" size={16} /> : <Plus className="mode-option-icon" size={16} />,
+            onSelect: setup.onAddProject,
+          },
+          ...(elsewhere ? [] : [{
+            label: "Use another computer…",
+            icon: <Server className="mode-option-icon" size={16} />,
+            onSelect: setup.onManageServers,
+          }]),
+        ]}
         emptyLabel={remote ? "No folders on this server yet" : "No folders yet"}
-        {...(listed.length + offered.length > 0 ? { search: { placeholder: "Search projects", empty: "No project matches" } } : {})}
+        {...(listed.length + offered.length > 0 ? { search: { placeholder: "Search folders", empty: "No folder matches" } } : {})}
         onOpen={() => setRecent(setup.recentProjectIds())}
-        icon={projectless ? <MessageSquare size={14} /> : <Folder size={14} />}
-        label={projectless ? "No project" : project?.name ?? "Choose a folder"}
+        icon={projectless ? <FolderPlus size={14} /> : <Folder size={14} />}
+        label={project?.name ?? (projectless ? "Add folder" : "Choose a folder")}
+        unset={project === undefined}
         options={[
           ...listed.map((entry) => ({
             id: entry.id,
@@ -429,23 +455,38 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
             ...(entry.pinned === true ? { pinned: true } : {}),
           })),
           ...offered.map((folder) => ({ id: `${SERVER_FOLDER}${folder.path}`, label: folder.name, sub: folder.path })),
-          ...(local ? [{ id: NO_PROJECT, label: "No project", sub: "Use a separate folder for this chat" }] : []),
         ]}
         selectedId={setup.projectId}
-        title={project !== undefined ? (remote ? project.path : shortenPath(project.path, setup.homeDir)) : undefined}
+        title={project !== undefined ? (remote ? project.path : shortenPath(project.path, setup.homeDir))
+          : projectless ? "Optional. Without one, Klein makes a folder for this chat." : undefined}
         onSelect={(id) => {
           if (id.startsWith(SERVER_FOLDER)) setup.onAddServerFolder(id.slice(SERVER_FOLDER.length));
           else setup.onPickProject(id);
           onPicked();
         }}
       />
-      <TrayPicker
-        purpose="Connection"
-        footer={{
+      {local && project !== undefined && (
+        <IconButton
+          size="sm"
+          aria-label={`Remove folder ${project.name}`}
+          className="composer-tray-remove"
+          title="Remove folder"
+          onClick={() => {
+            setup.onPickProject(NO_PROJECT);
+            onPicked();
+          }}
+        >
+          <X size={14} />
+        </IconButton>
+      )}
+      {elsewhere && <TrayPicker
+        purpose="Computer"
+        footers={[{
           label: "Manage connections…",
           icon: <Server className="mode-option-icon" size={16} />,
           onSelect: setup.onManageServers,
-        }}
+        }]}
+        away={remote}
         icon={remote ? <Server size={14} /> : <Laptop size={14} />}
         title={remote ? connection.label : "This computer"}
         label={remote ? connection.label : "This computer"}
@@ -462,12 +503,47 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
           setup.onPickConnection(id);
           onPicked();
         }}
-      />
+      />}
       {project && remote && view?.health?.compute && setup.onMachineIsolate && <ItemButton kind="trigger" className="composer-tray-item"
         aria-pressed={setup.machineIsolate} title="Start in an isolated copy of the remote project"
         onClick={() => setup.onMachineIsolate?.(!setup.machineIsolate)}>
         <MachinesIcon size={14}/>{setup.machineIsolate ? "Isolated copy" : "In place"}
       </ItemButton>}
+    </div>
+  );
+}
+
+/** Why nothing moves in a chat whose server is out of reach. */
+export interface ConnectionNotice {
+  status: ConnectionInfo["status"];
+  failed: boolean;
+  text: string;
+  /** Why, in the words of whatever failed. */
+  detail?: string | undefined;
+  action?: { label: string; run: () => void } | undefined;
+}
+
+function ConnectionLine({ notice, onActed }: { notice: ConnectionNotice; onActed: () => void }) {
+  const { toggle, panel } = useDetails(notice.detail);
+  return (
+    <div className="queue-item connection-notice">
+      <span className="conn-dot" data-error={notice.failed ? "" : undefined} data-status={notice.status} />
+      <span className="queue-text" role="status">{notice.text}</span>
+      {notice.action !== undefined && (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            notice.action?.run();
+            // The button goes once it is under way, and would take the focus with it.
+            onActed();
+          }}
+        >
+          {notice.action.label}
+        </Button>
+      )}
+      {toggle}
+      {panel}
     </div>
   );
 }
@@ -479,6 +555,8 @@ export function ComposerError({
   tone = "error",
   onDismiss,
   onRetry,
+  agent,
+  long,
 }: {
   message: string;
   role: "alert" | "status";
@@ -486,11 +564,23 @@ export function ComposerError({
   onDismiss?: () => void;
   /** Offered in place of Dismiss where the error stands until it's put right. */
   onRetry?: () => void;
+  /** The agent it came from, for an error of one: it then says what would help. */
+  agent?: RecoveryAgent | undefined;
+  /** What to say in place of a long message, which then waits behind "Show details". */
+  long?: string;
 }) {
+  const problem = agent !== undefined ? agentStartProblem(message, agent) : undefined;
+  const again = onRetry !== undefined && <Button size="sm" onClick={onRetry}><RotateCcw size={12} /> Try again</Button>;
   return (
     <div className="composer-attachment-error" data-tone={tone} role={role}>
-      <span>{message}</span>
-      {onRetry !== undefined && <Button size="sm" onClick={onRetry}><RotateCcw size={12} /> Try again</Button>}
+      {agent !== undefined && (problem !== undefined || !isBrief(message)) ? (
+        <Recovery agent={agent} message={message} problem={problem} title={problem === undefined ? long : undefined}>{again || undefined}</Recovery>
+      ) : (
+        <>
+          <span>{message}</span>
+          {again}
+        </>
+      )}
       {onDismiss !== undefined && (
         <IconButton
           size="xs"
@@ -529,6 +619,8 @@ function queuedItems(entry: QueuedPrompt, text: string): readonly ComposerContex
 
 /** Narrower than this the box groups its controls: the reasoning joins the model, and Queue is an icon. */
 export const COMPACT_WIDTH = 400;
+/** Narrower than this the permission is only its icon, so the model keeps the room it needs. */
+export const NAMED_MODE_WIDTH = 600;
 
 export const Composer = memo(function Composer({
   followUp,
@@ -539,6 +631,9 @@ export const Composer = memo(function Composer({
   running,
   mode,
   modes,
+  modeUnknown = false,
+  remote = false,
+  chooseMode = false,
   provider,
   model,
   models,
@@ -609,6 +704,12 @@ export const Composer = memo(function Composer({
   mode: PermissionMode;
   /** The modes a remote server allows, when it limits them. */
   modes?: readonly PermissionMode[] | undefined;
+  /** The chat hasn't said which it was left in: `mode` is a placeholder. */
+  modeUnknown?: boolean;
+  /** The chat runs on another computer. */
+  remote?: boolean;
+  /** Its machine only allows more than `mode`, so the user has to pick. */
+  chooseMode?: boolean;
   provider: ProviderId | undefined;
   model: string | null;
   models: readonly ModelInfo[] | null;
@@ -664,7 +765,7 @@ export const Composer = memo(function Composer({
   /** The chat's earlier prompts, oldest first, for Up to bring back; it goes on to the project's other chats. */
   history?: readonly string[];
   /** The chat's server is out of reach; the input keeps working and says so above itself. */
-  connectionNotice?: { status: ConnectionInfo["status"]; failed: boolean; text: string };
+  connectionNotice?: ConnectionNotice;
   /** `dock` pins it to the bottom of a chat; `hero` sits in a new chat's page. */
   variant?: "dock" | "hero";
   /** The chat's pet, perched on the composer's top edge. */
@@ -756,6 +857,7 @@ export const Composer = memo(function Composer({
   const [insertMode, setInsertMode] = useState(!vimMode);
   const [vimLabel, setVimLabel] = useState<string | undefined>(undefined);
   const [compact, setCompact] = useState(false);
+  const [namesMode, setNamesMode] = useState(true);
   const draftAttachmentsRef = useRef<Attachment[]>([]);
   /** How far back Up has gone through the earlier prompts, from the newest; null when nothing is recalled. */
   const recall = useRef<number | null>(null);
@@ -822,7 +924,9 @@ export const Composer = memo(function Composer({
     // A pane out of sight has no width: it keeps what it had.
     const measure = () => {
       const { width } = box.getBoundingClientRect();
-      if (width > 0) setCompact(width < COMPACT_WIDTH);
+      if (width === 0) return;
+      setCompact(width < COMPACT_WIDTH);
+      setNamesMode(width >= NAMED_MODE_WIDTH);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -1467,19 +1571,23 @@ export const Composer = memo(function Composer({
   // A new chat set on an agent that says it isn't signed in starts anyway (its
   // check can be wrong), but says how to sign in first.
   const agentStatus = agents?.providers?.find((status) => status.provider === provider);
-  const signInNote =
-    setup !== undefined && provider !== undefined && agentStatus?.installed === true && agentStatus.authenticated === false
-      ? `${PROVIDER_LABELS[provider]} says it isn't signed in. If your first message fails, run ${AGENT_SETUP[provider].signIn
-          .map((step) => `“${step}”`)
-          .join(", then ")} in a terminal.`
-      : undefined;
-  const showSignInNote = signInNote !== undefined && provider !== undefined && agents?.signInDismissed?.has(provider) !== true;
+  const showSignInNote = setup !== undefined && provider !== undefined
+    && agentStatus?.installed === true && agentStatus.authenticated === false
+    && agents?.signInDismissed?.has(provider) !== true;
+  /** The agent behind what is shown here, for errors that say how to go on. */
+  const recovering: RecoveryAgent | undefined = provider !== undefined && agents !== undefined
+    ? {
+        provider, status: agentStatus, machine: agents.machine, offline: agents.offline === true, model,
+        canChooseModel: waiting === undefined && !disabled,
+        ...(agents.onRecheck !== undefined ? { onRecheck: agents.onRecheck } : {}),
+      }
+    : undefined;
   const dismissSignIn = () => {
     if (provider !== undefined) agents?.onDismissSignIn?.(provider);
   };
 
   const agentName = provider !== undefined ? PROVIDER_LABELS[provider] : "the agent";
-  const askHint = `Ask anything. @ ${delegates ? "models, machines, files" : "files"}, / commands`;
+  const askHint = "Ask anything. @ to mention, / for commands";
 
   // After a pick from one of the card's menus, typing goes on in the prompt
   // rather than on the button the menu hands focus back to.
@@ -1737,16 +1845,7 @@ export const Composer = memo(function Composer({
       pet={pet}
       suggestions={suggestionMenu}
       connection={connectionNotice !== undefined && (
-              <div className="queue" role="status">
-                <div className="queue-item connection-notice">
-                  <span
-                    className="conn-dot"
-                    data-error={connectionNotice.failed ? "" : undefined}
-                    data-status={connectionNotice.status}
-                  />
-                  <span className="queue-text">{connectionNotice.text}</span>
-                </div>
-              </div>
+              <div className="queue"><ConnectionLine notice={connectionNotice} onActed={backToPrompt} /></div>
             )}
       banner={banner}
       queue={<QueueList
@@ -1783,12 +1882,14 @@ export const Composer = memo(function Composer({
           />}
       errors={<>
           <span className="visually-hidden" role="status">{dictation.status}</span>
-          {startError !== undefined && <ComposerError message={startError} role="alert" onRetry={onStartAgain!} />}
+          {startError !== undefined && <ComposerError agent={recovering} long={`${recovering !== undefined ? PROVIDER_LABELS[recovering.provider] : "The agent"} couldn't start.`} message={startError} role="alert" onRetry={onStartAgain!} />}
           {dictation.error && (
             <ComposerError message={dictation.error} role="alert" onDismiss={dictation.cancel} />
           )}
           {sendError !== undefined && (
             <ComposerError
+              agent={recovering}
+              long="Your message wasn't sent."
               message={sendError.message}
               role="alert"
               tone={sendError.tone}
@@ -1803,13 +1904,17 @@ export const Composer = memo(function Composer({
               onDismiss={() => setAttachmentError(undefined)}
             />
           )}
-          {showSignInNote && (
-            <ComposerError
-              message={signInNote}
-              role="status"
-              tone="warning"
-              onDismiss={dismissSignIn}
-            />
+          {showSignInNote && recovering !== undefined && (
+            <div className="composer-attachment-error" data-tone="warning" role="group" aria-label="Sign-in">
+              <Recovery
+                agent={recovering}
+                problem="sign-in"
+                title={`${PROVIDER_LABELS[provider]} may be signed out.`}
+              />
+              <IconButton size="xs" aria-label="Dismiss" className="composer-context-remove" onClick={dismissSignIn}>
+                <X size={14} />
+              </IconButton>
+            </div>
           )}
           {showImageWarning && (
             <ComposerError
@@ -2075,9 +2180,14 @@ export const Composer = memo(function Composer({
                 />
               )}
       permission={<ModeMenu
-                disabled={(disabled || waiting !== undefined) && setup === undefined}
+                // One that couldn't start may be for want of another permission.
+                disabled={waiting !== "failed" && (disabled || waiting !== undefined) && setup === undefined}
+                compact={!namesMode}
                 mode={mode}
                 modes={modes}
+                remote={remote}
+                unknown={modeUnknown}
+                choose={chooseMode}
                 provider={provider}
                 onModeChange={(next) => {
                   onModeChange(next);

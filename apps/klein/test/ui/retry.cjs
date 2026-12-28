@@ -45,6 +45,16 @@ exports.run = async ({ web, js, visible, session, start }) => {
   await until(async () => (await snapshot()).pendingApprovals?.[0]?.request.title === "review", "fresh approval");
   await click('.send-button[aria-label="Stop"]');
   await until(ready, "Stop to withdraw the approval");
+  // What a failure offers never acts by itself: the picker only opens, and Retry still asks.
+  await send("fail: You've hit your usage limit");
+  await visible("plan limit is used up");
+  await click(".notice button", "Choose a model");
+  await until(() => js('!!document.querySelector("[role=listbox]")'), "the model picker");
+  await js('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))');
+  await until(() => js('!document.querySelector("[role=listbox]")'), "the picker to close");
+  assert.equal((await snapshot()).running, false);
+  await click(".notice button", "Retry");
+  await click(".dialog-actions button", "Cancel");
   await send("fail: Simulated failure");
   await click(".notice button", "Retry");
   await click(".dialog-actions button", "Cancel");

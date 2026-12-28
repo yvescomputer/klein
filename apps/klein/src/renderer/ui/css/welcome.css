@@ -5,10 +5,144 @@
   --onb-hairline: var(--hairline);
   --onb-success: var(--p-green);
   font-size: var(--text-ui);
+  /* The pigment's side panel; a narrow window has no room for one. */
+  --onb-gap: 10px;
+  --onb-panel: clamp(340px, 38vw, 560px);
+  padding-left: var(--onb-panel);
 }
 
-.onb-glow {
+/* The pigment: the whole window first, then a panel beside the steps. */
+
+.onb-pigment {
+  background: radial-gradient(120% 90% at 30% 15%, #0a3ad0, #001c78);
+  border-radius: var(--radius-xl);
+  bottom: var(--onb-gap);
+  left: var(--onb-gap);
+  overflow: hidden;
+  position: absolute;
+  top: var(--onb-gap);
+  transition: inset var(--onb-shrink), width var(--onb-shrink), border-radius var(--onb-shrink), opacity var(--onb-shrink), visibility var(--onb-shrink);
+  width: calc(var(--onb-panel) - var(--onb-gap));
+  --onb-shrink: 850ms cubic-bezier(0.65, 0, 0.2, 1);
+}
+
+.onb-pigment[data-full="true"] {
+  border-radius: 0;
+  bottom: 0;
+  left: 0;
+  top: 0;
+  width: 100%;
+}
+
+/* The scene opens in the dark; the blue under it is for machines that can't draw it. */
+.onb-pigment:not([data-state="still"]) {
+  background: #000000;
+}
+
+.onb-pigment canvas {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+
+.onb-pigment-mark {
+  inset: 0;
+  margin: auto;
+  position: absolute;
+}
+
+.onb-opening {
+  align-items: flex-end;
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  outline: none;
+  padding-bottom: 10vh;
+  pointer-events: none;
+  position: absolute;
+}
+
+.onb-begin,
+.onb-begin:hover:not(:disabled) {
+  background: #ffffff;
+  color: #001c78;
+}
+
+.onb-begin {
+  animation: onb-begin 900ms 9s var(--onb-ease) both;
+  min-width: 128px;
+  pointer-events: auto;
+}
+
+/* Nothing to watch first, or someone reaching for the mouse. */
+.onb-pigment[data-state="still"] ~ .onb-opening .onb-begin,
+.onb[data-reaching="true"] .onb-begin {
+  animation-delay: 200ms;
+}
+
+.onb-opening .btn.onb-sound {
+  bottom: 20px;
+  opacity: 0.75;
+  pointer-events: auto;
+  position: absolute;
+  right: 20px;
+}
+
+.onb-opening .btn.onb-sound,
+.onb-opening .btn.onb-sound:hover:not(:disabled) {
+  background: none;
+  color: #ffffff;
+}
+
+.onb-opening .btn.onb-sound:hover:not(:disabled),
+.onb-opening .btn.onb-sound:focus-visible {
+  opacity: 1;
+}
+
+.onb-opening .btn.onb-sound:focus-visible {
+  outline: 2px solid #ffffff;
+}
+
+/* Without the scene there is no sound to turn off. */
+.onb-pigment:not([data-state="alive"]) ~ .onb-opening .btn.onb-sound {
   display: none;
+}
+
+.onb-begin:hover:not(:disabled) {
+  background: #dfe6ff;
+}
+
+.onb-begin:focus-visible {
+  animation: none;
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+@keyframes onb-begin {
+  from { opacity: 0; }
+}
+
+.onb[data-arriving="true"] > :is(.onb-top, .onb-stage, .onb-foot) {
+  animation: onb-in 400ms 600ms ease both;
+}
+
+@media (max-width: 899px) {
+  .onb {
+    padding-left: 0;
+  }
+
+  .onb-pigment:not([data-full="true"]) {
+    opacity: 0;
+    visibility: hidden;
+    width: calc(100% - 2 * var(--onb-gap));
+  }
+}
+
+/* The panel has Klein in it already. */
+@media (min-width: 900px) {
+  .onb-mark-wrap {
+    display: none;
+  }
 }
 
 /* Three words along the column; the one you are on is the bright one. */
@@ -74,10 +208,10 @@
 
 .onb-title,
 .onb-hero {
-  font-size: var(--text-display);
+  font-size: 32px;
   font-weight: var(--medium);
-  letter-spacing: -0.02em;
-  line-height: 28px;
+  letter-spacing: -0.03em;
+  line-height: 40px;
 }
 
 .onb-title-muted {
@@ -239,6 +373,7 @@
 }
 
 .onb-command,
+.onb-output pre,
 .onb-code {
   background: var(--well);
   border: 0;
@@ -279,8 +414,8 @@
   display: none;
 }
 
-.onb-foot-start {
-  flex: none;
+.onb-foot > .btn {
+  white-space: nowrap;
 }
 
 .onb-foot-start > .btn {
@@ -301,5 +436,12 @@
   .onb-card:has(:checked) .onb-card-label {
     text-decoration: underline;
     text-underline-offset: 4px;
+  }
+}
+
+/* The opening holds still here, and makes no sound to turn off. */
+@media (prefers-reduced-motion: reduce) {
+  .onb-opening .btn.onb-sound {
+    display: none;
   }
 }

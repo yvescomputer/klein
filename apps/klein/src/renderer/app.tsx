@@ -51,6 +51,7 @@ import type {
   UpdateServerRequest,
 } from "../shared/ipc.js";
 import {
+  awaitingAnswer,
   ATTENTION_LABELS,
   attentionOf,
   attentionQueue,
@@ -83,6 +84,7 @@ import { findNamedModel } from "../shared/model-names.js";
 import { CHOOSE_MODEL_EVENT, EFFORT_LEVELS, type BuiltinCommand } from "./composer-extras.js";
 import { DICTATE_EVENT } from "./dictation.js";
 import { markUnread, noteTabs, noteVisits, useReturn } from "./chat-visits.js";
+import { worthSaying } from "./return-line.js";
 import { useChatWalk } from "./chat-walk.js";
 import { useWatchedChats, watchChat, watchedChats } from "./chat-watch.js";
 import { MessageStashProvider, stashOf, type StashedMessage } from "./message-stash.js";
@@ -114,6 +116,7 @@ import { CrashNotice, ErrorBoundary } from "./error-boundary.js";
 import { ProjectSettingsDialog, WorktreesDialog } from "./project-settings.js";
 import { ImportChatsDialog } from "./import-chats.js";
 import { Onboarding } from "./onboarding.js";
+import { SETUP_EVENT } from "./recovery.js";
 import { buildRemoteWorkspaceView, REMOTE_PROJECT_PREFIX, WorkspaceSwitcher } from "./remote-workspace.js";
 import { SettingsPage, type SettingsSection } from "./settings.js";
 import { PREFILL_EVENT, type PrefillDetail } from "./merge-graph.js";
@@ -247,7 +250,7 @@ import { ComposerPet, PetContext, petIcon, usePetEnvironment, type PetEnvironmen
 import { HatchPetDialog, hatchPrompt } from "./pet-settings.js";
 import { applyTheme } from "./theme.js";
 import { bumpLiveUiEpoch, getLiveUiEpoch, liveUiShieldHeld, useLiveUiShieldCount } from "./live-ui-shield.js";
-import { MODE_OPTIONS, parseChatMode } from "../shared/chat-modes.js";
+import { MODE_OPTIONS, modeHolds, modeLabel, parseChatMode } from "../shared/chat-modes.js";
 import { createSettingsFlusher, mergeSettingsPatch, patchDelta, type SettingsPatch } from "./settings-patch.js";
 import { EMPTY_LIVE_UI_STATE, validateAction, type LiveUiState, type UiAction } from "../shared/live-ui.js";
 import {
@@ -347,7 +350,7 @@ const BUILTINS: BuiltinCommand[] = [
   { name: "run", description: "Run a command in this folder", argument: "[command]" },
   { name: "checklist", description: "Open or plan a live checklist for this chat", argument: "[goal]" },
   { name: "model", description: "Choose the agent and model", argument: "[name]" },
-  { name: "mode", description: "Permission mode", argument: "<auto|full-access>" },
+  { name: "mode", description: "Permission mode", argument: "<just-looking|ask-first|auto|full-access>" },
   { name: "effort", description: "Reasoning effort", argument: "<level|auto>" },
   { name: "fast", description: "Toggle Codex Fast mode (may use more credits)" },
   { name: "retry", description: "Run the last message again" },
@@ -526,7 +529,7 @@ export function App() {
   /** The import dialog, and the folder it was opened for (a new chat's project). */
   const [importing, setImporting] = useState<{ folder?: string } | null>(null);
   /** The first-run welcome is up: a fresh workspace that never finished it, or asked for from ⌘K. */
-  const [onboarding, setOnboarding] = useState(false);
+  const [onboarding, setOnboarding] = useState<boolean | "account">(false);
   // Each chat tab's side panel: its tabs, the one in front, the one stacked under it (panel-surfaces.ts).
   const panels = usePanels();
   const updatePanel = panels.update;
@@ -1564,6 +1567,11 @@ export function App() {
   useEffect(() => {
     if (onboarding) ensureProviders(LOCAL_CONNECTION_ID);
   }, [ensureProviders, onboarding]);
+
+  // An install or sign-in goes on when the welcome is closed, so the chat hears of its end too.
+  useEffect(() => window.klein.agentSetup.subscribe((state) => {
+    if (state.status === "done") void refreshProviders(LOCAL_CONNECTION_ID);
+  }), [refreshProviders]);
 
   // ---- session lifecycle --------------------------------------------------------
 
@@ -3244,7 +3252,14 @@ export function App() {
     (tabId: string, mode: PermissionMode) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
       if (tab?.status === "draft") {
-        updateTab(tabId, (current) => ({ ...current, draftMode: mode }));
+        // It may not have started for want of this very choice.
+        updateTab(tabId, (current) => ({ ...withoutError(current), draftMode: mode }));
+        return;
+      }
+      // It couldn't start, maybe for want of a permission its machine allows: it tries again with this one.
+      if (tab?.status === "error" && tab.chatId !== undefined && tab.provider !== undefined) {
+        updateTab(tabId, (current) => ({ ...current, mode }));
+        void start(tabId, { provider: tab.provider, projectId: tab.projectId, connectionId: tab.connectionId, chatId: tab.chatId, mode });
         return;
       }
       if (!tab?.sessionId) return;
@@ -3258,7 +3273,7 @@ export function App() {
         }));
       });
     },
-    [updateTab],
+    [start, updateTab],
   );
 
   const changeModel = useCallback(
@@ -4047,6 +4062,10 @@ export function App() {
           if (!mode) return `Usage: /mode ${MODE_OPTIONS.map((option) => option.command).join("|")}`;
           const allowed = connectionsRef.current.find((entry) => entry.id === tab.connectionId)?.permissionModes;
           if (allowed && !allowed.includes(mode)) return "This machine doesn’t allow that mode.";
+          const agent = draft ? draftProvider(tab) : selection.provider;
+          if (!modeHolds(mode, agent, !tab.local)) {
+            return `${agent ? PROVIDER_LABELS[agent] : "This agent"} can’t be held to ${modeLabel(mode)}${agent === "cursor" ? "" : " on this machine"}.`;
+          }
           changeMode(tabId, mode);
           return true;
         }
@@ -5111,6 +5130,12 @@ export function App() {
     window.addEventListener("klein:usage", open);
     return () => window.removeEventListener("klein:usage", open);
   }, []);
+  // An error about an agent's sign-in offers its setup steps the same way.
+  useEffect(() => {
+    const open = () => setOnboarding(true);
+    window.addEventListener(SETUP_EVENT, open);
+    return () => window.removeEventListener(SETUP_EVENT, open);
+  }, []);
 
   useEffect(() => window.klein.onFocusTab((tabId) =>
     tabId === "machines" || tabId.startsWith("machines:") ? focusMachines(tabId) : activate(tabId)), [activate]);
@@ -5540,8 +5565,18 @@ export function App() {
     setSettingsOpen(false);
     setSettingsSection((target) => typeof target === "string" ? target : "machines");
   }, []);
-  const finishOnboarding = () => {
+  const finishOnboarding = (provider?: ProviderId) => {
     setOnboarding(false);
+    if (provider !== undefined) {
+      // From the ref: a closure over this render's tab would keep its chat in memory after it closes.
+      const front = tabsRef.current.find((entry) => entry.id === activeRef.current);
+      if (front?.status === "draft" && front.workflow === undefined && front.connectionId === LOCAL_CONNECTION_ID) {
+        // The page behind the welcome goes on with this account, and what is typed there stays.
+        updateTab(front.id, ({ error: _solved, ...current }) => (provider === current.provider ? current
+          : { ...current, provider, model: null, effort: settingsRef.current.defaultEffort, fastMode: undefined }));
+        select(front.id, front.projectId);
+      } else newTab(NO_PROJECT, provider);
+    }
     if (!settingsRef.current.onboarded) patchSettings({ onboarded: true });
   };
 
@@ -6533,13 +6568,14 @@ export function App() {
   useEffect(() => {
     if (booted && !fixture.current) noteTabs(tabsRef.current);
   }, [booted, derivedTabs.noteTabsVersion]);
-  // Writing back is picking it up again; the line has done its job.
-  const answering = activeTab?.running === true;
+  // Writing back is picking it up again, and so is answering; the line has done its job.
+  const answering = activeTab?.running === true && !awaitingAnswer(activeTab);
   useEffect(() => {
     if (answering) setDismissedReturn(returned?.since);
   }, [answering, returned?.since]);
   const watching = useWatchedChats();
-  const returnDismissed = returned === undefined || dismissedReturn === returned.since;
+  const returnDismissed = returned === undefined || dismissedReturn === returned.since
+    || activeTab === undefined || !worthSaying(activeTab, returned);
   const dismissReturn = useCallback(() => setDismissedReturn(returned?.since), [returned?.since]);
 
   const reviewFromChat = useCallback(() => openReview("review"), [openReview]);
@@ -7123,6 +7159,7 @@ export function App() {
           })()}
           onRetryModels={() => setProbeNonce((nonce) => nonce + 1)}
           onRecheckProviders={() => refreshProviders(tab.connectionId)}
+          onSetUpAccount={tab.connectionId === LOCAL_CONNECTION_ID ? () => setOnboarding("account") : undefined}
           signInDismissed={signInDismissed[tab.connectionId]}
           onDismissSignIn={(provider) =>
             setSignInDismissed((current) => ({
@@ -7213,6 +7250,8 @@ export function App() {
           homeDir={homeDir}
           providers={providers[tab.connectionId] ?? null}
           onCheckAgents={checkAgents}
+          onRecheckAgents={refreshProviders}
+          onReconnect={reconnectServer}
           onPickProvider={chooseProvider}
           onPaneSnapshot={registerPane}
           tab={tab}
@@ -7489,7 +7528,13 @@ export function App() {
       {onboarding && (
         <Onboarding
           providers={providers[LOCAL_CONNECTION_ID] ?? null}
-          onRecheck={() => refreshProviders(LOCAL_CONNECTION_ID)}
+          onRecheck={async () => {
+            await window.klein.agentSetup.forget();
+            await refreshProviders(LOCAL_CONNECTION_ID);
+          }}
+          agentSetup={window.klein.agentSetup}
+          initialStep={onboarding === "account" ? "Account" : "Welcome"}
+          resume={activeTab !== undefined && (activeTab.status !== "draft" || activeTab.connectionId !== LOCAL_CONNECTION_ID)}
           settings={settings}
           onTheme={(theme) => patchSettings({ theme })}
           onTelemetry={(telemetryEnabled) => patchSettings({ telemetryEnabled })}
@@ -7899,6 +7944,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     executionHint: _hint,
     execution: _execution,
     worktree: _oldTree,
+    modeUnknown: _placeholder,
     prefill,
     typed: _typed,
     draftContext: _drafted,

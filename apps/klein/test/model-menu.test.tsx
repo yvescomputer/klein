@@ -276,10 +276,44 @@ describe("Reasoning and permission menus", () => {
       act(() => root.render(<ModeMenu mode="accept-edits" disabled={false} provider="claude" modes={modes} onModeChange={onModeChange} />));
     draw(["accept-edits"]);
     click(".permission-trigger");
-    expect(words()).toEqual(["AutoAsks first if risky"]);
+    expect(words()).toEqual(["AutoEdits, asks if risky"]);
     draw(undefined);
     press("ArrowDown");
     press("Enter");
     expect(onModeChange).toHaveBeenCalledExactlyOnceWith("full-auto");
+  });
+
+  const permission = (props: Partial<ComponentProps<typeof ModeMenu>>) => {
+    act(() => root.render(<ModeMenu mode="accept-edits" disabled={false} provider="claude" modes={undefined} onModeChange={vi.fn()} {...props} />));
+    return container.querySelector<HTMLButtonElement>(".permission-trigger")!;
+  };
+
+  it("offers a stricter permission only where the agent is held to it", () => {
+    const trigger = permission({ provider: "cursor" });
+    act(() => trigger.click());
+    expect(words()).toEqual(["AutoEdits, skips risky commands", "Full accessNever asks"]);
+    expect(container.querySelector(".choice-note")?.textContent).toContain("Cursor can’t stop to ask");
+    permission({ provider: "claude", remote: true });
+    expect(words()[0]).toBe("Ask firstAsks before changes");
+    expect(container.querySelector(".choice-note")?.textContent).toBe("Just looking needs Claude on this computer.");
+    permission({ provider: "codex", remote: true });
+    expect(words()[0]).toBe("Just lookingNo edits");
+  });
+
+  it("calls a policy its agent isn't held to Restricted, and never picks for the user", () => {
+    const onModeChange = vi.fn();
+    const trigger = permission({ provider: "cursor", mode: "read-only", onModeChange });
+    expect(trigger.textContent).toBe("Restricted");
+    act(() => trigger.click());
+    expect(container.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
+    expect(onModeChange).not.toHaveBeenCalled();
+  });
+
+  it("asks for a choice where the machine only allows more access", () => {
+    const trigger = permission({ mode: "read-only", modes: ["accept-edits", "full-auto"], choose: true, compact: true });
+    expect(trigger.textContent).toBe("Choose access");
+    expect(trigger.getAttribute("aria-label")).toBe("Choose a permission: Just looking isn’t allowed on this computer");
+    act(() => trigger.click());
+    expect(words()).toEqual(["AutoEdits, asks if risky", "Full accessNever asks"]);
   });
 });

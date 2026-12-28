@@ -5,7 +5,7 @@ import { CopyButton } from "./copy-button.js";
 import { Facts } from "./facts.js";
 import type { ConnectionInfo, McpHostAction, McpHostStatus, McpKeyInfo } from "../shared/ipc.js";
 import { Select } from "./select.js";
-import { MODE_OPTIONS, modeLabel, type ChatMode } from "../shared/chat-modes.js";
+import { WORKING_MODE_OPTIONS, modeLabel, type ChatMode } from "../shared/chat-modes.js";
 
 const HOST_KEY = "klein.mcpHost";
 
@@ -213,7 +213,7 @@ export function KleinMcpSection({
   const address = status?.publicUrl ?? status?.url ?? "";
 
   const canIssue = (value: ChatMode) => host.permissionModes?.includes(value) ?? true;
-  const ceiling = canIssue(keyMode) ? keyMode : MODE_OPTIONS.find(({ value }) => canIssue(value))?.value;
+  const ceiling = canIssue(keyMode) ? keyMode : WORKING_MODE_OPTIONS.find(({ value }) => canIssue(value))?.value;
   const createKey = async () => {
     if (!keyName.trim() || creating || !ceiling) return;
     setCreating(true);
@@ -326,7 +326,7 @@ export function KleinMcpSection({
                 <Select
                   aria-label="Highest permission mode"
                   shield
-                  options={MODE_OPTIONS.filter(({ value }) => canIssue(value)).map(({ value, label }) => ({
+                  options={WORKING_MODE_OPTIONS.filter(({ value }) => canIssue(value)).map(({ value, label }) => ({
                     value,
                     label: `Up to ${label}`,
                   }))}

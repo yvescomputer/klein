@@ -5,6 +5,7 @@ import { emitKeypressEvents } from "node:readline";
 import { createAgent, detectProviders, resumeSession } from "@klein-kit/core";
 import type { ProviderId } from "@klein-kit/core";
 import type { WebSocketInit, WebSocketLike } from "@klein-kit/client";
+import { holdClaudeModes } from "../main/claude-modes.js";
 import { DEFAULT_SETTINGS, PROVIDER_LABELS } from "../shared/ipc.js";
 import { CHAT_USAGE, parseChatArgs } from "./args.js";
 import type { ChatOptions } from "./args.js";
@@ -25,8 +26,14 @@ const local: ChatBackend = {
   remote: false,
   permissionModes: undefined,
   detect: () => detectProviders(),
-  createAgent: (options) => createAgent(options),
-  resumeSession: (options) => resumeSession(options),
+  createAgent: async (options) => {
+    if (options.provider === "claude") await holdClaudeModes();
+    return createAgent(options);
+  },
+  resumeSession: async (options) => {
+    if (options.provider === "claude") await holdClaudeModes();
+    return resumeSession(options);
+  },
   close: async () => undefined,
 };
 

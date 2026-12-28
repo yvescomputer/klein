@@ -1,4 +1,4 @@
-import { defaultChatMode } from "../shared/chat-modes.js";
+import { defaultChatMode, modeLabel } from "../shared/chat-modes.js";
 import { DictationAudio } from "./dictation-audio.js";
 import { Dictation, microphoneAllowed } from "./dictation.js";
 import { ipcReply } from "../shared/ipc-result.js";
@@ -120,7 +120,9 @@ import { releaseChannel } from "../shared/releases.js";
 import { promptTitle } from "../shared/title.js";
 import { DEEP_LINK_SCHEME, findLinkedChat, findLinkedServer, historyTranscript, inputText, linksInArgv, parseDeepLink } from "./deep-links.js";
 import type { HostedSessionInfo } from "./connections.js";
-import { describeInstall, installCli } from "./cli-install.js";
+import { AgentSetup } from "./agent-setup.js";
+import type { AgentSetupRequest } from "../shared/agent-setup.js";
+import { describeInstall, installCli, systemIo } from "./cli-install.js";
 import { MobileGateway } from "./mobile.js";
 import { RemoteControls } from "./remote-control.js";
 import { loadScreenHost, registerRemoteIpc, remoteLog, RemoteViewers } from "./remote-ipc.js";
@@ -153,6 +155,7 @@ import {
 import { copyIgnored, projectSetupInfo, setupToRun, validAllowed, validSetup } from "./worktree-setup.js";
 import {
   allowedMode,
+  allowsMore,
   PERMISSION_MODES,
   DEFAULT_SETTINGS,
   FILE_LINK_ACTIONS,
@@ -490,6 +493,20 @@ const handoff = new WindowHandoff((channel, payload) => {
 function send(channel: string, payload: unknown): void {
   if (quitPhase === "running") handoff.send(channel, payload);
 }
+
+/** The welcome's install and sign-in, which goes on if the welcome is closed meanwhile. */
+const agentSetup = new AgentSetup({
+  platform: process.platform,
+  env: process.env,
+  home: homedir(),
+  detect: async () => {
+    await ensureLoginShellEnv();
+    core.clearProviderDetectionCache();
+    return core.detectProviders();
+  },
+  emit: (state) => send("klein:agent-setup", state),
+  ...(systemIo.windowsUserPath !== undefined ? { userPath: systemIo.windowsUserPath.get } : {}),
+});
 
 function deliver(channel: string, payload: unknown): void {
   // Once quitting, the page may already be torn down under a window that isn't
@@ -1018,9 +1035,11 @@ async function startIn(
   // can help it) rather than refusing to start.
   const wanted = isPermissionMode(request.mode) ? request.mode : (existing?.mode ?? settings.defaultMode);
   const permissionMode = allowedMode(await connection.permissionModes(), wanted);
-  if ((checkout || existing?.execution || request.execution || request.startedBy || request.spawnedFrom) &&
-      PERMISSION_MODES.indexOf(permissionMode) > PERMISSION_MODES.indexOf(wanted)) {
-    throw new Error("The destination requires a higher permission mode. Choose another computer.");
+  if (allowsMore(permissionMode, wanted)) {
+    throw new Error(checkout || existing?.execution || request.execution || request.startedBy || request.spawnedFrom
+      ? "The destination requires a higher permission mode. Choose another computer."
+      // More access than the user chose is theirs to give, so nothing starts until they pick it.
+      : `${connection.info.label} doesn’t allow ${modeLabel(wanted)}. Choose another permission by the message box to go on.`);
   }
   const mcpCapable = local && (provider === "claude" || provider === "codex" || provider === "antigravity");
   // Who started a new chat: as a subthread working for that chat, or as a
@@ -3843,6 +3862,11 @@ function registerIpc(): void {
     if (connectionId === LOCAL_CONNECTION_ID) await ensureLoginShellEnv();
     return connections.get(connectionId).detect();
   });
+  ipcMain.handle("agent-setup:state", () => agentSetup.state);
+  ipcMain.handle("agent-setup:start", (_event, request: AgentSetupRequest) => agentSetup.start(request));
+  ipcMain.handle("agent-setup:stop", () => agentSetup.stop());
+  ipcMain.handle("agent-setup:signed-in", (_event, { provider }: { provider: ProviderId }) => agentSetup.signedIn(provider));
+  ipcMain.handle("agent-setup:forget", () => core.clearProviderDetectionCache());
 
   ipcMain.handle("projects:add", async (event): Promise<Project | null> => {
     const [path] = await showOpenDialog(window, {
@@ -6026,6 +6050,7 @@ async function startUp(): Promise<void> {
     version: app.getVersion(),
     send,
     windowReady: () => rendererBootstrapped && (hosting || (!!window && !window.isDestroyed())),
+    looksOnly: (chatId) => store.chat(chatId)?.mode === "read-only",
   });
   visualizations = new VizHost({
     root: join(userDataDir, "visualizations"),
@@ -6611,7 +6636,7 @@ function activeWork(): string {
     [
       [agents, "agent"],
       [workflows?.activeCount ?? 0, "workflow"],
-      [tools.activeRunCount() + (machines?.local.activeCommands ?? 0) + (mobile?.machine?.activeCommands ?? 0), "command"],
+      [tools.activeRunCount() + (agentSetup.installing ? 1 : 0) + (machines?.local.activeCommands ?? 0) + (mobile?.machine?.activeCommands ?? 0), "command"],
     ] as const
   ).filter(([count]) => count > 0);
   const parts = counts.map(([count, noun]) => `${count} ${noun}${count === 1 ? "" : "s"}`);
@@ -6699,6 +6724,7 @@ async function shutdown(): Promise<void> {
       await Promise.all([collectRenderer(), dictationAudio.setRecording(false)]);
       await releaseRenderer();
       warmMcpPool.dispose();
+      agentSetup.dispose();
       remoteViewers.closeAll();
       await Promise.allSettled([
         remote?.dispose(),

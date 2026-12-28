@@ -169,7 +169,7 @@ export function Hosting({ data, save, onConnections }: {
         type="number"
         min={min}
         max={max}
-        placeholder="Default"
+        placeholder={key === "maxTasks" ? "Unlimited" : "Default"}
         value={budget[key] ?? ""}
         onChange={({ target }) => {
           const next = { ...budget };

@@ -45,7 +45,8 @@ browser extension use `controls.css` on its own.
 - `css/panel.css` the side panel's frame, tabs, launcher, Changes and Run;
   `surfaces.css` what opens in it (files, browser, documents, checklist, computer).
 - `css/settings.css`, `dialogs.css` (each dialog, image viewer, crash card),
-  `workflow.css`, `welcome.css` (onboarding), `live.css` (Live UI).
+  `workflow.css`, `welcome.css` (onboarding, whose blue
+  pigment is the one thing here that isn't quiet: `pigment.tsx`), `live.css` (Live UI).
 - `shell.tsx` the window and toolbar, `list/` the chat list, `thread/` the
   conversation's own parts, `composer.tsx`, `start.tsx`, `context.tsx` the chat's
   context and the button that pins it.
@@ -53,6 +54,14 @@ browser extension use `controls.css` on its own.
 `app.tsx` computes the pieces with their state, handlers and refs (`layout-props.ts`); the
 parts here decide where they go. Messages, steps, plans, questions, the palette and menus
 are in `src/renderer` and only styled here.
+
+## A turn
+
+One line leads a turn. While it runs it says the step in plain words, then what is done so far and the time;
+the steps are folded behind it and the agent's last words stay below. Done, it says how long it took, and the
+result is under the reply: files, tests, Review changes, Undo. Say about tests only what a run showed
+(`turn-result.ts`): a pass is green while no edit followed it, amber after one, and grey where Klein can't tell.
+Each fact is said in one place: with changes shown, the head doesn't repeat the tests.
 
 ## Settings and dialogs
 
@@ -109,6 +118,12 @@ Up in an empty message box walks the chat's own prompts, then what was typed in 
 first and each text once; Down walks back to the empty box. The other chats' prompts come from main, which holds the
 transcripts, and are asked for when Up starts a walk (`earlierPrompts`), never while typing or at launch. Nothing on
 screen says where a prompt came from.
+
+Only a row under Needs you has a second line: the command to allow, the question, or why it failed
+(`attentionLine`). There are few of them and each is a decision, so it can be made, or put off, without opening
+the chat. The reply under every title stays turned down. A finished chat that wasn't read says one fact on the
+right, `Tests failed` before `2 files`; reading it takes the fact away. The rest is in the tooltip. What a chat
+left behind is kept with its last visit as counts, never as text, so the row knows it before the history loads.
 
 Unread is said by weight, not by a word or a dot. What runs is as quiet as what was read. A title fades where
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
@@ -191,6 +206,11 @@ Nothing opens by itself, running or not: a group of steps is one line until it i
 as the user left it. Rows of work follow each other without a gap; text has 20px around it.
 Steps inside an opened group or agent keep the same left edge as the line above them, no indent.
 
+Back in a chat after a day, or after an hour if it finished or asked something meanwhile, up to three short rows
+end it: what was asked, how it went, what is next (`return-line.ts`). The first goes to the message, the second
+opens the changes, Continue starts the checklist's open step. A chat that waits leaves out the middle row, because the
+request is right above. Sending or answering takes them away.
+
 ## Above the prompt
 
 Everything that appears there is one tab joined to the composer, the same as on a new chat: a
@@ -266,14 +286,20 @@ moves rows. Reduced motion turns all of it off.
 
 Model, reasoning and permission sit on the composer's line, each with one small menu: 28px rows of
 plain words, a tick on the one in use, at most a word or two at a row's end. The model has its agent's
-logo in the brand's own colours; permission is only an icon (a shield, ticked for Auto, struck out and
-orange for Full access) at the right, beside Send. "Auto" always means the permission: reasoning left to the model shows the
+logo in the brand's own colours; permission is an icon and its name at the right, beside Send: an
+eye for Just looking, a shield with a question mark for Ask first, ticked for Auto, struck out and orange for Full
+access. A stricter policy its agent isn't held to is a plain shield, "Restricted", and isn't offered (`modeHolds` in
+`shared/chat-modes.ts` says where, `test/permission-modes.test.ts` checks why). The words are the same in Settings,
+`/mode` and the terminal. "Auto" always means the permission: reasoning left to the model shows the
 level it gives, or "Default". Settings → Models controls the default model, reasoning effort and visible models. No descriptions,
 headings, pills or meters; what a model is good for is in its tooltip. (Tried and
 turned down: a wide panel of all agents, a scale for reasoning, options unfolding on the line itself.)
 
 - A box under 400px (`COMPACT_WIDTH`, `data-compact`) has one button for the model and its reasoning, which
-  opens from the last row of the model's menu. Queue is only its keys. Permission stays in sight.
+  opens from the last row of the model's menu. Queue is only its keys.
+- A box under 600px (`NAMED_MODE_WIDTH`) shows the permission as its icon alone: the model never gives it room.
+- Where the machine only allows more access than was picked, the permission says "Choose access" at every width,
+  and nothing starts until the user does.
 - The microphone is only shown in an empty box with no agent at work; its shortcut works whenever the box takes
   text. The waveform then stands in Send's place, or in Queue's beside a running agent's Stop, until the words are in.
   Enter ends the recording and sends nothing.

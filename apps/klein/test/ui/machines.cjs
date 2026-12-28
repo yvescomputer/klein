@@ -122,6 +122,7 @@ async function run(win) {
     assert.equal(await js(query(".toolbar-switcher")), null, "One computer needs no computer control");
     await js('dispatchEvent(new CustomEvent("klein:machines-open", { detail: {} }))');
     await until(query(".mc-stat") + " != null");
+    await until(query(".mc-activity") + '?.textContent.includes("No task limit")');
     await page("Connections");
     await until(query(".server-code-input") + " != null");
     await capture("connections-empty");
@@ -386,6 +387,7 @@ async function run(win) {
     assert.ok(await js('Array.from(document.querySelectorAll(".workspace-scroll,.settings-page .workspace-main,.workspace-nav")).every(n => n.scrollWidth <= n.clientWidth + 1)'));
     await click(".mc-content .disclosure summary");
     await js('document.querySelector(".mc-panel form").scrollIntoView({ block: "start" })');
+    assert.equal(await js(query('.mc-panel form input[type="number"]') + ".placeholder"), "Unlimited");
     await capture("limits");
     web.setZoomFactor(2);
     await until(query(".section-picker") + " != null");

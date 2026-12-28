@@ -532,6 +532,46 @@ describe("Sidebar", () => {
       expect([...row("plain")!.querySelectorAll("button")].map((button) => button.ariaLabel)).toEqual(["Snooze chat", "Settle"]);
     });
 
+    it("says under a title what a chat that needs the user asks or why it failed, and nowhere else", () => {
+      const ask = { kind: "permission", id: "p", request: { id: "r", kind: "shell", title: "Run a command", command: "pnpm db:migrate" } } as Tab["items"][number];
+      const error = [
+        { kind: "user", id: "u", text: "Go", at: 1, turnEndedAt: 2, turnOutcome: "failed" },
+        { kind: "notice", id: "n", level: "error", message: "The build ran out of disk space" },
+      ] as Tab["items"];
+      const tabs = [
+        makeTab("asks", "test", { running: true, items: [ask] }),
+        makeTab("failed", "test", { unread: true, items: error }),
+        makeTab("done", "test", { unread: true }),
+        makeTab("read", "test", { items: error }),
+      ];
+      const props = { projects: [makeProject("test", "Test")], order: ["test"], tabs };
+      const line = (id: string) => row(id)!.querySelector(".row-line")?.textContent;
+      renderSidebar({ ...props, activeTabId: "read" });
+      expect(["asks", "failed", "done", "read"].map(line)).toEqual(["pnpm db:migrate", "The build ran out of disk space", undefined, undefined]);
+      expect(row("asks")!.title).toContain("pnpm db:migrate");
+      // Opening the failure reads it; the row keeps its height while it is there.
+      renderSidebar({ ...props, tabs: tabs.map((tab) => (tab.id === "failed" ? { ...tab, unread: false } : tab)), activeTabId: "failed" });
+      expect([place("failed"), line("failed")]).toEqual(["Needs you", "The build ran out of disk space"]);
+    });
+
+    it("says on a finished chat's row what it left behind, also before its history is loaded", () => {
+      const files = (count: number) => ({ kind: "changes", id: "c", turnId: "t", files: Array(count).fill({ path: "a" }), source: "git", restorable: false }) as unknown as Tab["items"][number];
+      const tests = { kind: "tool", id: "x", toolId: "x", name: "bash", toolKind: "shell", input: { command: "pnpm test" }, output: "", status: "error" } as Tab["items"][number];
+      const tabs = [
+        makeTab("files", "test", { unread: true, items: [files(2)] }),
+        makeTab("tests", "test", { unread: true, items: [tests, files(3)] }),
+        makeTab("cold", "test", { unread: true, status: "cold", local: true }),
+        makeTab("server", "test", { unread: true, status: "cold", local: false }),
+        makeTab("talk", "test", { unread: true }),
+      ];
+      noteVisits([["chat-cold", { result: { files: 1, tests: "passed" } }], ["chat-server", { result: { files: 4 } }]]);
+      resetVisits();
+      renderSidebar({ projects: [makeProject("test", "Test")], order: ["test"], tabs });
+      const fact = (id: string) => row(id)!.querySelector(".row-state")!.textContent;
+      expect(["files", "tests", "cold", "server", "talk"].map(fact)).toEqual(["2 files", "Tests failed", "1 file", "", ""]);
+      expect(row("cold")!.title).toContain("1 file, tests passed");
+    });
+
     it("says what a chat dragged to the foot will do, and pins one dropped there", async () => {
       const onTogglePin = vi.fn();
       renderSidebar({ ...base, onTogglePin, tabs: [makeTab("front", "a"), makeTab("pinned", "a", { pinned: true }), makeTab("other", "a")] });

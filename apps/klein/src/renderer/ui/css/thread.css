@@ -396,7 +396,9 @@ button.message-report:hover {
 }
 
 .turnwork-head > .turnwork-label {
+  flex: 0 1 auto;
   height: auto;
+  min-width: 0;
   width: auto;
 }
 
@@ -411,6 +413,14 @@ button.message-report:hover {
 .turnwork-meta {
   font-size: var(--text-ui);
   opacity: 1;
+}
+
+/* In a narrow chat the step keeps the room, then what was done so far. */
+.turnwork-facts {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .turnwork-caret {
@@ -696,6 +706,90 @@ button.message-report:hover {
   padding: 4px 0;
 }
 
+/* What went wrong and what would help (recovery.tsx): in a chat, over the prompt and
+   on the start page. One line with its buttons after it, or under it where they don't fit. */
+.recovery {
+  align-items: flex-start;
+  color: var(--foreground);
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  font-size: var(--text-ui);
+  gap: 10px 12px;
+  line-height: 20px;
+  min-width: 0;
+}
+
+.recovery-text {
+  flex: 1 1 auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.recovery p {
+  margin: 0;
+}
+
+.recovery-note {
+  color: var(--secondary);
+}
+
+.recovery p code {
+  font-family: var(--mono);
+  font-size: var(--text-meta);
+}
+
+.recovery p .icon-button {
+  margin: -4px 0;
+  vertical-align: middle;
+}
+
+.recovery-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+/* Beside the line, a button doesn't make it taller. */
+.recovery > .recovery-actions {
+  margin-block: -3px;
+}
+
+.recovery-found {
+  color: var(--secondary);
+}
+
+/* It stays for screen readers to hear it change, without its gap. */
+.recovery-found:empty {
+  margin-left: -8px;
+}
+
+.recovery-details {
+  display: grid;
+  flex: 1 0 100%;
+  gap: 8px;
+  min-width: 0;
+}
+
+.recovery-raw {
+  align-items: flex-start;
+  color: var(--secondary);
+  display: flex;
+  gap: 8px;
+}
+
+.recovery-message {
+  cursor: text;
+  flex: 1;
+  max-height: 8lh;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
 .notice-repeats {
   background: none;
   color: var(--muted);
@@ -733,13 +827,23 @@ button.message-report:hover {
   color: var(--muted);
 }
 
+/* Rows of 24px: what can be pressed in one is a full target. */
 .return-line {
   font-size: var(--text-ui);
-  line-height: 20px;
+  line-height: 24px;
 }
 
-.return-line b {
-  font-weight: 400;
+.return-line > .icon-button {
+  margin-block: calc((24px - var(--icon-hit)) / 2);
+}
+
+.return-line :is(.btn, .item-button) {
+  min-height: 24px;
+}
+
+.return-line .btn {
+  height: 24px;
+  padding: 0;
 }
 
 /* Jump, find, notes on text, side chat: the things that float here. */

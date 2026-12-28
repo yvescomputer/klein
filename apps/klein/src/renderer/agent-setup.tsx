@@ -1,37 +1,27 @@
 // Whether an agent is ready to start a chat, and how to get one that isn't going.
 import { useState } from "react";
-import type { ProviderId, ProviderStatus } from "@klein-kit/core";
+import type { ProviderStatus } from "@klein-kit/core";
+import { installCommand, signInSteps } from "../shared/agent-setup.js";
 import { BrandIcon, PROVIDER_BRANDS } from "./brand-icons.js";
 import { Button, ItemButton } from "./controls.js";
 import { Loader2 } from "./icons/index.js";
 import { PROVIDER_LABELS } from "./state.js";
+
+export { AGENT_SETUP } from "../shared/agent-setup.js";
 
 /** Signed in or not knowing otherwise: an agent a chat can start with. */
 export function agentReady(status: ProviderStatus): boolean {
   return status.installed && status.authenticated !== false;
 }
 
-/** How each agent is installed and signed into, for when none is ready. */
-export const AGENT_SETUP: Record<ProviderId, { install: string; signIn: string[] }> = {
-  claude: { install: "npm i -g @anthropic-ai/claude-code", signIn: ["claude", "/login"] },
-  codex: { install: "npm i -g @openai/codex", signIn: ["codex login"] },
-  opencode: { install: "npm i -g opencode-ai", signIn: ["opencode auth login"] },
-  cursor: { install: "curl https://cursor.com/install -fsS | bash", signIn: ["agent login"] },
-  pi: { install: "npm i -g @earendil-works/pi-coding-agent", signIn: ["pi", "/login"] },
-  antigravity: { install: "curl -fsSL https://antigravity.google/cli/install.sh | bash", signIn: ["agy"] },
-};
-
-/** Cursor's and Antigravity's scripts are for sh; Windows gets their PowerShell ones. */
-const WINDOWS_INSTALL: Partial<Record<ProviderId, string>> = {
-  cursor: "irm 'https://cursor.com/install?win32=true' | iex",
-  antigravity: "irm https://antigravity.google/cli/install.ps1 | iex",
-};
+/** Klein knows this one is signed in. Some agents don't say until a chat starts. */
+export function agentConfirmed(status: ProviderStatus): boolean {
+  return status.installed && status.authenticated === true;
+}
 
 /** The step that gets an agent going: its install command, else how to sign in. */
 export function agentSteps(status: ProviderStatus): string[] {
-  if (status.installed) return AGENT_SETUP[status.provider].signIn;
-  const windows = document.body.dataset["platform"] === "win32";
-  return [(windows ? WINDOWS_INSTALL[status.provider] : undefined) ?? AGENT_SETUP[status.provider].install];
+  return status.installed ? signInSteps(status) : [installCommand(status.provider, document.body.dataset["platform"])];
 }
 
 export function AgentStep({ status }: { status: ProviderStatus }) {
@@ -55,9 +45,12 @@ export function AgentStep({ status }: { status: ProviderStatus }) {
 export function AgentHelp({
   providers,
   onRecheck,
+  onSetUp,
 }: {
   providers: readonly ProviderStatus[];
   onRecheck: (() => Promise<void>) | undefined;
+  /** Opens the guided setup, for agents on this computer. */
+  onSetUp?: (() => void) | undefined;
 }) {
   const [checking, setChecking] = useState(false);
   return (
@@ -78,21 +71,25 @@ export function AgentHelp({
           ))}
         </dl>
       )}
-      {onRecheck !== undefined && (
-        <Button
-          size="sm"
-          className="agent-help-recheck"
-          data-menu-item
-          disabled={checking}
-          onClick={() => {
-            setChecking(true);
-            void onRecheck().finally(() => setChecking(false));
-          }}
-        >
-          {checking ? <Loader2 className="spin" size={12} /> : null}
-          {checking ? "Checking…" : "Check again"}
-        </Button>
-      )}
+      <div className="agent-help-actions">
+        {onSetUp !== undefined && (
+          <Button size="sm" onClick={onSetUp}>Connect an account</Button>
+        )}
+        {onRecheck !== undefined && (
+          <Button
+            size="sm"
+            data-menu-item
+            disabled={checking}
+            onClick={() => {
+              setChecking(true);
+              void onRecheck().finally(() => setChecking(false));
+            }}
+          >
+            {checking ? <Loader2 className="spin" size={12} /> : null}
+            {checking ? "Checking…" : "Check again"}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

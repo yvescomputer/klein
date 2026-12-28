@@ -587,26 +587,48 @@ body[data-resizing="w-resize"] * {
   }
 }
 
-/* Back after a day: where the chat was left. */
+/* Back after a while: where the chat was left. */
 .return-line {
   align-items: flex-start;
   color: var(--muted);
   display: flex;
   font-size: var(--text-meta);
   gap: 6px;
-  line-height: 1.5;
+  line-height: 20px;
   padding: 2px 0;
 }
 
-.return-line > span {
+.return-line dl {
+  column-gap: 14px;
+  display: grid;
   flex: 1;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
-.return-line b {
+.return-line dd {
   color: var(--foreground);
-  font-weight: 500;
+  column-gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  min-width: 0;
+}
+
+.return-line dd > :is(span, .item-button) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.return-line .item-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.return-line .return-since {
+  color: var(--muted);
 }
 
 .project-command {
@@ -1700,7 +1722,8 @@ body[data-resizing="w-resize"] * {
 }
 
 /* A card shown from the overlay or dock lights up for a moment, so the eye finds it. */
-.subagent[data-flash="true"] .subagent-head {
+.subagent[data-flash="true"] .subagent-head,
+.work-entry[data-flash="true"] > .work-entry-row {
   animation: agent-flash 1200ms ease-out;
 }
 
@@ -1715,7 +1738,8 @@ body[data-resizing="w-resize"] * {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .subagent[data-flash="true"] .subagent-head {
+  .subagent[data-flash="true"] .subagent-head,
+  .work-entry[data-flash="true"] > .work-entry-row {
     animation: none;
   }
 }
@@ -4948,6 +4972,22 @@ button.image-board-more:hover {
   margin-left: -2px;
 }
 
+/* The chat goes to another machine: said as plainly as the message itself. */
+.composer-tray-item[data-away="true"] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.composer-tray-item[data-away="true"] > svg:first-child {
+  color: var(--accent);
+}
+
+/* Takes away the folder it stands beside, so it stands close to it. */
+.composer-tray-remove {
+  flex: none;
+  margin-left: -4px;
+}
+
 /* Truncate long folder names before shortening the computer label. */
 .tray-picker {
   flex: none;
@@ -5895,9 +5935,9 @@ button.image-board-more:hover {
   color: color-mix(in oklab, var(--foreground) 72%, transparent);
 }
 
-.permission-trigger[data-mode="full-auto"],
-.permission-trigger[data-mode="full-auto"]:hover,
-.permission-trigger[data-mode="full-auto"][aria-expanded="true"] {
+.permission-trigger[data-mode="full-auto"]:not([data-choose]),
+.permission-trigger[data-mode="full-auto"]:not([data-choose]):hover,
+.permission-trigger[data-mode="full-auto"]:not([data-choose])[aria-expanded="true"] {
   color: var(--risk);
 }
 
@@ -6170,8 +6210,10 @@ button.image-board-more:hover {
   font-size: var(--text-meta);
 }
 
-.agent-help-recheck {
-  align-self: flex-start;
+.agent-help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 2px;
 }
 
