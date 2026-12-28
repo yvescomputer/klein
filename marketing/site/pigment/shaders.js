@@ -123,10 +123,16 @@ uniform float uSlabOn;
 uniform vec4 uRake;               // x y radius on
 uniform vec3 uNest;               // x y, how far Klein has dug itself in
 uniform vec3 uBase;
+uniform vec4 uWave;               // x y, height, reach of a figure shaken into the powder
+uniform vec4 uFigure;             // the two pairs of modes it is between
+uniform vec4 uStill;              // how far between them; an ellipse left calm: half sizes, how calm
+uniform vec4 uShock;              // x y radius height of a ring running outward
 layout(location = 0) out vec4 oHeight;
 layout(location = 1) out vec4 oColour;
 
 float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+// Chladni's figures: powder on a singing plate gathers where the plate is still.
+float figure(vec2 r, vec2 m) { r *= 3.14159; return cos(m.x * r.x) * cos(m.y * r.y) - cos(m.y * r.x) * cos(m.x * r.y); }
 
 void main() {
   vec2 p = uWin.xy + vUv * uWin.zw;
@@ -138,6 +144,20 @@ void main() {
   float h = dune + (n2.r - .5) * .007;
   float loose = u.w * smoothstep(-.05, .02, u.x);
   vec3 col = uBase;
+
+  if (uWave.z > 0.) {
+    vec2 r = (q - uWave.xy) / uWave.w;
+    float f = mix(figure(r, uFigure.xy), figure(r, uFigure.zw), uStill.x);
+    float ridge = exp(-f * f * 9.);
+    float on = uWave.z * smoothstep(1., .45, length(r)) * mix(1., smoothstep(.95, 1.5, length((p - uWave.xy) / uStill.yz)), uStill.w);
+    h = mix(h, dune * .4, min(on * 3., 1.)) + (ridge - .3) * on;
+    loose = max(loose, ridge * min(on * 4., .8));
+  }
+  if (uShock.w > 0.) {
+    float d = distance(p, uShock.xy) - uShock.z + (n1.r - .5) * .16;
+    h += uShock.w * (exp(-d * d * 14.) - .55 * exp(-(d + .42) * (d + .42) * 9.));
+    loose = max(loose, exp(-d * d * 8.) * min(uShock.w * 6., 1.));
+  }
 
   if (uRake.w > 0.) {
     float r = length((q - uRake.xy) * vec2(1., 1.)) + (n0.g - .5) * .06;

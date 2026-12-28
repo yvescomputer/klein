@@ -106,6 +106,12 @@ async function run(win) {
 
   const settings = () => saved().settings;
   win.setSize(1080, 850);
+  await until("The opening did not take focus", () => js('document.activeElement.matches(".onb-opening")'));
+  await wait(1200);
+  await checkAccessibility("Opening", ".onb");
+  writeFileSync("/work/shots/onboarding-Opening.png", (await web.capturePage()).toPNG());
+  await key("Enter");
+  await wait(900);
   await step("Welcome");
   await until("Detection did not finish", () => has(".onb-found", "connect an account"));
   await look("welcome");

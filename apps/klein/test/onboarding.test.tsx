@@ -81,8 +81,31 @@ describe("desktop onboarding", () => {
     vi.unstubAllGlobals();
   });
 
+  it("opens on a screen that asks for nothing and leads only to the privacy choice", () => {
+    render();
+    expect(modalOpen()).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Klein");
+    expect(container.querySelector(".onb-pigment")?.getAttribute("data-full")).toBe("true");
+    expect([...container.querySelectorAll("button")].map((element) => element.textContent)).toEqual(["Begin", " Sound on"]);
+    act(() => button("Sound on").click());
+    expect(button("Sound off")).toBeDefined();
+    press("Escape");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(props.onFinish).not.toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Welcome, step 1 of 2");
+    expect(container.querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(container.querySelector(".onb-pigment")?.getAttribute("data-full")).toBe("false");
+  });
+
+  it("shows Klein’s mark where the pigment can’t be drawn", () => {
+    render();
+    expect(container.querySelector(".onb-pigment canvas")).toBeNull();
+    expect(container.querySelector(".onb-pigment .klein-mark")).not.toBeNull();
+  });
+
   it("offers opt-out before Skip and respects the stored value when reopened", () => {
     render();
+    act(() => button("Begin").click());
     const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(checkbox.checked).toBe(true);
     expect(container.textContent).toContain("token counts");
@@ -100,6 +123,7 @@ describe("desktop onboarding", () => {
 
   it("keeps focus in setup and leaves keys alone in controls and sibling dialogs", () => {
     render();
+    press("Enter");
     expect(modalOpen()).toBe(true);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Welcome, step 1 of 2");
     const radio = container.querySelector<HTMLInputElement>('[data-theme="dark"] + span input')!;
@@ -122,6 +146,7 @@ describe("desktop onboarding", () => {
       { provider: "claude", installed: true },
       { provider: "codex", installed: true, authenticated: true },
     ] });
+    press("Enter");
     expect(status()).toContain("Signed in to ChatGPT.");
     // The choice is on the same screen, before the button in reading and tab order.
     const checkbox = container.querySelector('input[type="checkbox"]')!;
@@ -134,6 +159,7 @@ describe("desktop onboarding", () => {
   it("leads back to the chat it was opened over, from either step", () => {
     const out = { provider: "codex", installed: true, authenticated: false } as const;
     render({ resume: true, providers: [out] });
+    press("Enter");
     act(() => button("Get started").click());
     expect(button("Back to chat")).toBeDefined();
     render({ providers: [{ ...out, authenticated: true }, { provider: "cursor", installed: true, authenticated: true }] });
@@ -147,6 +173,7 @@ describe("desktop onboarding", () => {
 
   it("offers no shortcut for a sign-in it can't confirm, and says so", async () => {
     render({ providers: [{ provider: "claude", installed: true }, { provider: "codex", installed: false }] });
+    press("Enter");
     act(() => button("Get started").click());
     expect(row("Claude").textContent).toContain("sign-in not confirmed");
     expect(container.querySelector(".onb-title")!.textContent).not.toContain("ready");
@@ -157,6 +184,7 @@ describe("desktop onboarding", () => {
   it("asks Claude Code about its sign-in and believes it", async () => {
     vi.mocked(props.agentSetup.signedIn).mockResolvedValue(false);
     await act(async () => render({ providers: [{ provider: "claude", installed: true }] }));
+    press("Enter");
     act(() => button("Get started").click());
     expect(row("Claude").textContent).toContain("needs sign-in");
     expect(button("Set up later")).toBeTruthy();
@@ -186,6 +214,7 @@ describe("desktop onboarding", () => {
       { provider: "codex", installed: true, authenticated: true },
       { provider: "cursor", installed: true, authenticated: true },
     ] });
+    press("Enter");
     expect(button("Chat with Cursor")).toBeTruthy();
   });
 
@@ -274,6 +303,7 @@ describe("desktop onboarding", () => {
       onAddProject: vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValue("My folder"),
       onInstallCli: vi.fn().mockRejectedValueOnce(new Error("Access denied")).mockResolvedValue("Installed"),
     });
+    press("Enter");
     press("Enter");
     expect(container.textContent).toContain("Couldn’t check your accounts");
     await act(async () => button("Check again").click());

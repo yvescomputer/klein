@@ -222,7 +222,7 @@ export function createBed(canvas, { marks, segments, small = false }) {
     gl.blitFramebuffer(0, 0, TN, TN, 0, 0, TN, TN, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   }
 
-  function draw({ head, tiles, logos, slab, rake, nest = [0, 0, 0], sun, pool = [-0.45, 0.45, 1], fade = 1 }) {
+  function draw({ head, tiles, logos, slab, rake, nest = [0, 0, 0], wave, shock, sun, pool = [-0.45, 0.45, 1], fade = 1 }) {
     const [wx, wy, ww, wh] = cam.win;
     // 1. thread
     into(path);
@@ -262,6 +262,9 @@ export function createBed(canvas, { marks, segments, small = false }) {
     gl.uniform4fv(loc("uTile[0]"), T); gl.uniform1i(loc("uTiles"), tiles.length);
     set("uSlab", ...(slab ? [slab.x, slab.y, slab.w, slab.h] : [0, 0, 1, 1])); set("uSlabOn", slab?.on ?? 0);
     set("uNest", ...nest);
+    set("uWave", ...(wave ? [wave.x, wave.y, wave.high, wave.reach] : [0, 0, 0, 1]));
+    set("uFigure", ...(wave?.figure ?? [1, 2, 1, 2])); set("uStill", wave?.morph ?? 0, ...(wave?.still ?? [1, 1, 0]));
+    set("uShock", ...(shock ? [shock.x, shock.y, shock.r, shock.high] : [0, 0, 0, 0]));
     set("uRake", ...(rake ? [rake.x, rake.y, rake.r, rake.on] : [0, 0, 1, 0]));
     quad();
 

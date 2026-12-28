@@ -11,6 +11,7 @@ import {
   Moon,
   Sun,
   Terminal,
+  Volume2,
 } from "./icons/index.js";
 import type { ProviderId, ProviderStatus } from "@klein-kit/core";
 import type { AgentSetupApi } from "../shared/agent-setup.js";
@@ -24,6 +25,7 @@ import { agentConfirmed, agentReady } from "./agent-setup.js";
 import { editorIcon } from "./editor-icons.js";
 import { useModal } from "./hooks.js";
 import { KleinMark } from "./klein-mark.js";
+import { Pigment } from "./pigment.js";
 import { keysFor } from "./shortcuts.js";
 
 // The way in is two steps: the privacy choice, then an account. Someone already
@@ -61,12 +63,18 @@ export interface OnboardingProps {
 
 export function Onboarding(props: OnboardingProps) {
   const { providers, onFinish, settings } = props;
+  // Opening an account directly from a chat skips the first-run scene.
+  const [opening, setOpening] = useState((props.initialStep ?? "Welcome") === "Welcome");
+  const [reaching, setReaching] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [arriving, setArriving] = useState(opening);
   const [index, setIndex] = useState(STEPS.indexOf(props.initialStep ?? "Welcome"));
   const [direction, setDirection] = useState<"forward" | "back">("forward");
   const [leaving, setLeaving] = useState(false);
   const step = STEPS[index]!;
   const accounts = useAccounts(props.agentSetup, providers, props.onRecheck);
   const usable = accounts.list?.filter(agentReady) ?? [];
+  const ready = usable.map((status) => status.provider);
   const confirmed = usable.filter(agentConfirmed);
   const [picked, setPicked] = useState<ProviderId>();
   // Whoever just connected an account means to use it.
@@ -84,23 +92,24 @@ export function Onboarding(props: OnboardingProps) {
     const quick = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     finishTimer.current = window.setTimeout(() => onFinish(provider), quick ? 0 : 180);
   };
-  const rootRef = useModal(() => finish());
+  const rootRef = useModal(() => opening ? setOpening(false) : finish());
   const stageRef = useRef<HTMLElement>(null);
   const go = (next: number) => {
     if (leaving || next < 0 || next >= STEPS.length || next === index) return;
+    setArriving(false);
     setDirection(next > index ? "forward" : "back");
     setIndex(next);
   };
   // Straight from the first step only for a sign-in Klein is sure of.
   const first = step === "Welcome" && confirmed.length === 0;
   const chat = first || props.resume ? undefined : chosen?.provider;
-  const next = () => first ? go(index + 1) : finish(chat);
+  const next = () => opening ? setOpening(false) : first ? go(index + 1) : finish(chat);
   const primary = first ? "Get started" : props.resume ? "Back to chat"
     : chat !== undefined ? `Chat with ${accountName(chat)}` : "Set up later";
 
   useEffect(() => {
     stageRef.current?.focus({ preventScroll: true });
-  }, [index]);
+  }, [index, opening]);
 
   // The button just pressed gave way to the next thing to do: the keyboard goes on there.
   useEffect(() => {
@@ -116,6 +125,9 @@ export function Onboarding(props: OnboardingProps) {
       aria-modal="true"
       className="onb"
       data-leaving={leaving ? "true" : "false"}
+      data-arriving={arriving ? "true" : "false"}
+      data-reaching={reaching ? "true" : "false"}
+      onPointerMove={opening && !reaching ? () => setReaching(true) : undefined}
       ref={rootRef}
       onKeyDown={(event) => {
         // Keep Enter and arrows native on controls and in the import dialog.
@@ -129,9 +141,17 @@ export function Onboarding(props: OnboardingProps) {
       role="dialog"
       tabIndex={-1}
     >
+      <Pigment step={opening ? "Opening" : step} ready={ready} muted={muted} />
       <div className="onb-drag" />
-      <div className="onb-glow" aria-hidden="true" />
 
+      {opening ? (
+        <main aria-label="Klein" className="onb-opening" ref={stageRef} tabIndex={-1}>
+          <Button size="lg" className="onb-begin" onClick={next}>Begin</Button>
+          <Button size="sm" variant="ghost" className="onb-sound" onClick={() => setMuted(!muted)}>
+            <Volume2 size={16} /> {muted ? "Sound off" : "Sound on"}
+          </Button>
+        </main>
+      ) : <>
       <header className="onb-top">
         <nav className="onb-progress" aria-label="Setup steps">
           {STEPS.slice(0, Math.max(EXTRAS, index + 1)).map((id, at) => (
@@ -205,6 +225,7 @@ export function Onboarding(props: OnboardingProps) {
           <kbd className="onb-kbd" aria-hidden="true">↵</kbd>
         </Button>
       </footer>
+      </>}
     </div>
   );
 }

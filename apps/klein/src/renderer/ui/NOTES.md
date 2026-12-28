@@ -45,7 +45,8 @@ browser extension use `controls.css` on its own.
 - `css/panel.css` the side panel's frame, tabs, launcher, Changes and Run;
   `surfaces.css` what opens in it (files, browser, documents, checklist, computer).
 - `css/settings.css`, `dialogs.css` (each dialog, image viewer, crash card),
-  `workflow.css`, `welcome.css` (onboarding), `live.css` (Live UI).
+  `workflow.css`, `welcome.css` (onboarding, whose blue
+  pigment is the one thing here that isn't quiet: `pigment.tsx`), `live.css` (Live UI).
 - `shell.tsx` the window and toolbar, `list/` the chat list, `thread/` the
   conversation's own parts, `composer.tsx`, `start.tsx`, `context.tsx` the chat's
   context and the button that pins it.

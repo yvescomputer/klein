@@ -4,8 +4,8 @@ Klein brings your coding agents into a single desktop window. You need one suppo
 
 ## Install and sign in
 
-1. Use the Klein installer you received for your operating system. On macOS, open the disk image and drag Klein to Applications. On Windows, run the installer. On Linux, make the AppImage executable in its file properties and open it, or install the Arch package with your package manager.
-2. Open Klein. Review the usage sharing checkbox. It starts checked. Clear it to opt out of product analytics and remote feature flag checks. You can change this in **Settings → General → Privacy and data** later. Pick a theme if you like.
+1. [Download Klein for macOS or Linux](https://github.com/yvescomputer/klein/releases/latest). On macOS, open the disk image and drag Klein to Applications. On Linux, make the AppImage executable and open it, or install the Arch package with your package manager. On Windows, [build from source](building.md).
+2. Open Klein and choose **Begin**, or press Enter during the opening. Choose **Sound on** to mute the animation. Review the usage sharing checkbox. It starts checked. Clear it to opt out of product analytics and remote feature flag checks. You can change this in **Settings → General → Privacy and data** later. Pick a theme if you like.
 3. If Klein finds an account that is already signed in, choose **Chat with ChatGPT** (or the account it names) and start typing. Otherwise choose **Get started**.
 4. Under **Account**, find the account you have and choose **Set up** or **Sign in**. Follow the steps below, then choose **Chat with …**. If several accounts are signed in, the round button beside each picks the one your first chat uses.
 
