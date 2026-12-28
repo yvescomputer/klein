@@ -223,7 +223,7 @@ Klein’s product analytics include random installation and session IDs, the ope
 
 ### How do I check for updates?
 
-Open **Settings → Help and about** to find your version, release channel and update status. Some installations use a package manager. Follow the update instructions for your installation. Finish active work and back up important files before changing versions.
+Open **Settings → Help and about** to find your version, release channel and update status. Klein also checks by itself. While an update downloads, the toolbar shows its progress, then **Restart to update**. If it shows **Couldn’t update**, select it and choose **Check now**. Some installations use a package manager. Follow the update instructions for your installation. Finish active work and back up important files before changing versions.
 
 ## Get help or give feedback
 

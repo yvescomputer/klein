@@ -70,6 +70,7 @@ import { MachinesSection } from "./machines.js";
 import { MACHINE_PAGES, showMachines, type MachineSection } from "./machine-status.js";
 import { MODE_OPTIONS, defaultChatMode, modeDetail, modeHolds } from "../shared/chat-modes.js";
 import { UsageSection } from "./usage.js";
+import { downloadText, useUpdateStatus } from "./update-status.js";
 import { SITES_BLURB, SitesIcon, SitesSection } from "./sites.js";
 import { backdropActive } from "../shared/presets.js";
 import { AppearancePresets } from "./presets.js";
@@ -174,9 +175,8 @@ function ChatHistorySettings() {
 
 /** One line on where updates stand, for the About row. */
 function updateText(status: UpdateStatus): string {
-  const at = status.checkedAt !== undefined
-    ? ` Checked ${new Date(status.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`
-    : "";
+  const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const at = status.checkedAt !== undefined ? ` Checked ${time(status.checkedAt)}.` : "";
   switch (status.state) {
     case "unsupported":
       return status.note ?? "Updates are off.";
@@ -185,13 +185,13 @@ function updateText(status: UpdateStatus): string {
     case "current":
       return `Up to date.${at}`;
     case "downloading":
-      return `Downloading ${status.version ?? "an update"}…`;
+      return downloadText(status);
     case "ready":
       return `${status.version ?? "An update"} is ready.`;
     case "available":
       return `${status.version !== undefined ? `Klein ${status.version}` : "A newer Klein"} is out. Install its package to update.`;
     case "error":
-      return status.error ?? "Couldn’t check for updates.";
+      return `${status.error ?? "Couldn’t check for updates."}${status.retryAt !== undefined ? ` Klein tries again at ${time(status.retryAt)}.` : ""}`;
     default:
       return "Checks for updates in the background.";
   }
@@ -200,18 +200,14 @@ function updateText(status: UpdateStatus): string {
 /** The running version, and the app's own updates where it has any. */
 function About() {
   const [about, setAbout] = useState<AboutInfo | null>(null);
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const status = useUpdateStatus();
   useEffect(() => {
     let alive = true;
     void window.klein.about().then((info) => {
-      if (!alive) return;
-      setAbout(info);
-      setStatus((current) => current ?? info.update);
+      if (alive) setAbout(info);
     });
-    const off = window.klein.onUpdateStatus(setStatus);
     return () => {
       alive = false;
-      off();
     };
   }, []);
   if (about === null || status === null) return null;
@@ -236,7 +232,7 @@ function About() {
           <Button
             aria-describedby={label["aria-describedby"]}
             disabled={busy}
-            onClick={() => void window.klein.checkForUpdates().then(setStatus)}
+            onClick={() => void window.klein.checkForUpdates()}
           >
             <RefreshCw className={status.state === "checking" ? "spin" : undefined} size={14} />
             Check now

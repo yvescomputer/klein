@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const electron = vi.hoisted(() => ({
   app: { isPackaged: true, getVersion: vi.fn(() => "0.1.0"), getPath: vi.fn(() => "") },
+  powerMonitor: { on: vi.fn() },
 }));
 const updater = vi.hoisted(() => {
   const instance = {
@@ -201,6 +202,79 @@ describe("Updates", () => {
     instance.on.mock.calls[0]![1](new Error("native installer failed"));
     expect(updates.ready).toBeNull();
     expect(updates.status.state).toBe("error");
+  });
+
+  it("tries a failed check again by itself, then waits for the schedule", async () => {
+    on("darwin");
+    instance.checkForUpdates.mockRejectedValue(new Error("offline"));
+    const updates = new Updates(vi.fn(), vi.fn());
+    updates.start();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(updates.status).toMatchObject({ state: "error", retryAt: Date.now() + 60_000 });
+    for (const [index, minutes] of [1, 5, 15, 60].entries()) {
+      await vi.advanceTimersByTimeAsync(minutes * 60_000 - 1);
+      expect(instance.checkForUpdates).toHaveBeenCalledTimes(index + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(instance.checkForUpdates).toHaveBeenCalledTimes(index + 2);
+    }
+    expect(updates.status.state).toBe("error");
+    expect(updates.status.retryAt).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+    expect(instance.checkForUpdates).toHaveBeenCalledTimes(5);
+  });
+
+  it("downloads after a retry finds the network back, and cancels a retry a manual check beat", async () => {
+    on("win32");
+    instance.checkForUpdates.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+    const updates = new Updates(vi.fn(), vi.fn());
+    await updates.check();
+    await updates.check();
+    expect(updates.status.retryAt).toBe(Date.now() + 5 * 60_000);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(updates.ready).toEqual({ version: "0.2.0" });
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(instance.downloadUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("checks after waking when one is overdue or the last one failed, not on every wake", async () => {
+    on("win32");
+    instance.checkForUpdates.mockResolvedValue({ isUpdateAvailable: false });
+    const updates = new Updates(vi.fn(), vi.fn());
+    updates.start();
+    await vi.advanceTimersByTimeAsync(15_000);
+    const wake = electron.powerMonitor.on.mock.calls.find(([name]) => name === "resume")![1] as () => void;
+    wake();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(instance.checkForUpdates).toHaveBeenCalledTimes(1);
+    // The clock moves on during sleep; timers don't.
+    vi.setSystemTime(Date.now() + 7 * 60 * 60 * 1000);
+    wake();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(instance.checkForUpdates).toHaveBeenCalledTimes(2);
+    instance.checkForUpdates.mockRejectedValueOnce(new Error("offline"));
+    await updates.check();
+    wake();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(instance.checkForUpdates).toHaveBeenCalledTimes(4);
+    expect(updates.status.state).toBe("current");
+  });
+
+  it("reports download progress in whole steps, and only while downloading", async () => {
+    on("win32");
+    let finish = () => {};
+    instance.downloadUpdate.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+    const status = vi.fn();
+    const updates = new Updates(vi.fn(), status);
+    await updates.check();
+    status.mockClear();
+    const progress = instance.on.mock.calls.find(([name]) => name === "download-progress")![1] as (info: { percent: number }) => void;
+    for (const percent of [42.1, 42.9, 43]) progress({ percent });
+    expect(status.mock.calls.map(([value]) => value.percent)).toEqual([42, 43]);
+    expect(updates.status).toMatchObject({ state: "downloading", version: "0.2.0", percent: 43 });
+    finish();
+    await vi.waitFor(() => expect(updates.status.state).toBe("ready"));
+    progress({ percent: 100 });
+    expect(updates.status.state).toBe("ready");
   });
 
   it("never checks from a development run or an explicit recovery launch", async () => {

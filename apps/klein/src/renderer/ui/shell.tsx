@@ -7,6 +7,7 @@ import { Button, IconButton, ItemButton } from "../controls.js";
 import { useWindowWidth } from "../hooks.js";
 import type { PaneResizer } from "../pane-resizer.js";
 import { keysFor } from "../shortcuts.js";
+import { UpdateNews } from "../update-status.js";
 import { ASIDE_FROM, AsideHost, useContextCard } from "./aside-host.js";
 import type { ShellProps, ToolbarProps } from "./layout-props.js";
 import { Sidebar } from "./list/sidebar.js";
@@ -118,7 +119,7 @@ export function Shell({
 /** Project, then title: the grey says which is which. */
 export function Toolbar({
   chatsShown, onNewChat, workspaceSwitcher, project, projectTitle, tab, draft, remote, storeError, launchError,
-  onDismissLaunchError, update, onInstallUpdate, liveUi, details, panel,
+  onDismissLaunchError, update, onInstallUpdate, onShowUpdates, liveUi, details, panel,
 }: ToolbarProps) {
   return (
     <div className="toolbar" role="group" aria-label="Workspace actions">
@@ -172,7 +173,7 @@ export function Toolbar({
             </ItemButton>
           )}
         </div>
-        {update !== null && (
+        {update === null ? <UpdateNews onShow={onShowUpdates} /> : (
           <Button size="sm" variant="ghost" className="bar-update" aria-label="Restart to update" onClick={onInstallUpdate} title={`Klein ${update.version} is downloaded. Restart to install it.`}>
             <RefreshCw aria-hidden="true" size={14} />
             <span>Restart to update</span>

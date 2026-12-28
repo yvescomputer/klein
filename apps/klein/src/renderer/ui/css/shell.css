@@ -203,6 +203,11 @@ body:not([data-platform="darwin"]) .app:not([data-panel]) .toolbar {
   white-space: nowrap;
 }
 
+.bar-update[data-quiet] {
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .sidebar-toggle:not(:hover) {
   background: none;
   color: var(--muted);

@@ -7390,6 +7390,10 @@ export function App() {
         onDismissLaunchError: () => setLaunchError(null),
         update,
         onInstallUpdate: () => void window.klein.installUpdate(),
+        onShowUpdates: () => {
+          setSettingsSection("help");
+          setSettingsOpen(true);
+        },
         liveUi: (
           <>
             {/* The real state: shielding for a question isn't a pause. */}
