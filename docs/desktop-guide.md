@@ -65,6 +65,27 @@ To hold a message until the turn is over, press **Alt+Enter** (**⌥Enter** on m
 
 Cursor, OpenCode and Pi cannot read a message mid-turn, so **Enter** queues it there. The same goes for slash commands, for Antigravity before 1.5, for older versions of Claude Code, for agents with several accounts, and for paired servers that run an older Klein. An empty message box tells you which one applies: **Add to this turn…** or **Queue a follow-up…**.
 
+## Pick up where you left off
+
+Start at the top of the chat list and work down.
+
+| Group | What is in it |
+| --- | --- |
+| **Needs you** | Chats that wait for you, the longest wait first, then those that failed. The line under the title is the command to allow, the question to answer or the reason it failed. |
+| **Done** | Finished chats you haven’t read. The right side says how many files changed, or **Tests failed** when the last test run did. Point at the row for the whole result. |
+| **Chats** | Your pinned chats and the ones you used in the last 24 hours. Older ones are under **Earlier**. |
+| **Working** | Chats whose agent is still busy. Select the heading to list them. They move to **Done** or **Needs you** by themselves. |
+
+Press **Ctrl+Shift+A** or **⇧⌘A** to go to the next chat that needs you. **Ctrl+Enter** or **⌘Enter** in the message box sends your message and goes on to the next one.
+
+When you open a chat after a day away, a short summary at its end says where it was left. If the agent finished or asked something in the meantime, an hour away is enough.
+
+- **You asked** is your last message. Select it to go there.
+- **Since then** is how the work ended. If files changed on this computer, select it to review them.
+- **Next** is the request to answer or the next open step. For a step from the chat’s checklist, **Continue** asks the agent to start on it.
+
+The summary goes away when you write, answer or dismiss it.
+
 ## Dictate a message
 
 Click the microphone in an empty message box, or press **Ctrl+Shift+H** (**⇧⌘H** on macOS) whenever the message box can take text: in a message you have begun, or while an agent works. Allow microphone access. The microphone turns into a line that moves with your voice, in Send's place, or beside Stop while an agent works. Speak in English, then click the waveform, press the shortcut again or press **Enter** to stop, or wait for the 90-second limit. The line shimmers while Klein transcribes.

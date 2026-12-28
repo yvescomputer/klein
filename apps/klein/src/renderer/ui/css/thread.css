@@ -827,13 +827,23 @@ button.message-report:hover {
   color: var(--muted);
 }
 
+/* Rows of 24px: what can be pressed in one is a full target. */
 .return-line {
   font-size: var(--text-ui);
-  line-height: 20px;
+  line-height: 24px;
 }
 
-.return-line b {
-  font-weight: 400;
+.return-line > .icon-button {
+  margin-block: calc((24px - var(--icon-hit)) / 2);
+}
+
+.return-line :is(.btn, .item-button) {
+  min-height: 24px;
+}
+
+.return-line .btn {
+  height: 24px;
+  padding: 0;
 }
 
 /* Jump, find, notes on text, side chat: the things that float here. */

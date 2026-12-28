@@ -118,6 +118,12 @@ first and each text once; Down walks back to the empty box. The other chats' pro
 transcripts, and are asked for when Up starts a walk (`earlierPrompts`), never while typing or at launch. Nothing on
 screen says where a prompt came from.
 
+Only a row under Needs you has a second line: the command to allow, the question, or why it failed
+(`attentionLine`). There are few of them and each is a decision, so it can be made, or put off, without opening
+the chat. The reply under every title stays turned down. A finished chat that wasn't read says one fact on the
+right, `Tests failed` before `2 files`; reading it takes the fact away. The rest is in the tooltip. What a chat
+left behind is kept with its last visit as counts, never as text, so the row knows it before the history loads.
+
 Unread is said by weight, not by a word or a dot. What runs is as quiet as what was read. A title fades where
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
 are Snooze and Settle, nothing else, Settle always at the row's edge; both are in the menu too, with pin and
@@ -198,6 +204,11 @@ the chat's column. At the right, the context's button and the side panel's; no m
 Nothing opens by itself, running or not: a group of steps is one line until it is clicked, and stays
 as the user left it. Rows of work follow each other without a gap; text has 20px around it.
 Steps inside an opened group or agent keep the same left edge as the line above them, no indent.
+
+Back in a chat after a day, or after an hour if it finished or asked something meanwhile, up to three short rows
+end it: what was asked, how it went, what is next (`return-line.ts`). The first goes to the message, the second
+opens the changes, Continue starts the checklist's open step. A chat that waits leaves out the middle row, because the
+request is right above. Sending or answering takes them away.
 
 ## Above the prompt
 

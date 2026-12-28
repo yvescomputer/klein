@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { interrupts } from "../src/renderer/attention.js";
 import { whereItStopped } from "../src/renderer/return-line.js";
+import type { Tab } from "../src/renderer/state.js";
 import type { TimelineItem } from "../src/renderer/timeline.js";
 import { currentStep, groupTimeline, splitTurns, type TimelineRow } from "../src/renderer/workgroups.js";
 import { blockResult, lastResultLabel, resultLabel, testFact, turnResult, wantsTests } from "../src/renderer/turn-result.js";
@@ -118,15 +119,16 @@ describe("what a test run proves", () => {
 });
 
 describe("whereItStopped", () => {
+  const chat = (items: TimelineItem[]) => ({ items, running: false }) as Tab;
   const step = (text: string, status: string) => ({ id: text, text, status, updatedAt: 0 });
   it("names the last ask, how it ended and the open step", () => {
     const items = [user("First"), user("Fix the **login**"), changes(2)];
     const checklist = { items: [step("a", "completed"), step("Write docs", "pending"), step("Ship", "in_progress")] } as never;
-    expect(whereItStopped(items, checklist)).toEqual({ asked: "Fix the login", ended: "Finished · 2 files", next: "Ship" });
+    expect(whereItStopped(chat(items), checklist)).toMatchObject({ asked: "Fix the login", ended: "Finished · 2 files", next: "Ship" });
   });
   it("says when it failed, invents no next step, and needs a prompt", () => {
-    expect(whereItStopped([user("Go", { turnOutcome: "failed" })], undefined)).toEqual({ asked: "Go", ended: "Failed", next: undefined });
-    expect(whereItStopped([], undefined)).toBeUndefined();
+    expect(whereItStopped(chat([user("Go", { turnOutcome: "failed" })]), undefined)).toMatchObject({ asked: "Go", ended: "Failed", next: undefined });
+    expect(whereItStopped(chat([]), undefined)).toBeUndefined();
   });
 });
 

@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { attentionOf, lastTurnEnd } from "./attention.js";
 import type { ChatSummary } from "../shared/ipc.js";
 import type { Tab } from "./state.js";
+import { lastResult, type LastResult } from "./last-result.js";
 
 /**
  * When each chat was last on screen, and whether it left something to look
@@ -17,6 +18,8 @@ export interface ChatVisit {
   unreviewed?: boolean;
   /** How its last turn ended. Absent: not known yet. */
   end?: "done" | "failed" | "stopped";
+  /** What that turn left behind: counts only, never its words. Absent: nothing, or not known. */
+  result?: LastResult | undefined;
 }
 
 export const VISITS_KEY = "klein.chats.visits.v1";
@@ -24,8 +27,17 @@ const MAX_VISITS = 1_000;
 const DAY = 86_400_000;
 /** Away this long, a chat says where it was left. */
 export const RETURN_AFTER = DAY;
+/** Away this long is enough when the chat went on meanwhile. */
+export const NEWS_AFTER = 3_600_000;
 /** Read and left alone this long, a chat settles by itself. */
 export const SETTLE_AFTER = 3 * DAY;
+
+const TESTS: readonly unknown[] = ["passed", "failed", "run", "edited"] satisfies LastResult["tests"][];
+
+function savedResult(value: Partial<LastResult> | undefined): LastResult | undefined {
+  if (typeof value?.files !== "number" || !Number.isInteger(value.files) || value.files < 0) return undefined;
+  return { files: value.files, ...(TESTS.includes(value.tests) ? { tests: value.tests! } : {}) };
+}
 
 type Visits = ReadonlyMap<string, ChatVisit>;
 let visits: Visits | undefined;
@@ -38,8 +50,10 @@ function load(): Visits {
     if (typeof saved !== "object" || saved === null) return result;
     for (const [id, value] of Object.entries(saved) as [string, Partial<ChatVisit> | null][]) {
       if (typeof value?.seen !== "number" || !Number.isFinite(value.seen)) continue;
+      const left = savedResult(value.result);
       result.set(id, {
         seen: value.seen,
+        ...(left ? { result: left } : {}),
         ...(typeof value.unreviewed === "boolean" ? { unreviewed: value.unreviewed } : {}),
         ...(value.end === "done" || value.end === "failed" || value.end === "stopped" ? { end: value.end } : {}),
       });
@@ -63,7 +77,8 @@ export function noteVisits(changes: Iterable<readonly [string, Partial<ChatVisit
   for (const [id, change] of changes) {
     const before = (next ?? current).get(id);
     const after = { ...(before ?? { seen: now }), ...change };
-    if (before !== undefined && before.seen === after.seen && before.unreviewed === after.unreviewed && before.end === after.end) continue;
+    if (before !== undefined && before.seen === after.seen && before.unreviewed === after.unreviewed && before.end === after.end
+      && before.result?.files === after.result?.files && before.result?.tests === after.result?.tests) continue;
     (next ??= new Map(current)).set(id, after);
   }
   if (next === undefined) return;
@@ -97,8 +112,10 @@ export function noteTabs(tabs: readonly Tab[]): void {
   noteVisits(tabs.flatMap((tab): (readonly [string, Partial<ChatVisit>])[] => {
     if (tab.chatId === undefined || tab.running) return [];
     if (tab.items.length === 0) return known.has(tab.chatId) ? [] : [[tab.chatId, {}]];
+    const result = lastResult(tab.items);
     return [[tab.chatId, {
       end: lastTurnEnd(tab),
+      result: result.files > 0 || result.tests !== undefined ? result : undefined,
       ...(known.get(tab.chatId)?.unreviewed === undefined
         ? { unreviewed: tab.items.some((item) => item.kind === "changes" && item.reverted !== true) }
         : {}),
@@ -126,19 +143,27 @@ export function readyToSettle(tab: Tab, chat: ChatSummary | undefined, visit: Ch
     && now - Math.max(visit.seen, chat.updatedAt) >= SETTLE_AFTER;
 }
 
+/** Coming back to a chat: when it was last on screen, and whether that alone is long enough to say so. */
+export interface Return {
+  chatId: string;
+  since: number;
+  long: boolean;
+}
+
 /**
  * Keeps the time the chat in front was last seen, and says when it is opened
- * again after a day or more, with how long ago that was.
+ * again after an hour or more, with how long ago that was.
  */
-export function useReturn(chatId: string | undefined): { chatId: string; since: number } | undefined {
-  const [back, setBack] = useState<{ chatId: string; since: number }>();
+export function useReturn(chatId: string | undefined): Return | undefined {
+  const [back, setBack] = useState<Return>();
   useEffect(() => {
     if (chatId === undefined) return;
     let looking = false;
     const arrive = () => {
       looking = true;
       const since = chatVisits().get(chatId)?.seen;
-      if (since !== undefined && Date.now() - since >= RETURN_AFTER) setBack({ chatId, since });
+      const away = since === undefined ? 0 : Date.now() - since;
+      if (since !== undefined && away >= NEWS_AFTER) setBack({ chatId, since, long: away >= RETURN_AFTER });
       noteVisits([[chatId, { seen: Date.now() }]]);
     };
     const leave = () => {
