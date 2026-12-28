@@ -148,7 +148,7 @@ function start() {
 
   const hand = { x: 0, y: 0, nx: 0, ny: 0, inside: false, down: false, last: null, moved: 0 };
   let strokes = [], stir = 0;
-  const free = (e) => !(e.target instanceof Element && e.target.closest(".chat, .button, .bar, details, .who, footer, #window"));
+  const free = (e) => !(e.target instanceof Element && e.target.closest("dialog, .download-actions, .chat, .button, .bar, details, .who, footer, #window"));
   addEventListener("pointermove", (e) => {
     hand.x = e.clientX; hand.y = e.clientY;
     hand.nx = (e.clientX / W) * 2 - 1; hand.ny = 1 - (e.clientY / H) * 2;

@@ -64,8 +64,30 @@ h1, h2, .note p, .talk > p, .hero p, .end p, .tray li { text-shadow: 0 1px 18px 
 .six svg { display: block; width: 28px; height: 28px; stroke: none; filter: drop-shadow(0 1px 8px #04105e); }
 .pitch { justify-self: end; max-width: 29rem; }
 .pitch p { font-size: 1.1875rem; line-height: 1.5; text-wrap: pretty; }
-.pitch .button { margin: 1.5rem 1.1rem 0 0; }
+.download-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.4rem; margin-top: 1.5rem; }
+.download-actions [data-channel="nightly"] { padding-block: .65rem; font-weight: 500; text-shadow: 0 1px 12px #04105e; }
 .pitch .aside { display: inline-block; margin-top: 1rem; }
+
+/* Downloads */
+html:has(#downloads[open]) { overflow: hidden; }
+#downloads { width: min(26rem, 100% - 2rem); padding: clamp(1.15rem, 5vw, 2rem); border: 0; border-radius: 24px; background: #fff; color: var(--ink); color-scheme: light; box-shadow: 0 30px 90px #020a4a99; font-size: 1rem; }
+#downloads::backdrop { background: #020a4a99; }
+#downloads :focus-visible { outline-color: var(--blue); outline-offset: 1px; }
+#downloads h2 { font-size: clamp(1.4rem, 6vw, 2rem); margin-right: 2rem; text-shadow: none; }
+#downloads svg { width: 1.25rem; height: 1.25rem; }
+#downloads .close { display: grid; place-items: center; float: right; margin: -.35rem -.6rem 0 0; width: 2.6rem; height: 2.6rem; border-radius: 50%; }
+.channels { display: flex; gap: 4px; margin-top: 1.5rem; padding: 4px; background: #edf0ff; border-radius: 14px; }
+.channels button { flex: 1; border-radius: 11px; font-weight: 600; padding: .55rem; }
+.channels [aria-pressed="true"] { color: #fff; background: var(--blue); }
+#release-status, #release-link { font-size: .9375rem; }
+#release-status { margin: .85rem 0; }
+#installers[aria-busy="true"] { min-height: calc(14rem + 4px); }
+#installers a { display: flex; align-items: center; gap: .65rem; padding: 1rem .25rem; text-decoration: none; border-top: 1px solid var(--soft); }
+#installers strong { font-weight: 600; }
+#installers span { margin-left: auto; font-size: .9375rem; }
+#installers svg { flex: none; }
+#installers a:hover, #downloads .close:hover { background: #edf0ff; }
+#release-link { display: inline-block; margin-top: 1rem; }
 
 /* One thread */
 .thread { height: 580vh; margin-top: 60vh; }
@@ -141,7 +163,7 @@ details p { padding: 0 3rem 22px 0; max-width: 62ch; color: #eaefff; text-shadow
 .end { position: relative; min-height: 100vh; min-height: 100svh; margin-top: 60vh; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; text-align: center; padding: 0 var(--edge) 26px; }
 .end h2 { font-size: var(--big); }
 .end > p { max-width: 27rem; }
-.end > .button { margin-top: 1.6rem; }
+.end .download-actions { justify-content: center; }
 footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 26px; width: 100%; margin-top: clamp(40px, 9vh, 96px); font-size: .9375rem; color: var(--soft); }
 footer a { text-decoration: none; }
 footer a:hover { color: #fff; text-decoration: underline; }
@@ -163,7 +185,7 @@ footer a:hover { color: #fff; text-decoration: underline; }
   .hero { grid-template-columns: minmax(0, 1fr); align-content: end; gap: 18px; padding-bottom: 28px; }
   .pitch { justify-self: start; }
   .pitch p { font-size: 1.0625rem; }
-  .pitch .button { margin-top: 1.15rem; }
+  .download-actions { margin-top: 1.15rem; }
   .note { width: auto; right: var(--edge); max-width: 34rem; bottom: 34px; }
   .note p, .end > p { margin-top: .8rem; font-size: 1.0625rem; }
   .thread .stage::before { inset: 38% 0 0; background: linear-gradient(#06157700, #061577b3 30%); mask: none; }
@@ -185,6 +207,11 @@ footer a:hover { color: #fff; text-decoration: underline; }
   details p { padding-right: 0; }
 }
 
+@media (max-width: 480px) {
+  .hero { padding-top: calc(40px + 55vw); }
+  .download-actions { column-gap: 1rem; }
+  .download-actions .button { padding-inline: 1.1rem; }
+}
 @media (max-width: 820px) and (max-height: 740px) {
   .talk h2 { font-size: 1.5rem; }
   .talk > p { font-size: .875rem; margin-top: .35rem; }

@@ -28,10 +28,11 @@ The [launch draft and demo brief](launches/1.0/README.md) are for release prepar
 
 ## Landing page
 
-The page is one tray of ultramarine pigment, after Yves Klein. Klein ploughs its own name, hops up to dot the i, then runs a single thread through all six agent logos and the rest of the page. Everything is drawn live in WebGL 2 without libraries or a build step, under the site’s `script-src 'self'` policy.
+The page is one tray of ultramarine pigment, after Yves Klein. Klein ploughs its own name, hops up to dot the i, then runs a single thread through all six agent logos and the rest of the page. Everything is drawn live in WebGL 2 without libraries or a build step.
 
 | File | What it does |
 | --- | --- |
+| [`site/downloads.js`](site/downloads.js) | Looks up the latest stable release and published `-next.N` nightly on GitHub when the download picker opens. Only uploaded installers appear. |
 | [`site/klein.js`](site/klein.js) | Scroll positions, cameras, pointer, Undo, the chat, and the screenshot laid flat in the tray |
 | [`site/pigment/thread.js`](site/pigment/thread.js) | The lettering and the route, as hand-placed points on one tape |
 | [`site/pigment/shaders.js`](site/pigment/shaders.js) | Ground relief, shadows, grains, fingerprints and the resin tile |
@@ -43,6 +44,14 @@ The page is one tray of ultramarine pigment, after Yves Klein. Klein ploughs its
 - With reduced motion the camera cuts between scenes instead of flying. Without WebGL 2, the `assets/still-*.webp` photographs of the same scenes take over. Retake them if a scene changes.
 - [`assets/desktop.webp`](site/assets/desktop.webp) comes from the real Klein app in an isolated Electron session with a fictional calendar project. Use only synthetic examples when updating it.
 - All text uses Outremer, Klein's own typeface, made in `apps/klein/font` and only for Klein (`assets/outremer-LICENSE.txt`). After `make.sh`, copy `outremer-latin.woff2` and `outremer-mono-latin.woff2` from its `files` to `assets/outremer.woff2` and `assets/outremer-mono.woff2`.
+
+### Landing page analytics
+
+[Tilly](https://tilly.samihindi.com/sites/9c0e0938ac2e6e0dfa55691a) counts page views and outbound links automatically. The tracker skips localhost and automated browsers. Keep the script and event URLs in sync in both `_headers` and `vercel.json`.
+
+- `download_main` and `download_nightly` count clicks on the corresponding download links, including links that open GitHub directly.
+- `installer_click` records the selected channel, platform, variant and version. It measures clicks, not completed transfers or installations.
+- `github`, `press_kit` and `contact` count the corresponding footer links.
 
 ## License
 

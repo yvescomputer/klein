@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Klein: six coding agents, one thread</title>
-  <meta name="description" content="A desktop app for Codex, Claude Code, Cursor, OpenCode, Pi and Antigravity. Switch agents in the middle of a chat, review what changed and undo any turn.">
+  <meta name="description" content="An open-source desktop app for Codex, Claude Code, Cursor, OpenCode, Pi and Antigravity. Switch agents in the middle of a chat, review what changed and undo any turn.">
   <meta name="theme-color" content="#0a24b4">
   <link rel="canonical" href="https://klein.yves.computer/">
   <link rel="icon" href="assets/logo.svg">
@@ -16,7 +16,9 @@
   <link rel="modulepreload" href="pigment/thread.js">
   <link rel="modulepreload" href="pigment/logos.js">
   <script src="start.js"></script>
+  <script src="downloads.js" type="module"></script>
   <script src="klein.js" type="module"></script>
+  <script async data-website-id="tl_KXWpjCLv-vrhyC0c" src="https://tilly.samihindi.com/js/script.js"></script>
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://klein.yves.computer/">
   <meta property="og:title" content="Klein: six coding agents, one thread">
@@ -37,8 +39,25 @@
       <a href="#worktrees">Worktrees</a>
       <a href="#questions">Questions</a>
     </nav>
-    <a class="button small" href="mailto:hello@yves.computer?subject=Klein%20access%20request">Request access</a>
+    <a class="button small" data-channel="main" data-tilly-goal="download_main" href="https://github.com/yvescomputer/klein/releases/latest">Download</a>
   </header>
+
+  <dialog id="downloads" aria-labelledby="download-title" closedby="any">
+    <button class="close" type="button" aria-label="Close downloads" autofocus>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+    <h2 id="download-title">Download Klein</h2>
+    <div class="channels" role="group" aria-label="Release channel">
+      <button type="button" value="main">Main</button>
+      <button type="button" value="nightly">Nightly</button>
+    </div>
+    <p id="release-status" role="status"></p>
+    <ul id="installers"></ul>
+    <a id="release-link"></a>
+    <template id="installer">
+      <li><a><strong></strong><span></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a></li>
+    </template>
+  </dialog>
 
   <main id="main">
     <section class="hero" id="top" aria-labelledby="headline">
@@ -55,9 +74,12 @@
         </ul>
       </div>
       <div class="pitch">
-        <p>Klein is a desktop app for the coding agents you already use. Start with Codex, switch to Claude Code halfway, and the conversation keeps going.</p>
-        <a class="button" href="mailto:hello@yves.computer?subject=Klein%20access%20request">Request access</a>
-        <span class="aside">Private preview for macOS, Windows and Linux</span>
+        <p>Klein is an open-source desktop app for coding agents. Start a chat with Codex and keep it going with Claude Code.</p>
+        <div class="download-actions">
+          <a class="button" data-channel="main" data-tilly-goal="download_main" href="https://github.com/yvescomputer/klein/releases/latest">Download Klein</a>
+          <a data-channel="nightly" data-tilly-goal="download_nightly" href="https://github.com/yvescomputer/klein/releases?q=prerelease%3Atrue">Try nightly</a>
+        </div>
+        <span class="aside">For macOS and Linux</span>
       </div>
     </section>
 
@@ -149,7 +171,7 @@
         <h2 id="questions-title">Questions</h2>
         <details>
           <summary>How do I get Klein?</summary>
-          <p>Klein is in private preview. <a href="mailto:hello@yves.computer?subject=Klein%20access%20request">Request access by email</a> and tell us which operating system and coding agents you use.</p>
+          <p>Download the <a data-channel="main" data-tilly-goal="download_main" href="https://github.com/yvescomputer/klein/releases/latest">latest stable release from main</a> for macOS or Linux. The <a data-channel="nightly" data-tilly-goal="download_nightly" href="https://github.com/yvescomputer/klein/releases?q=prerelease%3Atrue">nightly build</a> lets you try new features early and may have bugs. On Windows, <a href="https://github.com/yvescomputer/klein#get-started">build Klein from source</a>. To start a chat, install and sign in to at least one supported agent.</p>
         </details>
         <details>
           <summary>Do I need a new subscription?</summary>
@@ -173,13 +195,17 @@
     <section class="end" id="access" aria-labelledby="access-title">
       <div class="still" aria-hidden="true"></div>
       <h2 id="access-title">Dig in.</h2>
-      <p>Klein is in private preview. Tell us which system you’re on and which agents you use.</p>
-      <a class="button" id="final" href="mailto:hello@yves.computer?subject=Klein%20access%20request">Request access</a>
+      <p>Download Klein for macOS or Linux, open a project folder and pick an agent for your first chat.</p>
+      <div class="download-actions">
+        <a class="button" id="final" data-channel="main" data-tilly-goal="download_main" href="https://github.com/yvescomputer/klein/releases/latest">Download Klein</a>
+        <a data-channel="nightly" data-tilly-goal="download_nightly" href="https://github.com/yvescomputer/klein/releases?q=prerelease%3Atrue">Try nightly</a>
+      </div>
       <footer>
         <a href="https://yves.computer/">Yves Computer Company</a>
-        <a href="assets/klein.zip" download>Press kit</a>
+        <a href="https://github.com/yvescomputer/klein" data-tilly-goal="github">GitHub</a>
+        <a href="assets/klein.zip" data-tilly-goal="press_kit" download>Press kit</a>
         <a href="privacy.html">Privacy</a>
-        <a href="mailto:hello@yves.computer">Contact</a>
+        <a href="mailto:hello@yves.computer" data-tilly-goal="contact">Contact</a>
         <p>Logos belong to their owners.</p>
       </footer>
     </section>
