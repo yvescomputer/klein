@@ -8,6 +8,7 @@ import { ChatView } from "../src/renderer/chat.js";
 import { applySessionEventBatch, applyToTab, draftTab, type SessionEventEnvelope, type Tab } from "../src/renderer/state.js";
 import { applyEvent, applyEvents, coalesceAgentEvents, nextId, type TimelineItem } from "../src/renderer/timeline.js";
 import { deriveTurns, groupTimeline, keepGroups, splitTurns, type DerivedTurns } from "../src/renderer/workgroups.js";
+import { cpuMs, medianCpuMs } from "./perf-timing.js";
 
 function makeLongTimeline(turns: number): TimelineItem[] {
   const items: TimelineItem[] = [];
@@ -76,15 +77,13 @@ describe("coalesced batch event folding", () => {
       event: { type: "message.delta", sessionId: "sess-0", provider: "claude", text: `tok${i} `, timestamp: i },
     }));
 
-    // Warmup
-    applySessionEventBatch(tabs, batch, "tab-0");
-
     let cur = tabs;
-    const t0 = performance.now();
-    for (let f = 0; f < 20; f += 1) {
-      cur = applySessionEventBatch(cur, batch, "tab-0");
-    }
-    const batchMs = performance.now() - t0;
+    const batchMs = medianCpuMs(() => {
+      cur = tabs;
+      for (let f = 0; f < 20; f += 1) {
+        cur = applySessionEventBatch(cur, batch, "tab-0");
+      }
+    });
 
     // Untouched tabs preserve exact identity
     expect(cur[1]).toBe(tabs[1]);
@@ -107,12 +106,12 @@ describe("incremental deriveTurns with structural sharing", () => {
     const originalTurn199 = derived.turns[199];
 
     // Stream 300 tokens into turn 200
-    const t0 = performance.now();
-    for (let f = 0; f < 300; f += 1) {
-      items = applyEvent(items, { type: "message.delta", sessionId: "s", provider: "claude", text: `word${f} `, timestamp: f });
-      derived = deriveTurns(derived, items, true);
-    }
-    const deriveMs = performance.now() - t0;
+    const deriveMs = cpuMs(() => {
+      for (let f = 0; f < 300; f += 1) {
+        items = applyEvent(items, { type: "message.delta", sessionId: "s", provider: "claude", text: `word${f} `, timestamp: f });
+        derived = deriveTurns(derived, items, true);
+      }
+    });
 
     // All historical turns kept exact object identity!
     expect(derived.turns[0]).toBe(originalTurn0);

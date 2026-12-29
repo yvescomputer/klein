@@ -20,6 +20,7 @@ import { clearFinderCache, findCommands, findFiles } from "../src/main/finder.js
 import { useHighlighter } from "../src/chat/highlight.js";
 import { renderMarkdown, splitSettled } from "../src/chat/markdown.js";
 import { createStyle } from "../src/chat/style.js";
+import { compareCpuMs, medianCpuMs } from "./perf-timing.js";
 
 let root: string;
 
@@ -186,16 +187,14 @@ describe("file-match.ts bitmask pre-filter over 60,000 files", () => {
       return top.map((e) => e.path);
     };
 
-    const tBase = performance.now();
-    const baseResults = queries.map((q) => legacyBest(q, 40));
-    const baseMs = performance.now() - tBase;
-
-    const tOpt = performance.now();
-    const optResults = queries.map((q) => bestMatches(candidates, q, 40).map((m) => m.path));
-    const optMs = performance.now() - tOpt;
+    let baseResults: string[][] = [];
+    let optResults: string[][] = [];
+    const { baselineMs: baseMs, optimizedMs: optMs, speedup } = compareCpuMs(
+      () => { baseResults = queries.map((q) => legacyBest(q, 40)); },
+      () => { optResults = queries.map((q) => bestMatches(candidates, q, 40).map((m) => m.path)); },
+    );
 
     expect(optResults).toEqual(baseResults);
-    const speedup = baseMs / Math.max(optMs, 0.01);
     console.log(
       `[bench] file-match bestMatches (60k paths, ${queries.length} queries): baseline=${baseMs.toFixed(2)}ms vs bitmask=${optMs.toFixed(2)}ms (${speedup.toFixed(1)}x)`,
     );
@@ -271,28 +270,30 @@ describe("CLI chat markdown LRU cache & fast-path splitSettled", () => {
       "| Throughput | 100k/s |",
     ].join("\n");
 
-    // Cold render
-    const tCold = performance.now();
-    const expected = renderMarkdown(md, 90, color);
-    const coldMs = performance.now() - tCold;
-
-    // 500 cached redraws (e.g., cursor blink / composer typing in Ink)
-    const tCached = performance.now();
-    for (let i = 0; i < 500; i += 1) {
-      const lines = renderMarkdown(md, 90, color);
-      if (lines.length !== expected.length) throw new Error("length mismatch");
-    }
-    const cachedPerCall = (performance.now() - tCached) / 500;
+    // Cold render vs 500 cached redraws using CPU time so CI scheduling jitter does not flake.
+    let expected: string[] = [];
+    const coldMs = medianCpuMs(() => {
+      expected = renderMarkdown(`${md}\n<!-- ${Math.random()} -->`, 90, color);
+    });
+    const expectedCached = renderMarkdown(md, 90, color);
+    const cachedPerCall =
+      medianCpuMs(() => {
+        for (let i = 0; i < 500; i += 1) {
+          const lines = renderMarkdown(md, 90, color);
+          if (lines.length !== expectedCached.length) throw new Error("length mismatch");
+        }
+      }) / 500;
+    expect(expected.length).toBeGreaterThan(0);
 
     // Fast-path single-line splitSettled
-    const tSplit = performance.now();
-    let acc = "";
-    for (let i = 0; i < 2_000; i += 1) {
-      acc += "word ";
-      const { settled, rest } = splitSettled(acc);
-      if (settled !== "" || rest !== acc) throw new Error("unexpected split");
-    }
-    const splitMs = performance.now() - tSplit;
+    const splitMs = medianCpuMs(() => {
+      let acc = "";
+      for (let i = 0; i < 2_000; i += 1) {
+        acc += "word ";
+        const { settled, rest } = splitSettled(acc);
+        if (settled !== "" || rest !== acc) throw new Error("unexpected split");
+      }
+    });
 
     // Verify multi-block settlement still works identically.
     expect(splitSettled("# Title\nBody")).toEqual({ settled: "# Title\n", rest: "Body" });

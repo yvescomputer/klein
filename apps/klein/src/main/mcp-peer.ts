@@ -1,5 +1,6 @@
 import { endianness } from "node:os";
-import { readdir, readFile, readlink } from "node:fs/promises";
+import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { startedBy } from "@klein-kit/computer";
 
@@ -21,11 +22,17 @@ function parseProcNetLine(
   expectedLocal: string,
   expectedRemote: string,
 ): { uid: number; inode: string } | undefined {
-  const lines = content.split("\n");
-  for (let i = 1; i < lines.length; i += 1) {
-    const line = lines[i]?.trim();
-    if (!line) continue;
-    const cols = line.split(/\s+/);
+  let start = content.indexOf("\n") + 1;
+  if (start <= 0) return undefined;
+  while (start < content.length) {
+    let end = content.indexOf("\n", start);
+    if (end < 0) end = content.length;
+    const line = content.slice(start, end);
+    start = end + 1;
+    if (!line.includes(expectedLocal)) continue;
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const cols = trimmed.split(/\s+/);
     // Format: sl local_address rem_address st tx_queue:rx_queue tr:tm->when retrnsmt uid timeout inode ...
     if (cols.length < 10) continue;
     if (cols[1] === expectedLocal && cols[2] === expectedRemote && cols[3] === "01") {
@@ -39,6 +46,14 @@ function parseProcNetLine(
   return undefined;
 }
 
+function readProcFileSync(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 /** Find the Linux socket `(uid, inode)` for the client end of a loopback TCP connection. */
 export async function findLinuxLoopbackSocket(
   localPort: number,
@@ -50,7 +65,7 @@ export async function findLinuxLoopbackSocket(
   const serverPort = hexPort(localPort);
 
   if (remoteAddress === "127.0.0.1") {
-    const tcp = await readFile(`${procRoot}/net/tcp`, "utf8").catch(() => undefined);
+    const tcp = readProcFileSync(`${procRoot}/net/tcp`);
     if (tcp !== undefined) {
       const hit = parseProcNetLine(
         tcp,
@@ -63,7 +78,7 @@ export async function findLinuxLoopbackSocket(
 
   // Handle IPv4-mapped IPv6 (`::ffff:127.0.0.1`) or native IPv6 loopback (`::1`).
   if (remoteAddress === "::ffff:127.0.0.1" || remoteAddress === "::1" || remoteAddress === "127.0.0.1") {
-    const tcp6 = await readFile(`${procRoot}/net/tcp6`, "utf8").catch(() => undefined);
+    const tcp6 = readProcFileSync(`${procRoot}/net/tcp6`);
     if (tcp6 !== undefined) {
       const addrHex = remoteAddress === "::1" ? IPV6_LOOPBACK_HEX : IPV6_MAPPED_LOOPBACK_HEX;
       const hit = parseProcNetLine(tcp6, `${addrHex}:${clientPort}`, `${addrHex}:${serverPort}`);
@@ -74,16 +89,18 @@ export async function findLinuxLoopbackSocket(
   return undefined;
 }
 
-async function processHoldsSocketInode(pid: number, target: string, procRoot: string): Promise<boolean> {
+function processHoldsSocketInode(pid: number, target: string, procRoot: string): boolean {
   let fds: string[];
   try {
-    fds = await readdir(`${procRoot}/${pid}/fd`);
+    fds = readdirSync(`${procRoot}/${pid}/fd`);
   } catch {
     return false;
   }
-  for (const fd of fds) {
+  // Scan from highest fd down: freshly opened HTTP client sockets sit near the top,
+  // and synchronous procfs readlinks avoid serial libuv threadpool hops.
+  for (let i = fds.length - 1; i >= 0; i -= 1) {
     try {
-      if ((await readlink(`${procRoot}/${pid}/fd/${fd}`)) === target) return true;
+      if (readlinkSync(`${procRoot}/${pid}/fd/${fds[i]}`) === target) return true;
     } catch {
       // fd closed concurrently or unreadable
     }
@@ -153,7 +170,7 @@ async function childrenFromProcStat(procRoot: string): Promise<Map<number, numbe
 async function ancestorOrDescendantHoldsInode(ancestor: number, inode: string, procRoot: string): Promise<boolean> {
   const target = `socket:[${inode}]`;
   // Fast path: 99% of agent HTTP MCP calls come directly from the spawned agent process.
-  if (await processHoldsSocketInode(ancestor, target, procRoot)) return true;
+  if (processHoldsSocketInode(ancestor, target, procRoot)) return true;
 
   // Walk descendants via /proc/<pid>/task/*/children (zero subprocess spawns).
   const visited = new Set<number>([ancestor]);
@@ -177,7 +194,7 @@ async function ancestorOrDescendantHoldsInode(ancestor: number, inode: string, p
   await enqueueChildren(ancestor);
   while (queue.length > 0) {
     const pid = queue.shift()!;
-    if (await processHoldsSocketInode(pid, target, procRoot)) return true;
+    if (processHoldsSocketInode(pid, target, procRoot)) return true;
     await enqueueChildren(pid);
   }
   return false;

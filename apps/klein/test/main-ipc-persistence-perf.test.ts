@@ -9,6 +9,7 @@ import {
   createSessionEventBatcher,
   sanitizeForIpc,
 } from "../src/main/event-batcher.js";
+import { compareCpuMs, cpuMs, medianCpuMs } from "./perf-timing.js";
 
 vi.mock("electron", () => ({
   safeStorage: {
@@ -66,46 +67,52 @@ describe("WorkspaceStore O(1) indexing, view caching & no-op write suppression",
     }
     const records = store.chatRecords();
 
-    // Baseline: linear Array.find over 1,000 chats × 2,000 lookups
-    const tBaseLookup = performance.now();
-    for (let i = 0; i < 2_000; i += 1) {
-      const target = ids[(i * 7) % ids.length]!;
-      const found = records.find((c) => c.id === target);
-      if (!found) throw new Error("missing");
-    }
-    const baseLookupMs = performance.now() - tBaseLookup;
+    // Baseline vs optimized lookup: interleaved median CPU time avoids CI scheduling/GC flakes.
+    const {
+      baselineMs: baseLookupMs,
+      optimizedMs: optLookupMs,
+      speedup: lookupSpeedup,
+    } = compareCpuMs(
+      () => {
+        for (let i = 0; i < 2_000; i += 1) {
+          const target = ids[(i * 7) % ids.length]!;
+          const found = records.find((c) => c.id === target);
+          if (!found) throw new Error("missing");
+        }
+      },
+      () => {
+        for (let i = 0; i < 2_000; i += 1) {
+          const target = ids[(i * 7) % ids.length]!;
+          const found = store.chat(target);
+          if (!found) throw new Error("missing");
+        }
+      },
+    );
 
-    // Optimized: O(1) Map-indexed store.chat(id)
-    const tOptLookup = performance.now();
-    for (let i = 0; i < 2_000; i += 1) {
-      const target = ids[(i * 7) % ids.length]!;
-      const found = store.chat(target);
-      if (!found) throw new Error("missing");
-    }
-    const optLookupMs = performance.now() - tOptLookup;
-
-    // Baseline: full filter + sort + summarize on 1,000 chats × 200 calls
-    const tBaseList = performance.now();
-    for (let i = 0; i < 200; i += 1) {
-      const listed = [...records]
-        .filter((c) => c.transcript.length > 0)
-        .sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || b.updatedAt - a.updatedAt)
-        .map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, messageCount: c.transcript.length }));
-      if (listed.length !== 1_000) throw new Error("count mismatch");
-    }
-    const baseListMs = performance.now() - tBaseList;
-
-    // Optimized: cached store.chats()
+    // Baseline vs cached store.chats()
     store.chats(); // warm cache
-    const tOptList = performance.now();
-    for (let i = 0; i < 200; i += 1) {
-      const listed = store.chats();
-      if (listed.length !== 1_000) throw new Error("count mismatch");
-    }
-    const optListMs = performance.now() - tOptList;
+    const {
+      baselineMs: baseListMs,
+      optimizedMs: optListMs,
+      speedup: listSpeedup,
+    } = compareCpuMs(
+      () => {
+        for (let i = 0; i < 200; i += 1) {
+          const listed = [...records]
+            .filter((c) => c.transcript.length > 0)
+            .sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || b.updatedAt - a.updatedAt)
+            .map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, messageCount: c.transcript.length }));
+          if (listed.length !== 1_000) throw new Error("count mismatch");
+        }
+      },
+      () => {
+        for (let i = 0; i < 200; i += 1) {
+          const listed = store.chats();
+          if (listed.length !== 1_000) throw new Error("count mismatch");
+        }
+      },
+    );
 
-    const lookupSpeedup = baseLookupMs / Math.max(optLookupMs, 0.01);
-    const listSpeedup = baseListMs / Math.max(optListMs, 0.01);
     console.log(
       `[bench] WorkspaceStore.chat(id) x2000 (1k chats): linear=${baseLookupMs.toFixed(2)}ms vs indexed=${optLookupMs.toFixed(2)}ms (${lookupSpeedup.toFixed(1)}x)`,
     );
@@ -150,15 +157,20 @@ describe("TimelineStore row saves & zero-copy trim", () => {
     const timelines = new TimelineStore(dir);
     const large = buildLargeTimeline(250, 6); // 1,500 items (~600KB JSON)
     let last = (await timelines.write(CHAT, large)).at(-1)!;
-    const time = async (work: (i: number) => Promise<unknown>) => {
-      const start = performance.now();
-      for (let i = 0; i < 20; i += 1) await work(i);
-      return (performance.now() - start) / 20;
-    };
-    const wholeMs = await time((i) => timelines.write("22222222-2222-4333-8444-555555555555", [...large, { kind: "user", id: `w-${i}`, text: `Turn ${i}` }]));
-    const rowMs = await time(async (i) => {
+    const wholeSamples: number[] = [];
+    const rowSamples: number[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      const tW = performance.now();
+      await timelines.write("22222222-2222-4333-8444-555555555555", [...large, { kind: "user", id: `w-${i}`, text: `Turn ${i}` }]);
+      wholeSamples.push(performance.now() - tW);
+      const tR = performance.now();
       [last] = (await timelines.change(CHAT, { after: last, rows: [{ item: { kind: "user", id: `r-${i}`, text: `Turn ${i}` } }] })) as [number];
-    });
+      rowSamples.push(performance.now() - tR);
+    }
+    wholeSamples.sort((a, b) => a - b);
+    rowSamples.sort((a, b) => a - b);
+    const wholeMs = wholeSamples[10]!;
+    const rowMs = rowSamples[10]!;
     expect((await timelines.read(CHAT))?.items).toHaveLength(1_520);
     console.log(`[bench] TimelineStore (1,500 items): whole save=${wholeMs.toFixed(2)}ms vs one row=${rowMs.toFixed(3)}ms (${(wholeMs / Math.max(rowMs, 0.001)).toFixed(0)}x)`);
     expect(wholeMs / Math.max(rowMs, 0.001)).toBeGreaterThan(5);
@@ -168,9 +180,10 @@ describe("TimelineStore row saves & zero-copy trim", () => {
 
   it("zero-copy trims settled items without allocating clones", () => {
     const settled = buildLargeTimeline(300, 6); // 1,800 settled items
-    const t0 = performance.now();
-    const trimmed = trimForDisk(settled);
-    const trimMs = performance.now() - t0;
+    let trimmed: unknown[] = [];
+    const trimMs = medianCpuMs(() => {
+      trimmed = trimForDisk(settled);
+    });
 
     // Exact same array and object references returned when nothing needed clipping!
     expect(trimmed).toBe(settled);
@@ -201,21 +214,21 @@ describe("IPC sanitization & workspace broadcast coalescing", () => {
     };
 
     const runs = 50;
-    const tJson = performance.now();
-    for (let i = 0; i < runs; i += 1) {
-      JSON.parse(JSON.stringify(payload));
-    }
-    const jsonMs = performance.now() - tJson;
-
-    const tFast = performance.now();
     let out: unknown;
-    for (let i = 0; i < runs; i += 1) {
-      out = sanitizeForIpc(payload);
-    }
-    const fastMs = performance.now() - tFast;
+    const { baselineMs: jsonMs, optimizedMs: fastMs, speedup } = compareCpuMs(
+      () => {
+        for (let i = 0; i < runs; i += 1) {
+          JSON.parse(JSON.stringify(payload));
+        }
+      },
+      () => {
+        for (let i = 0; i < runs; i += 1) {
+          out = sanitizeForIpc(payload);
+        }
+      },
+    );
 
     expect(out).toBe(payload);
-    const speedup = jsonMs / Math.max(fastMs, 0.01);
     console.log(
       `[bench] sanitizeForIpc vs JSON.parse(JSON.stringify) x${runs} (~220KB): json=${jsonMs.toFixed(2)}ms vs sanitize=${fastMs.toFixed(2)}ms (${speedup.toFixed(1)}x)`,
     );
@@ -289,23 +302,23 @@ describe("IPC sanitization & workspace broadcast coalescing", () => {
         sentEvents += batch.length;
       }, { intervalMs: 16 });
 
-      const t0 = performance.now();
-      for (let i = 0; i < 10_000; i += 1) {
-        const env: EventEnvelope = {
-          sessionId: "s-1",
-          event: {
-            provider: "claude",
+      const elapsedMs = cpuMs(() => {
+        for (let i = 0; i < 10_000; i += 1) {
+          const env: EventEnvelope = {
             sessionId: "s-1",
-            timestamp: 1_000,
-            turnId: "t-1",
-            type: "message.delta",
-            text: "tok ",
-          },
-        };
-        batcher.push(env);
-      }
-      vi.advanceTimersByTime(16);
-      const elapsedMs = performance.now() - t0;
+            event: {
+              provider: "claude",
+              sessionId: "s-1",
+              timestamp: 1_000,
+              turnId: "t-1",
+              type: "message.delta",
+              text: "tok ",
+            },
+          };
+          batcher.push(env);
+        }
+        vi.advanceTimersByTime(16);
+      });
       console.log(`[bench] event-batcher 10,000 deltas -> ${sentEvents} IPC events in ${elapsedMs.toFixed(2)}ms`);
       // Token #1 flushes immediately on the leading edge (0ms TTFT); tokens #2..#10,000 coalesce into 1 frame.
       expect(sentBatches).toBe(2);

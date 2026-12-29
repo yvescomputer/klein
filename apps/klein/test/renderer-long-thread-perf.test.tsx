@@ -3,6 +3,7 @@ import { performance } from "node:perf_hooks";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
+import { cpuMs, medianCpuMs } from "./perf-timing.js";
 import type { AgentEvent } from "@klein-kit/core";
 import { listAgents } from "../src/renderer/agents.js";
 import { askingUser, attentionOf, lastTurnEnd, openApprovals } from "../src/renderer/attention.js";
@@ -54,17 +55,10 @@ function setupDomGlobals() {
   });
 }
 
-// A single scheduler pause can outlast an entire batch of updates on a
-// shared runner. Warm up both paths and time the same seven runs for each.
+// Use process CPU time across 7 warmed runs so OS descheduling on a shared CI
+// runner does not fail wall-clock or speedup budgets.
 function medianMs(run: () => void): number {
-  run();
-  const samples = Array.from({ length: 7 }, () => {
-    const start = performance.now();
-    run();
-    return performance.now() - start;
-  });
-  samples.sort((a, b) => a - b);
-  return samples[Math.floor(samples.length / 2)]!;
+  return medianCpuMs(run, 7);
 }
 
 function makeMegaTurnTimeline(groups: number, toolsPerGroup: number): TimelineItem[] {
@@ -549,18 +543,18 @@ describe("hidden background tab zero-work bailout", () => {
     }
 
     // Stream 60 frames to all 5 hidden tabs (300 total ChatView renders with active=false)
-    const t0 = performance.now();
-    for (let f = 0; f < 60; f += 1) {
-      for (let i = 0; i < 5; i += 1) {
-        tabs[i] = applyToTab(
-          tabs[i]!,
-          { type: "message.delta", sessionId: `sess-bg-${i}`, provider: "claude", text: `bg${i}_${f} `, timestamp: f },
-          false,
-        );
-        act(() => hosts[i]!.root.render(<ChatView {...makeChatViewProps(tabs[i]!, false)} />));
+    const hiddenMs = cpuMs(() => {
+      for (let f = 0; f < 60; f += 1) {
+        for (let i = 0; i < 5; i += 1) {
+          tabs[i] = applyToTab(
+            tabs[i]!,
+            { type: "message.delta", sessionId: `sess-bg-${i}`, provider: "claude", text: `bg${i}_${f} `, timestamp: f },
+            false,
+          );
+          act(() => hosts[i]!.root.render(<ChatView {...makeChatViewProps(tabs[i]!, false)} />));
+        }
       }
-    }
-    const hiddenMs = performance.now() - t0;
+    });
 
     // Hidden tab did not waste DOM updates yet
     expect(hosts[0]!.el.textContent).not.toContain("bg0_59");

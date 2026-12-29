@@ -1,8 +1,8 @@
-import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { parseAnsi } from "../src/renderer/ansi.js";
 import { parsePatch, patchHasPositions, patchNote } from "../src/renderer/diff.js";
 import { markdownBlocks, type BlockCache } from "../src/renderer/markdown.js";
+import { cpuMs, medianCpuMs } from "./perf-timing.js";
 
 function buildSection(i: number): string {
   return `## Section ${i}: Architecture & Implementation
@@ -122,23 +122,26 @@ describe("renderer markdown, diff & ansi performance", () => {
     const steps = 600;
     const chunkSize = Math.ceil(bigDoc.length / steps);
     const cache: BlockCache = { html: new Map() };
-    const t0 = performance.now();
-    for (let s = 1; s <= steps; s += 1) {
-      markdownBlocks(bigDoc.slice(0, Math.min(bigDoc.length, s * chunkSize)), true, cache);
-    }
-    const streamMs = performance.now() - t0;
+    const streamMs = cpuMs(() => {
+      for (let s = 1; s <= steps; s += 1) {
+        markdownBlocks(bigDoc.slice(0, Math.min(bigDoc.length, s * chunkSize)), true, cache);
+      }
+    });
 
-    const t1 = performance.now();
-    const settled = markdownBlocks(bigDoc, false, cache);
-    const settleMs = performance.now() - t1;
+    let settled: string[] = [];
+    const settleMs = cpuMs(() => {
+      settled = markdownBlocks(bigDoc, false, cache);
+    });
 
     // Repeated settled read (e.g. remounting a virtualized message)
-    const t2 = performance.now();
-    const remount = markdownBlocks(bigDoc, false);
-    const remountFirstMs = performance.now() - t2;
-    const t3 = performance.now();
-    const remountCached = markdownBlocks(bigDoc, false);
-    const remountCachedMs = performance.now() - t3;
+    let remount: string[] = [];
+    const remountFirstMs = cpuMs(() => {
+      remount = markdownBlocks(bigDoc, false);
+    });
+    let remountCached: string[] = [];
+    const remountCachedMs = medianCpuMs(() => {
+      remountCached = markdownBlocks(bigDoc, false);
+    });
 
     expect(settled.length).toBeGreaterThan(200);
     expect(remountCached).toEqual(remount);
@@ -158,12 +161,12 @@ describe("renderer markdown, diff & ansi performance", () => {
       (_, i) => `export const computeMetric${i} = (input: Record<string, number>): number => (input["a_${i}"] ?? 0) * 2 + ${i};`,
     );
     const cache: BlockCache = { html: new Map() };
-    const t0 = performance.now();
-    for (let l = 1; l <= codeLines.length; l += 1) {
-      const slice = "Here is the implementation:\n\n```typescript\n" + codeLines.slice(0, l).join("\n");
-      markdownBlocks(slice, true, cache);
-    }
-    const codeStreamMs = performance.now() - t0;
+    const codeStreamMs = cpuMs(() => {
+      for (let l = 1; l <= codeLines.length; l += 1) {
+        const slice = "Here is the implementation:\n\n```typescript\n" + codeLines.slice(0, l).join("\n");
+        markdownBlocks(slice, true, cache);
+      }
+    });
 
     const fullDoc = "Here is the implementation:\n\n```typescript\n" + codeLines.join("\n") + "\n```\n";
     const settled = markdownBlocks(fullDoc, false, cache);
@@ -188,13 +191,15 @@ describe("renderer markdown, diff & ansi performance", () => {
     expect(patchHasPositions(bigPatch)).toBe(true);
     expect(patchNote(bigPatch)).toBeUndefined();
 
-    const t0 = performance.now();
-    for (let r = 0; r < 10; r += 1) parsePatch(bigPatch);
-    const parseMs = (performance.now() - t0) / 10;
+    const parseMs =
+      cpuMs(() => {
+        for (let r = 0; r < 10; r += 1) parsePatch(bigPatch);
+      }) / 10;
 
-    const t1 = performance.now();
-    for (let r = 0; r < 100; r += 1) patchHasPositions(bigPatch);
-    const posMs = (performance.now() - t1) / 100;
+    const posMs =
+      medianCpuMs(() => {
+        for (let r = 0; r < 100; r += 1) patchHasPositions(bigPatch);
+      }) / 100;
 
     expect(parseMs).toBeLessThan(25);
     expect(posMs).toBeLessThan(1);
@@ -213,13 +218,15 @@ describe("renderer markdown, diff & ansi performance", () => {
     const coloredOut = parseAnsi(coloredLog);
     expect(coloredOut.segments.length).toBe(20_000 * 6 - 1);
 
-    const t0 = performance.now();
-    for (let r = 0; r < 10; r += 1) parseAnsi(plainLog);
-    const plainMs = (performance.now() - t0) / 10;
+    const plainMs =
+      cpuMs(() => {
+        for (let r = 0; r < 10; r += 1) parseAnsi(plainLog);
+      }) / 10;
 
-    const t1 = performance.now();
-    for (let r = 0; r < 10; r += 1) parseAnsi(coloredLog);
-    const coloredMs = (performance.now() - t1) / 10;
+    const coloredMs =
+      cpuMs(() => {
+        for (let r = 0; r < 10; r += 1) parseAnsi(coloredLog);
+      }) / 10;
 
     expect(plainMs).toBeLessThan(50);
     expect(coloredMs).toBeLessThan(150);

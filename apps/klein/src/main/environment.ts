@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix } from "node:path";
 
@@ -155,10 +156,14 @@ async function defaultReadCache(path: string): Promise<string | undefined> {
 }
 
 async function defaultWriteCache(path: string, content: string): Promise<void> {
+  const dir = dirname(path);
+  const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
   try {
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, content, { encoding: "utf8", mode: 0o600 });
+    await mkdir(dir, { recursive: true });
+    await writeFile(tmp, content, { encoding: "utf8", mode: 0o600 });
+    await rename(tmp, path);
   } catch {
+    await rm(tmp, { force: true }).catch(() => undefined);
     // Best-effort cache write; startup never fails on cache I/O.
   }
 }
