@@ -81,7 +81,7 @@ export class DraftStore {
   set(key: unknown, value: unknown): Promise<void> {
     if (typeof key !== "string" || !/^[a-zA-Z0-9-]{1,200}$/.test(key)) throw new TypeError("Invalid draft owner.");
     if (value === null || (isDraft(value) && empty(value))) {
-      if (!this.#drafts.delete(key)) return this.#writing;
+      if (!this.#drafts.delete(key)) return this.#writing.catch(() => undefined);
     } else {
       if (!isDraft(value)) throw new TypeError("That isn't a draft.");
       if (JSON.stringify(value).length > MAX_BYTES) throw new Error("This draft is too long to keep.");
@@ -106,7 +106,7 @@ export class DraftStore {
 
   /** After a start: each draft's files staged again, and what's gone taken out of it. */
   async restoreFiles(restore: (owner: string, files: Attachment[]) => Promise<Attachment[]>): Promise<void> {
-    for (const [key, draft] of this.#drafts) {
+    for (const [key, draft] of [...this.#drafts]) {
       const present = async (owner: string, context: readonly SavedDraftItem[]): Promise<SavedDraftItem[]> => {
         const files = context.flatMap((item) => (item.kind === "attachment" ? [item.attachment] : []));
         if (files.length === 0) return [...context];
@@ -120,7 +120,11 @@ export class DraftStore {
       const context = await present(key, draft.context);
       const stash = [];
       for (const message of draft.stash) stash.push({ ...message, context: await present(message.owner, message.context) });
-      this.#drafts.set(key, { ...draft, context, stash });
+      // Never overwrite a newer draft or resurrect one deleted while files were restoring.
+      if (this.#drafts.get(key) !== draft) continue;
+      const next = { ...draft, context, stash };
+      if (empty(next)) this.#drafts.delete(key);
+      else this.#drafts.set(key, next);
     }
   }
 }

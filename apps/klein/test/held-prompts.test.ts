@@ -127,4 +127,56 @@ describe("a message sent before the agent is up", () => {
     });
     expect(withUnsent(pane, chat())).toBe(pane);
   });
+
+  it("preserves held prompts and prefills even when the tab pane has not mounted", () => {
+    const tab = holdPrompt(chat(), "1", say("unsent", { attachments: [file], references: ["quote"] }));
+    expect(withUnsent(undefined, tab)).toMatchObject({
+      draft: "unsent",
+      references: ["quote"],
+      context: expect.arrayContaining([
+        expect.objectContaining({ kind: "attachment", attachment: file }),
+      ]),
+    });
+    expect(withUnsent(undefined, chat())).toBeUndefined();
+  });
+
+  it("merges held prompts ahead of tab.reopened when a cold tab's pane has not mounted yet", () => {
+    const keptFile: Attachment = { ...file, id: "kept", name: "kept.txt", path: "/kept.txt" };
+    const cold = holdPrompt(
+      chat({
+        status: "cold",
+        reopened: {
+          draft: "saved before restart",
+          references: ["old quote"],
+          context: [{ id: "ctx-1", kind: "attachment", attachment: keptFile }],
+          scroll: { top: 42, pinned: false },
+        },
+      }),
+      "1",
+      say("held prompt", { attachments: [file], references: ["new quote"] }),
+    );
+    expect(withUnsent(undefined, cold)).toMatchObject({
+      draft: "held prompt\n\nsaved before restart",
+      references: ["new quote", "old quote"],
+      scroll: { top: 42, pinned: false },
+      context: [
+        expect.objectContaining({ kind: "message-reference", text: "new quote" }),
+        expect.objectContaining({ kind: "attachment", attachment: file }),
+        expect.objectContaining({ kind: "attachment", attachment: keptFile }),
+      ],
+    });
+    // Without held prompts or prefill, an unmounted cold tab still yields undefined so saveDrafts leaves it alone.
+    expect(withUnsent(undefined, chat({ status: "cold", reopened: { draft: "saved before restart" } }))).toBeUndefined();
+  });
+
+  it("passes a clean queue to send for the first released prompt so it starts immediately instead of re-queueing", async () => {
+    let tab = holdPrompt(chat(), "1", say("first"));
+    tab = holdPrompt(tab, "2", say("second"));
+    const { send, release } = running({ ...tab, status: "live", sessionId: "s" });
+    await release();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0]![1].started.queue).toEqual([]);
+    expect(send.mock.calls[0]![1].started.running).toBe(false);
+    expect(send.mock.calls[1]![1].started.running).toBe(true);
+  });
 });
