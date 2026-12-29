@@ -1,3 +1,4 @@
+import type { AgentEvent } from "@klein-kit/core";
 import { describe, expect, it } from "vitest";
 import { NO_PROJECT, type Project } from "../src/shared/ipc.js";
 import {
@@ -25,6 +26,7 @@ import {
 } from "../src/renderer/state.js";
 import { tabShortcut } from "../src/renderer/shortcuts.js";
 import { applyEvent, DETACHED, settleTurn, type TimelineItem } from "../src/renderer/timeline.js";
+import { shouldSettleMidTurnExit } from "../src/shared/sessions.js";
 
 function tab(id: string, projectId: string, extra: Partial<Tab> = {}): Tab {
   return { ...draftTab(projectId, "local"), id, title: id, status: "live", chatId: `chat-${id}`, ...extra };
@@ -338,6 +340,98 @@ describe("a detached remote turn", () => {
     const items = settleTurn(applyEvent(midTurn, failed), 5);
     expect(items.some(isOpen)).toBe(false);
     expect(items[0]).toMatchObject({ kind: "user", turnEndedAt: 5 });
+  });
+
+  it("expires open approvals and cancels running background subagents when a session dies mid-turn", () => {
+    const withPending: TimelineItem[] = [
+      ...midTurn,
+      { kind: "permission", id: "p1", request: { id: "req-1", kind: "shell", title: "Run rm" } },
+      { kind: "subagent", id: "s1", subId: "sub-1", native: true, background: true, status: "running", startedAt: 2, items: [] },
+    ];
+    const settled = settleTurn(withPending, 10, { background: true });
+    expect(settled.find((item) => item.kind === "permission")).toMatchObject({ resolved: "deny", expired: true });
+    expect(settled.find((item) => item.kind === "subagent")).toMatchObject({ status: "canceled", endedAt: 10 });
+    expect(settled[0]).toMatchObject({ kind: "user", turnEndedAt: 10 });
+
+    // session.ended arriving mid-turn also stamps the running turn as failed, without touching an already-completed turn.
+    const endedMidTurn = applyEvent(withPending, {
+      provider: "claude",
+      sessionId: "s",
+      timestamp: 12,
+      type: "session.ended",
+      reason: "error",
+    } as AgentEvent);
+    expect(endedMidTurn[0]).toMatchObject({ kind: "user", turnEndedAt: 12, turnOutcome: "failed" });
+    expect(endedMidTurn.find((item) => item.kind === "permission")).toMatchObject({ resolved: "deny", expired: true });
+    expect(endedMidTurn.find((item) => item.kind === "subagent")).toMatchObject({ status: "canceled", endedAt: 12 });
+
+    const alreadyDone: TimelineItem[] = [{ kind: "user", id: "u", text: "go", at: 1, turnId: "t", turnEndedAt: 4 }];
+    const endedIdle = applyEvent(alreadyDone, {
+      provider: "claude",
+      sessionId: "s",
+      timestamp: 20,
+      type: "session.ended",
+      reason: "closed",
+    } as AgentEvent);
+    expect(endedIdle[0]).toEqual(alreadyDone[0]);
+    expect(endedIdle[0]).not.toHaveProperty("turnOutcome");
+
+    // Normal completion, normal Stop (interrupted), idle release, or quit must not mark the turn "failed".
+    const completed = applyEvent(midTurn, {
+      provider: "claude",
+      sessionId: "s",
+      timestamp: 15,
+      type: "turn.completed",
+      turnId: "t",
+      result: { turnId: "t", stopReason: "completed", text: "done", filesChanged: [], usage: {} },
+    } as AgentEvent);
+    const afterNormalEnd = applyEvent(completed, {
+      provider: "claude",
+      sessionId: "s",
+      timestamp: 16,
+      type: "session.ended",
+      reason: "closed",
+    } as AgentEvent);
+    expect(afterNormalEnd[0]).toMatchObject({ kind: "user", turnEndedAt: 15 });
+    expect(afterNormalEnd[0]).not.toHaveProperty("turnOutcome");
+
+    const stopped = applyEvent(midTurn, {
+      provider: "claude",
+      sessionId: "s",
+      timestamp: 17,
+      type: "turn.completed",
+      turnId: "t",
+      result: { turnId: "t", stopReason: "interrupted", text: "partial", filesChanged: [], usage: {} },
+    } as AgentEvent);
+    const afterStopEnd = applyEvent(stopped, {
+      provider: "claude",
+      sessionId: "s",
+      timestamp: 18,
+      type: "session.ended",
+      reason: "exit",
+    } as AgentEvent);
+    expect(afterStopEnd[0]).toMatchObject({ kind: "user", turnEndedAt: 17, turnOutcome: "interrupted" });
+
+    // A normal close/quit mid-turn marks the turn interrupted rather than failed.
+    const closedMidTurn = applyEvent(midTurn, {
+      provider: "claude",
+      sessionId: "s",
+      timestamp: 19,
+      type: "session.ended",
+      reason: "closed",
+    } as AgentEvent);
+    expect(closedMidTurn[0]).toMatchObject({ kind: "user", turnEndedAt: 19, turnOutcome: "interrupted" });
+  });
+
+  it("settles mid-turn exits for local crashes and explicit remote session.ended, but never on a dropped remote link", () => {
+    expect(shouldSettleMidTurnExit({ local: true, ended: false, replaced: false, quitting: false, openTurns: 1 })).toBe(true);
+    expect(shouldSettleMidTurnExit({ local: false, ended: true, replaced: false, quitting: false, openTurns: 1 })).toBe(true);
+    // Remote server asleep, offline, or link dropped while turn still runs remotely: must NOT settle.
+    expect(shouldSettleMidTurnExit({ local: false, ended: false, replaced: false, quitting: false, openTurns: 1 })).toBe(false);
+    // Replaced (handoff/idle release), quitting, or no open turns: must NOT settle.
+    expect(shouldSettleMidTurnExit({ local: true, ended: false, replaced: true, quitting: false, openTurns: 1 })).toBe(false);
+    expect(shouldSettleMidTurnExit({ local: true, ended: false, replaced: false, quitting: true, openTurns: 1 })).toBe(false);
+    expect(shouldSettleMidTurnExit({ local: true, ended: false, replaced: false, quitting: false, openTurns: 0 })).toBe(false);
   });
 
   it("starts a queued prompt the server ran meanwhile, and settles the turn before it", () => {

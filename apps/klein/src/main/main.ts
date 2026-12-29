@@ -169,7 +169,7 @@ import {
   SHORTCUTS,
   SUPPORT_EMAIL,
 } from "../shared/ipc.js";
-import { sessionGone } from "../shared/sessions.js";
+import { sessionGone, shouldSettleMidTurnExit } from "../shared/sessions.js";
 import { issueDraftUrl } from "../shared/support.js";
 import { normalizeBackdrop, normalizePresets } from "../shared/presets.js";
 import { folderName, sameRepo } from "../shared/project-families.js";
@@ -1608,7 +1608,7 @@ function pump(owner: Live, resumed = true): void {
         const wireEvent = serializableEvent(event);
         mobileSessions.receive(chatId, session, wireEvent,
           pendingInput !== undefined ? transcriptInput(pendingInput) : undefined);
-        trackTurn(session.id, chatId, event, wireMessage);
+        trackTurn(owner, event, wireMessage);
         if (event.type === "turn.started" || event.type === "turn.completed" || event.type === "turn.failed") {
           noteBranch(chatId);
         }
@@ -1672,6 +1672,25 @@ function pump(owner: Live, resumed = true): void {
         },
       });
     } finally {
+      // If the agent crashed or exited mid-turn without turn.completed/turn.failed,
+      // settle its in-flight turns so pre-turn git checkpoints and partial edits
+      // are still recorded and restorable instead of silently discarded.
+      // Never settle a remote turn on a connection drop (!ended): it keeps
+      // running on its server even if that server went asleep or offline.
+      if (shouldSettleMidTurnExit({
+        local: owner.connectionId === LOCAL_CONNECTION_ID,
+        ended,
+        replaced: owner.replaced === true,
+        quitting: quitPhase !== "running",
+        openTurns: owner.turns.size,
+      })) {
+        const orphaned = [...owner.turns];
+        owner.turns.clear();
+        for (const turnId of orphaned) {
+          forgetChatBranch(chatId);
+          owner.chain = owner.chain.then(() => settleTurn(session.id, chatId, owner, turnId));
+        }
+      }
       if (!ended) mobileSessions.receive(chatId, session, {
         type: "session.ended", provider: session.provider, sessionId: session.id,
         timestamp: Date.now(), reason: "closed", raw: undefined,
@@ -1746,10 +1765,11 @@ function nameChat(chatId: string, message: TranscriptMessage): void {
  * snapshotted on the way in and out, and the difference is sent to the
  * renderer as the turn's changes.
  */
-function trackTurn(sessionId: string, chatId: string, event: AgentEvent, fallback?: TranscriptMessage): void {
-  const entry = live.get(sessionId);
+function trackTurn(entry: Live, event: AgentEvent, fallback?: TranscriptMessage): void {
+  const sessionId = entry.session.id;
+  const chatId = entry.chatId;
   const turnId = event.turnId;
-  if (!entry || turnId === undefined) return;
+  if (turnId === undefined) return;
   switch (event.type) {
     case "turn.started": {
       const owned = entry.pending.get(turnId);
@@ -1806,6 +1826,8 @@ function trackTurn(sessionId: string, chatId: string, event: AgentEvent, fallbac
         if (files.length > 0) void attachments.discardUnsent(chatId, files).catch(() => undefined);
         break;
       }
+      // Remote connection dropped: the turn keeps running on its server.
+      if (event.error.code === "DETACHED") break;
       entry.turns.delete(turnId);
       forgetChatBranch(chatId);
       entry.chain = entry.chain.then(() => settleTurn(sessionId, chatId, entry, turnId));
@@ -6584,9 +6606,14 @@ async function releaseRenderer(): Promise<void> {
   live.clear();
   detached.clear();
   await Promise.allSettled([
-    ...sessions.map(({ session }) => {
-      const remote = session as AgentSession & { detach?: () => Promise<void> };
-      return typeof remote.detach === "function" ? remote.detach() : session.close();
+    ...sessions.map(async (entry) => {
+      const remote = entry.session as AgentSession & { detach?: () => Promise<void> };
+      if (typeof remote.detach === "function") await remote.detach();
+      else {
+        await entry.session.close();
+        // Let any mid-turn checkpoint settlement triggered by close() finish before store.flush().
+        await entry.chain;
+      }
     }),
     ...ending.values(),
     runsStopped,

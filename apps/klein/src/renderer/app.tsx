@@ -1264,8 +1264,8 @@ export function App() {
                 running: false,
                 ended: true,
                 lost: { reason, reattaching, ...(removed === true ? { removed } : {}) },
-                // Gone for good: the turn it was running will never report its end.
-                ...(reattaching ? {} : { items: settleTurn(tab.items, Date.now()) }),
+                // Gone for good: the turn, approvals and background agents it was running will never report their end.
+                ...(reattaching ? {} : { items: settleTurn(tab.items, Date.now(), { background: true }) }),
               }
             : tab,
         ),
@@ -1514,10 +1514,18 @@ export function App() {
             items: [...bound.items, unsentNotice(unsent.length)],
           };
         };
+        const held = buffered.current.get(result.sessionId);
+        if (held) buffered.current.delete(result.sessionId);
+        const active = activeRef.current === tabId;
+        const applyBound = (tab: Tab): Tab => {
+          const next = rebind(tab);
+          return held ? applyEventsToTab(next, held, active) : next;
+        };
         // Into the ref now, not at the next render: a close in between must
-        // see the session to stop it, and its events must find their tab.
-        tabsRef.current = tabsRef.current.map((tab) => (tab.id === tabId ? rebind(tab) : tab));
-        setTabs((current) => current.map((tab) => (tab.id === tabId ? rebind(tab) : tab)));
+        // see the session to stop it, and early buffered events must already be
+        // present before releaseHeld or subsequent folds read tabsRef.
+        tabsRef.current = tabsRef.current.map((tab) => (tab.id === tabId ? applyBound(tab) : tab));
+        setTabs((current) => current.map((tab) => (tab.id === tabId ? applyBound(tab) : tab)));
         if (result.setup?.runId !== undefined) watchSetup(tabId, result.setup.runId);
         if (result.modelDiscoverySupported) {
           if (options?.deferDiscovery) {
@@ -1531,24 +1539,6 @@ export function App() {
             loadModels(tabId, result.sessionId);
           }
         }
-        const held = buffered.current.get(result.sessionId);
-        if (held) {
-          buffered.current.delete(result.sessionId);
-          const active = activeRef.current === tabId;
-          setTabs((current) =>
-            current.map((tab) =>
-              tab.id === tabId
-                ? applyEventsToTab(tab, held, active)
-                : tab,
-            ),
-          );
-        }
-        // Events can follow straight away (a reattached session replays what
-        // it did meanwhile): route them to the tab now, not after the next
-        // render, or they'd be held for a start that has already finished.
-        tabsRef.current = tabsRef.current.map((tab) =>
-          tab.id === tabId ? { ...tab, sessionId: result.sessionId } : tab,
-        );
         if (request.chatId === undefined && tabsRef.current.find((tab) => tab.id === tabId)?.pinned === true) {
           void window.klein.pinChat(result.chatId, true).then(refreshChats, () => undefined);
         } else if (options?.deferDiscovery) {
