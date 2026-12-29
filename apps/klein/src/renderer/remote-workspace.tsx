@@ -178,14 +178,14 @@ export function buildRemoteWorkspaceView({
       updatedAt: Math.max(adoptedChat?.updatedAt ?? 0, session.updatedAt),
       messageCount: adoptedChat?.messageCount ?? 1,
       ...(session.pinned === true ? { pinned: true } : {}),
-      ...(session.archived === true ? { archived: true } : {}),
+      ...(session.archived === true || adoptedChat?.archived === true ? { archived: true } : {}),
     };
     chatsById.set(chatId, summary);
     if (openTab === undefined) {
       sessionByChatId.set(chatId, session.sessionId);
     }
 
-    if (session.archived === true || openTab !== undefined) continue;
+    if (summary.archived === true || openTab !== undefined) continue;
 
     const tabId = `${REMOTE_TAB_PREFIX}${connectionId}:${session.sessionId}`;
     const waiting = (session.pendingPermissions ?? 0) > 0;

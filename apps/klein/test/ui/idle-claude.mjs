@@ -1,7 +1,7 @@
 // Stands in for the Claude Code CLI in restart.sh idle: keeps its history as
 // the real one does and answers "echo: …". "serve" leaves a process running in
-// a group of its own, "wake" sets a timer for the agent, "tell <chat> …"
-// messages another chat with Klein's own thread tools.
+// a group of its own, "wake" sets a timer for the agent, "slow …" takes
+// a moment, "tell <chat> …" messages another chat with Klein's own thread tools.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -46,6 +46,7 @@ async function turn(content) {
     out({ type: "assistant", message: { id: "m0", role: "assistant", content: [call], usage: {} } });
     out({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] } });
   }
+  if (text.startsWith("slow")) await new Promise((done) => setTimeout(done, 2500));
   const [, to, message] = /^tell (\S+) (.*)/.exec(text) ?? [];
   if (to) appendFileSync("/work/told", await tell(to, message));
   const reply = { id: randomUUID(), role: "assistant", content: [{ type: "text", text: `echo: ${text}` }], usage: {} };

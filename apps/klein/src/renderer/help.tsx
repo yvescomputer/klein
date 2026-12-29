@@ -10,8 +10,8 @@ const MENU_LABELS: Record<MenuCommand, string> = {
   find: "Find in chat or document",
   "open-project": "Open a project folder",
   "new-tab": "Start a new chat (press again for another project)",
-  "close-tab": "Settle this chat, or close one not sent yet",
-  "reopen-tab": "Reopen the last settled or closed chat",
+  "close-tab": "Archive this chat, or close a draft",
+  "reopen-tab": "Bring back the last archived chat or closed draft",
   "next-tab": "Back to the chat you were in before, and further with each Tab",
   "prev-tab": "The other way through recent chats",
   "next-attention": "Next chat that needs you",
@@ -21,7 +21,6 @@ const MENU_LABELS: Record<MenuCommand, string> = {
   "choose-model": "Choose the agent and model",
   dictate: "Start or stop dictating a message",
   "pin-chat": "Pin or unpin this chat",
-  "settle-chat": "Settle this chat and open the next unread reply",
   "toggle-history": "Toggle the sidebar",
   settings: "Open settings",
   help: "Open help and feedback",
@@ -31,7 +30,7 @@ function shortcuts(): [string, string][] {
   const commands = Object.keys(MENU_LABELS) as MenuCommand[];
   return [
     ...commands.map((command): [string, string] => [MENU_LABELS[command], keysFor(command)]),
-    ["Settle focused sidebar chat", "E"],
+    ["Archive focused sidebar chat", "E"],
     ["Snooze focused sidebar chat", "S"],
     ["Mark focused sidebar chat unread", "U"],
     ["New chat in this project", shortcutLabel("CmdOrCtrl+N")],
@@ -53,7 +52,7 @@ const TROUBLESHOOTING = [
   ["My chat is waiting", "Check for pending questions or approvals. Deny unexpected requests. If disconnected, check Settings → Machines before retrying."],
   ["The agent is still starting", "Type and send anyway. The message waits above the composer until the agent is ready, and comes back to the composer if it can't start."],
   ["I need to interrupt a task", "Choose Stop in the composer. Earlier edits remain, so review them before retrying. Queued messages wait for your next one."],
-  ["I closed a chat", "On the same computer or server, search by title or by words said in it, or reopen the last settled or closed chat."],
+  ["I archived a chat", "Search by title or by words said in it, or look in Settings › Archived chats. Opening it brings it back."],
   ["My account hit a limit", "Check Usage or your provider’s account page for the reset time."],
 ] as const;
 

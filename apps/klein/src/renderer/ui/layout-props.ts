@@ -130,6 +130,4 @@ export interface StartLayoutProps {
   agentHelp: ReactNode;
   /** Starting, an error, or what a worktree leaves behind. */
   status: ReactNode;
-  /** Archived chats: a row that opens into a list. */
-  archived: ReactNode;
 }

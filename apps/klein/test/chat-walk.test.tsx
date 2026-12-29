@@ -105,12 +105,12 @@ describe("going through the open chats", () => {
     expect([press(), press(), press()]).toEqual(["c", "b", "d"]);
   });
 
-  it("leaves out what was settled since and an empty new-chat page, not a settled chat that was opened again", () => {
+  it("leaves out what was snoozed since and an empty new-chat page, not a snoozed chat that was opened again", () => {
     tabs = [...tabs, draftTab("a", "local")];
-    const settle = (id: string) => localStorage.setItem(SHELF_KEY, JSON.stringify({ [`chat-${id}`]: { at: Date.now(), running: false, unread: false } }));
+    const snooze = (id: string) => localStorage.setItem(SHELF_KEY, JSON.stringify({ [`chat-${id}`]: { at: Date.now(), until: Date.now() + 9_000_000, running: false, unread: false } }));
     go("b");
     vi.advanceTimersByTime(10);
-    settle("b");
+    snooze("b");
     go("c");
     hold();
     expect([press(), press(), press()]).toEqual(["a", "d", "c"]);

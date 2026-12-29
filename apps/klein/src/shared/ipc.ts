@@ -36,6 +36,7 @@ import type { RemoteApi, RemoteControlState, ScreenPrompt } from "./remote.js";
 import { DEFAULT_TEXT_MODEL, DEFAULT_TEXT_PROVIDER } from "./text-model.js";
 import { DEFAULT_THEME, type ThemeInfo } from "./themes.js";
 import { DEFAULT_PET_SETTINGS, type PetInfo, type PetSettings } from "./pets.js";
+import type { SnoozeFor } from "./put-away.js";
 
 /** A Klein Computer card: one of the service's, or a step on some computer's real screen. */
 export type ComputerPrompt = ServicePrompt | ScreenPrompt;
@@ -296,6 +297,8 @@ export interface Settings {
   notifyFinished: boolean;
   /** Write a TL;DR for long replies as they land, with the text model. */
   autoSummaries: boolean;
+  /** How long a snoozed chat stays away. */
+  snoozeFor: SnoozeFor;
   /** Vim keybindings in the message composer; off by default. */
   composerVimMode: boolean;
   /** Replace swear words in outgoing prompts with `*` before submitting. */
@@ -394,6 +397,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notificationStyle: "island",
   notifyFinished: false,
   autoSummaries: false,
+  snoozeFor: "1h",
   composerVimMode: false,
   censorSwearWords: true,
   defaultMode: "accept-edits",
@@ -1054,8 +1058,10 @@ export interface ChatSummary {
   spawnedFrom?: string;
   /** Kept at the top of its project and the recent chats list. */
   pinned?: boolean;
-  /** Put away: listed only under its project's Archived entry, its agent stopped. */
+  /** Put away: listed only in Settings and Search, until it is opened or its agent has something to show. */
   archived?: boolean;
+  /** When it was archived. Absent for one archived before Klein kept this. */
+  archivedAt?: number;
 }
 
 /** A change to a chat made away from this window (from a phone), for its tab to follow. */
@@ -1065,10 +1071,8 @@ export interface ChatChange {
   /** A paired device switched providers. Rebind the open tab before its next turn starts. */
   handoff?: { previousSessionId: string; result: StartSessionResult };
   pinned?: boolean;
-  /** Archived: its tab closes, as it would have closed for an archive from its menu. */
+  /** Archived from a phone: the window leaves it. False: its agent finished or needs the user, so it is back. */
   archived?: boolean;
-  /** Deleted for good: its tab closes and Reopen Closed Tab forgets it. */
-  deleted?: boolean;
 }
 
 /** A linked chat, or a prompt accepted from a paired client. */
@@ -1400,6 +1404,8 @@ export interface Bootstrap {
   pets: PetInfo[];
   /** Klein Checklists: persisted live checklists, keyed by chat id. */
   checklists?: Record<string, ChatChecklist>;
+  /** Archiving leaves an agent at work alone. Absent from a background service older than that, which stops it. */
+  archiveKeepsWorking?: boolean;
   /** Unsent messages kept from last time, by chat id or a new chat page's `draft-…` id. */
   drafts?: Record<string, SavedDraft>;
   /** Why the workspace isn't being saved, when it isn't. */
@@ -1989,7 +1995,7 @@ export interface KleinApi {
   importChats(requests: ImportRequest[]): Promise<ImportResult>;
   renameChat(id: string, title: string): Promise<void>;
   pinChat(id: string, pinned: boolean): Promise<void>;
-  /** Archiving stops the chat's agent and closes its tabs; unarchiving only puts it back in the lists. */
+  /** Archives a chat with its subthreads, or brings them back. An agent at work goes on, and brings its chat back when it is done. */
   archiveChat(id: string, archived: boolean): Promise<void>;
   /** Makes a subthread a top-level thread of its own: it stops working for the chat that started it. */
   promoteThread(id: string): Promise<void>;
@@ -2353,7 +2359,7 @@ export interface KleinApi {
   onRunStarted(listener: (runId: string) => void): () => void;
   onComputer(listener: (event: ComputerEvent) => void): () => void;
   onComputerFrame(listener: (frame: ComputerFrame) => void): () => void;
-  /** A paired phone pinned, archived or deleted a chat: its tab follows. */
+  /** A paired phone pinned or archived a chat, or an archived one is back: its tab follows. */
   onChatChanged(listener: (change: ChatChange) => void): () => void;
   /** Deleting removed projects' chats kept something on disk: notes on what, as `deleteChat` resolves with. */
   onKept(listener: (notes: string[]) => void): () => void;
@@ -2387,8 +2393,7 @@ export type MenuCommand =
   | "checklist"
   | "choose-model"
   | "dictate"
-  | "pin-chat"
-  | "settle-chat";
+  | "pin-chat";
 
 /**
  * Each menu command's accelerator, in Electron's syntax. The menu binds
@@ -2416,7 +2421,6 @@ export const SHORTCUTS: Record<MenuCommand, string> = {
   // Not D (Review), E (emoji in older IBus), K (CodeMirror deletes the line) or Space (1Password).
   dictate: "CmdOrCtrl+Shift+H",
   "pin-chat": "CmdOrCtrl+Shift+P",
-  "settle-chat": "CmdOrCtrl+Shift+S",
 };
 
 const MAC_KEYS: Record<string, string> = { Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Cmd: "⌘" };

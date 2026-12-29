@@ -1,8 +1,8 @@
 /**
  * Recently closed tabs, for Reopen Closed Tab (Ctrl+Shift+T) and the
  * palette's "Recently closed" section. Kept apart from the app so the stack's
- * rules can be tested: one close is one batch, so Close these chats or Remove
- * project comes back whole, newest first.
+ * rules can be tested: one close is one batch, so Remove project comes back
+ * whole, newest first.
  */
 import type { PermissionMode, ProviderId, ReasoningEffort } from "@klein-kit/core";
 import { LOCAL_CONNECTION_ID, NO_PROJECT, type ChatSummary, type Project } from "../shared/ipc.js";

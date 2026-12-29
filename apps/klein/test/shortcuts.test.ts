@@ -25,7 +25,6 @@ describe("formatAccelerator", () => {
 
   it.each(["linux", "darwin", "win32"])("gives every menu command keys of its own on %s", (platform) => {
     const keys = Object.values(SHORTCUTS).map((accelerator) => formatAccelerator(accelerator, platform));
-    expect(formatAccelerator(SHORTCUTS["settle-chat"], platform)).toBe(platform === "darwin" ? "⇧⌘S" : "Ctrl+Shift+S");
     expect(new Set(keys).size).toBe(keys.length);
     expect(formatAccelerator(SHORTCUTS["next-attention"], "linux")).toBe("Ctrl+Shift+A");
     expect(formatAccelerator(SHORTCUTS["next-attention"], "darwin")).toBe("⇧⌘A");

@@ -17,6 +17,7 @@ import { PetSection } from "../src/renderer/pet-settings.js";
 import { DEFAULT_PET_SETTINGS } from "../src/shared/pets.js";
 
 const BASE_SETTINGS: Settings = {
+  snoozeFor: "1h",
   theme: "system",
   colorTheme: "klein",
   pet: DEFAULT_PET_SETTINGS,
@@ -230,6 +231,7 @@ describe("SettingsPage search UI", () => {
       onSavePreset: vi.fn(),
       onRenamePreset: vi.fn(),
       projects: [],
+      archived: { chats: [], onOpen: vi.fn(), onRestore: vi.fn(), onDelete: vi.fn() },
       machines: { initial: {}, request: 0 },
       servers: {
         mobile: { running: false },
@@ -605,6 +607,24 @@ describe("SettingsPage search UI", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("finds the snooze time and the archived chats, and sets how long a snooze lasts", async () => {
+    const { render, getSection } = setup("general");
+    const onChange = vi.fn();
+    const input = container.querySelector<HTMLInputElement>(".settings-search-input")!;
+    await typeInSearch(input, "delete a chat");
+    expect(getSection()).toBe("archived");
+    expect(container.textContent).toContain("Nothing archived");
+    await typeInSearch(input, "snooze");
+    expect(getSection()).toBe("chats");
+    render({ section: "chats", onChange });
+    const row = [...container.querySelectorAll(".settings-row")].find((entry) => entry.textContent?.startsWith("Snooze for"))!;
+    act(() => row.querySelector("button")!.click());
+    const choices = [...document.querySelectorAll<HTMLElement>("[role=option], [role=menuitemradio]")];
+    expect(choices.map((choice) => choice.textContent)).toEqual(["30 minutes", "1 hour", "3 hours", "8 hours", "1 day", "1 week"]);
+    act(() => choices[4]!.click());
+    expect(onChange).toHaveBeenCalledWith({ snoozeFor: "1d" });
+  });
+
   it("keeps settings open for inside clicks and dismisses on the backdrop", () => {
     const { onClose } = setup("general");
     const modal = container.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
@@ -623,7 +643,7 @@ describe("SettingsPage search UI", () => {
     await typeInSearch(input, "worktree");
     expect(labels()).toEqual(["Matching sections"]);
     expect(container.querySelectorAll(".section-nav button")).toHaveLength(1);
-    expect(container.querySelector(".section-nav button")?.textContent).toBe("New chats");
+    expect(container.querySelector(".section-nav button")?.textContent).toBe("Chats");
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click());
     expect(labels()).toEqual(groups);
   });
@@ -657,7 +677,7 @@ describe("SettingsPage search UI", () => {
 
     // Sidebar marks matching section.
     const activeNav = container.querySelector<HTMLElement>('.workspace-nav .section-link[data-search-match="true"]');
-    expect(activeNav?.textContent).toContain("New chats");
+    expect(activeNav?.textContent).toContain("Chats");
   });
 
   it("steps through matches on Enter, crosses sections, and clears the search on Escape before closing", async () => {

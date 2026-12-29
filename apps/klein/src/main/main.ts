@@ -114,6 +114,7 @@ import * as gitOps from "./git.js";
 import { Checkpoints, outsideGaps, parseUnifiedDiff, reportedFiles } from "./git.js";
 import { cliArgs, folderArgs } from "./launch.js";
 import { releaseChannel } from "../shared/releases.js";
+import { archivedUnder, isSnoozeFor, withSubthreadsOf } from "../shared/put-away.js";
 import { promptTitle } from "../shared/title.js";
 import { DEEP_LINK_SCHEME, findLinkedChat, findLinkedServer, historyTranscript, inputText, linksInArgv, parseDeepLink } from "./deep-links.js";
 import type { HostedSessionInfo } from "./connections.js";
@@ -1623,6 +1624,11 @@ function pump(owner: Live, resumed = true): void {
         }
         // After the transcript has the reply: a thread waiting on this one reads it.
         threads.event(chatId, event);
+        // A subthread's result goes to the chat that started it, which comes back once it has read that.
+        if (event.type === "permission.requested"
+          || (event.type === "session.ended" && working(owner))
+          || ((event.type === "turn.completed" || (event.type === "turn.failed" && event.error.code !== "QUEUE_CANCELED"))
+            && !working(owner) && store.chat(chatId)?.startedBy === undefined)) bringBack(chatId);
         if (event.type === "message.delta" || event.type === "reasoning.delta" || event.type === "turn.completed") {
           flushPendingTitle(chatId);
         }
@@ -1900,6 +1906,7 @@ function sessionLost(sessionId: string, entry: Live, reason: string): void {
   };
   sessionEvents.flush();
   send("klein:session-lost", lost);
+  if (working(entry)) bringBack(entry.chatId);
   if (reattaching && connection.info.status === "connected") void reattach(entry.connectionId);
 }
 
@@ -2138,16 +2145,32 @@ async function forkWholeChat(source: ChatRecord): Promise<ChatRecord> {
 }
 
 /**
- * Archive a chat or bring it back. Archiving stops its agent the way closing
- * its tab does and forgets nothing; unarchiving starts nothing.
+ * Archive a chat with its subthreads, or bring them back. It stops nothing:
+ * an agent at work goes on, and an idle one ends like any other off screen.
  */
-async function archiveChat(id: string, archived: boolean): Promise<void> {
-  if (store.chat(id) === undefined) throw new Error("That chat no longer exists.");
-  store.archiveChat(id, archived);
-  if (!archived) return;
-  const sessions = [...live, ...detached].flatMap(([sessionId, entry]) => (entry.chatId === id ? [sessionId] : []));
-  for (const sessionId of sessions) await closeSession(sessionId);
-  await sides.closeChat(id);
+function archiveChat(id: string, archived: boolean): void {
+  const chat = store.chat(id);
+  if (chat === undefined) throw new Error("That chat no longer exists.");
+  const all = store.chatRecords();
+  const family = withSubthreadsOf(all, archived ? id : archivedUnder(all, chat).id);
+  if (archived) {
+    const waiting = new Set([
+      ...[...live.values()].flatMap((entry) => (entry.approvals.size > 0 ? [entry.chatId] : [])),
+      ...computer.pendingPrompts().map((prompt) => prompt.chatId),
+    ]);
+    // It would only come straight back, or keep its question out of sight.
+    if (family.some((member) => waiting.has(member.id))) throw new Error("This chat is waiting for your answer. Answer it first.");
+  }
+  for (const member of family) store.archiveChat(member.id, archived);
+}
+
+/** An archived chat has something for the user: it is back in the list. */
+function bringBack(chatId: string): void {
+  if (store.chat(chatId)?.archived !== true) return;
+  archiveChat(chatId, false);
+  send("klein:chat-changed", { chatId, archived: false });
+  sendWorkspace();
+  mobile?.notifySessionsChanged(true);
 }
 
 /** A rename from the chat's menu, a phone or anywhere else. */
@@ -2549,6 +2572,7 @@ function bootstrap(): Bootstrap {
     pets: pets.pets(),
     checklists: checklists.snapshot(),
     drafts: drafts.snapshot(),
+    archiveKeepsWorking: true,
     ...(defaultTerminal !== undefined ? { defaultTerminal } : {}),
     ...(openProjectIds.length > 0 ? { openProjectIds } : {}),
     ...(defaultEditor !== undefined ? { defaultEditor } : {}),
@@ -2903,6 +2927,7 @@ function validSettings(input: unknown): Settings {
     notifyFinished: pick("notifyFinished", isBoolean),
     autoSummaries: pick("autoSummaries", isBoolean),
     notificationStyle: pick("notificationStyle", (candidate) => candidate === "island" || candidate === "system"),
+    snoozeFor: pick("snoozeFor", isSnoozeFor),
     composerVimMode: pick("composerVimMode", isBoolean),
     censorSwearWords: pick("censorSwearWords", isBoolean),
     defaultMode: defaultChatMode(value.defaultMode),
@@ -3472,9 +3497,9 @@ async function promptSession(
   // `null` is Auto: the agent puts back its own default if a level was set before.
   const effort = typeof extra.effort === "string" || extra.effort === null ? extra.effort : undefined;
   const chat = store.chat(chatId);
-  // Talking to an archived chat (from its tab, or a phone) brings it back.
-  if (chat?.archived === true) {
-    store.archiveChat(chatId, false);
+  // The user talking to an archived chat (from a phone, say) brings it back. An agent's message doesn't.
+  if (chat?.archived === true && extra.from === undefined) {
+    archiveChat(chatId, false);
     sendWorkspace();
   }
   const speed = chatSpeed(chat, extra.fastMode);
@@ -5157,8 +5182,8 @@ function buildMenu(): void {
       label: "File",
       submenu: [
         tabItem("New Chat", "new-tab"),
-        tabItem("Settle or Close Chat", "close-tab"),
-        tabItem("Reopen Last Chat", "reopen-tab"),
+        tabItem("Archive Chat", "close-tab"),
+        tabItem("Bring Back Last Chat", "reopen-tab"),
         { type: "separator" },
         tabItem("Search Chats…", "search"),
         tabItem("Open Folder…", "open-project"),
@@ -5217,7 +5242,6 @@ function buildMenu(): void {
         tabItem("Checklist", "checklist"),
         tabItem("Choose Model", "choose-model"),
         tabItem("Pin or Unpin Chat", "pin-chat"),
-        tabItem("Settle Chat", "settle-chat"),
         ...(state.settings.computer.enabled
           ? [
               { type: "separator" as const },
@@ -5738,7 +5762,7 @@ async function startUp(): Promise<void> {
     },
     answerComputerPrompt: (chatId, promptId, answer) => computer.respond(promptId, answer, chatId),
     // Phones get the menu the desktop has, down to the same code; the window follows each change.
-    threadActions: ["rename", "pin", "archive", "delete", "fork", "handoff"],
+    threadActions: ["rename", "pin", "archive", "fork", "handoff"],
     update: async (chat, changes) => {
       if (changes.title !== undefined) {
         renameChat(chat.id, changes.title);
@@ -5749,19 +5773,10 @@ async function startUp(): Promise<void> {
         send("klein:chat-changed", { chatId: chat.id, pinned: changes.pinned });
       }
       if (changes.archived !== undefined) {
-        // The window lets go of its tab before the agent is stopped under it.
+        archiveChat(chat.id, changes.archived);
         if (changes.archived) send("klein:chat-changed", { chatId: chat.id, archived: true });
-        await archiveChat(chat.id, changes.archived);
       }
       sendWorkspace();
-    },
-    delete: async (chat) => {
-      // The chat is gone: its Stop goes with it.
-      await computer.service.closeChat(chat.id, { forget: true });
-      const kept = await deleteChatFully(chat, store.chatProject(chat));
-      send("klein:chat-changed", { chatId: chat.id, deleted: true });
-      sendWorkspace();
-      reportKept(kept);
     },
     fork: async (chat) => {
       const fork = await forkWholeChat(chat);
@@ -5869,6 +5884,7 @@ async function startUp(): Promise<void> {
     send: (event: ComputerEvent) => {
       send("klein:computer", event);
       mobileSessions.computerEvent(event);
+      if (event.type === "prompt") bringBack(event.prompt.chatId);
     },
     sendFrame: (frame) => send("klein:computer-frame", frame),
     onPausedChange: () => buildMenu(),

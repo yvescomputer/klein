@@ -6,7 +6,7 @@
 // the row.
 
 import { memo } from "react";
-import { Check, ChevronRight, Clock3, GitBranch, Laptop, Loader2, Monitor, Pin, Server } from "../../icons/index.js";
+import { Archive, ChevronRight, Clock3, GitBranch, Laptop, Loader2, Monitor, Pin, Server } from "../../icons/index.js";
 import type { ProviderId } from "@klein-kit/core";
 import { ATTENTION_DESCRIPTIONS, ATTENTION_LABELS, isWaiting, type Attention } from "../../attention.js";
 import { IconButton, ItemButton } from "../../controls.js";
@@ -24,7 +24,7 @@ export function focusPrompt(): void {
 }
 
 /** What a row's own buttons ask for; one stable function, so rows stay memoised. */
-export type RowAct = (what: "snooze" | "settle" | "restore" | "jump", id: string, from: HTMLElement, keyboard: boolean) => void;
+export type RowAct = (what: "snooze" | "wake" | "archive" | "jump", id: string) => void;
 
 export interface RowProps {
   id: string;
@@ -70,11 +70,10 @@ export interface RowProps {
   saved: boolean;
   draggable: boolean;
   canSnooze: boolean;
-  canSettle: boolean;
-  /** "Reopen" a settled chat, "Wake" a snoozed one. */
-  restore: "Reopen" | "Wake" | undefined;
-  /** Its snooze menu is open, so its buttons stay. */
-  snoozing: boolean;
+  canArchive: boolean;
+  canWake: boolean;
+  /** For how long, as Settings has it. */
+  snoozeLabel: string;
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
   onMarkUnread?: ((id: string, savedChatId?: string) => void) | undefined;
@@ -110,9 +109,8 @@ export const Row = memo(function Row(p: RowProps) {
         hasSubthreads && subthreadsLabel,
         p.subthreadsAttention && `Subthread ${ATTENTION_DESCRIPTIONS[p.subthreadsAttention].toLowerCase()}`,
       ].filter(Boolean).join(". ") || undefined}
-      aria-keyshortcuts={["Shift+F10", !p.saved && "Delete", p.canSettle && "E", p.canSnooze && "S", p.onMarkUnread && "U"].filter(Boolean).join(" ")}
+      aria-keyshortcuts={["Shift+F10", "Delete", p.canArchive && "E", p.canSnooze && "S", p.onMarkUnread && "U"].filter(Boolean).join(" ")}
       data-active={p.active}
-      data-busy={p.snoozing ? "" : undefined}
       data-draft={p.status === "draft"}
       data-line={p.line !== undefined ? "" : undefined}
       data-menu-open={p.menuOpen}
@@ -142,7 +140,7 @@ export const Row = memo(function Row(p: RowProps) {
         if (p.active && event.detail) focusPrompt();
       }}
       onMouseDown={(event) => { if (!p.draggable) event.preventDefault(); }}
-      onAuxClick={(event) => { if (!p.saved && event.button === 1) p.onClose(p.id); }}
+      onAuxClick={(event) => { if (event.button === 1) p.onClose(p.id); }}
       onContextMenu={(event) => {
         event.preventDefault();
         // From the keyboard there's no pointer: open at the row instead.
@@ -155,13 +153,12 @@ export const Row = memo(function Row(p: RowProps) {
           p.onToggleSubthreads(p.chatId!);
           return;
         }
-        if (p.saved && event.key === "Delete") return;
         onTabKey(event, p.id, {
           onActivate: p.onActivate,
           onClose: p.onClose,
           onMenu: (target) => p.onMenu(target, p.saved ? p.chatId : undefined),
-          onSettle: p.canSettle ? () => p.act("settle", p.id, event.currentTarget, true) : undefined,
-          onSnooze: p.canSnooze ? () => p.act("snooze", p.id, event.currentTarget, true) : undefined,
+          onArchive: p.canArchive ? () => p.act("archive", p.id) : undefined,
+          onSnooze: p.canSnooze ? () => p.act("snooze", p.id) : undefined,
           onMarkUnread: p.onMarkUnread ? () => p.onMarkUnread!(p.id, p.saved ? p.chatId : undefined) : undefined,
         });
       }}
@@ -216,7 +213,7 @@ export const Row = memo(function Row(p: RowProps) {
           title={`Open ${p.jumpTitle}`}
           onClick={(event) => {
             event.stopPropagation();
-            p.act("jump", p.id, event.currentTarget, false);
+            p.act("jump", p.id);
           }}
         >
           {p.jumpLabel}
@@ -227,18 +224,12 @@ export const Row = memo(function Row(p: RowProps) {
         </span>
       )}
       <span className="row-actions" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.preventDefault()}>
-        {p.restore !== undefined && (
-          <ItemButton kind="inline" className="row-restore" onClick={(event) => p.act("restore", p.id, event.currentTarget, false)}>{p.restore}</ItemButton>
-        )}
+        {p.canWake && <ItemButton kind="inline" className="row-restore" onClick={() => p.act("wake", p.id)}>Wake</ItemButton>}
         {p.canSnooze && (
-          <IconButton size="xs" aria-label="Snooze chat" title="Snooze" aria-haspopup="menu" aria-expanded={p.snoozing}
-            onPointerDown={(event) => { if (p.snoozing) event.stopPropagation(); }}
-            onClick={(event) => p.act("snooze", p.id, event.currentTarget, event.detail === 0)}>
-            <Clock3 size={14} />
-          </IconButton>
+          <IconButton size="xs" aria-label="Snooze chat" title={p.snoozeLabel} onClick={() => p.act("snooze", p.id)}><Clock3 size={14} /></IconButton>
         )}
-        {p.canSettle && (
-          <IconButton size="xs" aria-label="Settle" title="Settle" onClick={(event) => p.act("settle", p.id, event.currentTarget, false)}><Check size={14} /></IconButton>
+        {p.canArchive && (
+          <IconButton size="xs" aria-label="Archive chat" title="Archive" onClick={() => p.act("archive", p.id)}><Archive size={14} /></IconButton>
         )}
       </span>
       {p.line !== undefined && <span className="row-line">{p.line}</span>}

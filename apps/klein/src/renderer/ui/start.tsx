@@ -5,7 +5,7 @@ import { greeting } from "./greeting.js";
 import type { StartLayoutProps } from "./layout-props.js";
 
 /** A new chat: the time of day, the composer, and nothing else until there is something to say. */
-export function StartLayout({ active, starting, announce, composer, agentHelp, status, archived }: StartLayoutProps) {
+export function StartLayout({ active, starting, announce, composer, agentHelp, status }: StartLayoutProps) {
   const now = useMinuteClock();
   const pane = useRef<HTMLDivElement>(null);
   useParkedPane(pane, active);
@@ -18,7 +18,6 @@ export function StartLayout({ active, starting, announce, composer, agentHelp, s
         <div className="start-after">
           {agentHelp}
           {status}
-          {archived}
         </div>
       </div>
     </div>

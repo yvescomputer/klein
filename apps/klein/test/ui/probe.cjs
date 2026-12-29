@@ -148,10 +148,12 @@ async function run(win) {
       await key("Tab");
       assert.ok(await js('!!document.activeElement.closest(".row")'), "Tab reaches a chat's actions from its row");
     }
+    // One step, with the time it comes back and a way to take it back.
     await key("Space");
-    await ready("#chats-sidebar .menu, body > .menu");
-    await key("Escape");
-    assert.equal(await js("document.activeElement.ariaLabel"), "Snooze chat");
+    await ready(".list-undo button");
+    assert.match(await js('document.querySelector(".list-undo").textContent'), /^Snoozed until /);
+    await js('document.querySelector(".list-undo button").click()');
+    await ready(current);
   }
   await js(`${visible(".cm-content[contenteditable=true]")}.focus()`);
   await key("i");
@@ -692,7 +694,7 @@ async function run(win) {
   })()`), "Active chat is obscured after restoring the sidebar");
   await js(`${visible(current)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`);
   await capture("chat-menu", ".menu");
-  assert.ok(await js('Array.from(document.querySelectorAll(".menu-item")).some(e => e.textContent.includes("Snooze…"))'));
+  assert.ok(await js('Array.from(document.querySelectorAll(".menu-item")).some(e => e.textContent.startsWith("Snooze for "))'));
   await key("Escape");
   if (await js('!!document.querySelector(".list-scroll [data-shelf] .list-more[aria-expanded]")')) {
     const count = () => js('document.querySelectorAll("#chats-sidebar .row").length');
@@ -756,7 +758,7 @@ async function run(win) {
   await wait(300);
   assert.ok(await js(`(() => {
     const start = ${visible(".composer-tray")}.closest(".start");
-    return !start.querySelector(".start-label, .import-row-start, button.recent-row:not(.archive-toggle)")
+    return !start.querySelector(".start-label, .import-row-start, .archived-row")
       && !start.textContent.includes("Import chats");
   })()`), "New chats should not list recent threads or an import button");
   assert.ok(await js(`(() => {

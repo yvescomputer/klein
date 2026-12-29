@@ -617,7 +617,7 @@ describe("WorkspaceStore empty chats", () => {
     expect(store.pruneEmptyChats()).toEqual([]);
   });
 
-  it("archives a chat: still listed with its flag, its tab gone, until it is brought back", () => {
+  it("archives a chat: still listed with its flag and the time, its tab kept for an agent at work, until it is brought back", () => {
     const store = new WorkspaceStore(dir);
     const project = store.ensureProject("/work/alpha");
     const chat = store.createChat({ projectId: project.id, connectionId: "local", provider: "codex" });
@@ -625,13 +625,14 @@ describe("WorkspaceStore empty chats", () => {
     store.saveLayout({ tabs: [{ id: "tab-1", projectId: project.id, connectionId: "local", chatId: chat.id, provider: "codex" }] });
 
     store.archiveChat(chat.id, true);
-    expect(store.chats()).toMatchObject([{ id: chat.id, archived: true }]);
-    expect(store.layout().tabs).toEqual([]);
+    expect(store.chats()).toMatchObject([{ id: chat.id, archived: true, archivedAt: expect.any(Number) }]);
+    expect(store.layout().tabs).toHaveLength(1);
     store.flush();
     expect(new WorkspaceStore(dir).chat(chat.id)?.archived).toBe(true);
 
     store.archiveChat(chat.id, false);
     expect(store.chats()[0]).not.toHaveProperty("archived");
+    expect(store.chats()[0]).not.toHaveProperty("archivedAt");
     expect(store.chat(chat.id)?.transcript).toHaveLength(1);
   });
 
