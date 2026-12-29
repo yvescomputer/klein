@@ -47,7 +47,6 @@ export const CheckCheck = icon("check-check", {
   line: "M2.2 13.1C4 14.4 5.4 16.1 6.6 18.2C9.1 12.9 11.9 9.2 15.7 6.2",
 });
 export const Ellipsis = icon("ellipsis", { dot: circle(5, 12, 1.7) + circle(12, 12, 1.7) + circle(19, 12, 1.7) });
-export const Hash = icon("hash", { line: "M9.9 3.8 7.7 20.2M16.3 3.8 14.1 20.2", quiet: "M4.4 8.8H20.4M3.6 15.2H19.6" });
 
 /* ---------- turning ---------- */
 
@@ -266,7 +265,6 @@ const CARD = box(11.8, 2.8, 9.6, 12, 2.6);
 const BEHIND_CARD = "M7.8 5C4.2 5 2.6 6.6 2.6 10.2V15.6C2.6 19.4 4.2 21 8 21H13.6C16.6 21 18.2 20.4 18.9 18.6";
 export const PanelCard = icon("panel-card", { tint: CARD, quiet: BEHIND_CARD, line: CARD, rich: "M15 7.2H18.2M15 10.4H17" });
 export const PanelCardPinned = icon("panel-card-pinned", { quiet: BEHIND_CARD, line: CARD, dot: CARD });
-export const PanelTop = icon("panel-top", { tint: "M2.6 9.2V8.3C2.6 5.3 3.9 4 6.9 4H17.1C20.1 4 21.4 5.3 21.4 8.3V9.2Z", line: PANE, quiet: "M2.8 9.2H21.2" });
 export const AppWindow = icon("app-window", {
   tint: "M2.6 9.2V8.3C2.6 5.3 3.9 4 6.9 4H17.1C20.1 4 21.4 5.3 21.4 8.3V9.2Z",
   line: PANE,
@@ -274,8 +272,6 @@ export const AppWindow = icon("app-window", {
   dot: circle(6.8, 6.8, 0.9) + circle(9.8, 6.8, 0.9),
 });
 export const Columns2 = icon("columns", { tint: "M12 4H6.9C3.9 4 2.6 5.3 2.6 8.3V15.7C2.6 18.7 3.9 20 6.9 20H12Z", line: PANE, quiet: "M12 4.2V19.8" });
-const TALL = box(2.8, 3.4, 7, 17.2, 2.6);
-export const LayoutPanelLeft = icon("layout-panel-left", { tint: TALL, line: TALL, quiet: box(13.6, 3.4, 7.6, 7, 2.6) + box(13.6, 13.6, 7.6, 7, 2.6) });
 const WIDE = box(2.8, 3.4, 18.4, 6.4, 2.6);
 export const LayoutTemplate = icon("layout-template", { tint: WIDE, line: WIDE, quiet: box(2.8, 13.4, 9.8, 7.2, 2.6) + box(16.2, 13.4, 5, 7.2, 2.2) });
 const INSET = box(11.6, 11.8, 9.8, 8, 2.8);
@@ -362,10 +358,6 @@ export const SquareTerminal = icon("square-terminal", {
   line: `${box(2.8, 3.4, 18.4, 17.2, 4.4)}M7 8.6C8.1 10 9.2 11 10.4 11.7Q10.9 12 10.4 12.3C9.2 13 8.1 14 7 15.4`,
   quiet: "M12.8 15.6H16.8",
 });
-export const Command = icon("command", {
-  tint: "M9 9H15V15H9Z",
-  line: "M9 9V6.2A2.9 2.9 0 1 0 6.2 9H17.8A2.9 2.9 0 1 0 15 6.2V17.8A2.9 2.9 0 1 0 17.8 15H6.2A2.9 2.9 0 1 0 9 17.8Z",
-});
 export const CodeXml = icon("code", {
   line: "M7.4 6.6C6 8.8 4.4 10.4 2.6 11.6Q2 12 2.6 12.4C4.4 13.6 6 15.2 7.4 17.4M16.6 6.6C18 8.8 19.6 10.4 21.4 11.6Q22 12 21.4 12.4C19.6 13.6 18 15.2 16.6 17.4",
   quiet: "M13.8 4.6 10.2 19.4",
@@ -385,7 +377,6 @@ export const CircleHelp = icon("circle-help", { tint: RING, line: RING + ASK, do
 export const CircleStop = icon("circle-stop", { tint: RING, line: RING, dot: box(8.6, 8.6, 6.8, 6.8, 1.9) });
 export const CircleSlash = icon("circle-slash", { tint: RING, line: `${RING}M5.8 5.8 18.2 18.2` });
 export const MinusCircle = icon("circle-minus", { tint: RING, line: `${RING}M7.8 12H16.2` });
-export const PauseCircle = icon("circle-pause", { tint: RING, line: `${RING}M9.8 8.8V15.2M14.2 8.8V15.2` });
 const WARN = "M9.4 4.7C10.7 2.5 13.3 2.5 14.6 4.7L21 15.7C22.3 18 21 20.2 18.4 20.2H5.6C3 20.2 1.7 18 3 15.7Z";
 export const TriangleAlert = icon("triangle-alert", { tint: WARN, line: `${WARN}M12 8.6V13`, dot: circle(12, 16.5, 1.1) });
 const TILE = box(3, 3, 18, 18, 5.6);
@@ -403,7 +394,6 @@ export const ShieldOff = icon("shield-off", {
 });
 const BODY = box(4, 10.2, 16, 11, 3.8);
 export const Lock = icon("lock", { tint: BODY, line: `${BODY}M7.6 10V7.2C7.6 4.6 9.4 2.8 12 2.8S16.4 4.6 16.4 7.2V10`, quiet: "M12 14.4V17" });
-export const LockOpen = icon("lock-open", { tint: BODY, line: `${BODY}M7.6 10V7.2C7.6 4.6 9.4 2.8 12 2.8C13.9 2.8 15.4 3.8 16 5.4`, quiet: "M12 14.4V17" });
 export const KeyRound = icon("key", {
   tint: circle(8.2, 15.8, 5.2),
   line: `${circle(8.2, 15.8, 5.2)}M12 12 20.4 3.6M16.6 7.4 19.8 10.6`,
@@ -433,8 +423,6 @@ const PLAY = "M7 6.2C7 3.9 8.8 2.9 10.7 4.1L18.6 9.3C20.5 10.5 20.5 13.5 18.6 14
 export const Play = icon("play", { tint: PLAY, line: PLAY });
 const BAR = (x: number) => box(x, 3.8, 5, 16.4, 1.7);
 export const Pause = icon("pause", { tint: BAR(5) + BAR(14), line: BAR(5) + BAR(14) });
-const CLOCK = "M12 6.8V11.4C12 12.2 12.2 12.6 12.9 13L15.8 14.8";
-export const Clock = icon("clock", { tint: RING, line: RING + CLOCK });
 export const Clock3 = icon("clock", { tint: RING, line: `${RING}M12 6.8V10.8C12 11.7 12.3 12 13.2 12H16.4` });
 export const Timer = icon("timer", { tint: circle(12, 13.6, 7.8), line: `${circle(12, 13.6, 7.8)}M12 13.6 14.8 10.4`, quiet: "M9.6 2.6H14.4M12 2.8V5.6M18.6 5.8 19.8 7" });
 export const History = icon("history", {
@@ -451,7 +439,6 @@ export const Upload = icon("upload", {
 });
 export const Locate = icon("locate", { tint: circle(12, 12, 6.4), line: circle(12, 12, 6.4), quiet: rays(12, 12, 6.6, 10, 4), dot: circle(12, 12, 1.8) });
 const POINTER = "M9.6 10.9C9.2 9.8 9.9 9.1 11 9.5L19.9 12.7C21.1 13.1 21.1 14.3 19.9 14.8L16.9 16C16.4 16.2 16.2 16.4 16 16.9L14.8 19.9C14.3 21.1 13.1 21.1 12.7 19.9Z";
-export const MousePointerClick = icon("pointer-click", { tint: POINTER, line: POINTER, quiet: "M8.6 2.8 9.2 5.4M2.8 8.6 5.4 9.2M4.6 4.6 6.4 6.4M14.2 4 13 5.8M4 14.2 5.8 13" });
 export const SquareDashedMousePointer = icon("square-dashed-pointer", {
   tint: POINTER,
   line: POINTER,
@@ -499,12 +486,6 @@ const SPARK = (x: number, y: number, r: number) => {
   return `M${x} ${y - r}C${x + k} ${y - r * 0.34} ${x + r * 0.34} ${y - k} ${x + r} ${y}C${x + r * 0.34} ${y + k} ${x + k} ${y + r * 0.34} ${x} ${y + r}C${x - k} ${y + r * 0.34} ${x - r * 0.34} ${y + k} ${x - r} ${y}C${x - r * 0.34} ${y - k} ${x - k} ${y - r * 0.34} ${x} ${y - r}Z`;
 };
 export const Sparkles = icon("sparkles", { tint: SPARK(10, 13, 8), line: SPARK(10, 13, 8), dot: SPARK(19, 5, 3.4) });
-export const WandSparkles = icon("wand", {
-  tint: "M3.6 17.6 12.9 8.3 15.7 11.1 6.4 20.4C5.6 21.2 4.4 21.2 3.6 20.4S2.8 18.4 3.6 17.6Z",
-  line: "M3.6 17.6 14.4 6.8C15.2 6 16.4 6 17.2 6.8S18 8.8 17.2 9.6L6.4 20.4C5.6 21.2 4.4 21.2 3.6 20.4S2.8 18.4 3.6 17.6Z",
-  quiet: "M12.6 8.6 15.4 11.4",
-  dot: SPARK(8, 5.4, 3) + SPARK(19.6, 15.8, 2.6),
-});
 export const Brain = icon("brain", {
   tint: "M12 5.4C11.6 3.8 10.4 2.9 8.9 2.9C7 2.9 5.6 4.3 5.6 6.2C3.9 6.8 2.8 8.2 2.8 10C2.8 11 3.1 11.8 3.7 12.5C3.2 13.2 3 14 3 14.8C3 16.8 4.4 18.3 6.2 18.6C6.6 20.2 7.8 21.1 9.3 21.1C10.8 21.1 11.8 20.2 12 18.8Z",
   line: "M12 5.4C11.6 3.8 10.4 2.9 8.9 2.9C7 2.9 5.6 4.3 5.6 6.2C3.9 6.8 2.8 8.2 2.8 10C2.8 11 3.1 11.8 3.7 12.5C3.2 13.2 3 14 3 14.8C3 16.8 4.4 18.3 6.2 18.6C6.6 20.2 7.8 21.1 9.3 21.1C10.8 21.1 11.8 20.2 12 18.8M12 5.4C12.4 3.8 13.6 2.9 15.1 2.9C17 2.9 18.4 4.3 18.4 6.2C20.1 6.8 21.2 8.2 21.2 10C21.2 11 20.9 11.8 20.3 12.5C20.8 13.2 21 14 21 14.8C21 16.8 19.6 18.3 17.8 18.6C17.4 20.2 16.2 21.1 14.7 21.1C13.2 21.1 12.2 20.2 12 18.8M12 5.4V18.8",
@@ -549,7 +530,6 @@ export const Globe = icon("globe", {
   quiet: "M3.2 12H20.8M12 3.2C14.6 5.6 15.9 8.6 15.9 12S14.6 18.4 12 20.8C9.4 18.4 8.1 15.4 8.1 12S9.4 5.6 12 3.2Z",
 });
 export const Globe2 = Globe;
-export const Compass = icon("compass", { tint: "M16.4 7.6 13.7 13.7 7.6 16.4 10.3 10.3Z", line: `${RING}M15.4 7.4C16.3 7 17 7.7 16.6 8.6L14.4 13.3C14.2 13.8 13.8 14.2 13.3 14.4L8.6 16.6C7.7 17 7 16.3 7.4 15.4L9.6 10.7C9.8 10.2 10.2 9.8 10.7 9.6Z` });
 export const Map = icon("map", {
   tint: "M9 4.2 15 7V19.8L9 17Z",
   line: "M9.8 4.4 14.2 6.6C14.8 6.9 15.2 6.9 15.8 6.6L18.6 5.2C20.1 4.5 21.2 5.2 21.2 6.8V15.4C21.2 16.4 20.8 17 20 17.4L15.8 19.5C15.2 19.8 14.8 19.8 14.2 19.5L9.8 17.4C9.2 17.1 8.8 17.1 8.2 17.4L5.4 18.8C3.9 19.5 2.8 18.8 2.8 17.2V8.6C2.8 7.6 3.2 7 4 6.6L8.2 4.4C8.8 4.1 9.2 4.1 9.8 4.4Z",
@@ -623,19 +603,6 @@ const STAR = "M10.5 3.8C11.2 2.4 12.8 2.4 13.5 3.8L15.2 7.2C15.4 7.7 15.8 8 16.4
 export const Star = icon("star", { tint: STAR, line: STAR });
 const BELL = "M5.8 10.2C5.8 6.6 8.4 3.6 12 3.6S18.2 6.6 18.2 10.2C18.2 12.6 18.8 13.8 19.8 15C20.8 16.2 20.3 17.4 18.8 17.4H5.2C3.7 17.4 3.2 16.2 4.2 15C5.2 13.8 5.8 12.6 5.8 10.2Z";
 export const Bell = icon("bell", { tint: BELL, line: BELL, quiet: "M9.6 20.6C11 21.6 13 21.6 14.4 20.6" });
-export const Coffee = icon("coffee", {
-  tint: "M4 9.4H16.8V14.6C16.8 18.2 14.6 20.4 10.4 20.4S4 18.2 4 14.6Z",
-  line: "M4.8 9.4H16C16.6 9.4 16.8 9.6 16.8 10.2V14.6C16.8 18.2 14.6 20.4 10.4 20.4S4 18.2 4 14.6V10.2C4 9.6 4.2 9.4 4.8 9.4ZM16.8 10.8H18.2C20.2 10.8 21.4 12 21.4 13.6S20.2 16.4 18.2 16.4H16.6",
-  quiet: "M8 6.6C7.2 5.6 8.8 4.4 8 3.2M12.8 6.6C12 5.6 13.6 4.4 12.8 3.2",
-});
-const BANNER = "M5.4 4.8C8.6 3 11 3.6 13.2 4.8C15 5.8 16.6 6 18.4 5.4C19.6 5 20.2 5.4 20.2 6.6V13C20.2 13.9 19.9 14.4 19 14.8C16.8 15.8 14.8 15.4 12.8 14.2C10.4 12.8 8 12.8 5.4 14.2Z";
-export const Flag = icon("flag", { tint: BANNER, line: `${BANNER}M5.4 3.4V21` });
-const BULB = "M8.8 16.2C8.6 15.2 8 14.4 7.2 13.6C5.9 12.4 5.2 10.9 5.2 9.2C5.2 5.6 8.2 2.8 12 2.8S18.8 5.6 18.8 9.2C18.8 10.9 18.1 12.4 16.8 13.6C16 14.4 15.4 15.2 15.2 16.2Z";
-export const Lightbulb = icon("lightbulb", { tint: BULB, line: BULB, quiet: "M9 18.8H15M10.4 21.4H13.6", rich: "M10 9.8 12 11.4 14 9.8M12 11.4V16" });
-export const Link = icon("link", {
-  line: "M10 13.8C11.8 16 14.8 16.2 16.8 14.2L19.6 11.4C21.6 9.4 21.6 6.4 19.6 4.4S14.6 2.4 12.6 4.4L11.6 5.4",
-  quiet: "M14 10.2C12.2 8 9.2 7.8 7.2 9.8L4.4 12.6C2.4 14.6 2.4 17.6 4.4 19.6S9.4 21.6 11.4 19.6L12.4 18.6",
-});
 const CONE = "M10 5.2C11.2 4.2 12.4 4.7 12.4 6.2V17.8C12.4 19.3 11.2 19.8 10 18.8L7.2 16.4C6.7 16 6.3 15.8 5.6 15.8H5C3.3 15.8 2.6 15.1 2.6 13.4V10.6C2.6 8.9 3.3 8.2 5 8.2H5.6C6.3 8.2 6.7 8 7.2 7.6Z";
 export const Volume2 = icon("volume", { tint: CONE, line: `${CONE}M15.8 8.8C17.4 10.8 17.4 13.2 15.8 15.2`, quiet: "M18.8 5.8C22.2 9.4 22.2 14.6 18.8 18.2" });
 

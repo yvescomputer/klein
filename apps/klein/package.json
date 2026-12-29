@@ -121,7 +121,6 @@
       "dist/visualize-mcp.mjs",
       "dist/skills/**",
       "dist/sites-mcp.mjs",
-      "dist/ui-mcp.mjs",
       "dist/checklist-mcp.mjs",
       "dist/browser-host.mjs",
       "node_modules/@klein-kit/core/package.json",

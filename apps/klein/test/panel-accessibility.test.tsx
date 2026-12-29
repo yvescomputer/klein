@@ -7,9 +7,21 @@ import { ComputerPane } from "../src/renderer/computer-pane.js";
 import { FilesSurface } from "../src/renderer/panel-files.js";
 import { PanelLauncher } from "../src/renderer/panel-launcher.js";
 import { PanelShell } from "../src/renderer/panel-shell.js";
-import { EMPTY_PANEL } from "../src/renderer/panel-surfaces.js";
+import { EMPTY_PANEL, restorePanel } from "../src/renderer/panel-surfaces.js";
 import { radioKeys } from "../src/renderer/radio-keys.js";
 import { SiteCard, SitesSection } from "../src/renderer/sites.js";
+
+it("ignores an obsolete panel tab without losing its neighbours or opening a blank panel", () => {
+  const old = { id: "custom", kind: "custom" };
+  const files = { id: "files", kind: "files" };
+  const saved = { ...EMPTY_PANEL, open: true, active: old.id, surfaces: [old] };
+  expect(restorePanel(saved)).toEqual(EMPTY_PANEL);
+  expect(restorePanel({ ...saved, surfaces: [old, files], stacked: files.id })).toEqual({
+    ...EMPTY_PANEL, open: true, active: files.id, surfaces: [files],
+  });
+  expect(restorePanel({ ...saved, surfaces: [files, old], active: files.id, stacked: old.id })?.stacked).toBeNull();
+  expect(restorePanel({ ...EMPTY_PANEL, open: true })?.open).toBe(true);
+});
 
 let host: HTMLDivElement;
 let root: Root;

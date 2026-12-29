@@ -1,9 +1,7 @@
 import type { PendingApproval } from "../shared/ipc.js";
-import { askingUser, attentionLine, attentionOf, awaitingAnswer, isWaiting, openApprovals, openRequestIds } from "./attention.js";
+import { attentionLine, attentionOf, awaitingAnswer, isWaiting, openApprovals, openRequestIds } from "./attention.js";
 import { awaitingApproval, type Tab } from "./state.js";
-import { getTimelineMeta } from "./timeline.js";
 import { lastResultLabel } from "./turn-result.js";
-import { pendingApprovals } from "./workflow-state.js";
 
 export interface TabsDerived {
   readonly tabs: readonly Tab[];
@@ -17,8 +15,6 @@ export interface TabsDerived {
   readonly sidebarTabs: Tab[];
   /** Serialized startedBy chatId -> attention string for ThreadChatsContext. */
   readonly threadAttention: string;
-  /** True when any tab has an open approval/question card (including cold/computer cards). */
-  readonly cardsAsking: boolean;
   /** Open approvals waiting on the user for main-process notification cleanup. */
   readonly approvals: PendingApproval[];
   /** Serialized approvals key (empty string when none). */
@@ -111,12 +107,6 @@ function computeThreadAttention(tabs: readonly Tab[]): string {
   return parts.join("\n");
 }
 
-function tabAskingUser(tab: Tab): boolean {
-  return tab.workflow !== undefined
-    ? pendingApprovals(tab.workflow) > 0
-    : getTimelineMeta(tab.items).pendingPermission !== undefined;
-}
-
 function approvalOwner(tab: Tab): string | undefined {
   return tab.workflow !== undefined ? tab.workflow.runId : tab.sessionId;
 }
@@ -181,7 +171,6 @@ export function deriveTabsSnapshot(prev: TabsDerived | undefined, tabs: Tab[]): 
     let persistedChanged = false;
     let sidebarChanged = false;
     let threadAttentionChanged = false;
-    let askingChanged = false;
     let approvalsChanged = false;
     let awaitingChanged = false;
     let petWaitingChanged = false;
@@ -197,7 +186,6 @@ export function deriveTabsSnapshot(prev: TabsDerived | undefined, tabs: Tab[]): 
       if (!persistedChanged && !samePersistedTab(a, b)) persistedChanged = true;
       if (!sidebarChanged && !sameSidebarTab(a, b)) sidebarChanged = true;
       if (!threadAttentionChanged && threadAttentionEntry(a) !== threadAttentionEntry(b)) threadAttentionChanged = true;
-      if (!askingChanged && tabAskingUser(a) !== tabAskingUser(b)) askingChanged = true;
       if (!approvalsChanged && !sameOpenApprovalsTab(a, b)) approvalsChanged = true;
       if (!awaitingChanged && awaitingAnswer(a) !== awaitingAnswer(b)) awaitingChanged = true;
       if (!petWaitingChanged && !samePetWaitingTab(a, b)) petWaitingChanged = true;
@@ -210,7 +198,6 @@ export function deriveTabsSnapshot(prev: TabsDerived | undefined, tabs: Tab[]): 
       !persistedChanged &&
       !sidebarChanged &&
       !threadAttentionChanged &&
-      !askingChanged &&
       !approvalsChanged &&
       !awaitingChanged &&
       !petWaitingChanged &&
@@ -227,7 +214,6 @@ export function deriveTabsSnapshot(prev: TabsDerived | undefined, tabs: Tab[]): 
       persistedVersion: persistedChanged ? prev.persistedVersion + 1 : prev.persistedVersion,
       sidebarTabs: sidebarChanged ? tabs : prev.sidebarTabs,
       threadAttention: threadAttentionChanged ? computeThreadAttention(tabs) : prev.threadAttention,
-      cardsAsking: askingChanged ? askingUser(tabs) : prev.cardsAsking,
       approvals,
       approvalsKey: approvalsChanged ? (approvals.length === 0 ? "" : JSON.stringify(approvals)) : prev.approvalsKey,
       anyAwaiting: awaitingChanged ? tabs.some(awaitingAnswer) : prev.anyAwaiting,
@@ -245,7 +231,6 @@ export function deriveTabsSnapshot(prev: TabsDerived | undefined, tabs: Tab[]): 
     persistedVersion: (prev?.persistedVersion ?? 0) + nextVersion,
     sidebarTabs: tabs,
     threadAttention: computeThreadAttention(tabs),
-    cardsAsking: askingUser(tabs),
     approvals,
     approvalsKey: approvals.length === 0 ? "" : JSON.stringify(approvals),
     anyAwaiting: tabs.some(awaitingAnswer),

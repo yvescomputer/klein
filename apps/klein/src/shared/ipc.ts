@@ -31,7 +31,6 @@ import type { ComputerSettings } from "@klein-kit/computer/settings";
 import type { Body, TimelineChange } from "./timeline-rows.js";
 import type { Mention, PassageReference, Reference } from "./references.js";
 import type { SitesApi } from "./sites.js";
-import type { LiveUiApi, LiveUiState } from "./live-ui.js";
 import type { ChatChecklist, ChecklistApi } from "./checklists.js";
 import type { RemoteApi, RemoteControlState, ScreenPrompt } from "./remote.js";
 import { DEFAULT_TEXT_MODEL, DEFAULT_TEXT_PROVIDER } from "./text-model.js";
@@ -1517,8 +1516,6 @@ export interface Bootstrap {
   themes: ThemeInfo[];
   /** The pets Settings offers: Klein's folder's, then Codex's. */
   pets: PetInfo[];
-  /** Klein Live UI: active runtime appearance customizations, buttons, modals, banners, widgets. */
-  liveUi?: LiveUiState;
   /** Klein Checklists: persisted live checklists, keyed by chat id. */
   checklists?: Record<string, ChatChecklist>;
   /** Unsent messages kept from last time, by chat id or a new chat page's `draft-…` id. */
@@ -2337,13 +2334,7 @@ export interface KleinApi {
   vizState(key: string): Promise<unknown>;
   setVizState(key: string, state: unknown): Promise<void>;
   openTerminal(target: DirTarget): Promise<void>;
-  runCommand(
-    target: DirTarget,
-    command: string,
-    expectedDir?: string,
-    liveUiPauseEpoch?: number,
-    expectedIdentity?: { dev: number; ino: number },
-  ): Promise<string>;
+  runCommand(target: DirTarget, command: string): Promise<string>;
   /** Stops a run: SIGTERM first, SIGKILL after a grace period or on a second call. */
   killRun(runId: string): Promise<void>;
   /** The latest run in the target's folder, if any; it outlives the panel that started it. */
@@ -2507,12 +2498,10 @@ export interface KleinApi {
   onChatChanged(listener: (change: ChatChange) => void): () => void;
   /** Deleting removed projects' chats kept something on disk: notes on what, as `deleteChat` resolves with. */
   onKept(listener: (notes: string[]) => void): () => void;
-  /** Settings changed from outside the Settings UI (e.g. an agent calling klein-ui set_appearance). */
+  /** Settings changed from outside the Settings UI. */
   onSettingsChanged(listener: (settings: Settings) => void): () => void;
   /** Klein Sites: Settings › Sites, the site cards, and the question cards Klein asks in a chat. */
   sites: SitesApi;
-  /** Klein Live UI: runtime styles, buttons, modals, banners, widgets, and commands. */
-  ui: LiveUiApi;
   /** Klein Checklists: per-chat live checklists across every provider. */
   checklists: ChecklistApi;
   /** Remote control: this computer's setting and visitors, and paired computers' screens. */
@@ -2540,8 +2529,7 @@ export type MenuCommand =
   | "choose-model"
   | "dictate"
   | "pin-chat"
-  | "settle-chat"
-  | "toggle-live-ui";
+  | "settle-chat";
 
 /**
  * Each menu command's accelerator, in Electron's syntax. The menu binds
@@ -2570,7 +2558,6 @@ export const SHORTCUTS: Record<MenuCommand, string> = {
   dictate: "CmdOrCtrl+Shift+H",
   "pin-chat": "CmdOrCtrl+Shift+P",
   "settle-chat": "CmdOrCtrl+Shift+S",
-  "toggle-live-ui": "CmdOrCtrl+Shift+L",
 };
 
 const MAC_KEYS: Record<string, string> = { Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Cmd: "⌘" };

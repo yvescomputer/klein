@@ -13,6 +13,7 @@ import {
   settingsSearchEntries,
   type SettingsSection,
 } from "../src/renderer/settings.js";
+import { PetSection } from "../src/renderer/pet-settings.js";
 import { DEFAULT_PET_SETTINGS } from "../src/shared/pets.js";
 
 const BASE_SETTINGS: Settings = {
@@ -253,6 +254,24 @@ describe("SettingsPage search UI", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   }
+
+  it("imports only the new id on top of the pet settings as they are when the picker closes", async () => {
+    let pick: (id: string | null) => void = () => undefined;
+    vi.stubGlobal("klein", { importPet: () => new Promise((resolve) => (pick = resolve)) });
+    const onChange = vi.fn();
+    const render = (value: typeof DEFAULT_PET_SETTINGS) =>
+      act(() => root.render(<PetSection pets={[]} value={value} onChange={onChange} onHatch={vi.fn()} />));
+    render(DEFAULT_PET_SETTINGS);
+    act(() => [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Add from file"))!.click());
+    // Changed elsewhere while the file picker is open.
+    const changed = { ...DEFAULT_PET_SETTINGS, size: DEFAULT_PET_SETTINGS.size === "large" ? ("small" as const) : ("large" as const), chatList: !DEFAULT_PET_SETTINGS.chatList };
+    render(changed);
+    await act(async () => {
+      pick("new-pet");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onChange).toHaveBeenCalledWith({ ...changed, id: "new-pet" });
+  });
 
   it("uses one notification choice and keeps the saved style when notifications are off", () => {
     const { render } = setup();

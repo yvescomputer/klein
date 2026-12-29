@@ -46,19 +46,6 @@ export function awaitingAnswer(tab: Tab): boolean {
   return tab.running && getTimelineMeta(tab.items).pendingPermission !== undefined;
 }
 
-/**
- * Whether any tab shows a question the user can still answer: a chat's open
- * permission card (as PermissionCard draws it, cold tabs and Klein Computer's
- * prompts included) or a workflow step's approval. Custom UI stands aside then.
- */
-export function askingUser(tabs: readonly Tab[]): boolean {
-  return tabs.some((tab) =>
-    tab.workflow !== undefined
-      ? pendingApprovals(tab.workflow) > 0
-      : getTimelineMeta(tab.items).pendingPermission !== undefined,
-  );
-}
-
 /** Every approval the chats and workflows are still waiting on. */
 export function openApprovals(tabs: readonly Tab[]): PendingApproval[] {
   const approvals: PendingApproval[] = [];

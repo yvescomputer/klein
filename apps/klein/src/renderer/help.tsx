@@ -23,7 +23,6 @@ const MENU_LABELS: Record<MenuCommand, string> = {
   "pin-chat": "Pin or unpin this chat",
   "settle-chat": "Settle this chat and open the next unread reply",
   "toggle-history": "Toggle the sidebar",
-  "toggle-live-ui": "Pause or resume custom UI when active",
   settings: "Open settings",
   help: "Open help and feedback",
 };

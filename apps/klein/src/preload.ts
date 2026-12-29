@@ -59,7 +59,6 @@ import type { RemoteClientMessage, RemoteEvent, RemoteFrame, RemoteOpenRequest }
 import type { ThemeInfo } from "./shared/themes.js";
 import type { PetInfo } from "./shared/pets.js";
 import type { SitesEvent } from "./shared/sites.js";
-import type { LiveUiConfirmRequest, LiveUiState, UiSurfaceInput, UiSurfaceKind } from "./shared/live-ui.js";
 import type {
   ChecklistChangeEvent,
   ChecklistStatus,
@@ -297,20 +296,7 @@ const api: KleinApi = {
   vizState: (key: string) => invoke("viz:state", { key }),
   setVizState: (key: string, state: unknown) => invoke("viz:set-state", { key, state }),
   openTerminal: (target: DirTarget) => invoke("open:terminal", { target }),
-  runCommand: (
-    target: DirTarget,
-    command: string,
-    expectedDir?: string,
-    liveUiPauseEpoch?: number,
-    expectedIdentity?: { dev: number; ino: number },
-  ) =>
-    invoke("run:start", {
-      target,
-      command,
-      ...(expectedDir !== undefined ? { expectedDir } : {}),
-      ...(liveUiPauseEpoch !== undefined ? { liveUiPauseEpoch } : {}),
-      ...(expectedIdentity !== undefined ? { expectedIdentity } : {}),
-    }),
+  runCommand: (target: DirTarget, command: string) => invoke("run:start", { target, command }),
   killRun: (runId: string) => invoke("run:kill", { runId }),
   currentRun: (target: DirTarget) => invoke("run:current", { target }),
   clearRun: (runId: string) => invoke("run:clear", { runId }),
@@ -444,29 +430,6 @@ const api: KleinApi = {
     changePassword: (id: string, password?: string) => invoke("sites:change-password", { id, ...(password !== undefined ? { password } : {}) }),
     password: (id: string) => invoke("sites:password", { id }),
     onEvent: (listener: (event: SitesEvent) => void) => subscribe<SitesEvent>("klein:sites", listener),
-  },
-
-  ui: {
-    getState: () => invoke("ui:state"),
-    upsert: (surface: UiSurfaceInput) => invoke("ui:upsert", { surface }),
-    applyBundle: (surfaces: UiSurfaceInput[]) => invoke("ui:bundle", { surfaces }),
-    remove: (id: string) => invoke("ui:remove", { id }),
-    toggle: (id: string, enabled?: boolean) => invoke("ui:toggle", { id, ...(enabled !== undefined ? { enabled } : {}) }),
-    setCollapsed: (id: string, collapsed: boolean) => invoke("ui:collapse", { id, collapsed }),
-    setSuspended: (suspended: boolean) => invoke("ui:suspend", { suspended }),
-    openModal: (modalId: string) => invoke("ui:open-modal", { modalId }),
-    closeModal: () => invoke("ui:close-modal"),
-    undo: () => invoke("ui:undo"),
-    reset: (kind?: UiSurfaceKind) => invoke("ui:reset", { ...(kind !== undefined ? { kind } : {}) }),
-    reorder: (ids: string[]) => invoke("ui:reorder", { ids }),
-    surfaceState: (id: string, instance?: number) =>
-      invoke("ui:surface-state", { id, ...(instance !== undefined ? { instance } : {}) }),
-    setSurfaceState: (id: string, state: unknown, instance?: number) =>
-      invoke("ui:set-surface-state", { id, state, ...(instance !== undefined ? { instance } : {}) }),
-    confirmAction: (request: LiveUiConfirmRequest) => invoke("ui:confirm-action", request),
-    resolveRunDir: (target: DirTarget) => invoke("ui:resolve-run-dir", { target }),
-    openFolder: () => invoke("ui:open-folder"),
-    onChange: (listener: (state: LiveUiState) => void) => subscribe<LiveUiState>("klein:ui", listener),
   },
 
   remote: {

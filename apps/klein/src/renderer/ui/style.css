@@ -6,7 +6,6 @@
 @import "../machines.css" layer(base);
 @import "../backdrop.css" layer(base);
 @import "../document-pane.css" layer(base);
-@import "../live-ui.css" layer(base);
 @import "../checklist.css" layer(base);
 @import "../panel.css" layer(base);
 @import "../onboarding.css" layer(base);
@@ -28,5 +27,4 @@
 @import "./css/dialogs.css";
 @import "./css/workflow.css";
 @import "./css/welcome.css";
-@import "./css/live.css";
 @import "./css/soft.css";

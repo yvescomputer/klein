@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  Blocks,
   BookOpen,
   Check,
   ExternalLink,
@@ -27,7 +26,6 @@ import { Button, Checkbox, IconButton, TextArea, TextField } from "./controls.js
 import { NO_PROJECT } from "../shared/ipc.js";
 import type { DirTarget, FileDiff, GitFile, GitStatus, MergePreview, RunEnd, WorktreeInfo } from "../shared/ipc.js";
 import type { TerminalCache } from "./terminal.js";
-import type { LiveUiToken } from "./live-ui-frame.js";
 import { MergeCard } from "./merge-card.js";
 import { parseAnsi, type AnsiSegment, type AnsiStyle } from "./ansi.js";
 import { DiffStat, FileDiffRow, MAX_ROWS } from "./diff.js";
@@ -94,29 +92,16 @@ export function targetKey(target: DirTarget): string {
 }
 
 /**
- * The starting folder key for changes, command approvals and terminals.
+ * The starting folder key for changes and terminals.
  */
 export function runFolder(target: DirTarget, worktree: WorktreeInfo | undefined, executionCwd?: string): string {
   return executionCwd ?? worktree?.path ?? (target.workflowId !== undefined || target.projectId === NO_PROJECT ? targetKey(target) : target.projectId);
 }
 
-/**
- * A command for the Terminal tab to start separately from the shell. A Live UI command carries
- * what the user approved: the folder (runFolder) and directory it may run in,
- * and the Live UI epoch of the yes. Anywhere else, or after a pause or shield
- * since, it doesn't run. Main checks again as it starts it: the directory
- * (resolved, `dir`) and its own pause epoch (`mainPauseEpoch`), which a pause
- * from its menu moves on before the window has even heard of it.
- */
+/** A command for the Terminal tab to start separately from the shell. */
 export interface RunSeed {
   command: string;
   nonce: number;
-  folder?: string;
-  dir?: string;
-  epoch?: number;
-  mainPauseEpoch?: number;
-  /** The approved directory's device and inode, as resolved before the yes. */
-  identity?: { dev: number; ino: number };
 }
 
 /** Notify the toolbar and sidebar when a command starts. */
@@ -236,10 +221,8 @@ export const SidePanel = memo(function SidePanel({
   checklist,
   computer,
   documentPane,
-  custom,
   terminalCache,
   runSeed,
-  liveUiToken,
   onRunSeedUsed,
   onRunCommand,
   noFolder = false,
@@ -265,13 +248,9 @@ export const SidePanel = memo(function SidePanel({
   computer: ReactNode;
   /** The document pane (PDFs and HTML beside the chat), when the chat can open them. */
   documentPane?: ReactNode;
-  /** Live UI's side-panel widgets, while there are any: a Custom tab. */
-  custom?: ReactNode;
   terminalCache?: TerminalCache | undefined;
   /** A command to run as soon as the Terminal tab is open, from `/run <command>`. */
   runSeed: RunSeed | undefined;
-  /** Live UI's token now (LiveUiToken), for a seed approved in an earlier epoch. */
-  liveUiToken?: LiveUiToken;
   onRunSeedUsed: () => void;
   /** A command typed in the launcher after ">": run it in the Terminal tab. */
   onRunCommand: (command: string) => void;
@@ -318,8 +297,6 @@ export const SidePanel = memo(function SidePanel({
         return computer !== null && computer !== undefined;
       case "document":
         return documentPane !== null && documentPane !== undefined;
-      case "custom":
-        return custom !== null && custom !== undefined;
       case "file":
         return target !== null;
       default:
@@ -404,20 +381,6 @@ export const SidePanel = memo(function SidePanel({
       open: has("computer"),
       onSelect: () => onPanel({ type: "show", kind: "computer" }),
     },
-    ...(custom !== null && custom !== undefined
-      ? [
-          {
-            key: "custom",
-            label: "Custom",
-            description: "Widgets Live UI added",
-            icon: <Blocks size={16} />,
-            letter: "U",
-            available: true,
-            open: has("custom"),
-            onSelect: () => onPanel({ type: "show", kind: "custom" }),
-          },
-        ]
-      : []),
   ];
 
   const openBrowser = (address: string) => onPanel({ type: "open-browser", url: address });
@@ -443,8 +406,6 @@ export const SidePanel = memo(function SidePanel({
         return computer;
       case "document":
         return documentPane;
-      case "custom":
-        return <div className="live-ui-side-panel">{custom}</div>;
       case "review":
         return (
           <ReviewTab
@@ -460,10 +421,8 @@ export const SidePanel = memo(function SidePanel({
         return (
           <RunTab
             autoFocus={focusRun && place === "front"}
-            folder={folder}
             key={terminalCache?.sessionKey ?? folder}
             terminalCache={terminalCache}
-            {...(liveUiToken !== undefined ? { liveUiToken } : {})}
             seed={runSeed}
             target={target!}
             onSeedUsed={onRunSeedUsed}
@@ -1208,17 +1167,12 @@ const PINNED_SLACK = 24;
  */
 function RunTab({
   target,
-  folder,
-  liveUiToken,
   autoFocus,
   terminalCache,
   seed,
   onSeedUsed,
 }: {
   target: DirTarget;
-  /** runFolder of the target: what a seed's approval was for. */
-  folder: string;
-  liveUiToken?: LiveUiToken;
   /** Opened just now, rather than rebuilt for another chat. */
   autoFocus: boolean;
   terminalCache: TerminalCache | undefined;
@@ -1287,17 +1241,7 @@ function RunTab({
   const blocksRef = useRef<ReadonlyMap<number, OutputBlock>>(new Map());
   const blocks = useMemo(() => (blocksRef.current = outputBlocks(buffer, blocksRef.current)), [buffer]);
 
-  /**
-   * Runs a line. An approved seed's `expectedDir`, `mainPauseEpoch` and
-   * `identity` make main refuse any other (resolved) directory, another folder
-   * swapped in under that path, or a pause since the yes.
-   */
-  const start = async (
-    line: string,
-    expectedDir?: string,
-    mainPauseEpoch?: number,
-    identity?: { dev: number; ino: number },
-  ) => {
+  const start = async (line: string) => {
     const trimmed = line.trim();
     if (!trimmed) return;
     if (runRef.current !== null && end === undefined) {
@@ -1313,7 +1257,7 @@ function RunTab({
     runRef.current = null;
     setRunId(null);
     try {
-      const id = await window.klein.runCommand(target, trimmed, expectedDir, mainPauseEpoch, identity);
+      const id = await window.klein.runCommand(target, trimmed);
       runRef.current = id;
       setRunId(id);
       announceRunStart();
@@ -1340,22 +1284,12 @@ function RunTab({
     setError(null);
   };
 
-  // Keep automated commands on the verified job path. A shell may be
+  // Run commands separately from the interactive shell. A shell may be
   // waiting for a password or running a program in a different directory.
   useEffect(() => {
     if (seed === undefined) return;
     onSeedUsed();
-    // Approved for another folder (the chat on screen changed before this tab drew): it doesn't run here.
-    if (seed.folder !== undefined && seed.folder !== folder) {
-      setError("That command was approved for another folder, so it didn't run here.");
-      return;
-    }
-    // Custom UI was paused, or Klein asked something, between the yes and now: the yes is spent.
-    if (seed.epoch !== undefined && (liveUiToken === undefined || liveUiToken() !== seed.epoch)) {
-      setError("Custom UI was paused before that command started, so it didn't run.");
-      return;
-    }
-    void start(seed.command, seed.dir, seed.mainPauseEpoch, seed.identity);
+    void start(seed.command);
   }, [seed?.nonce]);
 
   const ended = end !== undefined ? endLine(end) : undefined;

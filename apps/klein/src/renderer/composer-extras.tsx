@@ -81,9 +81,6 @@ export function useMenuPlacement(
       setPlacement({ side, style: { maxHeight, maxWidth, ...offset } });
     };
     measure();
-    // The permission menu shields custom UI as it opens: once App has taken
-    // custom banners and widgets away too, the pane may have moved. Measure again.
-    const frame = requestAnimationFrame(measure);
     const observer = new ResizeObserver(measure);
     observer.observe(wrapRef.current);
     observer.observe(menuRef.current);
@@ -91,7 +88,6 @@ export function useMenuPlacement(
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
-      cancelAnimationFrame(frame);
     };
   }, [open, align, wrapRef, menuRef]);
   return placement;

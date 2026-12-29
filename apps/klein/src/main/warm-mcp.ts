@@ -11,7 +11,6 @@ export interface BuiltInMcpSet {
   readonly threadServer?: BuiltInMcpHandle;
   readonly vizServer?: BuiltInMcpHandle;
   readonly sitesServer?: BuiltInMcpHandle;
-  readonly uiServer?: BuiltInMcpHandle;
   readonly checklistServer?: BuiltInMcpHandle;
 }
 
@@ -83,7 +82,6 @@ export function combineMcpServers(
     ...(builtIns.threadServer ? [builtIns.threadServer.config] : []),
     ...(builtIns.vizServer ? [builtIns.vizServer.config] : []),
     ...(builtIns.sitesServer ? [builtIns.sitesServer.config] : []),
-    ...(builtIns.uiServer ? [builtIns.uiServer.config] : []),
     ...(builtIns.checklistServer ? [builtIns.checklistServer.config] : []),
   ];
 }

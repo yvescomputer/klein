@@ -6,7 +6,6 @@ import type { ComputerOverview } from "../shared/ipc.js";
 import type { RemoteComputer, RemoteController, RemoteControlOverview, RemoteControlState, RemoteLogEntry } from "../shared/remote.js";
 import { Button, Disclosure, Row, Toggle } from "./controls.js";
 import { Facts } from "./facts.js";
-import { useLiveUiShield } from "./live-ui-shield.js";
 import { cleanMessage } from "./machine-status.js";
 import { ConfirmDialog } from "./menu.js";
 
@@ -18,8 +17,6 @@ export function accessLine({ device, through, agentDesktop, viewOnly }: RemoteCo
 
 /** Whoever has a screen open from here is named for as long as they do, with a way to end it. */
 export function RemoteAccess({ state }: { state: RemoteControlState | undefined }) {
-  // An agent's custom CSS could hide this line, or put Stop out of reach.
-  useLiveUiShield(!!state?.controllers.length);
   if (!state?.controllers.length) return null;
   return (
     <section className="computer-incoming" aria-label="Remote control">
@@ -66,7 +63,6 @@ export function ThisScreen({ onConnections }: { onConnections: () => void }) {
   const possible = screen.available || screen.unavailable === "permission" || screen.unavailable === "no-screen";
   return (
     <div className="mc-content">
-      {/* Asked, so that no click meant for something else turns it on: an agent's custom CSS could stretch the switch, not this. */}
       {asking && (
         <ConfirmDialog
           title="Let your devices control this computer?"

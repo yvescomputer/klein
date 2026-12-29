@@ -1,6 +1,7 @@
-/** Shared frame tokens. Primary actions match Send. The visualization
- * API uses accent for a tinted surface and Live UI uses it for links. */
+import type { VizTheme } from "../shared/visualizations.js";
+
 const THEME_SOURCES: Record<string, string> = {
+  accent: "--faint",
   background: "--background",
   foreground: "--foreground",
   "muted-foreground": "--muted",
@@ -40,30 +41,19 @@ function rgbOf(color: string): [number, number, number] | undefined {
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
-function relativeLuminance([r, g, b]: [number, number, number]): number {
-  const linear = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-}
-
 /** Resolve colors in the host, before sending them into an isolated document. */
-export function frameTheme(kind: "live-ui" | "visualization") {
+export function currentVizTheme(): VizTheme {
   const probe = document.createElement("span");
   probe.style.display = "none";
   document.body.append(probe);
   const vars: Record<string, string> = {};
-  const sources = { ...THEME_SOURCES, accent: kind === "live-ui" ? "--accent" : "--faint" };
-  for (const [name, source] of Object.entries(sources)) {
+  for (const [name, source] of Object.entries(THEME_SOURCES)) {
     probe.style.color = `var(${source})`;
     vars[name] = getComputedStyle(probe).color;
   }
   probe.remove();
   const background = rgbOf(vars["background"] ?? "");
-  if (kind === "visualization") {
-    vars["accent-foreground"] = vars["foreground"]!;
-    const [r, g, b] = background ?? [255, 255, 255];
-    return { dark: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.4, vars };
-  }
-  const accent = rgbOf(vars["accent"] ?? "");
-  vars["accent-foreground"] = accent !== undefined && relativeLuminance(accent) > 0.18 ? "#000000" : "#ffffff";
-  return { dark: background !== undefined ? relativeLuminance(background) < 0.2 : matchMedia("(prefers-color-scheme: dark)").matches, vars };
+  vars["accent-foreground"] = vars["foreground"]!;
+  const [r, g, b] = background ?? [255, 255, 255];
+  return { dark: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.4, vars };
 }
