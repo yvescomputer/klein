@@ -660,7 +660,7 @@ function orphanMeta(
 
 /**
  * The worktrees Klein made that nothing uses any more (left by deleted
- * chats, closed workflow tabs, or a crash), each removable with its
+ * chats or a crash), each removable with its
  * branch. One holding work asks first. With `projectId`, only that
  * project's.
  */

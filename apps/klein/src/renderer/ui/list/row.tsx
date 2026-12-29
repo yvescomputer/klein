@@ -6,7 +6,7 @@
 // the row.
 
 import { memo } from "react";
-import { Check, ChevronRight, Clock3, GitBranch, Laptop, Loader2, Monitor, Pin, Server, Workflow } from "../../icons/index.js";
+import { Check, ChevronRight, Clock3, GitBranch, Laptop, Loader2, Monitor, Pin, Server } from "../../icons/index.js";
 import type { ProviderId } from "@klein-kit/core";
 import { ATTENTION_DESCRIPTIONS, ATTENTION_LABELS, isWaiting, type Attention } from "../../attention.js";
 import { IconButton, ItemButton } from "../../controls.js";
@@ -32,7 +32,6 @@ export interface RowProps {
   title: string;
   status: TabStatus;
   provider: ProviderId | undefined;
-  workflow: boolean;
   running: boolean;
   computer: boolean;
   /** Where it runs, when that isn't where its project's folder is. */
@@ -182,7 +181,6 @@ export const Row = memo(function Row(p: RowProps) {
             {p.checks.slice(0, 6).map((check) => <i data-state={check.state} key={check.name} />)}
           </span>
         )}
-        {p.workflow && <span role="img" aria-label="Workflow" title="Workflow"><Workflow size={12} /></span>}
         {p.branch !== undefined && !p.checks?.length && (
           <span role="img" className="row-branch" data-pr={p.branch} aria-label={p.branchLabel} title={p.branchLabel.replaceAll(" · ", ", ")}><GitBranch size={12} /></span>
         )}

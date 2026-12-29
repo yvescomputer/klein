@@ -45,7 +45,7 @@ browser extension use `controls.css` on its own.
 - `css/panel.css` the side panel's frame, tabs, launcher, Changes and Run;
   `surfaces.css` what opens in it (files, browser, documents, checklist, computer).
 - `css/settings.css`, `dialogs.css` (each dialog, image viewer, crash card),
-  `workflow.css`, `welcome.css` (onboarding, whose blue
+  `welcome.css` (onboarding, whose blue
   pigment is the one thing here that isn't quiet: `pigment.tsx`), `live.css` (Live UI).
 - `shell.tsx` the window and toolbar, `list/` the chat list, `thread/` the
   conversation's own parts, `composer.tsx`, `start.tsx`, `context.tsx` the chat's
@@ -129,7 +129,7 @@ Unread is said by weight, not by a word or a dot. What runs is as quiet as what 
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
 are Snooze and Settle, nothing else, Settle always at the row's edge; both are in the menu too, with pin and
 the rest. Chats aren't tabs: Ctrl/Cmd+W, middle click and Delete settle, which stops nothing, and only what
-can't be settled (not sent yet, a workflow, a subthread, a chat that waits for an answer) closes, asking if an agent works.
+can't be settled (not sent yet, a subthread, a chat that waits for an answer) closes, asking if an agent works.
 Ctrl/Cmd+Shift+T brings back the last one settled by hand or closed. An `Approval` is never covered. What a chat started is behind a count that shows on hover.
 Drop a row on Pinned, Snoozed or Settled at the foot, or on a project; projects are dragged in their drawer.
 The note with Undo sits between the two. `focusPrompt` (from the row) puts the cursor in the message
@@ -163,7 +163,7 @@ the lamp on the ground (light and colour themes only; black stays black), and th
 - Never put a mask on a scroller that has a blur strip in it: the sharp rows show through.
 - Tints over the lit ground are radial gradients that end by themselves. A masked tint
   draws rings on a dark ground, and a full-width one shows its edge.
-- Only chats rise behind the bar (`--rise`). Workflows and the start page stay below it, and so
+- Only chats rise behind the bar (`--rise`). The start page stays below it, and so
   does what grows up from the prompt, however short the window.
 - The same goes for a mask, a filter or an opacity on an ancestor: it makes a layer with no ground,
   where glass is drawn over the sharp words instead of in their place. The chat has such a mask, so

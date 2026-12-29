@@ -16,7 +16,6 @@ import {
   Sparkles,
   SquarePen,
   Terminal,
-  Workflow,
   X,
   Zap,
 } from "./icons/index.js";
@@ -505,7 +504,6 @@ const BUILTIN_ICONS: Record<string, KleinIcon> = {
   effort: Gauge,
   fast: Zap,
   retry: RotateCcw,
-  workflow: Workflow,
   settings: Settings,
 };
 

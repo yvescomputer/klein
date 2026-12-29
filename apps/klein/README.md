@@ -23,7 +23,7 @@ From a checkout, `pnpm --filter klein exec electron . <folder>` opens a folder t
 
 **Reload window** (`Ctrl+R`, `⌘R` on macOS) refreshes the renderer. It keeps the current desktop process and running sessions. In a checkout, run `pnpm run build:app` first to pick up renderer changes.
 
-On Linux, **Restart Klein and keep threads running** (`Ctrl+Shift+R`, also in `Ctrl+K`) opens the installed desktop build. The background process owns the workspace, agents, tools, workflows and running commands. The new window reconnects to it, restores tabs and drafts, then receives any events that arrived while it was away. A newer background build takes over once work is idle, with a second window refresh. Open side questions belong to the old window and close with it.
+On Linux, **Restart Klein and keep threads running** (`Ctrl+Shift+R`, also in `Ctrl+K`) opens the installed desktop build. The background process owns the workspace, agents, tools and running commands. The new window reconnects to it, restores tabs and drafts, then receives any events that arrived while it was away. A newer background build takes over once work is idle, with a second window refresh. Open side questions belong to the old window and close with it.
 
 To rebuild and install on Arch Linux from this directory, run
 
@@ -90,7 +90,7 @@ For remote access, connect both desktops to the same Tailscale network.
 On the trusted worker, enable **Remote Access** under **Connections** and
 **Allow background compute** under **More → Compute**. To send project
 files, approve the destination in **More → Sharing** for each project. See [Running work on other computers](../../docs/remote-compute.md)
-for host limits, agent tools, offline recovery and distributed workflows.
+for host limits, agent tools and offline recovery.
 [Paired Computer Use](../../docs/computer-use.md#using-paired-computers)
 has its own permissions.
 

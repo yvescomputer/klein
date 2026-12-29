@@ -92,7 +92,7 @@ A chat you start runs on the computer shown in the composer, or on this one
 when none is shown because no other is connected. The threads and
 commands its agent starts run there too, unless one of these says otherwise:
 
-- You or the agent name a computer for that thread, command or workflow step.
+- You or the agent name a computer for that thread or command.
 - You picked one in **Machines → More → Sharing**, for a project or for tasks
   from one chat, or as the **Default computer** in **More → Compute**. A named
   computer that is blocked or missing produces an explanation.
@@ -188,7 +188,7 @@ edit blocks application. Compare again and resolve the overlap manually.
 Unrelated edits are preserved. Download artifacts before discarding a copy.
 A saved chat, running task or dependent copy can keep it in use.
 
-## Transfer, disconnection and workflows
+## Transfer and disconnection
 
 - **More → Transfer** can move an idle chat, queue a move after the turn and its
   subthreads finish, or fork into a second chat. Keep Klein open for a queued
@@ -204,15 +204,3 @@ A saved chat, running task or dependent copy can keep it in use.
   computer. It uses the last received checkpoint or initial snapshot and the
   messages available locally. A worker may still be active. Verify missing
   results and external actions before retrying them. The old chat stays intact.
-- **Workflows** can run on a chosen computer or select a computer or OS per
-  step. Multi-computer workflows use a private coordinating copy. Successful
-  implementation steps return patches to it. Verify steps run against the
-  assigned copy. Keep the controller running for distributed or interactive
-  runs. A single remote **Full access** run or a verification-only run without
-  repairs can be hosted entirely on the worker. Resume that run to reattach.
-  After live replay expires, the worker keeps up to 100 background workflow
-  records with step outcomes and a total output allowance of 64 Ki characters
-  per run. The summary omits the agent's turn history. Reopening a completed
-  run requires the project or isolated copy to remain available. A restart
-  during work leaves an interruption record. Inspect changes before repeating
-  any external action.
