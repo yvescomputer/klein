@@ -9,7 +9,7 @@ const sqlite = (): typeof import("node:sqlite") => process.getBuiltinModule("nod
 const fsyncAsync = promisify(fsync);
 
 /** The write-ahead log is folded into the database once it is this long. */
-const FOLD_BYTES = 4 * 1024 * 1024;
+export const FOLD_BYTES = 4 * 1024 * 1024;
 
 /** Another process's write, or the maintenance worker's, is waited for this long. */
 const BUSY_MS = 5_000;
@@ -47,6 +47,8 @@ export class Database {
   readonly #statements = new Map<string, StatementSync>();
   #log: number | undefined;
   #sync: Promise<void> | undefined;
+  #syncing = false;
+  #closed = false;
   #again = false;
   #depth = 0;
   /** Folds a long log into the database away from the main thread; without it SQLite does so itself. */
@@ -118,6 +120,19 @@ export class Database {
     }
   }
 
+  /** Reclaim freed pages in bounded steps when the freelist exceeds a fifth of the database. */
+  reclaim(): void {
+    const pages = Number(this.get("PRAGMA page_count")?.["page_count"]);
+    const free = Number(this.get("PRAGMA freelist_count")?.["freelist_count"]);
+    // In steps: nothing else can write during one.
+    if (free > pages / 5) this.all("PRAGMA incremental_vacuum(1000)");
+  }
+
+  /** Current size of the write-ahead log in bytes, or 0 when absent. */
+  walBytes(): number {
+    return statSync(`${this.path}-wal`, { throwIfNoEntry: false })?.size ?? 0;
+  }
+
   /** SQLite reports a blocked checkpoint as a result, even when the log still holds deleted rows. */
   fold(): void {
     this.all("PRAGMA wal_checkpoint(PASSIVE)");
@@ -126,6 +141,7 @@ export class Database {
 
   /** Everything written so far is on the disk once this resolves. */
   synced(): Promise<void> {
+    if (this.#closed) return Promise.resolve();
     if (this.#sync !== undefined) {
       // The sync under way may have started before the newest write.
       this.#again = true;
@@ -135,7 +151,7 @@ export class Database {
       do {
         this.#again = false;
         await this.#syncLog();
-      } while (this.#again);
+      } while (this.#again && !this.#closed);
     })().finally(() => (this.#sync = undefined));
     this.#sync = run;
     return run;
@@ -143,11 +159,13 @@ export class Database {
 
   /** Like `synced`, on the spot: for quitting. */
   syncNow(): void {
+    if (this.#closed) return;
     const log = this.#openLog();
     if (log !== undefined) fsyncSync(log);
   }
 
   #openLog(): number | undefined {
+    if (this.#closed) return undefined;
     if (this.#log !== undefined) return this.#log;
     try {
       // Windows only flushes a file opened for writing.
@@ -161,14 +179,28 @@ export class Database {
   async #syncLog(): Promise<void> {
     const log = this.#openLog();
     if (log === undefined) return;
-    await fsyncAsync(log);
-    const size = statSync(`${this.path}-wal`, { throwIfNoEntry: false })?.size ?? 0;
+    this.#syncing = true;
+    try {
+      await fsyncAsync(log);
+    } finally {
+      this.#syncing = false;
+      if (this.#closed && this.#log === log) {
+        this.#log = undefined;
+        try { closeSync(log); } catch { /* already closed */ }
+      }
+    }
+    if (this.#closed) return;
+    const size = this.walBytes();
     if (size > FOLD_BYTES) this.onLongLog?.();
   }
 
   close(): void {
-    if (this.#log !== undefined) closeSync(this.#log);
-    this.#log = undefined;
+    this.#closed = true;
+    if (this.#log !== undefined && !this.#syncing) {
+      const fd = this.#log;
+      this.#log = undefined;
+      closeSync(fd);
+    }
     this.#statements.clear();
     if (this.#db.isOpen) this.#db.close();
   }

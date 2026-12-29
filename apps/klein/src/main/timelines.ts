@@ -140,12 +140,32 @@ export class TimelineStore {
   }
 
   /** Read the timeline and its rows together. A numeric id can be reused as soon as a chat goes. */
-  async #read<T>(chatId: string, transcript: readonly TranscriptMessage[], read: (timeline: Timeline) => T): Promise<T | undefined> {
-    if (this.#timeline(chatId) === undefined) {
+  async #read<T>(
+    chatId: string,
+    transcript: readonly TranscriptMessage[],
+    read: (timeline: Timeline) => T,
+    fallback: (saved: SavedTimeline) => T,
+  ): Promise<T | undefined> {
+    let existing: Timeline | undefined;
+    try {
+      existing = this.#timeline(chatId);
+    } catch (error) {
+      if (isDamaged(error)) throw error;
+      const saved = await this.#readFile(chatId);
+      if (saved === undefined) throw error;
+      return fallback(Array.isArray(saved) ? fromLegacy(saved, transcript) : saved);
+    }
+    if (existing === undefined) {
       const saved = await this.#readFile(chatId);
       if (saved !== undefined) {
-        const { items, userOffset } = Array.isArray(saved) ? fromLegacy(saved, transcript) : saved;
-        this.#replace(chatId, items, userOffset, true);
+        const legacy = Array.isArray(saved) ? fromLegacy(saved, transcript) : saved;
+        try {
+          this.#replace(chatId, legacy.items, legacy.userOffset, true);
+        } catch (error) {
+          if (isDamaged(error)) throw error;
+          // A full or read-only disk must not block reading an existing legacy timeline.
+          return fallback(legacy);
+        }
       }
     }
     return this.#db.transaction(() => {
@@ -180,12 +200,17 @@ export class TimelineStore {
       const bodies = new Map(this.#db.all("SELECT id, body FROM bodies WHERE timeline = ?", timeline.id)
         .map((row) => [Number(row["id"]), decode(row)]));
       return { items: bodies.size === 0 ? items : items.map((item) => wholeDeep(item, bodies)), userOffset };
-    }));
+    }, (legacy) => legacy));
   }
 
   /** The saved timeline as a window shows it. */
   readLight(chatId: string, transcript: readonly TranscriptMessage[] = []): Promise<LightTimeline | undefined> {
-    return this.#queue(chatId, () => this.#read(chatId, transcript, (timeline) => this.#light(timeline)));
+    return this.#queue(chatId, () => this.#read(
+      chatId,
+      transcript,
+      (timeline) => this.#light(timeline),
+      (legacy) => ({ ...legacy, rows: [], saves: 0 }),
+    ));
   }
 
   /** The long texts cut from rows, by the ids the rows give. One that is gone is left out. */
@@ -490,12 +515,14 @@ export class TimelineStore {
     }
   }
 
+  /** Current size of `timelines.db-wal` in bytes, or 0 when absent. */
+  walBytes(): number {
+    return this.#open?.walBytes() ?? (statSync(`${this.#path}-wal`, { throwIfNoEntry: false })?.size ?? 0);
+  }
+
   /** Fold the log into the database and give back space nothing uses. */
   fold(): void {
-    const pages = Number(this.#db.get("PRAGMA page_count")?.["page_count"]);
-    const free = Number(this.#db.get("PRAGMA freelist_count")?.["freelist_count"]);
-    // In steps: nothing else can write during one.
-    if (free > pages / 5) this.#db.all("PRAGMA incremental_vacuum(1000)");
+    this.#db.reclaim();
     // Most of it while others write; the last step, which waits for them, is short then.
     this.#db.fold();
   }

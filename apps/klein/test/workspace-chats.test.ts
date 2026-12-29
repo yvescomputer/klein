@@ -576,4 +576,45 @@ describe("chats in the database", () => {
     store.deleteChat(chat.id);
     expect(store.attachmentPaths()).toEqual(new Set());
   });
+
+  it("reclaims disk space in chats.db when fold runs after deleting chats", () => {
+    const store = open();
+    const projectId = store.ensureProject("/work").id;
+    const body = "Reclaimable message content for vacuum verification. ".repeat(60);
+    const ids: string[] = [];
+    for (let i = 0; i < 120; i += 1) {
+      ids.push(store.createChat({
+        projectId,
+        connectionId: "local",
+        provider: "claude",
+        transcript: [said(`prompt ${i}`), said(`${body} ${i}`, "assistant")],
+      }).id);
+    }
+    store.flush();
+    store.onChatsDeleted = () => undefined;
+    for (let i = 0; i < 100; i += 1) store.deleteChat(ids[i]!);
+    store.flush();
+    store.close();
+
+    const db = new ChatDatabase(at("chats.db"), true);
+    try {
+      const beforePages = Number(db.db.get("PRAGMA page_count")?.["page_count"]);
+      const beforeFree = Number(db.db.get("PRAGMA freelist_count")?.["freelist_count"]);
+      expect(beforeFree).toBeGreaterThan(beforePages / 5);
+      const beforeSize = statSync(at("chats.db")).size;
+      db.fold();
+      const afterSize = statSync(at("chats.db")).size;
+      expect(afterSize).toBeLessThan(beforeSize * 0.6);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("does not throw if Database.close() is called while synced() is in flight", async () => {
+    const db = new Database(at("race.db"), 1, "CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT)");
+    db.run("INSERT INTO t (body) VALUES (?)", "hello");
+    const syncing = db.synced();
+    db.close();
+    await expect(syncing).resolves.toBeUndefined();
+  });
 });

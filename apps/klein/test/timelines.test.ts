@@ -658,4 +658,33 @@ describe("the database file", () => {
     await store.write(CHAT, busy());
     for (const name of readdirSync(dir)) expect(statSync(join(dir, name)).mode & 0o077, name).toBe(0);
   });
+
+  it("still reads a legacy timeline file when writing to timelines.db fails (e.g. full disk)", async () => {
+    const items = timeline(2, 2);
+    leave(file(), { version: 2, userOffset: 3, items });
+    const store = open();
+    // Works even if timelines.db hasn't been created yet and creation fails on a full disk.
+    const spyOpen = vi.spyOn(Database.prototype, "transaction").mockImplementationOnce(() => {
+      const error = new Error("database or disk is full") as Error & { errcode?: number };
+      error.errcode = 13;
+      throw error;
+    });
+    try {
+      expect(await store.read(CHAT)).toEqual({ items, userOffset: 3 });
+    } finally {
+      spyOpen.mockRestore();
+    }
+    // And when timelines.db is already open and #replace fails with SQLITE_FULL.
+    expect(await store.read(CHAT.replace("0b", "9b"))).toBeUndefined();
+    const spyLight = vi.spyOn(Database.prototype, "transaction").mockImplementationOnce(() => {
+      const error = new Error("database or disk is full") as Error & { errcode?: number };
+      error.errcode = 13;
+      throw error;
+    });
+    try {
+      expect(await store.readLight(CHAT)).toEqual({ items, userOffset: 3, rows: [], saves: 0 });
+    } finally {
+      spyLight.mockRestore();
+    }
+  });
 });
