@@ -20,6 +20,8 @@ const HOST = "dev.klein.browser";
 const PROTOCOL = 1;
 const DETACH_AFTER_MS = 20_000;
 const LOAD_TIMEOUT_MS = 20_000;
+const SUBRESOURCE_GRACE_MS = 1000;
+const NAV_START_TIMEOUT_MS = 150;
 const SHOT_TIMEOUT_MS = 8_000;
 const MAX_SHOT = { width: 1280, height: 800 };
 const GROUP_COLOR = "purple";
@@ -217,45 +219,117 @@ async function ownTab(chat, tabId) {
   return tab;
 }
 
-// Loads being waited for, by tab. The listener is registered when the worker
-// starts: one added just before a load ends may not reach the browser in time
-// to hear about it.
+// Loads and navigations being waited for, by tab. Listeners are registered when
+// the worker starts: one added just before a load ends may not reach the browser
+// in time to hear about it.
 const loadWaiters = new Map();
 
-chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (change.status !== "complete") return;
-  for (const wake of loadWaiters.get(tabId) ?? []) wake();
-});
+function notifyTabWaiters(tabId, event) {
+  for (const wake of loadWaiters.get(tabId) ?? []) wake(event);
+}
 
-/** Resolves with the tab once it has loaded (or after the timeout, or the call ending), however it got there. */
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status !== undefined || change.url !== undefined) notifyTabWaiters(tabId, change);
+});
+chrome.tabs.onRemoved?.addListener((tabId) => notifyTabWaiters(tabId, { removed: true }));
+
+function watchTab(tabId, handler) {
+  let waiters = loadWaiters.get(tabId);
+  if (!waiters) {
+    waiters = new Set();
+    loadWaiters.set(tabId, waiters);
+  }
+  waiters.add(handler);
+  return () => {
+    waiters.delete(handler);
+    if (waiters.size === 0) loadWaiters.delete(tabId);
+  };
+}
+
+/** Resolves with the tab once it has loaded (or its DOM is interactive and slow subresources exceed the grace window). */
 function waitForLoad(tabId, signal, timeoutMs = LOAD_TIMEOUT_MS) {
   return new Promise((resolve) => {
     let finished = false;
-    const deadline = Date.now() + timeoutMs;
-    const finish = async () => {
+    let checking = false;
+    let pendingCheck = false;
+    let pollTimer;
+    let deadlineTimer;
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutMs;
+
+    const finish = async (removed = false) => {
       if (finished) return;
       finished = true;
-      const waiters = loadWaiters.get(tabId);
-      waiters?.delete(check);
-      if (waiters?.size === 0) loadWaiters.delete(tabId);
-      signal?.removeEventListener("abort", finish);
-      resolve(await chrome.tabs.get(tabId).catch(() => undefined));
+      clearTimeout(pollTimer);
+      clearTimeout(deadlineTimer);
+      unwatch();
+      signal?.removeEventListener("abort", onAbort);
+      resolve(removed ? undefined : await chrome.tabs.get(tabId).catch(() => undefined));
     };
-    const check = async () => {
+    const onAbort = () => void finish();
+
+    const check = async (event) => {
       if (finished) return;
-      const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-      if (!tab || (tab.status === "complete" && !tab.pendingUrl) || Date.now() >= deadline) return void finish();
-    };
-    if (!loadWaiters.has(tabId)) loadWaiters.set(tabId, new Set());
-    loadWaiters.get(tabId).add(check);
-    signal?.addEventListener("abort", finish, { once: true });
-    // The event is the quick way; asking every 250 ms is the sure one.
-    void (async () => {
-      while (!finished) {
-        await check();
-        if (!finished) await delay(250);
+      if (event?.removed) return void finish(true);
+      if (checking) {
+        pendingCheck = true;
+        return;
       }
-    })();
+      checking = true;
+      try {
+        const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+        if (finished) return;
+        if (!tab || (tab.status === "complete" && !tab.pendingUrl) || Date.now() >= deadline) {
+          return void finish(!tab);
+        }
+        // Only probe DOMContentLoaded once a load outlives the 1 s subresource
+        // grace window, keeping fast navigations free of extra executeScript
+        // work and ensuring deferred/module scripts have finished running.
+        if (!tab.pendingUrl && tab.url && !tab.url.startsWith("about:") && Date.now() - startedAt >= SUBRESOURCE_GRACE_MS) {
+          const probe = await chrome.scripting
+            .executeScript({
+              target: { tabId },
+              world: "ISOLATED",
+              func: () => ({
+                url: location.href,
+                dclEnd: performance.getEntriesByType("navigation")[0]?.domContentLoadedEventEnd ?? 0,
+              }),
+            })
+            .then((results) => results?.[0]?.result)
+            .catch(() => undefined);
+          if (finished) return;
+          if (probe && probe.url === tab.url && probe.dclEnd > 0) {
+            return void finish(false);
+          }
+        }
+      } finally {
+        checking = false;
+        if (!finished && pendingCheck) {
+          pendingCheck = false;
+          void check();
+        }
+      }
+    };
+
+    const schedulePoll = () => {
+      if (finished) return;
+      const left = deadline - Date.now();
+      if (left <= 0) return void finish();
+      const untilGrace = SUBRESOURCE_GRACE_MS - (Date.now() - startedAt);
+      const step = untilGrace > 0 ? Math.min(untilGrace, left) : Math.min(250, left);
+      pollTimer = setTimeout(() => {
+        void check().then(schedulePoll);
+      }, Math.max(10, step));
+    };
+
+    const unwatch = watchTab(tabId, (event) => {
+      if (event?.removed) return void finish(true);
+      if (event?.status === "complete" || event?.url !== undefined || event?.status === "loading") void check(event);
+    });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) return void finish();
+    deadlineTimer = setTimeout(() => void finish(), Math.max(0, timeoutMs));
+    void check().then(schedulePoll);
   });
 }
 
@@ -576,11 +650,42 @@ const HANDLERS = {
 
   async "tabs.navigate"({ chat, tab: tabId, url, action }, signal) {
     const tab = await ownTab(chat, tabId);
-    if (url) await chrome.tabs.update(tab.id, { url });
-    else if (action === "back") await chrome.tabs.goBack(tab.id);
-    else if (action === "forward") await chrome.tabs.goForward(tab.id);
-    else if (action === "reload") await chrome.tabs.reload(tab.id);
-    await delay(150, signal);
+    // Watch for the navigation transition before triggering it so we never
+    // need a fixed sleep before waitForLoad, yet don't mistake the old page's
+    // "complete" status for the new one.
+    let started = false;
+    let wakeStart;
+    const unwatchStart = watchTab(tab.id, (event) => {
+      if (event?.removed || event?.status === "loading" || event?.status === "complete" || event?.url !== undefined) {
+        started = true;
+        wakeStart?.();
+      }
+    });
+    try {
+      let updated;
+      if (url) updated = await chrome.tabs.update(tab.id, { url });
+      else if (action === "back") await chrome.tabs.goBack(tab.id);
+      else if (action === "forward") await chrome.tabs.goForward(tab.id);
+      else if (action === "reload") await chrome.tabs.reload(tab.id);
+      if (updated && (updated.status === "loading" || updated.pendingUrl || (updated.url && updated.url !== tab.url))) {
+        started = true;
+      }
+      if (!started && !signal?.aborted) {
+        await new Promise((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", done);
+            wakeStart = undefined;
+            resolve();
+          };
+          wakeStart = done;
+          const timer = setTimeout(done, NAV_START_TIMEOUT_MS);
+          signal?.addEventListener("abort", done, { once: true });
+        });
+      }
+    } finally {
+      unwatchStart();
+    }
     const loaded = (await waitForLoad(tab.id, signal)) ?? tab;
     await mark(tab.id, chat);
     return tabRef(loaded);

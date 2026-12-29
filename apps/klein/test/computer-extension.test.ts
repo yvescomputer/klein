@@ -91,4 +91,76 @@ describe("Klein's browser worker", () => {
     await expect(move(input, controller.signal)).rejects.toBeDefined();
     expect(messages).toEqual(["mouseMoved", "mouseMoved", "mousePressed", "mouseReleased"]);
   });
+
+  it("navigates without a fixed 150 ms sleep and waits for DOMContentLoaded before exiting early on slow subresources", async () => {
+    const updated: Array<(tabId: number, change: Record<string, unknown>) => void> = [];
+    const listener = { addListener: vi.fn() };
+    let state = { id: 5, width: 1200, height: 800, groupId: 12, url: "https://example.org/a", title: "A", status: "complete" };
+    let dclEnd = 0;
+    const chrome = {
+      runtime: {
+        onStartup: listener, onInstalled: listener, onMessage: listener,
+        getManifest: () => ({ version: "test" }),
+        connectNative: () => ({ onMessage: listener, onDisconnect: listener, postMessage: vi.fn() }),
+      },
+      alarms: { onAlarm: listener },
+      storage: { session: { get: async () => ({ groups: { chat: 12 } }) } },
+      tabGroups: { get: async () => ({ id: 12 }) },
+      tabs: {
+        onUpdated: { addListener: (fn: (tabId: number, change: Record<string, unknown>) => void) => updated.push(fn) },
+        onRemoved: listener,
+        get: async () => ({ ...state }),
+        update: async (_id: number, { url }: { url: string }) => {
+          state = { ...state, url, title: "B", status: "loading" };
+          queueMicrotask(() => {
+            state = { ...state, status: "complete" };
+            for (const fn of updated) fn(5, { status: "complete" });
+          });
+          return { ...state };
+        },
+        reload: async () => {
+          state = { ...state, status: "loading" };
+          dclEnd = 0;
+          queueMicrotask(() => {
+            for (const fn of updated) fn(5, { status: "loading" });
+          });
+        },
+      },
+      scripting: {
+        executeScript: async ({ args }: { args?: [string] }) => {
+          if (!args) return [{ result: { url: state.url, dclEnd } }];
+          return [{ result: { ok: true } }];
+        },
+      },
+      debugger: { onDetach: listener, attach: vi.fn(), sendCommand: vi.fn() },
+    };
+    const navigate = runInNewContext(script("background.js") + '\nHANDLERS["tabs.navigate"]', {
+      chrome, navigator: {}, AbortController, clearTimeout, setTimeout,
+    }) as (params: Record<string, unknown>, signal: AbortSignal) => Promise<{ url: string; loading: boolean }>;
+
+    const t0 = performance.now();
+    const fast = await navigate({ chat: { id: "chat" }, tab: 5, url: "https://example.org/b" }, new AbortController().signal);
+    const fastMs = performance.now() - t0;
+    expect(fast).toMatchObject({ url: "https://example.org/b", loading: false });
+    // Without the fix, tabs.navigate unconditionally slept 150 ms.
+    expect(fastMs).toBeLessThan(100);
+
+    // Slow subresource keeps status="loading", and DOMContentLoaded finishes at 1150 ms
+    // (simulating a deferred/module script finishing after readyState === "interactive").
+    let settled = false;
+    setTimeout(() => { dclEnd = 1150; }, 1150);
+    const t1 = performance.now();
+    const slowPromise = navigate({ chat: { id: "chat" }, tab: 5, action: "reload" }, new AbortController().signal).then((r) => {
+      settled = true;
+      return r;
+    });
+    // Must still be waiting at 1050 ms because domContentLoadedEventEnd is still 0.
+    await new Promise((resolve) => setTimeout(resolve, 1050));
+    expect(settled).toBe(false);
+    const slow = await slowPromise;
+    const slowMs = performance.now() - t1;
+    expect(slow).toMatchObject({ url: "https://example.org/b", loading: true });
+    expect(slowMs).toBeGreaterThanOrEqual(1100);
+    expect(slowMs).toBeLessThan(2000);
+  });
 });
