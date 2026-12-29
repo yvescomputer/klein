@@ -26,7 +26,7 @@ import { isDamaged, NewerDatabase, removeDatabase, setAside } from "./database.j
 import { changeLine, digest, journalHeader, replay, type Pieces } from "./workspace-journal.js";
 import type { PermissionMode, ProviderId, ReasoningEffort, ReplyMedia } from "@klein-kit/core";
 import { defaultChatMode } from "../shared/chat-modes.js";
-import { DEFAULT_SETTINGS, LOCAL_CONNECTION_ID, NO_PROJECT, normalizeAutoPermissionSettings, normalizeModelSelection, normalizeHiddenModels, normalizePinnedModels, PROJECT_COLORS } from "../shared/ipc.js";
+import { DEFAULT_SETTINGS, LOCAL_CONNECTION_ID, NO_PROJECT, normalizeModelSelection, normalizeHiddenModels, normalizePinnedModels, PROJECT_COLORS } from "../shared/ipc.js";
 import { isChecklistPrompt } from "../shared/checklists.js";
 import { isPassage } from "../shared/passages.js";
 import { projectFamilies } from "../shared/project-families.js";
@@ -1711,14 +1711,12 @@ export class WorkspaceStore {
         pinnedModels: normalizePinnedModels(this.#data.settings?.pinnedModels),
         presets: normalizePresets(this.#data.settings?.presets),
         pet: normalizePetSettings(this.#data.settings?.pet),
-        autoPermission: normalizeAutoPermissionSettings(this.#data.settings?.autoPermission),
       };
     }
     return {
       ...this.#settingsCache,
       backdrop: { ...this.#settingsCache.backdrop },
       pet: { ...this.#settingsCache.pet },
-      autoPermission: { ...this.#settingsCache.autoPermission },
     };
   }
 

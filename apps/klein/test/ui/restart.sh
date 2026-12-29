@@ -50,7 +50,7 @@ echo '{"name":"klein-test","type":"module","main":"restart.cjs"}' > "$scratch/pa
 node_modules/.bin/esbuild test/fixtures/fake-provider.ts --platform=node --format=esm --outfile="$scratch/fake.mjs"
 cat > "$scratch/profile/workspace.json" <<'JSON'
 {"version":2,"projects":[{"id":"test","name":"Test","path":"/work","createdAt":1,"updatedAt":1}],
-"settings":{"onboarded":true,"telemetryEnabled":false,"checkpoints":false,"generatedTitles":false,"notifications":false,"autoPermission":{"enabled":false}},
+"settings":{"onboarded":true,"telemetryEnabled":false,"checkpoints":false,"generatedTitles":false,"notifications":false},
 "chats":[{"id":"40af1cb3-5a0c-4d9a-84fb-465d65f21181","projectId":"test","connectionId":"local","provider":"pi","mode":"ask","title":"Example","createdAt":1,"updatedAt":1,"transcript":[{"role":"user","text":"Hello"},{"role":"assistant","text":"Welcome back"}]}],
 "layout":{"activeTabId":"tab","tabs":[{"id":"tab","chatId":"40af1cb3-5a0c-4d9a-84fb-465d65f21181","projectId":"test","connectionId":"local"}]}}
 JSON

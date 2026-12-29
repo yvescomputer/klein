@@ -1,8 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rename, rm } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { pipeline } from "node:stream/promises";
+import { downloadVerified, sha256File } from "./verified-download.js";
 
 const models = [
   {
@@ -17,31 +15,14 @@ const models = [
   },
 ];
 
-async function digest(path: string) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest("hex");
-}
-
 // Packaging and source builds use the same pinned artifacts. Never expose a
 // partial or unverified download to either native parser.
-export async function prepareModels(dir: string, signal?: AbortSignal) {
+export async function prepareModels(dir: string, signal: AbortSignal = AbortSignal.timeout(600_000)) {
   await mkdir(dir, { recursive: true });
   for (const { file, source, sha256 } of models) {
     const path = join(dir, file);
-    if (await digest(path).catch(() => "") === sha256) continue;
-    const temp = path + "." + randomUUID();
-    try {
-      const response = await fetch(`https://huggingface.co/${source}/${file}`, {
-        signal: signal ?? AbortSignal.timeout(600_000),
-      });
-      if (!response.ok || !response.body) throw new Error(`Cannot download ${file} (${response.status})`);
-      await pipeline(response.body, createWriteStream(temp, { flags: "wx" }), { signal });
-      if (await digest(temp) !== sha256) throw new Error(`Checksum mismatch for ${file}`);
-      await rename(temp, path);
-    } finally {
-      await rm(temp, { force: true });
-    }
+    if (await sha256File(path).catch(() => "") === sha256) continue;
+    await downloadVerified({ url: `https://huggingface.co/${source}/${file}`, path, sha256 }, signal);
   }
 }
 

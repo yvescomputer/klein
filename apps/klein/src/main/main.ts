@@ -98,7 +98,6 @@ import { ConnectionRegistry, reattachFailure, SERVER_REMOVED, toRemoteSessionSum
 import type { Connection, InitialPromptPayload } from "./connections.js";
 import { withDeadline } from "./deadline.js";
 import { generateTitle, suggestFollowUp, summarizeReply } from "./text-model.js";
-import { impliedByRequest } from "./auto-permission/implied.js";
 import { UserWords } from "./user-words.js";
 import { textModelSettings } from "../shared/text-model.js";
 import { contextMenuTemplate } from "./context-menu.js";
@@ -139,7 +138,7 @@ import * as tools from "./tools.js";
 import { Updates } from "./updates.js";
 import { SideQuestions, type SideSource } from "./side.js";
 import { restoreBounds } from "./window-bounds.js";
-import { AutoPermissionService } from "./auto-permission/index.js";
+import { AutoPermission } from "./auto-permission/index.js";
 import {
   combineMcpServers,
   providerNeedsPreboundWarmMcp,
@@ -158,7 +157,6 @@ import {
   isPermissionMode,
   LOCAL_CONNECTION_ID,
   NO_PROJECT,
-  normalizeAutoPermissionSettings,
   normalizeModelSelection,
   normalizeHiddenModels,
   normalizePinnedModels,
@@ -417,7 +415,7 @@ let waitingForOnboarding = true;
 let timelines: TimelineStore;
 let storage: StorageUpkeep | undefined;
 let mcpProblems: McpProblems;
-let autoPermission: AutoPermissionService;
+let autoPermission: AutoPermission;
 /** What the user themselves said in each chat, which is what can allow a step without asking them again. */
 const userWords = new UserWords((chatId) => store.chat(chatId));
 let drafts: DraftStore;
@@ -1545,28 +1543,25 @@ function pump(owner: Live, resumed = true): void {
             // Fall back to showing the approval card to the user.
           }
         }
-        if (event.type === "permission.requested" && autoPermission !== undefined) {
-          const chat = store.chat(chatId);
-          if (chat?.mode !== "read-only") {
-            const project = chat !== undefined ? store.chatProject(chat) : undefined;
-            const cwd = chat?.worktree?.path ?? project?.path ?? process.cwd();
-            const decision = await autoPermission
-              .evaluate(event.request, {
-                threadId: chatId,
-                cwd,
-                userMessages: userWords.in(chatId),
-                networkAllowed: true,
-                computerAllowed: currentSettings().computer.enabled,
-                implied: chat?.mode === "accept-edits",
-              })
-              .catch(() => ({ response: undefined }));
-            if (decision.response !== undefined) {
-              try {
-                await session.respond(event.request.id, decision.response);
-                continue;
-              } catch {
-                // Fall back to showing the approval card to the user.
-              }
+        if (event.type === "permission.requested" && store.chat(chatId)?.mode === "accept-edits") {
+          const chat = store.chat(chatId)!;
+          const project = store.chatProject(chat);
+          const response = await autoPermission
+            .evaluate(event.request, {
+              threadId: chatId,
+              cwd: chat.worktree?.path ?? project?.path ?? process.cwd(),
+              userMessages: userWords.in(chatId),
+              networkAllowed: true,
+              computerAllowed: currentSettings().computer.enabled,
+            })
+            .catch(() => undefined);
+          // The check takes a moment: the chat may have been made stricter since.
+          if (response !== undefined && store.chat(chatId)?.mode === "accept-edits") {
+            try {
+              await session.respond(event.request.id, response);
+              continue;
+            } catch {
+              // Fall back to showing the approval card to the user.
             }
           }
         }
@@ -2915,7 +2910,6 @@ function validSettings(input: unknown): Settings {
     checkpoints: pick("checkpoints", isBoolean),
     worktreeByDefault: pick("worktreeByDefault", isBoolean),
     computer: computerSettings(value.computer),
-    autoPermission: normalizeAutoPermissionSettings(value.autoPermission),
     ...textModelSettings(value.textProvider, value.textModel),
     generatedTitles: pick("generatedTitles", isBoolean),
     composerSuggestions: pick("composerSuggestions", isBoolean),
@@ -3790,6 +3784,7 @@ function pressureAlert(reasons: string, connectionId: string) {
 
 function registerIpc(): void {
   const ipcMain = hosting ? handlers : windowIpc;
+  ipcMain.handle("auto-model:state", () => autoPermission.state);
   ipcMain.handle("machines:call", machineHandlers(machines, {
     move: moveToMachine,
     download: async (params) => {
@@ -4058,7 +4053,6 @@ function registerIpc(): void {
     else analytics.stop();
     if (wasOn && !saved.computer.enabled) void computer.turnedOff();
     computer.settingsChanged();
-    autoPermission?.configure(saved.autoPermission);
     buildMenu();
     // A background tried and then replaced leaves nothing behind.
     void backdrops.pruneCache().catch(() => undefined);
@@ -4075,7 +4069,7 @@ function registerIpc(): void {
     const current = currentSettings();
     const merged: Record<string, unknown> = { ...current, ...delta };
     // Deep-merge nested settings objects so independent sub-field edits (e.g. backdrop.strength vs backdrop.image) never clobber each other.
-    for (const key of ["backdrop", "pet", "computer", "autoPermission"] as const) {
+    for (const key of ["backdrop", "pet", "computer"] as const) {
       const incoming = delta[key];
       if (incoming !== null && typeof incoming === "object" && !Array.isArray(incoming)) {
         merged[key] = { ...current[key], ...(incoming as Record<string, unknown>) };
@@ -5759,23 +5753,10 @@ async function startUp(): Promise<void> {
     handoff: promptFromPhone,
   });
   store.onWriteError = (message) => send("klein:store-error", message ?? null);
-  autoPermission = new AutoPermissionService({
-    userDataDir,
-    defaultModelDirs: [
-      join(userDataDir, "models", "auto-permission"),
-      ...(app.isPackaged
-        ? [join(process.resourcesPath, "models", "auto-permission")]
-        : [
-            join(here, "../ml/auto-permission/artifacts/auto-permission-v1"),
-            join(here, "../ml/auto-permission/artifacts/auto-permission"),
-          ]),
-    ],
-    settings: currentSettings().autoPermission,
+  autoPermission = new AutoPermission({
+    modelDir: join(userDataDir, "models", "auto-permission"),
+    onState: (state) => send("klein:auto-model", state),
     onLog: (message) => console.warn(message),
-    impliedByRequest: (request, cwd, said) => {
-      const settings = store.settings();
-      return impliedByRequest(connections.get(LOCAL_CONNECTION_ID), { provider: settings.textProvider, model: settings.textModel }, request, cwd, said);
-    },
   });
   mcpProblems = new McpProblems(join(userDataDir, "mcp-problems.json"), () => store.settings().mcpServers);
   attachments = new AttachmentStore(userDataDir);

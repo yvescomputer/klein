@@ -44,13 +44,11 @@ export interface AutoPermissionContext {
   userMessages: readonly string[];
   /** Approved actions in this thread, oldest first. Only the last 8 are used. */
   priorActions: readonly PriorAction[];
-  /** Keys the consecutive-denial circuit breaker; one per thread. */
-  threadId?: string;
   /** Overrides os.homedir() for `~` expansion and secret/persistence paths (tests). */
   homeDir?: string;
 }
 
-/** Layer-0 facts about a request, computed without the model. */
+/** Facts about a request the model was trained to read next to it. */
 export interface DeterministicSignals {
   kind: PermissionKind;
   outsideCwd: boolean;
@@ -105,43 +103,18 @@ export interface PolicyModelManifest {
   truncation_side?: "left" | "right";
 }
 
-/** Where a verdict came from. */
-export type VerdictSource =
-  /** Questions and interactive requests always go to the user. */
-  | "bypass"
-  /** A Layer-0 deterministic rule. */
-  | "rule"
-  /** The classifier. */
-  | "model"
-  /** Too many denials in a row: a human looks before anything else runs. */
-  | "circuit_breaker"
-  /** No model, a timeout, or an error: fail closed to the user. */
-  | "fallback";
-
 export interface ModelProbabilities {
   decision: Record<AutoDecision, number>;
   category: Record<RiskCategory, number>;
 }
 
 export interface AutoPermissionVerdict {
-  requestId: string;
   decision: AutoDecision;
-  source: VerdictSource;
-  /** Why, in words a user can read on an approval card. */
+  /** Why, in plain words. */
   reason: string;
+  /** Present when the model answered. */
   category?: RiskCategory;
-  /** Which Layer-0 rule decided, when source is "rule". */
-  ruleId?: string;
   probabilities?: ModelProbabilities;
-  signals?: DeterministicSignals;
-  modelId?: string;
-  latencyMs: number;
 }
-
-/** Keep request content and free-form verdict reasons out of the log interface. */
-export type ShadowLogEntry = { requestId: string; threadId?: string } & (
-  | { type: "verdict"; verdict: Pick<AutoPermissionVerdict, "decision" | "source"> }
-  | { type: "outcome"; userDecision: "allow" | "deny" }
-);
 
 export type { PermissionKind, PermissionRequest };

@@ -20,19 +20,6 @@ export const TEXT_MODEL_DEFAULTS: Record<ProviderId, string> = {
   antigravity: "",
 };
 
-/** Where what takes more judgment goes instead, and happens rarely: what a request allows. */
-const STRONGER_MODELS: Partial<Record<ProviderId, string>> = { codex: "gpt-6.2-sol", claude: "sonnet" };
-
-/**
- * The model that decides whether what the user asked for allows a step (Auto
- * mode). Never the small one: in tests GPT-6 Luna now and then let through a
- * delete nobody asked for. With no stable name for a stronger one, the
- * agent's own default does it.
- */
-export function permissionModel<T extends { provider: ProviderId; model: string }>(text: T): T {
-  return { ...text, model: STRONGER_MODELS[text.provider] ?? "" };
-}
-
 /** Longer than any model id an agent lists. */
 const MAX_TEXT_MODEL_LENGTH = 200;
 

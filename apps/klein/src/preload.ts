@@ -2,6 +2,7 @@ import { ipcValue } from "./shared/ipc-result.js";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import type { PermissionMode, PermissionResponse, ProviderId, ProviderUsageUpdate, ReasoningEffort } from "@klein-kit/core";
 import type {
+  AutoModelState,
   AddServerRequest,
   AgentIdle,
   Attachment,
@@ -197,6 +198,8 @@ const api: KleinApi = {
   startSession: (request: StartSessionRequest) => invoke("session:start", request),
   warmSession: (request: WarmSessionRequest) => invoke("session:warm", request),
   startAndPrompt: (request: StartAndPromptRequest) => invoke("session:start-and-prompt", request),
+  autoModelState: () => invoke("auto-model:state"),
+  onAutoModelState: (listener) => subscribe<AutoModelState>("klein:auto-model", listener),
   prepareDictation: () => invoke("dictation:prepare"),
   transcribe: (samples: Float32Array) => invoke("dictation:transcribe", samples),
   setDictationRecording: (recording: boolean) => ipcRenderer.send("dictation:recording", recording),

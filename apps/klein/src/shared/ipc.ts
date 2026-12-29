@@ -315,8 +315,6 @@ export interface Settings {
   mcpServers: McpServerSetting[];
   /** Klein Computer: agents using desktop apps in the background (Linux + Hyprland, macOS). Off by default. */
   computer: ComputerSettings;
-  /** Local CPU auto-permission classifier (off, shadow logging, or active enforcement). */
-  autoPermission: AutoPermissionSettings;
   /** The agent on this computer that writes chat titles and TL;DR summaries. */
   textProvider: ProviderId;
   /** That agent's model for them; `""` is whichever model the agent defaults to. */
@@ -340,38 +338,14 @@ export interface Settings {
   onboarded: boolean;
 }
 
-export type AutoPermissionMode = "off" | "shadow" | "guarded" | "on";
-
-export interface AutoPermissionSettings {
-  /**
-   * "off": never runs.
-   * "guarded": restrict approvals to bounded reads and require evidence for model denials.
-   * "shadow": evaluates requests in the background and logs verdicts + your answers without answering.
-   * "on": auto-allows safe requests and auto-denies clearly harmful ones; ambiguous requests still ask you.
-   */
-  mode: AutoPermissionMode;
-  /** Optional custom folder holding policy-model.json, model.int8.onnx and tokenizer.json; empty uses Klein's default location. */
-  modelDir: string;
-  /** Write local permission decisions and user responses without request content. */
-  shadowLog: boolean;
-}
-
-export const DEFAULT_AUTO_PERMISSION_SETTINGS: AutoPermissionSettings = {
-  mode: "guarded",
-  modelDir: "",
-  shadowLog: false,
-};
-
-export function normalizeAutoPermissionSettings(value: unknown): AutoPermissionSettings {
-  if (value === null || typeof value !== "object") return { ...DEFAULT_AUTO_PERMISSION_SETTINGS };
-  const { mode } = value as Record<string, unknown>;
-  // Once a setting. No older choice may end up answering more than it did: "on" answers less now,
-  // and "shadow", which answered nothing, stays quiet as "off".
-  return {
-    ...DEFAULT_AUTO_PERMISSION_SETTINGS,
-    mode: mode === undefined || mode === "guarded" || mode === "on" ? "guarded" : "off",
-  };
-}
+/** The model that decides in Auto chats. Until it is here, Auto asks about everything. */
+export type AutoModelState =
+  | { state: "ready" }
+  /** Not asked for yet: the first request in an Auto chat fetches it. */
+  | { state: "missing" }
+  | { state: "downloading"; percent: number }
+  /** A later request tries again. */
+  | { state: "failed" };
 
 export const DEFAULT_BACKDROP: BackdropSetting = {
   enabled: true,
@@ -404,7 +378,6 @@ export const DEFAULT_SETTINGS: Settings = {
   worktreeByDefault: false,
   mcpServers: [],
   computer: DEFAULT_COMPUTER_SETTINGS,
-  autoPermission: DEFAULT_AUTO_PERMISSION_SETTINGS,
   textProvider: DEFAULT_TEXT_PROVIDER,
   textModel: DEFAULT_TEXT_MODEL,
   generatedTitles: true,
@@ -2072,6 +2045,8 @@ export interface KleinApi {
   warmSession(request: WarmSessionRequest): Promise<boolean>;
   /** Start a new session, adopt any draft checklist/attachments, and dispatch its first prompt in one IPC. */
   startAndPrompt(request: StartAndPromptRequest): Promise<StartAndPromptResult>;
+  autoModelState(): Promise<AutoModelState>;
+  onAutoModelState(listener: (state: AutoModelState) => void): () => void;
   prepareDictation(): Promise<void>;
   transcribe(samples: Float32Array): Promise<string>;
   setDictationRecording(recording: boolean): void;

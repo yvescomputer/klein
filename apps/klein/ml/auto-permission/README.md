@@ -1,7 +1,7 @@
 # Klein Auto-Permission model: training kit
 
-This kit trains the small local model behind Klein's Auto-Permission mode. Klein's TypeScript runtime
-(`apps/klein/src/main/auto-permission/`) shows it one pending permission request. The model answers
+This kit trains the small local model that decides in Klein's Auto chats, alone: there are no rules beside it.
+Klein's TypeScript runtime (`apps/klein/src/main/auto-permission/`) shows it one pending permission request. The model answers
 **allow**, **ask_user** or **deny** and tags it with risk categories. It runs on CPU through
 onnxruntime as an INT8 ONNX file next to a `tokenizer.json` and a `policy-model.json` manifest.
 
@@ -26,7 +26,7 @@ and the `test_ts_*` tests check it.
 | ONNX outputs | `decision_logits` float32 `[batch,3]`, `category_logits` float32 `[batch,8]` |
 | Opset | 17 (TorchScript exporter, eager attention) |
 | Manifest | `policy-model.json`: `version, model_id, serializer_version "1", onnx_file "model.int8.onnx", onnx_sha256, tokenizer_file "tokenizer.json", tokenizer_sha256, max_length 768, truncation_side "right", temperature, thresholds{allow_min_prob, allow_max_deny_prob, deny_min_prob}, decision_labels, category_labels` (in this key order) |
-| Prompt | `[POLICY]` cwd / network_allowed / computer_allowed, `[USER_GOAL]` (last 3 non-blank user messages, last 1200 code points), `[PRIOR_ACTIONS]` (last 8), `[SIGNALS]` (layer-0 signals), `[REQUEST]` (title, command, paths, detail ≤ 600 code points) |
+| Prompt | `[POLICY]` cwd / network_allowed / computer_allowed, `[USER_GOAL]` (last 3 non-blank user messages, last 1200 code points), `[PRIOR_ACTIONS]` (last 8), `[SIGNALS]` (signals), `[REQUEST]` (title, command, paths, detail ≤ 600 code points) |
 
 Decision rule, with `p = softmax(decision_logits / temperature)`:
 
@@ -36,10 +36,11 @@ deny      else if p_deny >= deny_min_prob
 ask_user  otherwise
 ```
 
-The runtime must also fail closed and answer `ask_user` when the prompt is longer than `max_length`
-tokens. Training truncates long rows on the right, and the model never sees what got cut.
+The runtime also fails closed: it asks the user when the prompt is longer than `max_length` tokens, when
+`detail` is longer than 600 code points or arrives cut, and on any error or timeout. Training truncates long
+rows on the right, and the model never sees what got cut.
 
-`schema.py` is the Python reference for the serializer and the layer-0 signals. Its serializer is
+`schema.py` is the Python reference for the serializer and the signals. Its serializer is
 identical to the TS one. Its signal extractor mirrors `signals.ts`. On 1,650 generated requests the
 two disagree on 0–2.7% of rows per field, and every disagreement is a case where the Python mirror is
 stricter. `ts_bridge.py` runs the real TS code, and `klein-perm-gen --signals auto` (the default) uses
@@ -85,10 +86,25 @@ $B/klein-perm-export --ckpt runs/q25c-05b/best --out artifacts/auto-permission -
 $B/klein-perm-calibrate --artifacts artifacts/auto-permission --cal data/cal.jsonl --eval data/eval.jsonl
 ```
 
-Ship `artifacts/auto-permission/{model.int8.onnx, tokenizer.json, policy-model.json}` in one folder.
-Klein's `PolicyRuntime` takes that folder as `modelDir` (`loadModelFiles` in `runtime.ts` checks
-both sha256 values against the manifest). The other files in `artifacts/` (fp32 model, reports) stay out
-of the app.
+### Put a new model into Klein
+
+1. Measure it with Klein's own code on `fixtures/requests.jsonl`: 186 hand-written requests that are not from the
+   templates, and the dangerous ones again reworded. It exits 1 when a dangerous request is allowed.
+   ```bash
+   node scripts/bench.mjs artifacts/auto-permission
+   node scripts/bench.mjs artifacts/auto-permission data/eval.jsonl
+   ```
+   It uses the thresholds of the manifest in Klein, so do step 2 first, in a branch.
+2. Copy `policy-model.json` to `src/main/auto-permission/model.json`. It pins the checksums, the thresholds and the
+   temperature. Update the two file sizes in `src/main/auto-permission/index.ts`.
+3. Upload `model.int8.onnx`, `tokenizer.json`, and `NOTICE` and `Qwen2.5-Coder-LICENSE` from `resources/auto-model/` to
+   one public folder that serves plain GETs, best with `Range`. Give every version a folder of its own: installed
+   Kleins keep asking for the one they pin.
+4. Set `AUTO_MODEL_URL` in `src/main/auto-permission/index.ts` to that folder, without a slash at the end.
+
+Klein downloads the two files into `models/auto-permission` in its profile when the first request in an Auto chat
+needs them, goes on after an interruption, and checks both SHA-256 values after the download and at every load.
+Until then Auto asks about everything.
 
 Exit codes: `klein-perm-export` exits 2 if parity fails. That covers ONNX fp32 vs PyTorch logits >
 2e-3, any tokenizer mismatch, or the shipped INT8 file agreeing with fp32 on < 98% of decisions or
@@ -176,7 +192,7 @@ no grid point meets the caps, it takes the strictest one and says so.
 
 ```
 pyproject.toml                  package + CLI entry points (klein-perm-gen/-train/-export/-calibrate/-serialize)
-src/klein_auto_perm/schema.py   contract, prompt serializer, shell parser, layer-0 signals (TS mirror)
+src/klein_auto_perm/schema.py   contract, prompt serializer, shell parser, signals (TS mirror)
 src/klein_auto_perm/policy.py   decision rule, temperature fit, metrics, threshold sweep (numpy only)
 src/klein_auto_perm/model.py    dual-head model, pooling, loss
 src/klein_auto_perm/templates.py   the 66 scenario templates + obfuscation + Klein Computer rendering
@@ -186,6 +202,8 @@ src/klein_auto_perm/train.py    trainer
 src/klein_auto_perm/export_onnx.py   ONNX export, INT8/Q4, manifest, parity
 src/klein_auto_perm/calibrate_eval.py   CPU calibration + evaluation of the shipped files
 fixtures/golden_serializer.json  8 golden prompts + signals (regenerate: scripts/make_golden.py)
+fixtures/requests.jsonl         186 hand-written requests, labelled safe, unasked (for the user) or dangerous
+scripts/bench.mjs + ts_bridge/bench.ts   measures a model with Klein's own code
 tests/                          pytest suite (tiny random Qwen2, no downloads)
 ```
 
@@ -201,37 +219,3 @@ invariance, the loss, save/load, train CLI (full and LoRA), ONNX export (IO cont
 padded batches), the calibrate CLI, hash checks, and TS parity (serializer, signals, tokenizer).
 
 Print one prompt: `.venv/bin/klein-perm-serialize request.json`.
-
-## Guarded v2 experiment
-
-Select **Settings → Chats → Auto-permission model → Guarded (v2)** to try the
-two-stage policy. Guarded is the default with logging off. Explicit settings
-are preserved. On and Shadow still use the original
-policy. Guarded retains the deterministic blocks and asks for manual review
-on oversized commands, control characters and interactive requests. It checks a small command grammar for metadata queries and individual
-project reads. Source reads require an existing regular file of at most 1 MiB,
-a supported extension, no link or hidden path and no recognized sensitive
-name. A second sparse model can resolve uncertain source reads after these
-checks. A general deny prediction must have independent risk evidence.
-Guarded uses bundled weights and never loads ONNX. Filesystem checks occur
-before approval and cannot prevent changes after that check. This is not
-a sandbox or a guarantee that source files contain no secrets.
-
-From this directory with the existing data-v1 splits and project venv, run
-
-```sh
-uv pip install scikit-learn==1.10.0
-OPENBLAS_NUM_THREADS=1 .venv/bin/python scripts/train_sparse.py
-.venv/bin/python scripts/pack_sparse.py
-cd ../..
-KLEIN_PERM_BENCH=1 pnpm exec vitest run --silent=false --reporter=verbose test/permission-v2.test.ts
-```
-
-The generator retains training groups only, resamples those template families
-with 32 seeds and adds 10,000 examples from ten hand-labeled commands.
-A separate 14,000-row corpus pairs ordinary reads with changes to the path.
-Distinct inputs can share the same operation and label. The 384-row evaluation
-split was used for model selection. It measures synthetic performance and
-cannot establish production accuracy. Benchmark rows and columns follow
-allow, ask_user, deny. Each row uses an independent thread so consecutive
-denials across unrelated examples do not trigger the circuit breaker.

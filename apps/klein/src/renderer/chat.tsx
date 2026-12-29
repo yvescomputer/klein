@@ -58,6 +58,7 @@ import {
   PathBaseContext,
   Plan,
   Reasoning,
+  AutoChatContext,
   ProjectScopeContext,
   WorkGroup,
 } from "./items.js";
@@ -1254,6 +1255,7 @@ function ChatPane({
               <ShowCallContext.Provider value={showCallRow}>
               <OpenFileContext.Provider value={tab.local ? openLink : undefined}>
                 <ToolImageContext.Provider value={readImage}>
+                <AutoChatContext.Provider value={tab.local && tab.mode === "accept-edits"}>
                 <ProjectScopeContext.Provider value={tab.local && tab.projectId !== NO_PROJECT && tab.mode !== "read-only"}>
                   <div className="thread-inner" ref={setInner} style={{ paddingBottom: composerMounted ? "calc(var(--composer-height) + var(--thread-gap))" : 32 }}>
                     {settledTurns.length > 0 && (
@@ -1368,6 +1370,7 @@ function ChatPane({
                     )}
                   </div>
                 </ProjectScopeContext.Provider>
+                </AutoChatContext.Provider>
                 </ToolImageContext.Provider>
               </OpenFileContext.Provider>
               </ShowCallContext.Provider>

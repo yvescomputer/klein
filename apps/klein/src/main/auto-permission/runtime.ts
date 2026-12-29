@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { cpus } from "node:os";
 import { basename, join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { withDeadline } from "../deadline.js";
+import { sha256File } from "../verified-download.js";
 import { BpeTokenizer, type TextTokenizer } from "./tokenizer.js";
 import {
   CATEGORY_LABELS,
@@ -19,7 +19,8 @@ import {
 } from "./types.js";
 
 export const MANIFEST_FILE = "policy-model.json";
-export const DEFAULT_TIMEOUT_MS = 600;
+/** Loading included: the first check after a pause reads and verifies 540 MB. */
+export const DEFAULT_TIMEOUT_MS = 8_000;
 export const DEFAULT_IDLE_UNLOAD_MS = 10 * 60 * 1000;
 
 /** Half the cores, at least 1 and at most 4: inference shares the machine with the agents. */
@@ -51,6 +52,14 @@ export class AutoPermissionTimeoutError extends Error {
   constructor(ms: number) {
     super(`Auto-permission model took longer than ${ms} ms`);
     this.name = "AutoPermissionTimeoutError";
+  }
+}
+
+/** The request is longer than the model can read. */
+export class AutoPermissionTooLongError extends Error {
+  constructor() {
+    super("Too long to check");
+    this.name = "AutoPermissionTooLongError";
   }
 }
 
@@ -131,33 +140,23 @@ export function parseManifest(json: unknown): PolicyModelManifest {
   };
 }
 
-export function sha256File(path: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = createHash("sha256");
-    createReadStream(path)
-      .on("data", (chunk) => hash.update(chunk))
-      .on("error", reject)
-      .on("end", () => resolve(hash.digest("hex")));
-  });
-}
-
 export interface LoadedModelFiles {
-  manifest: PolicyModelManifest;
   onnxPath: string;
   tokenizerJson: string;
 }
 
-/** Reads the manifest and checks both files against its SHA-256 digests. */
-export async function loadModelFiles(modelDir: string): Promise<LoadedModelFiles> {
-  const manifest = parseManifest(JSON.parse(await readFile(join(modelDir, MANIFEST_FILE), "utf8")));
+/** Checks both files against the manifest's SHA-256 digests. A changed one is removed, so it can be fetched again. */
+export async function loadModelFiles(modelDir: string, manifest: PolicyModelManifest): Promise<LoadedModelFiles> {
   const onnxPath = join(modelDir, manifest.onnx_file);
   const tokenizerPath = join(modelDir, manifest.tokenizer_file);
+  const refuse = async (path: string) => {
+    await rm(path, { force: true });
+    throw new Error(`${basename(path)}: SHA-256 does not match`);
+  };
   const [onnxHash, tokenizerBytes] = await Promise.all([sha256File(onnxPath), readFile(tokenizerPath)]);
-  if (onnxHash !== manifest.onnx_sha256) throw new Error(`${manifest.onnx_file}: SHA-256 does not match ${MANIFEST_FILE}`);
-  const tokenizerHash = createHash("sha256").update(tokenizerBytes).digest("hex");
-  const tokenizerJson = tokenizerBytes.toString("utf8");
-  if (tokenizerHash !== manifest.tokenizer_sha256) throw new Error(`${manifest.tokenizer_file}: SHA-256 does not match ${MANIFEST_FILE}`);
-  return { manifest, onnxPath, tokenizerJson };
+  if (onnxHash !== manifest.onnx_sha256) await refuse(onnxPath);
+  if (createHash("sha256").update(tokenizerBytes).digest("hex") !== manifest.tokenizer_sha256) await refuse(tokenizerPath);
+  return { onnxPath, tokenizerJson: tokenizerBytes.toString("utf8") };
 }
 
 // ---------------------------------------------------------------------------
@@ -336,57 +335,17 @@ export function workerBackendFactory(ortModule?: string): BackendFactory {
   };
 }
 
-/** onnxruntime-node on the main thread, through an optional dynamic import. */
-export function inProcessBackendFactory(ortModule = ORT_MODULE): BackendFactory {
-  return async ({ modelPath, intraOpNumThreads }) => {
-    type Ort = {
-      InferenceSession: { create(path: string, options: object): Promise<{ run(feeds: object): Promise<Record<string, { data: ArrayLike<number | bigint> }>>; release?(): Promise<void> }> };
-      Tensor: new (type: string, data: BigInt64Array, dims: number[]) => object;
-    };
-    let ort: Ort;
-    try {
-      // A variable specifier: bundlers leave it alone and builds work without the package.
-      const spec: string = ortModule;
-      const mod = (await import(spec)) as Ort & { default?: Ort };
-      ort = mod.InferenceSession ? mod : mod.default!;
-    } catch {
-      throw new Error("onnxruntime-node is not installed");
-    }
-    const session = await ort.InferenceSession.create(modelPath, {
-      intraOpNumThreads,
-      interOpNumThreads: 1,
-      executionMode: "sequential",
-      executionProviders: ["cpu"],
-      graphOptimizationLevel: "all",
-    });
-    return {
-      async run(inputIds) {
-        const n = inputIds.length;
-        const out = await session.run({
-          input_ids: new ort.Tensor("int64", BigInt64Array.from(inputIds, (x) => BigInt(x)), [1, n]),
-          attention_mask: new ort.Tensor("int64", new BigInt64Array(n).fill(1n), [1, n]),
-        });
-        return {
-          decision: Array.from(out.decision_logits?.data ?? [], Number),
-          category: Array.from(out.category_logits?.data ?? [], Number),
-        };
-      },
-      async dispose() {
-        await session.release?.();
-      },
-    };
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Runtime
 
 export interface PolicyRuntimeOptions {
-  /** Folder holding policy-model.json, the .onnx and tokenizer.json. */
+  /** Folder holding the .onnx and tokenizer.json. */
   modelDir: string;
+  /** What they have to be, and how to read their answers. */
+  manifest: PolicyModelManifest;
   backendFactory?: BackendFactory;
   tokenizerFactory?: (json: string) => TextTokenizer;
-  /** Fail-closed deadline per evaluation, loading included (default 600 ms). */
+  /** Fail-closed deadline per evaluation, loading included (default 8 s). */
   timeoutMs?: number;
   /** Unload the model after this long without use (default 10 min). */
   idleUnloadMs?: number;
@@ -396,7 +355,6 @@ export interface PolicyRuntimeOptions {
 }
 
 interface Loaded {
-  manifest: PolicyModelManifest;
   tokenizer: TextTokenizer;
   backend: InferenceBackend;
 }
@@ -442,10 +400,10 @@ export class PolicyRuntime implements PolicyModel {
 
   #load(): Promise<Loaded> {
     this.#loading ??= (async () => {
-      const files = await loadModelFiles(this.#options.modelDir);
+      const files = await loadModelFiles(this.#options.modelDir, this.#options.manifest);
       const tokenizer = this.#tokenizerFactory(files.tokenizerJson);
       const backend = await this.#backendFactory({ modelPath: files.onnxPath, intraOpNumThreads: this.intraOpNumThreads });
-      return { manifest: files.manifest, tokenizer, backend };
+      return { tokenizer, backend };
     })();
     // A failed load is retried next time rather than cached.
     const loading = this.#loading;
@@ -455,11 +413,11 @@ export class PolicyRuntime implements PolicyModel {
     return loading;
   }
 
-  /** Token ids for a prompt, cut to max_length on the manifest's side. */
-  static encode(tokenizer: TextTokenizer, prompt: string, manifest: Pick<PolicyModelManifest, "max_length" | "truncation_side">): number[] {
+  /** Token ids for a prompt. One past max_length is refused: a verdict on part of a request is no verdict. */
+  static encode(tokenizer: TextTokenizer, prompt: string, manifest: Pick<PolicyModelManifest, "max_length">): number[] {
     const ids = tokenizer.encode(prompt);
-    if (ids.length <= manifest.max_length) return ids;
-    return manifest.truncation_side === "left" ? ids.slice(ids.length - manifest.max_length) : ids.slice(0, manifest.max_length);
+    if (ids.length > manifest.max_length) throw new AutoPermissionTooLongError();
+    return ids;
   }
 
   async evaluate(prompt: string): Promise<ModelVerdict> {
@@ -467,7 +425,8 @@ export class PolicyRuntime implements PolicyModel {
     this.#inFlight++;
     let inferring = false;
     const work = (async () => {
-      const { manifest, tokenizer, backend } = await this.#load();
+      const { manifest } = this.#options;
+      const { tokenizer, backend } = await this.#load();
       inferring = true;
       const ids = PolicyRuntime.encode(tokenizer, prompt, manifest);
       return interpretLogits(await backend.run(ids), manifest);

@@ -108,6 +108,14 @@
   padding: 0;
 }
 
+/* In line with the title, past the icon. */
+.ask-note {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 18px;
+  padding: 0 8px 6px 30px;
+}
+
 .ask-details {
   display: flex;
   flex-direction: column;

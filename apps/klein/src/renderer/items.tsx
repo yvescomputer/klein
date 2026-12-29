@@ -81,6 +81,7 @@ import { vizFrameElement } from "./viz-frames.js";
 import { threadSource } from "./thread-mentions.js";
 import { isPdfPath, openDocument, pdfMentions } from "./document-links.js";
 import { AskLine } from "./ask-line.js";
+import { AutoNote } from "./auto-note.js";
 import { Collapse } from "./collapse.js";
 import { ComputerCard } from "./computer.js";
 import { rememberableCheck } from "../shared/checks.js";
@@ -2210,6 +2211,8 @@ export const Plan = memo(function Plan({ item }: { item: Extract<TimelineItem, {
 
 /** Whether approvals here can be remembered for the chat's project. */
 export const ProjectScopeContext = createContext(false);
+/** A chat on this computer in Auto, where a model answers most requests. */
+export const AutoChatContext = createContext(false);
 
 /** Answer a card: allow or deny, how long an allow lasts, and a question's answers. */
 export type PermissionResponder = (
@@ -2255,6 +2258,7 @@ export const PermissionCard = memo(function Permission({
     ? rememberableCheck(request) : undefined;
   const proposals = useMemo(() => proposedChanges(request.changes ?? []), [request.changes]);
   const base = useContext(PathBaseContext);
+  const auto = useContext(AutoChatContext);
   if (item.computer !== undefined && onComputer !== undefined) {
     return (
       <ComputerCard
@@ -2350,6 +2354,7 @@ export const PermissionCard = memo(function Permission({
       busy={item.responding}
       code={Boolean(request.command)}
       details={request.command || request.detail || proposals.length > 0 ? details : undefined}
+      note={auto && item.klein === undefined && request.requiresUserInteraction !== true && <AutoNote />}
       findId={item.id}
       icon={request.command ? <Terminal size={14} /> : <ShieldQuestion size={14} />}
       label={request.title}
