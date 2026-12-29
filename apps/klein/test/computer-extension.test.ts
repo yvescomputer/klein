@@ -51,6 +51,70 @@ describe("Klein's isolated browser page script", () => {
   });
 });
 
+describe("gestures in hidden tabs", () => {
+  it("keeps a hidden tab ticking only while hover or drag runs, even when canceled", async () => {
+    const listener = { addListener: vi.fn() };
+    const url = "https://example.org/";
+    const events: string[] = [];
+    let ticking = false;
+    let abortOnStep = false;
+    let controller = new AbortController();
+    const chrome = {
+      runtime: {
+        onStartup: listener, onInstalled: listener, onMessage: listener,
+        getManifest: () => ({ version: "test" }),
+        connectNative: () => ({ onMessage: listener, onDisconnect: listener, postMessage: vi.fn() }),
+      },
+      alarms: { onAlarm: listener },
+      storage: { session: { get: async () => ({ groups: { chat: 12 } }) } },
+      tabGroups: { get: async () => ({ id: 12 }) },
+      tabs: { onUpdated: listener, get: async (id: number) => ({ id, width: 1200, height: 800, groupId: 12, url }) },
+      scripting: { executeScript: async () => [{ result: { x: 12, y: 32 } }] },
+      debugger: {
+        onDetach: listener, attach: vi.fn(),
+        sendCommand: async (_: unknown, method: string, params?: { type?: string }) => {
+          if (method === "Page.startScreencast") {
+            ticking = true;
+            events.push("startScreencast");
+          } else if (method === "Page.stopScreencast") {
+            ticking = false;
+            events.push("stopScreencast");
+          } else if (method === "Input.dispatchMouseEvent") {
+            if (params?.type === "mouseMoved" && !ticking) throw new Error("stalled waiting for hidden tab frame");
+            events.push(params!.type!);
+            if (abortOnStep && params?.type === "mousePressed") controller.abort();
+          }
+        },
+      },
+    };
+    const move = runInNewContext(script("background.js") + '\nHANDLERS["page.pointer"]', {
+      chrome, navigator: {}, AbortController, clearTimeout,
+      setTimeout: (fn: () => void, ms: number) => ms < 20000 ? setTimeout(fn, 0) : undefined,
+    }) as (params: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+    const input = { chat: { id: "chat" }, tab: 5, url, x: 12, y: 32, to_x: 64, to_y: 24 };
+
+    await expect(move({ ...input, drag: false }, controller.signal)).resolves.toEqual({ ok: true });
+    expect(events).toEqual(["startScreencast", "mouseMoved", "stopScreencast"]);
+    expect(ticking).toBe(false);
+
+    events.length = 0;
+    await expect(move({ ...input, drag: true }, controller.signal)).resolves.toEqual({ ok: true });
+    expect(events[0]).toBe("startScreencast");
+    expect(events[1]).toBe("mouseMoved");
+    expect(events[2]).toBe("mousePressed");
+    expect(events.filter((e) => e === "mouseMoved")).toHaveLength(17);
+    expect(events.slice(-2)).toEqual(["mouseReleased", "stopScreencast"]);
+    expect(ticking).toBe(false);
+
+    events.length = 0;
+    abortOnStep = true;
+    controller = new AbortController();
+    await expect(move({ ...input, drag: true }, controller.signal)).rejects.toBeDefined();
+    expect(events).toEqual(["startScreencast", "mouseMoved", "mousePressed", "mouseReleased", "stopScreencast"]);
+    expect(ticking).toBe(false);
+  });
+});
+
 describe("Klein's browser worker", () => {
   it("sends a drag only to an owned, unchanged tab and releases the button when canceled", async () => {
     const listener = { addListener: vi.fn() };

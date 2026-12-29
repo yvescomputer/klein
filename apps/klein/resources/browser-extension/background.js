@@ -651,23 +651,31 @@ const HANDLERS = {
     await attach(tab.id);
     await check();
     const mouse = (type, point, extra = {}) => cdp(tab.id, "Input.dispatchMouseEvent", { type, x: point.x, y: point.y, ...extra });
-    await mouse("mouseMoved", start);
-    if (!drag) return { ok: true };
-    await check();
-    let at = start;
+    // Chromium holds each mouseMoved until the tab's next frame, which a hidden
+    // or background tab may draw once a second (~16 s for a drag). Running a
+    // tiny screencast keeps the compositor ticking at full rate for the gesture.
+    await cdp(tab.id, "Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1000 }).catch(() => {});
     try {
-      await mouse("mousePressed", at, { button: "left", buttons: 1, clickCount: 1 });
-      for (let i = 1; i <= 16; i++) {
-        await delay(16, signal);
-        await check();
-        at = { x: start.x + (end.x - start.x) * i / 16, y: start.y + (end.y - start.y) * i / 16 };
-        await mouse("mouseMoved", at, { button: "left", buttons: 1 });
+      await mouse("mouseMoved", start);
+      if (!drag) return { ok: true };
+      await check();
+      let at = start;
+      try {
+        await mouse("mousePressed", at, { button: "left", buttons: 1, clickCount: 1 });
+        for (let i = 1; i <= 16; i++) {
+          await delay(16, signal);
+          await check();
+          at = { x: start.x + (end.x - start.x) * i / 16, y: start.y + (end.y - start.y) * i / 16 };
+          await mouse("mouseMoved", at, { button: "left", buttons: 1 });
+        }
+      } finally {
+        // A canceled gesture must never leave a button held.
+        await mouse("mouseReleased", at, { button: "left", buttons: 0, clickCount: 1 });
       }
+      return { ok: true };
     } finally {
-      // A canceled gesture must never leave a button held.
-      await mouse("mouseReleased", at, { button: "left", buttons: 0, clickCount: 1 });
+      await cdp(tab.id, "Page.stopScreencast").catch(() => {});
     }
-    return { ok: true };
   },
 
   async "page.screenshot"({ chat, tab: tabId }) {
