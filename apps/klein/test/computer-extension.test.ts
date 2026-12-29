@@ -52,6 +52,41 @@ describe("Klein's isolated browser page script", () => {
 });
 
 describe("Klein's browser worker", () => {
+  it.each([true, false])("keeps a tab out of sight drawing only while its picture is taken (capture works: %s)", async (works) => {
+    const listener = { addListener: vi.fn() };
+    const sent: string[] = [];
+    const chrome = {
+      runtime: {
+        onStartup: listener, onInstalled: listener, onMessage: listener,
+        getManifest: () => ({ version: "test" }),
+        connectNative: () => ({ onMessage: listener, onDisconnect: listener, postMessage: vi.fn() }),
+      },
+      alarms: { onAlarm: listener },
+      storage: { session: { get: async () => ({ groups: { chat: 12 } }) } },
+      tabGroups: { get: async () => ({ id: 12 }) },
+      tabs: { onUpdated: listener, get: async (id: number) => ({ id, width: 1200, height: 800, groupId: 12, url: "https://example.org/" }) },
+      scripting: { executeScript: async () => [{ result: { ok: true } }] },
+      debugger: {
+        onDetach: listener, attach: vi.fn(),
+        sendCommand: async (_: unknown, method: string) => {
+          if (!/Screencast|captureScreenshot/.test(method)) return undefined;
+          sent.push(method);
+          if (method !== "Page.captureScreenshot") return undefined;
+          if (!works) throw new Error("no picture");
+          return { data: "cGljdHVyZQ==" };
+        },
+      },
+    };
+    const picture = runInNewContext(script("background.js") + '\nHANDLERS["page.screenshot"]', {
+      chrome, navigator: {}, AbortController, clearTimeout, setTimeout: () => undefined,
+      fetch: async () => ({ blob: async () => ({}) }), createImageBitmap: async () => ({ width: 1200, height: 800, close: vi.fn() }),
+    }) as (params: Record<string, unknown>) => Promise<unknown>;
+    const taken = picture({ chat: { id: "chat" }, tab: 5 });
+    if (works) await expect(taken).resolves.toMatchObject({ data: "cGljdHVyZQ==", width: 1200, height: 800 });
+    else await expect(taken).rejects.toThrow("no picture");
+    expect(sent).toEqual(["Page.startScreencast", "Page.captureScreenshot", "Page.stopScreencast"]);
+  });
+
   it("sends a drag only to an owned, unchanged tab and releases the button when canceled", async () => {
     const listener = { addListener: vi.fn() };
     const messages: string[] = [];
