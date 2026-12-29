@@ -36,7 +36,7 @@ import type { ChatRecord, ServerRecord, WorkspaceStore } from "../src/main/store
 import type { SavedTimeline } from "../src/main/timelines.js";
 import { ConnectionRegistry } from "../src/main/connections.js";
 import { historyTranscript } from "../src/main/deep-links.js";
-import { initialTimeline } from "../src/renderer/state.js";
+import { applyToTab, draftTab, initialTimeline, type Tab } from "../src/renderer/state.js";
 import type { ComputerPrompt, Project, PromptAnswer } from "../src/shared/ipc.js";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -578,6 +578,87 @@ describe("thread actions from a phone", () => {
     await expect(client.request("session.update", { sessionId: "nope", pinned: true })).rejects.toThrow("unknown session");
     await expect(client.request("session.fork", { sessionId: "nope" })).rejects.toThrow("unknown session");
     expect(state.update).not.toHaveBeenCalled();
+  });
+
+  it("does not duplicate a live half-saved running turn on mobile, with or without replay buffer overflow", async () => {
+    for (const overflowBuffer of [false, true]) {
+      const saved: SavedTimeline = {
+        userOffset: 0,
+        items: [
+          { id: "u1", kind: "user", text: "Before restart", turnId: "t1" },
+          { id: "a1", kind: "assistant", text: "Saved reply", streaming: false },
+        ],
+      };
+      const state = workspace(false, saved);
+      const chat = state.chats[0]!;
+      chat.transcript[0]!.turnId = "t1";
+      chat.transcript[1]!.turnId = "t1";
+      const session = state.bind(chat);
+      const host = state.source.get(chat.id)!;
+      const emit = (fields: Record<string, unknown>) =>
+        (session as unknown as { emit(e: Record<string, unknown>): void }).emit(fields);
+
+      // Start a live running turn and checkpoint its partial progress into saved history.
+      state.pending.set("t2", "Long task");
+      void host.prompt("t2", "wait");
+      await new Promise((r) => setTimeout(r, 10));
+      emit({ type: "tool.started", turnId: "t2", tool: { id: "tool-1", name: "Bash", kind: "shell", input: { command: "echo hi" } } });
+      emit({ type: "tool.output", turnId: "t2", toolId: "tool-1", chunk: "ok" });
+      emit({ type: "tool.completed", turnId: "t2", toolId: "tool-1", outcome: "success" });
+      if (overflowBuffer) {
+        for (let i = 0; i < 5100; i += 1) {
+          emit({ type: "message.delta", turnId: "t2", text: i === 0 ? "Streaming half..." : "" });
+        }
+      } else {
+        emit({ type: "message.delta", turnId: "t2", text: "Streaming half..." });
+      }
+      await new Promise((r) => setTimeout(r, 20));
+      saved.items.push(
+        { id: "u2", kind: "user", text: "Long task", turnId: "t2" },
+        { id: "t-1", kind: "tool", toolId: "tool-1", name: "Bash", toolKind: "shell", input: { command: "echo hi" }, output: "ok", status: "success" },
+        { id: "a2", kind: "assistant", text: "Streaming half...", streaming: false, partial: true },
+      );
+
+      const server = await startServer({ port: 0, sessionSource: state.source });
+      cleanups.push(() => server.close());
+      const record: ServerRecord = { id: "srv", label: "Box", url: server.url, token: server.token, encrypted: false };
+      const store = {
+        servers: () => [record], serverToken: () => server.token, setPendingCloses: () => undefined,
+      } as unknown as WorkspaceStore;
+      const registry = new ConnectionRegistry(store, "This computer", () => undefined);
+      cleanups.push(() => registry.disposeAll());
+      const connection = registry.require("srv");
+
+      const history = await connection.sessionHistory(chat.id);
+      let tab: Tab = {
+        ...draftTab("project", "srv"),
+        chatId: chat.id, provider: "pi", title: "t", status: "live", running: true, local: false,
+        items: initialTimeline({
+          transcript: historyTranscript(history),
+          ...(history.timeline !== undefined ? { timeline: history.timeline.items } : {}),
+        }),
+      };
+      const attached = await connection.attach(chat.id, history.seq);
+      cleanups.push(() => attached.close());
+      const done = (async () => {
+        for await (const ev of attached) {
+          tab = applyToTab(tab, ev, true);
+          if (ev.type === "turn.completed") break;
+        }
+      })();
+      await new Promise((r) => setTimeout(r, 30));
+
+      emit({ type: "message.delta", turnId: "t2", text: " and second half." });
+      emit({ type: "message.completed", turnId: "t2", text: "Streaming half... and second half." });
+      (session as unknown as { completeTurn(r: { text: string }): void }).completeTurn({ text: "Streaming half... and second half." });
+      await done;
+
+      expect(tab.items.filter((item) => item.kind === "tool")).toHaveLength(1);
+      expect(tab.items.filter((item) => item.kind === "assistant").map((item) => item.text)).toEqual([
+        "Saved reply",
+        "Streaming half... and second half.",
+      ]);
+    }
   });
 
   it("offers nothing when the desktop wires no actions", async () => {

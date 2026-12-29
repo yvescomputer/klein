@@ -1,3 +1,4 @@
+import { LOCAL_CONNECTION_ID } from "../shared/ipc.js";
 import { STALE_TIMELINE, type TimelineChange } from "../shared/timeline-rows.js";
 import { compactTimeline } from "../shared/timeline.js";
 import { loadedRows, loadedSince, rowsChange, type KnownRows } from "./saved-rows.js";
@@ -8,6 +9,8 @@ import type { TimelineItem } from "./timeline.js";
 const SETTLE_MS = 700;
 /** Agents at work after their turn are saved at least this far apart. */
 const AGENTS_MS = 10_000;
+/** A local turn still running is checkpointed at least this far apart so a crash doesn't lose the whole turn. */
+const RUNNING_MS = 15_000;
 
 /**
  * Whether nothing but the activity inside agents' cards differs. A row of the
@@ -62,6 +65,8 @@ export class TimelineSaves {
   #wholeOnly = false;
   /** Chats with agent activity not saved yet, as last seen. */
   readonly #held = new Map<string, Tab>();
+  /** When each currently running local turn was first seen running, so short turns do zero mid-turn writes. */
+  readonly #runningSince = new Map<string, number>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #due = 0;
 
@@ -139,6 +144,7 @@ export class TimelineSaves {
     this.#saved.delete(chatId);
     this.#rows.delete(chatId);
     this.#held.delete(chatId);
+    this.#runningSince.delete(chatId);
   }
 
   /**
@@ -186,15 +192,39 @@ export class TimelineSaves {
   #round(): void {
     let next = Infinity;
     for (const tab of this.tabs()) {
-      if (tab.running) continue;
+      if (tab.running) {
+        const wait = this.#runningWait(tab);
+        if (wait === undefined) continue;
+        if (wait > 0) next = Math.min(next, wait);
+        else void this.save(tab);
+        continue;
+      }
+      if (tab.chatId !== undefined) this.#runningSince.delete(tab.chatId);
       const wait = this.#agentWait(tab);
       if (wait > 0) {
         this.#held.set(tab.chatId!, tab);
         next = Math.min(next, wait);
       } else void this.save(tab);
     }
-    // Agents that go quiet still get their last activity saved.
+    // Agents or long local turns that go quiet still get their latest progress saved.
     if (next < Infinity) this.#arm(next);
+  }
+
+  /**
+   * How long a running local turn waits before its next crash-recovery
+   * checkpoint; undefined when nothing changed or when the turn runs on a
+   * remote server (which already keeps and replays the running turn).
+   */
+  #runningWait(tab: Tab): number | undefined {
+    if (tab.chatId === undefined || tab.status !== "live" || tab.connectionId !== LOCAL_CONNECTION_ID) return undefined;
+    const last = this.#saved.get(tab.chatId);
+    if (last?.items === tab.items) return undefined;
+    let since = this.#runningSince.get(tab.chatId);
+    if (since === undefined) {
+      since = performance.now();
+      this.#runningSince.set(tab.chatId, since);
+    }
+    return Math.max(last?.at ?? 0, since) + RUNNING_MS - performance.now();
   }
 
   /** How long this chat's changes can still wait: not at all, unless they are only its agents'. */

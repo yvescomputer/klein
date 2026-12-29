@@ -38,7 +38,9 @@ export function remoteTimeline(saved: SavedTimeline): { items: TimelineItem[]; u
       }
       case "assistant":
       case "reasoning":
-        if (typeof row.text === "string") items.push({ id, kind, text: row.text, streaming: false });
+        if (typeof row.text === "string") {
+          items.push({ id, kind, text: row.text, streaming: false, ...(row.partial === true ? { partial: true } : {}) });
+        }
         break;
       case "notice":
         if (typeof row.message === "string") items.push({ id, kind, message: row.message, level: row.level });

@@ -607,8 +607,14 @@ function trimItem(item: unknown): unknown {
   let record: Record<string, unknown> | undefined;
   const ensureCopy = (): Record<string, unknown> => (record ??= { ...src });
 
-  // Nothing is streaming any more once it is on disk.
-  if (src["streaming"] === true) ensureCopy()["streaming"] = false;
+  const kind = src["kind"];
+  // Nothing is streaming any more once it is on disk; keep `partial` on mid-stream
+  // bubbles so a live reload can replace them in place when the full message lands.
+  if (src["streaming"] === true) {
+    const copy = ensureCopy();
+    copy["streaming"] = false;
+    if (kind === "assistant" || kind === "reasoning") copy["partial"] = true;
+  }
   if (src["status"] === "running") ensureCopy()["status"] = "canceled";
   const output = src["output"];
   if (typeof output === "string" && output.length > TOOL_OUTPUT_HEAD + TOOL_OUTPUT_TAIL) {
@@ -620,7 +626,6 @@ function trimItem(item: unknown): unknown {
     const nextNested = trimItems(nested);
     if (nextNested !== nested) ensureCopy()["items"] = nextNested;
   }
-  const kind = src["kind"];
   if (kind === "tool" && "input" in src) {
     const capped = capStrings(src["input"], MAX_SAVED_STRING);
     if (capped !== src["input"]) ensureCopy()["input"] = capped;
