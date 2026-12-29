@@ -11,7 +11,7 @@
 // (navigation) starts over, and an old ref then fails as stale.
 
 (() => {
-  if (globalThis.__klein?.version === 3) return;
+  if (globalThis.__klein?.version === 4) return;
 
   /** ref -> WeakRef<Element> */
   const refs = new Map();
@@ -490,6 +490,56 @@
     return { found: pageText().toLowerCase().includes(String(text).toLowerCase()), url: location.href, title: document.title };
   }
 
+  function waitForText({ text, ms = 1000 }) {
+    const needle = String(text).toLowerCase();
+    const check = () => pageText().toLowerCase().includes(needle);
+    if (check()) return { found: true, url: location.href, title: document.title };
+    const budget = Math.max(0, Number(ms) || 0);
+    if (budget === 0 || typeof MutationObserver !== "function") {
+      return { found: false, url: location.href, title: document.title };
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      let queued = false;
+      let trailingTimer;
+      let lastCheck = 0;
+      const finish = (found) => {
+        if (done) return;
+        done = true;
+        observer.disconnect();
+        clearTimeout(timer);
+        clearTimeout(trailingTimer);
+        resolve({ found, url: location.href, title: document.title });
+      };
+      const runCheck = () => {
+        queued = false;
+        if (done) return;
+        lastCheck = Date.now();
+        if (check()) finish(true);
+      };
+      // Use a microtask (never throttled in background tabs, unlike setTimeout
+      // which Chromium clamps to 1000 ms) so DOM updates resolve immediately.
+      const observer = new MutationObserver(() => {
+        if (done || queued) return;
+        if (Date.now() - lastCheck >= 25) {
+          queued = true;
+          Promise.resolve().then(runCheck);
+        } else if (trailingTimer === undefined) {
+          trailingTimer = setTimeout(() => {
+            trailingTimer = undefined;
+            runCheck();
+          }, 50);
+        }
+      });
+      const root = document.documentElement || document.body;
+      if (!root) return finish(false);
+      observer.observe(root, { childList: true, subtree: true, characterData: true });
+      const timer = setTimeout(() => finish(check()), budget);
+      // Re-check once after attaching in case a mutation raced before observe().
+      if (check()) finish(true);
+    });
+  }
+
   // The ring around a page an agent works in, in a closed shadow root that
   // takes no pointer events, hidden while the worker takes a screenshot.
   let overlay;
@@ -549,5 +599,5 @@
     return { url: location.href, title: document.title, ready: document.readyState };
   }
 
-  globalThis.__klein = { version: 3, extract, snapshot, target, focus, insertText, click, scroll, select, fileInput, contains, mark, hideMark, nudge, info };
+  globalThis.__klein = { version: 4, extract, snapshot, target, focus, insertText, click, scroll, select, fileInput, contains, waitForText, mark, hideMark, nudge, info };
 })();

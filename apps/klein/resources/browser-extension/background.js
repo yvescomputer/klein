@@ -246,6 +246,22 @@ function watchTab(tabId, handler) {
   };
 }
 
+function nextTabUpdate(tabId, ms, signal) {
+  return new Promise((resolve) => {
+    if (signal?.aborted || ms <= 0) return resolve();
+    const done = (event) => {
+      clearTimeout(timer);
+      unwatch();
+      signal?.removeEventListener("abort", onAbort);
+      resolve(event);
+    };
+    const onAbort = () => done();
+    const unwatch = watchTab(tabId, done);
+    const timer = setTimeout(() => done(), ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /** Resolves with the tab once it has loaded (or its DOM is interactive and slow subresources exceed the grace window). */
 function waitForLoad(tabId, signal, timeoutMs = LOAD_TIMEOUT_MS) {
   return new Promise((resolve) => {
@@ -341,7 +357,7 @@ async function inPage(tabId, method, args = {}) {
     chrome.scripting.executeScript({
       target: { tabId },
       world: "ISOLATED",
-      func: (name, input) => (globalThis.__klein?.version === 3 ? globalThis.__klein[name](input) : { missing: true }),
+      func: (name, input) => (globalThis.__klein?.version === 4 ? globalThis.__klein[name](input) : { missing: true }),
       args: [method, args],
     });
   let results;
@@ -873,11 +889,55 @@ const HANDLERS = {
     for (;;) {
       const now = await chrome.tabs.get(tab.id).catch(() => undefined);
       if (!now) throw new KleinError("NO_SUCH_TAB", `t${tab.id} was closed.`);
-      let found = url === undefined || (now.url || "").includes(url);
-      if (found && text !== undefined) found = now.status === "complete" && (await inPage(tab.id, "contains", { text }).catch(() => ({ found: false }))).found;
-      if (found) return { matched: true, url: now.url, title: now.title };
-      if (Date.now() >= deadline || signal.aborted) return { matched: false, url: now.url, title: now.title };
-      await delay(250, signal);
+      const urlOk = url === undefined || (now.url || "").includes(url);
+      if (urlOk && text === undefined) return { matched: true, url: now.url, title: now.title };
+      const remaining = deadline - Date.now();
+      if (signal.aborted) return { matched: false, url: now.url, title: now.title };
+      if (urlOk && text !== undefined && !now.pendingUrl) {
+        // Observe DOM mutations inside the page instead of polling innerText
+        // every 250 ms, and do not wait for slow subresources (status=complete).
+        const budget = Math.min(Math.max(0, remaining), 2000);
+        let cancelRace;
+        const raced = new Promise((resolve) => {
+          const done = (value) => {
+            clearTimeout(budgetTimer);
+            unwatch();
+            signal.removeEventListener("abort", onAbort);
+            resolve(value);
+          };
+          const onAbort = () => done({ aborted: true });
+          const unwatch = watchTab(tab.id, (event) => {
+            if (event?.removed || event?.url !== undefined || event?.status === "loading") done({ changed: true });
+          });
+          // Service-worker timer enforces the exact budget even when the page's
+          // own setTimeout is throttled to 1 s in a background tab.
+          const budgetTimer = setTimeout(() => done({ timedOut: true }), budget);
+          cancelRace = () => done({ finished: true });
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
+        const found = await Promise.race([
+          inPage(tab.id, "waitForText", { text, ms: budget }).catch(() => ({ found: false, retry: true })),
+          raced,
+        ]);
+        cancelRace();
+        if (found?.found) {
+          const latest = await chrome.tabs.get(tab.id).catch(() => undefined);
+          if (!latest) throw new KleinError("NO_SUCH_TAB", `t${tab.id} was closed.`);
+          if (url === undefined || (latest.url || "").includes(url)) {
+            return { matched: true, url: latest.url, title: latest.title };
+          }
+          continue;
+        }
+        if (found?.changed) continue;
+        if (found?.aborted || Date.now() >= deadline) {
+          const latest = (await chrome.tabs.get(tab.id).catch(() => undefined)) ?? now;
+          return { matched: false, url: latest.url, title: latest.title };
+        }
+        if (found?.retry) await nextTabUpdate(tab.id, Math.min(100, Math.max(0, deadline - Date.now())), signal);
+        continue;
+      }
+      if (remaining <= 0) return { matched: false, url: now.url, title: now.title };
+      await nextTabUpdate(tab.id, Math.min(250, remaining), signal);
     }
   },
 };

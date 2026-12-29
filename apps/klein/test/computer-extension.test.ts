@@ -51,47 +51,7 @@ describe("Klein's isolated browser page script", () => {
   });
 });
 
-describe("Klein's browser worker", () => {
-  it("sends a drag only to an owned, unchanged tab and releases the button when canceled", async () => {
-    const listener = { addListener: vi.fn() };
-    const messages: string[] = [];
-    const url = "https://example.org/";
-    const controller = new AbortController();
-    const chrome = {
-      runtime: {
-        onStartup: listener, onInstalled: listener, onMessage: listener,
-        getManifest: () => ({ version: "test" }),
-        connectNative: () => ({ onMessage: listener, onDisconnect: listener, postMessage: vi.fn() }),
-      },
-      alarms: { onAlarm: listener },
-      storage: { session: { get: async () => ({ groups: { chat: 12 } }) } },
-      tabGroups: { get: async () => ({ id: 12 }) },
-      tabs: { onUpdated: listener, get: async (id: number) => ({ id, width: 1200, height: 800, groupId: id === 5 ? 12 : 34, url }) },
-      scripting: { executeScript: async () => [{ result: { x: 12, y: 32 } }] },
-      debugger: {
-        onDetach: listener, attach: vi.fn(),
-        sendCommand: async (_: unknown, method: string, params: { type: string }) => {
-          if (method === "Input.dispatchMouseEvent") {
-            messages.push(params.type);
-            if (params.type === "mousePressed") controller.abort();
-          }
-        },
-      },
-    };
-    const move = runInNewContext(script("background.js") + '\nHANDLERS["page.pointer"]', {
-      chrome, navigator: {}, AbortController, clearTimeout, setTimeout: (fn: () => void, ms: number) => ms < 20000 ? setTimeout(fn, ms) : undefined,
-    }) as (params: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
-    const input = { chat: { id: "chat" }, tab: 5, url, x: 12, y: 32, to_x: 64, to_y: 24, drag: true };
-    await expect(move({ ...input, tab: 6 }, controller.signal)).rejects.toMatchObject({ code: "NOT_YOUR_TAB" });
-    await expect(move({ ...input, url: "https://other.invalid/" }, controller.signal)).rejects.toMatchObject({ code: "STALE_ELEMENT" });
-    await expect(move({ ...input, to_x: 1201 }, controller.signal)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
-    expect(messages).toHaveLength(0);
-    await expect(move({ ...input, drag: false }, controller.signal)).resolves.toEqual({ ok: true });
-    expect(messages).toEqual(["mouseMoved"]);
-    await expect(move(input, controller.signal)).rejects.toBeDefined();
-    expect(messages).toEqual(["mouseMoved", "mouseMoved", "mousePressed", "mouseReleased"]);
-  });
-
+describe("Klein's browser navigation and waits", () => {
   it("navigates without a fixed 150 ms sleep and waits for DOMContentLoaded before exiting early on slow subresources", async () => {
     const updated: Array<(tabId: number, change: Record<string, unknown>) => void> = [];
     const listener = { addListener: vi.fn() };
@@ -162,5 +122,119 @@ describe("Klein's browser worker", () => {
     expect(slow).toMatchObject({ url: "https://example.org/b", loading: true });
     expect(slowMs).toBeGreaterThanOrEqual(1100);
     expect(slowMs).toBeLessThan(2000);
+  });
+
+  it("matches browser_wait on URL events and DOM mutations without 250 ms polling or waiting for slow subresources, and upgrades v3 page scripts", async () => {
+    const updated: Array<(tabId: number, change: Record<string, unknown>) => void> = [];
+    const listener = { addListener: vi.fn() };
+    let state = { id: 5, width: 1200, height: 800, groupId: 12, url: "https://example.org/start", title: "Start", status: "loading" };
+    document.body.innerHTML = "<p>Initial</p>";
+    if (!Object.getOwnPropertyDescriptor(document.body, "innerText")) {
+      Object.defineProperty(document.body, "innerText", { configurable: true, get: () => document.body.textContent ?? "" });
+    }
+    const pageCtx: Record<string, unknown> = {
+      document, location: { href: state.url }, URL, MutationObserver, setTimeout, clearTimeout,
+      getComputedStyle: () => ({ opacity: 1 }),
+      // Simulate an already-injected older v3 script that lacks waitForText.
+      __klein: { version: 3 },
+    };
+    let injectedFiles = 0;
+    let scriptCalls = 0;
+    const chrome = {
+      runtime: {
+        onStartup: listener, onInstalled: listener, onMessage: listener,
+        getManifest: () => ({ version: "test" }),
+        connectNative: () => ({ onMessage: listener, onDisconnect: listener, postMessage: vi.fn() }),
+      },
+      alarms: { onAlarm: listener },
+      storage: { session: { get: async () => ({ groups: { chat: 12 } }) } },
+      tabGroups: { get: async () => ({ id: 12 }) },
+      tabs: {
+        onUpdated: { addListener: (fn: (tabId: number, change: Record<string, unknown>) => void) => updated.push(fn) },
+        onRemoved: listener,
+        get: async () => ({ ...state }),
+      },
+      scripting: {
+        executeScript: async (call: { files?: string[]; func?: (name: string, input: unknown) => unknown; args?: [string, Record<string, unknown>] }) => {
+          if (call.files?.includes("page.js")) {
+            injectedFiles++;
+            runInNewContext(script("page.js"), pageCtx);
+            return [{ result: undefined }];
+          }
+          scriptCalls++;
+          const res = await runInNewContext(`(${call.func!.toString()})(...__args)`, { ...pageCtx, __args: call.args ?? [] });
+          return [{ result: res }];
+        },
+      },
+      debugger: { onDetach: listener, attach: vi.fn(), sendCommand: vi.fn() },
+    };
+    const waitHandler = runInNewContext(script("background.js") + '\nHANDLERS["page.wait"]', {
+      chrome, navigator: {}, AbortController, clearTimeout, setTimeout,
+    }) as (params: Record<string, unknown>, signal: AbortSignal) => Promise<{ matched: boolean; url: string }>;
+
+    setTimeout(() => {
+      const p = document.createElement("p");
+      p.textContent = "Ready Now";
+      document.body.appendChild(p);
+    }, 25);
+    const t0 = performance.now();
+    const textRes = await waitHandler({ chat: { id: "chat" }, tab: 5, ms: 2000, text: "Ready Now" }, new AbortController().signal);
+    const textMs = performance.now() - t0;
+    expect(textRes.matched).toBe(true);
+    expect(textMs).toBeLessThan(150);
+    expect(injectedFiles).toBe(1);
+    expect(scriptCalls).toBe(2); // 1 missing check against v3 + 1 waitForText call after v4 injection
+
+    setTimeout(() => {
+      state = { ...state, url: "https://example.org/done", status: "complete" };
+      for (const fn of updated) fn(5, { url: state.url });
+    }, 25);
+    const t1 = performance.now();
+    const urlRes = await waitHandler({ chat: { id: "chat" }, tab: 5, ms: 2000, url: "/done" }, new AbortController().signal);
+    const urlMs = performance.now() - t1;
+    expect(urlRes).toMatchObject({ matched: true, url: "https://example.org/done" });
+    expect(urlMs).toBeLessThan(150);
+  });
+});
+
+describe("Klein's browser worker", () => {
+  it("sends a drag only to an owned, unchanged tab and releases the button when canceled", async () => {
+    const listener = { addListener: vi.fn() };
+    const messages: string[] = [];
+    const url = "https://example.org/";
+    const controller = new AbortController();
+    const chrome = {
+      runtime: {
+        onStartup: listener, onInstalled: listener, onMessage: listener,
+        getManifest: () => ({ version: "test" }),
+        connectNative: () => ({ onMessage: listener, onDisconnect: listener, postMessage: vi.fn() }),
+      },
+      alarms: { onAlarm: listener },
+      storage: { session: { get: async () => ({ groups: { chat: 12 } }) } },
+      tabGroups: { get: async () => ({ id: 12 }) },
+      tabs: { onUpdated: listener, get: async (id: number) => ({ id, width: 1200, height: 800, groupId: id === 5 ? 12 : 34, url }) },
+      scripting: { executeScript: async () => [{ result: { x: 12, y: 32 } }] },
+      debugger: {
+        onDetach: listener, attach: vi.fn(),
+        sendCommand: async (_: unknown, method: string, params: { type: string }) => {
+          if (method === "Input.dispatchMouseEvent") {
+            messages.push(params.type);
+            if (params.type === "mousePressed") controller.abort();
+          }
+        },
+      },
+    };
+    const move = runInNewContext(script("background.js") + '\nHANDLERS["page.pointer"]', {
+      chrome, navigator: {}, AbortController, clearTimeout, setTimeout: (fn: () => void, ms: number) => ms < 20000 ? setTimeout(fn, ms) : undefined,
+    }) as (params: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+    const input = { chat: { id: "chat" }, tab: 5, url, x: 12, y: 32, to_x: 64, to_y: 24, drag: true };
+    await expect(move({ ...input, tab: 6 }, controller.signal)).rejects.toMatchObject({ code: "NOT_YOUR_TAB" });
+    await expect(move({ ...input, url: "https://other.invalid/" }, controller.signal)).rejects.toMatchObject({ code: "STALE_ELEMENT" });
+    await expect(move({ ...input, to_x: 1201 }, controller.signal)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect(messages).toHaveLength(0);
+    await expect(move({ ...input, drag: false }, controller.signal)).resolves.toEqual({ ok: true });
+    expect(messages).toEqual(["mouseMoved"]);
+    await expect(move(input, controller.signal)).rejects.toBeDefined();
+    expect(messages).toEqual(["mouseMoved", "mouseMoved", "mousePressed", "mouseReleased"]);
   });
 });
