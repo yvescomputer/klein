@@ -38,7 +38,7 @@
   z-index: calc(var(--z-sheet) + 1);
 }
 
-.app[data-sidebar-overlay] :is(.toolbar, .live-ui-stage, .side-panel) {
+.app[data-sidebar-overlay] > :is(.toolbar, .computer-incoming, .panes, .side-panel) {
   interactivity: inert;
 }
 

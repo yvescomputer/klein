@@ -7,7 +7,6 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   ArrowUpToLine,
-  Blocks,
   BookOpen,
   FolderTree,
   GitCompareArrows,
@@ -40,7 +39,6 @@ export const SURFACE_LABELS: Record<Exclude<SurfaceKind, "browser" | "file">, st
   checklist: "Checklist",
   computer: "Computer",
   document: "Document",
-  custom: "Custom",
   files: "Files",
 };
 
@@ -70,8 +68,6 @@ export function SurfaceIcon({ surface, size = 14 }: { surface: Surface; size?: n
       return <Monitor aria-hidden size={size} />;
     case "document":
       return <BookOpen aria-hidden size={size} />;
-    case "custom":
-      return <Blocks aria-hidden size={size} />;
     case "files":
       return <FolderTree aria-hidden size={size} />;
     case "browser":

@@ -78,9 +78,6 @@ import { CustomThemes, ThemePicker } from "./theme-picker.js";
 import { PetSection } from "./pet-settings.js";
 import type { PetInfo } from "../shared/pets.js";
 import { findTheme, forcedMode, type ThemeInfo } from "../shared/themes.js";
-import { LIVE_UI_STARTERS, type LiveUiState } from "../shared/live-ui.js";
-import { LiveUiSection } from "./live-ui-settings.js";
-import type { UiActionRunner } from "./live-ui-frame.js";
 
 const NOTIFICATIONS_HINT = "Alerts for background chat requests, errors and limits.";
 const AUTO_SUMMARY_HINT = "Sends long replies to the selected agent.";
@@ -1253,21 +1250,6 @@ export function settingsSearchEntries({
       { section: "appearance" as const, title: "In the chat list", text: "Pets beside chats that are working, need you, or finished unseen." },
       { section: "appearance" as const, title: "Per agent", text: `Pet per agent ${Object.values(PROVIDER_LABELS).join(" ")}` },
     ]),
-    {
-      section: "appearance",
-      title: "Live UI",
-      text: "Custom styles, buttons, modals, banners and widgets agents add to Klein. Starters Elements Add element… Open folder",
-    },
-    {
-      section: "appearance",
-      title: "Pause all custom UI",
-      text: "Safe mode: hides every custom style and element without removing them.",
-    },
-    ...LIVE_UI_STARTERS.map((starter) => ({
-      section: "appearance" as const,
-      title: starter.name,
-      text: `Live UI starter ${starter.description}`,
-    })),
 
     // New chats
     { section: "chats", title: "New chats", text: "Composer and agent defaults for chats you start from now on." },
@@ -1629,9 +1611,6 @@ export function SettingsPage({
   projects,
   servers,
   machines,
-  liveUi,
-  liveUiShielded = false,
-  onUiAction,
   notice,
 }: {
   /** What must stay in sight on every page: who is controlling this computer. */
@@ -1664,12 +1643,6 @@ export function SettingsPage({
   projects: readonly Project[];
   servers: Omit<ComponentProps<typeof ConnectionsSection>, "onTerminal" | "revealSetup">;
   machines: Pick<ComponentProps<typeof MachinesSection>, "initial" | "chats" | "agent"> & { request: number };
-  /** Klein Live UI, managed under Appearance; left out, the section isn't shown. */
-  liveUi?: LiveUiState;
-  /** Runs a custom element's action (Open, Run) from the Live UI list. */
-  onUiAction?: UiActionRunner;
-  /** Klein is asking the user something: custom elements can't be run from here meanwhile. */
-  liveUiShielded?: boolean;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [stepPick, setStepPick] = useState<number | "first" | "last" | null>(null);
@@ -2093,7 +2066,6 @@ export function SettingsPage({
                 onChange={(pet) => update("pet", pet)}
                 onHatch={() => onHatchPet?.()}
               />
-              {liveUi !== undefined && <LiveUiSection liveUi={liveUi} shielded={liveUiShielded} onAction={(action, origin) => onUiAction?.(action, origin)} />}
             </section>
           )}
 
@@ -2108,7 +2080,7 @@ export function SettingsPage({
                   {(label) => (
                     <Select
                       {...label}
-                      shield
+                      confirmSelection
                       options={MODE_OPTIONS}
                       value={defaultChatMode(settings.defaultMode)}
                       onChange={(mode) => update("defaultMode", mode)}

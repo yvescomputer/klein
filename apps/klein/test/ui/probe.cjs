@@ -190,6 +190,23 @@ async function run(win) {
   }
   win.setSize(760, 650);
   await checkCaret("compact");
+  // Both ways of controlling this computer must stay visible and independently stoppable.
+  const access = (on) => {
+    const chats = on ? [{ chatId: "00000000-0000-4000-8000-000000000099", pairedFrom: "Test laptop" }] : [];
+    const controllers = on ? [{ id: "test", device: "Test phone", since: 1, viewOnly: false }] : [];
+    web.send("klein:computer", { type: "state", state: { paused: false, chats } });
+    web.send("klein:remote", { type: "state", state: { enabled: true, controllers } });
+  };
+  access(true);
+  await ready(".computer-incoming + .computer-incoming");
+  assert.ok(await js(`[...document.querySelectorAll(".computer-incoming button")].every(button => {
+    const box = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  })`), "Both stop buttons must be reachable");
+  access(false);
+  await ready(".toolbar + #workspace");
+  assert.ok(await js('document.querySelector("#workspace").getBoundingClientRect().top === document.querySelector(".toolbar").getBoundingClientRect().bottom'),
+    "The chat fills the space below the toolbar again");
   await key("Escape");
   await capture("normal", ".cm-focused .cm-fat-cursor");
   await key(":");

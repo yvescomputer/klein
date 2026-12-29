@@ -42,6 +42,11 @@ describe("normalizeBackdrop", () => {
 });
 
 describe("normalizePresets", () => {
+  it("keeps the theme and wallpaper from a preset with obsolete styles", () => {
+    const liveUi = { surfaces: [{ kind: "style", css: "body { display: none }" }] };
+    expect(normalizePresets([{ ...night, liveUi }])).toEqual([night]);
+  });
+
   it("keeps a complete look and fills in a partial one", () => {
     expect(normalizePresets([night, { id: "day", name: "  Day  ", colorTheme: "catppuccin" }])).toEqual([
       night,

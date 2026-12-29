@@ -3,7 +3,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComputerCard } from "../src/renderer/computer.js";
-import { liveUiShieldHeld } from "../src/renderer/live-ui-shield.js";
 import { focusMachines } from "../src/renderer/machine-status.js";
 import { RemoteKeys } from "../src/renderer/remote-keys.js";
 import RemoteScreen, { cursorStyle } from "../src/renderer/remote-screen.js";
@@ -502,11 +501,9 @@ describe("this computer's setting", () => {
     expect(host.textContent).toContain("Let me control this computer from my devices");
     await act(async () => toggle.click());
     expect(host.ownerDocument.querySelector('[role="alertdialog"]')?.textContent).toContain("Let your devices control this computer?");
-    // An agent's CSS may have stretched the switch, but doesn't reach the question.
-    expect(liveUiShieldHeld()).toBe(true);
+    expect(remote.setEnabled).not.toHaveBeenCalled();
     await click("Cancel");
     expect(remote.setEnabled).not.toHaveBeenCalled();
-    expect(liveUiShieldHeld()).toBe(false);
     await act(async () => toggle.click());
     await click("Turn on");
     expect(remote.setEnabled).toHaveBeenCalledWith(true);
@@ -562,13 +559,10 @@ it("names everyone who has a screen open, each with a Stop", async () => {
   expect([...host.querySelectorAll("[role=status]")].map((line) => line.textContent)).toEqual([
     "Ada’s iPhone is controlling this computer", "iPad is watching Studio",
   ]);
-  // Custom CSS can't hide it.
-  expect(liveUiShieldHeld()).toBe(true);
   await act(async () => host.querySelectorAll("button")[1]!.click());
   expect(stop).toHaveBeenCalledWith("2");
   act(() => root.render(<RemoteAccess state={{ enabled: true, controllers: [] }} />));
   expect(host.innerHTML).toBe("");
-  expect(liveUiShieldHeld()).toBe(false);
 });
 
 it("takes the notification to the switch", () => {
