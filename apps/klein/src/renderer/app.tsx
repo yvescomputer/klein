@@ -134,7 +134,8 @@ import { MobileDialog } from "./mobile.js";
 import { draftAgent, effortLevels, fastModeEnabled, findModel, fitModelSettings, organizeModels, reportedEfforts, resolveDraftModel } from "./model-list.js";
 import type { FoundMessage } from "./find.js";
 import { hitHint } from "./palette-rank.js";
-import { focusMachines, showMachines, type MachineLocation } from "./machine-status.js";
+import { RemoteDialogs } from "./move-chat.js";
+import { focusMachines, showMachines, showMoveChat, type MachineLocation } from "./machine-status.js";
 import { RemoteAccess } from "./remote-settings.js";
 import { FolderBrowser } from "./folder-browser.js";
 import { StartPage } from "./start.js";
@@ -280,9 +281,10 @@ type PendingDialog =
   | { kind: "rename-chat"; chatId: string; initial: string }
   | { kind: "rename-project"; projectId: string; initial: string };
 
-/** One shell per chat tab and starting folder. A draft keeps it when it becomes a chat. */
-function terminalKey(tab: Tab, target: DirTarget): string {
-  return JSON.stringify([tab.id, runFolder(target, tab.worktree, tab.execution?.cwd)]);
+/** One shell per chat tab and starting folder, here or on another computer. A draft keeps it when it becomes a chat. */
+function terminalKey(tab: Tab, target: DirTarget | null): string | undefined {
+  if (target !== null) return JSON.stringify([tab.id, runFolder(target, tab.worktree, tab.execution?.cwd)]);
+  return tab.local || tab.chatId === undefined ? undefined : JSON.stringify([tab.id, tab.connectionId, tab.chatId, tab.execution?.cwd]);
 }
 
 /** Slash commands Klein runs itself; anything else typed after `/` goes to the agent. */
@@ -437,7 +439,7 @@ export function App() {
   const [bootAttempt, setBootAttempt] = useState(0);
   const [defaultTerminal, setDefaultTerminal] = useState<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Machine shortcuts can point at a particular chat, job or isolated copy.
+  // An agent that needs a step done on another computer opens Machines at that computer.
   // A direct visit through Settings uses the current tab instead.
   const [settingsTarget, setSettingsSection] = useState<SettingsSection | { machine: MachineLocation; request: number }>("general");
   const settingsSection = typeof settingsTarget === "string" ? settingsTarget : "machines";
@@ -4561,15 +4563,15 @@ export function App() {
   // Hide and stack detach the screen. Closing the terminal or its chat,
   // or moving the chat to a different folder, releases the actual PTY.
   const [terminals] = useState<TerminalSessions>(() => new Map());
-  const sessionKey = activeTab && activeTarget ? terminalKey(activeTab, activeTarget) : undefined;
+  const sessionKey = activeTab && terminalKey(activeTab, activeTarget);
   const terminalCache = useMemo(() => sessionKey === undefined ? undefined : { sessions: terminals, sessionKey }, [terminals, sessionKey]);
   useEffect(() => {
     if (!terminals.size) return;
     const keep = new Set<string>();
     for (const tab of tabsRef.current) {
       if (!panels.get(tab.id).surfaces.some((surface) => surface.kind === "run")) continue;
-      const target = targetOf(tab);
-      if (target) keep.add(terminalKey(tab, target));
+      const key = terminalKey(tab, targetOf(tab));
+      if (key !== undefined) keep.add(key);
     }
     for (const [key, session] of terminals) {
       if (keep.has(key)) continue;
@@ -4589,6 +4591,14 @@ export function App() {
     };
   }, [terminals]);
   const runActive = useRunActive(activeTarget);
+  /** A chat on another computer: its folder is reached through that computer. */
+  const elsewhereId = activeTab?.local === false ? activeTab.chatId : undefined;
+  const elsewhereOn = activeTab?.connectionId;
+  const elsewhereLabel = connections.find((entry) => entry.id === elsewhereOn)?.label ?? "the other computer";
+  const elsewhere = useMemo(
+    () => (elsewhereId === undefined || elsewhereOn === undefined ? undefined : { connectionId: elsewhereOn, chatId: elsewhereId, label: elsewhereLabel }),
+    [elsewhereId, elsewhereOn, elsewhereLabel],
+  );
   const runningProjects = useRunningProjects();
   // A local chat with no folder picked yet, or whose project was since removed.
   const noFolder = activeTab?.local === true && activeProject === undefined && !activeTab.scratchDir;
@@ -4642,15 +4652,7 @@ export function App() {
     tabId === "machines" || tabId.startsWith("machines:") ? focusMachines(tabId) : activate(tabId)), [activate]);
   useEffect(() => {
     const open = (event: Event) => {
-      const tab = tabsRef.current.find((t) => t.id === activeRef.current);
-      setSettingsSection({
-        request: ++machineRequest.current,
-        machine: {
-          ...(tab && { id: tab.connectionId, projectId: tab.projectId }),
-          ...(tab?.chatId && { chatId: tab.chatId }),
-          ...(event as CustomEvent<MachineLocation>).detail,
-        },
-      });
+      setSettingsSection({ request: ++machineRequest.current, machine: (event as CustomEvent<MachineLocation>).detail });
       setSettingsOpen(true);
     };
     window.addEventListener("klein:machines-open", open);
@@ -5377,23 +5379,20 @@ export function App() {
       },
       {
         id: "cmd-servers",
-        group: "Commands",
-        label: "Manage connections…",
-        run: () => showMachines({ section: "Connections" }),
+        group: "Computers",
+        label: "Machines",
+        keywords: "manage connections servers paired remote computers terminal screen control",
+        run: () => showMachines(),
       },
-      ...([
-        ["Overview", "Machines", "load CPU memory battery GPU remote computers"],
-        ["Terminal", "Open machine terminal…", "remote console shell command line"],
-        ["Jobs", "Run a background job…", "remote offload tasks jobs command tests"],
-        ["Transfer", "Move or fork this chat…", "continue elsewhere after turn transfer"],
-        ["Changes", "Review machine changes…", "isolated checkout patch diff undo"],
-        ["Screen", "Open a computer’s screen…", "remote control desktop screen share password unlock"],
-        ["Files", "Browse machine files…", "remote download"],
-        ["Sharing", "Project sharing…", "remote delegation routing trust"],
-        ["Compute", "Background compute settings…", "machines limits scheduling"],
-      ] as const).map(([section, label, keywords]) => ({
-        id: "cmd-machines-" + section, group: "Computers", label, keywords, run: () => showMachines({ section }),
-      })),
+      ...(activeTab?.chatId !== undefined && activeTab.projectId !== NO_PROJECT && remoteConnections.length > 0
+        ? [{
+            id: "cmd-move-chat",
+            group: "Computers",
+            label: "Move this chat to another computer…",
+            keywords: "transfer fork continue elsewhere machine",
+            run: () => showMoveChat(activeTab.chatId!),
+          }]
+        : []),
       ...(isRemoteWorkspace
         ? [
             {
@@ -6070,7 +6069,7 @@ export function App() {
   // streaming text deltas inside tab.items never change what the sidebar paints.
   const sidebarTabs = derivedTabs.sidebarTabs;
 
-  const manageConnections = useCallback(() => showMachines({ section: "Connections" }), []);
+  const manageConnections = useCallback(() => showMachines(), []);
   const manageMobile = useCallback(() => setMobileOpen("start"), []);
   const chatActions = useMemo(() => {
     const actions: ChatAction[] = [];
@@ -6652,6 +6651,8 @@ export function App() {
             noFolder={noFolder}
             worktree={activeTab?.worktree}
             executionCwd={activeTab?.execution?.cwd}
+            copyId={activeTab?.execution?.id}
+            elsewhere={elsewhere}
             onClose={handleSidePanelClose}
             onOpenFile={openActiveFile}
             onStatus={handleSidePanelStatus}
@@ -6688,19 +6689,8 @@ export function App() {
           onClose={closeSettings}
           projects={projects}
           machines={{
-            initial: typeof settingsTarget === "string" ? {
-              ...(activeTab && { id: activeTab.connectionId, projectId: activeTab.projectId }),
-              ...(activeTab?.chatId && { chatId: activeTab.chatId }),
-            } : settingsTarget.machine,
+            initial: typeof settingsTarget === "string" ? {} : settingsTarget.machine,
             request: typeof settingsTarget === "string" ? 0 : settingsTarget.request,
-            chats,
-            agent: (id, session, chatId) => {
-              closeSettings();
-              const chat = chatsRef.current.find((entry) =>
-                entry.id === chatId || (entry.connectionId === id && entry.hostedSessionId === session));
-              if (chat) openChat(chat);
-              else if (id !== LOCAL_CONNECTION_ID) void openRemoteSession(id, session);
-            },
           }}
           servers={{
             mobile: mobileStatus,
@@ -6716,6 +6706,7 @@ export function App() {
           }}
         />
       )}
+      <RemoteDialogs chat={(id) => chatsRef.current.find((entry) => entry.id === id)} />
       {worktreesOpen && <WorktreesDialog homeDir={homeDir} projects={projects} onClose={() => setWorktreesOpen(false)} />}
       {onboarding && (
         <Onboarding
@@ -6829,11 +6820,9 @@ export function App() {
         <ContextMenu
           items={[
             { label: "Open chat", onSelect: () => handleScopedResume(savedChat) },
-            ...(savedChat.projectId !== NO_PROJECT ? [{
-              label: "Move or fork on another machine…", onSelect: () => showMachines({
-                section: "Transfer", id: savedChat.connectionId, chatId: savedChat.id, projectId: savedChat.projectId,
-              }),
-            }] : []),
+            ...(savedChat.projectId !== NO_PROJECT && remoteConnections.length > 0
+              ? [{ label: "Move to another computer…", onSelect: () => showMoveChat(savedChat.id) }]
+              : []),
             { label: savedChat.pinned ? "Unpin chat" : "Pin chat", onSelect: () => pinChat(savedChat.id, !savedChat.pinned) },
             { label: "Mark as unread", onSelect: () => markChatUnread(tabMenu.tabId, savedChat.id) },
             { label: "Rename…", onSelect: () => setDialog({ kind: "rename-chat", chatId: savedChat.id, initial: savedChat.title }) },
@@ -6853,16 +6842,9 @@ export function App() {
         <ContextMenu
           items={[
             { label: "New chat", onSelect: () => newTab(menuTab.projectId) },
-            ...(menuTab.chatId && menuTab.projectId !== NO_PROJECT ? [{
-              label: "Move or fork on another machine…", onSelect: () => showMachines({
-                section: "Transfer", id: menuTab.connectionId, chatId: menuTab.chatId!, projectId: menuTab.projectId,
-              }),
-            }] : []),
-            ...(menuTab.execution ? [{
-              label: "Review isolated changes…", onSelect: () => showMachines({
-                section: "Changes", id: menuTab.connectionId, workspace: menuTab.execution!.id, projectId: menuTab.projectId,
-              }),
-            }] : []),
+            ...(menuTab.chatId && menuTab.projectId !== NO_PROJECT && remoteConnections.length > 0
+              ? [{ label: "Move to another computer…", onSelect: () => showMoveChat(menuTab.chatId!) }]
+              : []),
             {
               label: menuTab.pinned === true ? "Unpin chat" : "Pin chat",
               ...(menuTab.id === activeTabId ? { hint: keysFor("pin-chat") } : {}),

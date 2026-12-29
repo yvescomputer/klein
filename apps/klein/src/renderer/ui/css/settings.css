@@ -573,65 +573,6 @@
   font-weight: var(--medium);
 }
 
-.mc-state {
-  font-weight: 400;
-}
-
-.mc-state::before {
-  height: 6px;
-  width: 6px;
-}
-
-.mc-card,
-.mc-notice {
-  background: none;
-  border: 0;
-  border-radius: 0;
-  border-top: 1px solid var(--hairline);
-  padding: 12px 0;
-}
-
-/* A row that can be ticked keeps its wash past the text, as every row does. */
-.mc-card:has(input:checked) {
-  background: none;
-  border-color: var(--hairline);
-}
-
-.mc-notice {
-  border: 0;
-  padding: 0;
-}
-
-.mc-notice > :is(strong, h3):first-child {
-  color: var(--p-amber);
-}
-
-.mc-stats {
-  border: 0;
-  border-radius: 0;
-  padding: 4px 0 8px;
-}
-
-.mc-stat,
-.mc-stat + .mc-stat {
-  border: 0;
-  padding: 0 32px 0 0;
-}
-
-.mc-stat dt {
-  font-weight: 400;
-}
-
-.mc-stat dd strong {
-  font-size: var(--text-display);
-  letter-spacing: -0.02em;
-}
-
-.mc-graph,
-.mc-graph[data-series="ram"] {
-  color: var(--secondary);
-}
-
 .mc-expand {
   border-radius: var(--radius-md);
   font-weight: 400;
@@ -644,12 +585,6 @@
   background: var(--well);
   border: 0;
   font-size: var(--text-code);
-}
-
-.mc-message {
-  background: var(--popover);
-  border: 0;
-  box-shadow: var(--popover-shadow);
 }
 
 .mc-console {
@@ -670,8 +605,7 @@
   font-weight: 400;
 }
 
-.server-list > div + div,
-.server-host {
+.server-list > div + div {
   border-color: var(--hairline);
 }
 
@@ -853,10 +787,6 @@
 
 .mc-content .settings-group + .disclosure {
   margin-top: 0;
-}
-
-.mc-toolbar > strong + .mc-filter-label {
-  margin-left: 12px;
 }
 
 /* Labels in one column, so the fields start on one line. */

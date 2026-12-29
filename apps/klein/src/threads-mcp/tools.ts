@@ -61,7 +61,6 @@ const REQUIREMENTS = {
   machine: MACHINE,
   platform: { type: "string", enum: ["darwin", "linux", "win32"] },
   tools: { type: "array", items: { type: "string" } },
-  specialty: { type: "string" },
   gpu_mb: { type: "integer", minimum: 1 },
 } as const;
 

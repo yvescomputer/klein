@@ -992,7 +992,7 @@ export class ThreadHost {
       const lines = [`Thread “${chat?.title ?? info.title}” (id ${info.chatId}, ${who}) ${statusWords(info.status)}.`];
       if (info.verdict !== undefined) lines.push(`Verdict: ${info.verdict.toUpperCase()}.`);
       if (info.summary) lines.push(`Its reply:\n\n${info.summary}`);
-      if (chat?.execution) lines.push("Changes are in the isolated checkout on " + (this.#options.machineLabel?.(chat.connectionId) ?? chat.connectionId) + ". Inspect with remote_changes using thread_id " + chat.id + ". The user can apply them in Machines.");
+      if (chat?.execution) lines.push("Changes are in the isolated checkout on " + (this.#options.machineLabel?.(chat.connectionId) ?? chat.connectionId) + ". Inspect with remote_changes using thread_id " + chat.id + ". The user can apply them under Changes in the side panel.");
       if (chat?.worktree !== undefined) {
         lines.push(`It worked in ${chat.worktree.path} on branch ${chat.worktree.branch}.${changes ? `\n${changes}` : ""}`);
       } else if (report.files.size > 0) {

@@ -54,6 +54,7 @@ import type {
   WarmSessionRequest,
   WorktreeSetup,
 } from "./shared/ipc.js";
+import type { AccessLevel } from "./shared/machines.js";
 import type { RemoteClientMessage, RemoteEvent, RemoteFrame, RemoteOpenRequest } from "./shared/remote.js";
 import type { ThemeInfo } from "./shared/themes.js";
 import type { PetInfo } from "./shared/pets.js";
@@ -420,7 +421,7 @@ const api: KleinApi = {
 
   remote: {
     overview: () => invoke("remote:overview"),
-    setEnabled: (enabled: boolean) => invoke("remote:set-enabled", { enabled }),
+    setAccess: (level: AccessLevel) => invoke("remote:set-access", { level }),
     requestPermissions: () => invoke("remote:permissions"),
     stop: (id?: string) => invoke("remote:stop", id !== undefined ? { id } : {}),
     computers: () => invoke("remote:computers"),

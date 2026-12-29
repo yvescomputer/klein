@@ -1,206 +1,155 @@
 # Running work on other computers
 
-Open **Settings → Machines** on desktop. The toolbar shortcut and ⌘K / Ctrl+K
-search for **Machines** open the same tab. In **Overview**, pick a computer
-to see its load and running tasks before you share a project. In a narrow
-window, choose a view from the menu at the top. **More** contains Background
-jobs, Changes, Compute, Sharing and Transfer.
+Klein on one computer can use another one you own: run a chat there, give an
+agent a faster machine for a build, open a terminal, or
+[use its screen](remote-control.md).
 
-The toolbar names the computer you're working on. A dot on its icon shows a
-remote connection's status, or amber when the computer is under load or a
-transfer is paused. Hover over it for details, including mobile access, or
-select it to switch computers.
+## Pair a computer
 
-## Open a terminal
+1. Put both computers in the same Tailscale network.
+2. On the computer you want to reach, open **Settings → Machines** and press
+   **Pair a device…**. Under **PC & Mac** it shows a code. The same dialog has
+   **Paired devices may**, the one choice about what your devices can do there:
 
-In **Settings → Machines**, select a computer in **Overview** and open
-**Terminal**. You can also use the terminal icon beside a saved computer
-in **Connections**. Check the computer name above the prompt before typing.
+   | Choice | What paired devices can do on that computer |
+   | --- | --- |
+   | **Chat** | Read, start and answer chats. This is the default. The agents in those chats work on that computer, within each chat's permissions. |
+   | **Chat and work** | Also open a terminal, run commands as you, and read and change your files. The host must allow the **Full access** permission mode. |
+   | **Chat, work and use the screen** | Also see the screen, type, click and unlock it. Agents on paired computers may ask to use apps there, and each one is still approved at that computer. |
 
-A local shell works without enabling incoming connections. A paired host
-needs a version of Klein that supports terminals, background compute enabled
-and **Full access** allowed. Follow steps 1 and 2 below to connect a new host.
-A terminal counts toward any configured task limit. It opens in the current project if the
-project is on that computer. Otherwise it uses the first allowed project
-or the host account's home directory on an unrestricted host.
+   Klein asks on that computer before it gives devices more. Giving them less
+   works at once and ends what they had open. All paired devices share one key,
+   so the choice holds for every one of them.
+3. On the computer you are at, open **Settings → Machines → Add a computer**
+   and enter the code.
 
-**Commands run directly as the selected computer's user.** Edits affect
-that computer immediately. A terminal does not create or upload a project
-copy. For a separate checkout, retained output, timeouts or downloadable
-artifacts, use **More → Background jobs**.
+You can change the choice at any time under **This computer**. If it was put
+together from the separate switches of an older Klein and matches none of the
+three, it says **As set before** and stays exactly as it was until you choose.
 
-Each computer keeps its own shell while you switch views within Machines.
-Use **Expand terminal** for more room. Tab, Escape and Ctrl+C go to the
-shell while it has focus. Press **Shift+Esc** to focus the toolbar. Use
-**Ctrl+Shift+C** to copy a selection and **Ctrl+Shift+V** to paste
-(**⌘C** and **⌘V** on macOS).
-
-Close a shell with **Close terminal** or type `exit`. Leaving Machines,
-disconnecting or revoking access ends the interactive session. Klein
-doesn't replay keystrokes after a disconnect or store terminal contents
-in background job history. The host shell can still save its own history.
-
-## Try a remote test run
-
-1. Get both desktops online in the same Tailscale network. On your build
-   computer, open **Settings → Machines → Connections** and set up **Remote Access**.
-   Go to **More → Compute**, select **This computer** and enable **Allow background compute**. The host must allow the **Full access** permission mode.
-   For a machine without the desktop app, use the server command below.
-2. On your laptop, open **Machines → Connections**. Choose **Add computer** if you already have a saved computer. Pair
-   with the computer code or the host's URL, token and certificate
-   fingerprint. Keep the token private.
-3. Open a project on the laptop. In **Machines → More → Sharing**, check the
-   destination computer. Review the extra files and optional setup command.
-   Install Git on both computers. Agents, credentials, build tools and
-   runtimes come from the computer that executes the work.
-4. In **More → Background jobs**, select the build computer under **Run on**, enter a
-   command such as `git status --short`, then **Run command**. Expand the
-   result to follow its output. Try your project's tests next. If they need
-   dependencies, install them in the copy or set a preparation command.
-5. Open **More → Changes** to inspect the copy. Compare, apply, undo the last patch,
-   browse files or discard the copy when you no longer need it.
-
-For a standalone worker, start the server under the account that should
-run the commands. An example with two slots and a builds preference is
+For a computer without the desktop app, run a server under the account that
+should do the work:
 
 ```sh
-klein serve --compute --max-tasks 2 --max-cpu 85 --reserve-gb 4 --specialty builds
+klein serve --compute
 ```
 
-The server uses its Tailscale IPv4 address by default. `--local` binds
-only to loopback for testing. Add `--project /absolute/path/to/clone` to limit the folders the server
-accepts. Repeat the flag for additional projects. With this restriction the
-destination needs a matching registered project before it can accept a copy.
-Without a restriction, Klein can provision a copy on a computer with no
-clone. An ordinary paired server can report health with compute turned off.
+It uses its Tailscale IPv4 address; `--local` binds only to loopback for
+testing. `--project /absolute/path/to/clone` limits the folders it accepts, and
+can be repeated. A project then needs a matching registered folder there before
+it can be copied. Without `--compute` it allows chats only.
 
-**Only grant compute to trusted devices.** A holder of the pairing token
-with compute enabled and **Full access** available can run arbitrary shell commands
-as the host account and read files and output. Project restrictions check
-the working directory. They do not confine a shell process. Each isolated
-copy is a separate working directory and branch under that same account.
-Use a dedicated OS account or a VM for a separate security boundary.
-Sharing controls where this desktop sends project data. Removing a share
-stops new transfers and leaves previously transferred files on the other
-computer. Stop unwanted work, discard unneeded copies and revoke pairing
-tokens when retiring a machine.
+**Only let trusted devices work on a computer.** Whoever holds its pairing key
+can then run any command as you and read your files. Project limits check the
+folder a command starts in. They do not confine a shell. For a real boundary,
+use a separate OS account or a virtual machine.
 
-## How Klein picks a computer
+## The Machines page
 
-Work stays on the computer it starts on, however busy that computer is.
-A chat you start runs on the computer shown in the composer, or on this one
-when none is shown because no other is connected. The threads and
-commands its agent starts run there too, unless one of these says otherwise:
+This computer comes first, then every paired one, each with one line on how it
+is doing. **Open screen** and **Open terminal** are on the row. Its menu
+renames, reconnects or removes it. If something can't be opened, the row says
+why and where to allow it.
 
-- You or the agent name a computer for that thread or command.
-- You picked one in **Machines → More → Sharing**, for a project or for tasks
-  from one chat, or as the **Default computer** in **More → Compute**. A named
-  computer that is blocked or missing produces an explanation.
-- The task needs something the current computer lacks, such as another OS, a
-  tool or free GPU memory, or the agent asked for a remote worker with
-  `run_remote`. Klein then picks an eligible shared computer.
+The toolbar names the computer you are working on once there is more than one.
+Its dot shows the connection, or amber when that computer is under load.
 
-A changed preference affects future work. Existing chats stay put until you
-transfer them.
+A terminal runs directly as that computer's user. Tab, Escape and Ctrl+C go to
+the shell; **Shift+Esc** gives the keyboard back. **Ctrl+Shift+C** and
+**Ctrl+Shift+V** copy and paste (**⌘C** and **⌘V** on macOS). Closing it, or
+losing the connection, ends it. Klein doesn't replay keystrokes or keep what
+was in it.
 
-Klein checks sharing, connection status, measurements, task slots, host
-limits, required tools, OS, GPU memory and agent availability. When several
-other computers qualify, it weighs CPU, memory pressure, power, thermal
-state, active tasks, network latency,
-previous transfer throughput, preferred specialties and past runtimes for
-the same command in this project. Timing samples include setup and transfer.
-The row under the command in **Background jobs** expands to show why a computer can or cannot run it.
-Provider limits can be requested in Overview or through the agent tools.
-A known exhausted plan can rule out a computer Klein picks. Some providers and
-platforms expose only a subset of these measurements.
+## Where work runs
 
-- **More → Compute** on the worker controls new background tasks. By default
-  there is no limit on concurrent tasks. Set **Concurrent tasks** to cap them
-  or clear the field to remove the cap. You can also set a CPU threshold,
-  memory reserve, minimum battery, hours in the host's local time, idle-only
-  operation (two minutes), or apps that take priority. These checks happen
-  at admission. Running commands continue until they finish, time out or
-  are stopped.
-- **More → Compute** for a paired machine can store its Ethernet MAC address and
-  enable automatic Wake-on-LAN. The computer and LAN must support it.
-  Klein broadcasts locally and waits up to 90 seconds for a connection.
-- **Overview** shows recent CPU and memory history, available accelerators,
-  agent activity, approvals and task slots. Sustained overload can trigger
-  an alert after three high readings. Examples include CPU at 92% or above,
-  a one-minute load at least 1.5 times the CPU count, under 7% and 4 GiB
-  free memory, severe memory stalls and serious thermal
-  pressure. Klein waits for recovery and limits repeat notifications.
+Work stays on the computer it starts on, however busy that computer is. A chat
+you start runs on the computer shown in the composer. The threads and commands
+its agent starts run there too, unless
+
+- you or the agent name another computer, or
+- the task needs something this one lacks: another OS, a tool, free GPU memory,
+  or a remote worker for `run_remote`. Klein then takes the first paired
+  computer that has it.
+
+Every paired computer that allows work is available to every project. Klein
+starts no background work on a computer that is almost out of memory.
+
+When a chat runs on another computer, its side panel works there:
+
+- **Terminal** opens a shell in the chat's folder.
+- **Files** lists that folder. Preview a file or save a copy here.
+- **Changes** compares an isolated copy with the files it came from. Apply the
+  changes here, undo that, or compare again. A chat that works right in a
+  folder of the other computer has no such copy.
+
+Commands an agent ran elsewhere are listed in the chat's context under **On
+other computers**. Open one for its output, files and changes, or to stop it.
+
+## Move a chat
+
+**Move to another computer…** in a chat's menu lists your computers and why one
+can't take it.
+
+- **Move** continues this chat there. During a turn it waits until the turn and
+  its subthreads are done, so keep Klein open.
+- **Copy** starts a second chat there and leaves this one alone.
+
+Both start a new agent session with the history, checklist and files,
+uncommitted work included. Running processes, open apps and unsaved editor
+buffers stay behind.
+
+If the chat's computer is offline, the same dialog can continue in a copy here,
+with the last files and messages Klein received. The other computer may still
+be working. Check before repeating anything it may have done.
 
 ## Give an agent a task
 
-Try asking *“Check which computers are available. Run the test suite on
-a trusted Linux worker with Node, keep editing here, and tell me what
-failed. Leave changes for review.”*
-
-Desktop agents with Klein's thread tools can use the following operations.
+Try asking *“Check which computers are available. Run the test suite on a Linux
+one with Node, keep editing here, and tell me what failed. Leave changes for
+review.”*
 
 | Tool | Purpose |
 | --- | --- |
-| `list_machines` | Check load, slots and capabilities. `eligible` lists agent destinations and `remote_commands` lists shell workers. Pass a machine for project details, a provider for models or `limits` for plan windows. |
-| `start_thread`, `review` | Delegate to another agent with a machine preference, required tools, platform, minimum free GPU memory or preferred specialty. |
-| `run_remote` | Run a command on an isolated remote copy. This tool requires a remote worker. Give retries the same `request_id` and identical arguments. |
-| `remote_job`, `stop_remote` | Follow output, wait up to 15 seconds per check or cancel a job started by this chat. |
-| `remote_changes` | Preview edits from this chat's jobs or child threads. The owner can apply them in Changes. |
+| `list_machines` | Which computers there are, how they are doing and what they have. `eligible` lists agent destinations and `remote_commands` lists shell workers. Pass a machine for its projects, a provider for models or `limits` for plan windows. |
+| `start_thread`, `review` | Give work to another agent, on a named machine or one with the required OS, tools or free GPU memory. |
+| `run_remote` | Run a command on an isolated copy on another computer. Give retries the same `request_id` and identical arguments. |
+| `remote_job`, `stop_remote` | Follow output, wait up to 15 seconds per check or stop a job this chat started. |
+| `remote_changes` | Preview edits from this chat's jobs or child threads. You apply them under Changes. |
 
 Read-only chats cannot start shell jobs. In other modes Klein asks before an
-agent runs a command unless the chat has **Full access**. Compute on the
-host and the chat's own permission mode are separate decisions. Klein does not
-move running work or tell agents to when a computer is under load.
-
-Controlling applications has a [separate Computer Use permission](computer-use.md#using-paired-computers).
-Enabling compute alone grants no paired Computer Use session.
+agent runs a command elsewhere, unless the chat has **Full access**.
 
 ## Files, patches and results
 
-Klein takes a snapshot of the selected folder, including staged, unstaged
-and new files. The user's index stays intact. Plain folders use private Git
-storage outside the project. For nested projects, only the selected subtree
-travels. Open submodules and embedded repositories separately. Copies get
-a new branch and a snapshot commit. Full repository history stays behind.
-A matching destination revision or earlier copy lets Klein transfer only
-missing objects. Later edits in an earlier copy are excluded.
+Klein takes a snapshot of the project folder, including staged, unstaged and
+new files. Your index stays as it is. Plain folders use private Git storage
+outside the project. For nested projects, only the selected subtree travels.
+Open submodules and embedded repositories separately. Copies get a new branch
+and a snapshot commit. Repository history stays behind. A matching revision or
+an earlier copy there means only missing objects are sent.
 
-Git ignore rules, common credential filenames and common caches in plain
-folders are excluded by default. Names alone cannot identify every secret.
-Review the project before sharing it. **Extra files** explicitly includes
-individual local files, including ignored configuration, on every selected
-worker. They go outside the snapshot commit. A saved setup command executes
-on each new remote copy, so treat it like a shell command on that worker.
+Ignored files, common credential filenames and common caches in plain folders
+stay here. Names alone cannot identify every secret. **Project settings →
+Copies on other computers** can send individual ignored files along, and run a
+setup command in each new copy.
+
+Klein remembers which computer you paired. If another one answers in its place,
+nothing is sent and you are asked to pair again.
 
 | Operation | Limit |
 | --- | --- |
 | Snapshot | 128 MiB compressed Git pack per transfer, sent in chunks |
-| Extra files | 32 relative paths and 2 MiB total |
+| Extra ignored files | 32 relative paths and 2 MiB total |
 | Command | 30 minutes by default and up to 24 hours |
 | Command output | Most recent 256 Ki characters, up to 100 jobs on a host |
 | Declared artifacts | Regular files up to 16 MiB each |
 | Files | Browse, preview text and download individual files up to 64 MiB |
 | Patch preview | First 1 MiB with truncation indicated |
 
-A patch is compared with the snapshot the agent started from. Klein checks
-the affected files again before applying or undoing. An overlapping local
-edit blocks application. Compare again and resolve the overlap manually.
-Unrelated edits are preserved. Download artifacts before discarding a copy.
-A saved chat, running task or dependent copy can keep it in use.
+A patch is compared with the snapshot the agent started from. Klein checks the
+affected files again before applying or undoing. A local edit in the same place
+blocks it. Resolve that by hand and compare again. Unrelated edits are kept.
 
-## Transfer and disconnection
-
-- **More → Transfer** can move an idle chat, queue a move after the turn and its
-  subthreads finish, or fork into a second chat. Keep Klein open for a queued
-  transfer. The destination starts a fresh provider session with conversation
-  context, checklist and a copy of the files. Native process state, open apps
-  and unsaved editor buffers stay on the original machine. Choose whether
-  to send a continuation immediately.
-- **Reconnect** to follow remote work after a laptop sleeps. Background jobs
-  and hosted agent sessions run while the host and its server remain up. A server
-  restart can interrupt them. Klein looks up previous job IDs and avoids
-  blindly repeating commands after a disconnect.
-- **Recover as a local fork** is available for an offline chat sent from this
-  computer. It uses the last received checkpoint or initial snapshot and the
-  messages available locally. A worker may still be active. Verify missing
-  results and external actions before retrying them. The old chat stays intact.
+Background commands and chats go on while the other computer sleeps or loses
+its connection to you, as long as it and its server stay up. Reconnect to
+follow them. Klein looks up earlier jobs and doesn't blindly repeat a command.

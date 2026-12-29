@@ -159,7 +159,7 @@ export function ComputerCard({
           I can't
         </Button>
         {prompt.computer !== REMOTE_SELF && (
-          <Button size="sm" variant="ghost" onClick={() => showMachines({ section: "Screen", id: prompt.computer, handoff: { id: prompt.id, reason: prompt.reason } })}>
+          <Button size="sm" variant="ghost" onClick={() => showMachines({ id: prompt.computer, handoff: { id: prompt.id, reason: prompt.reason } })}>
             <Monitor size={12} /> Open screen
           </Button>
         )}

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Laptop, Loader2, Plus, RefreshCw, Terminal } from "./icons/index.js";
-import { Button, Disclosure, IconButton, ItemButton, LabeledField, Row, TextField } from "./controls.js";
+import { Laptop, Loader2, Monitor, Plus, RefreshCw, SquareTerminal } from "./icons/index.js";
+import { Button, Disclosure, IconButton, ItemButton, LabeledField, TextField } from "./controls.js";
 import { decodePairCode, formatPairCode } from "../shared/pair-code.js";
-import { showMachines } from "./machine-status.js";
+import { machineLine } from "./machine-status.js";
+import type { MachineView } from "../shared/machines.js";
 import { isSecureServerUrl, parseConnectLink } from "../shared/ipc.js";
 import type { AddServerRequest, ConnectionInfo, MobileStatus, TailscaleDiscovery, UpdateServerRequest } from "../shared/ipc.js";
 import { ConfirmDialog, MenuButton } from "./menu.js";
@@ -35,12 +36,13 @@ export function remoteAccessHint(mobile?: MobileStatus): string {
 }
 
 /**
- * Manage Tailscale connections to other computers running Klein or `klein serve`.
- * Most connections only need the pair code shown on the other computer.
+ * The computers paired with this one (over Tailscale, running Klein or `klein
+ * serve`), and adding another. Most only need the pair code shown there.
  */
 export function ConnectionsSection({
-  mobile,
-  onOpenMobile,
+  views,
+  notes,
+  onScreen,
   onTerminal,
   revealSetup,
   connections,
@@ -52,11 +54,15 @@ export function ConnectionsSection({
   onRemove,
   onReconnect,
 }: {
+  /** For the page around this: Remote Access on this computer, and its dialog. */
   mobile: MobileStatus;
+  onOpenMobile: () => void;
+  views: readonly MachineView[];
+  /** What stood in the way of a screen or terminal, by connection id. */
+  notes: Readonly<Record<string, string>>;
+  onScreen: (id: string) => void;
   onTerminal: (id: string) => void;
   revealSetup: boolean;
-  /** Open the pairing dialog and start the local server on request. */
-  onOpenMobile: () => void;
   connections: ConnectionInfo[];
   /** Servers with a Reconnect in flight. */
   reconnecting: ReadonlySet<string>;
@@ -299,7 +305,7 @@ export function ConnectionsSection({
       }}
     >
       <div className="server-heading">
-        <h3>{showSetup ? "Add a computer" : "Saved computers"}</h3>
+        <h3>{showSetup ? "Add a computer" : "Paired computers"}</h3>
         {saved.length > 0 && !editing && !revealSetup && (
           <Button
             ref={addButton}
@@ -364,7 +370,7 @@ export function ConnectionsSection({
             <div className="dialog-error" role="alert">{pairError}</div>
           ) : (
             <div className="dialog-hint">
-              Get the code from <strong>Remote Access → PC &amp; Mac</strong> on the other computer or run <code>klein serve</code> there.
+              Get the code on the other computer, in Klein: <strong>Settings → Machines → Pair a device → PC &amp; Mac</strong>. Or run <code>klein serve</code> there. That computer decides what this one may do.
             </div>
           )}
 
@@ -412,31 +418,32 @@ export function ConnectionsSection({
       )}
       {saved.length > 0 && (
         <div className="server-list">
-          {showSetup && <h3>Saved computers</h3>}
+          {showSetup && <h3>Paired computers</h3>}
           {saved.map((connection) => {
             const pending = reconnecting.has(connection.id) || connection.status === "connecting";
+            const view = views.find((entry) => entry.connection.id === connection.id);
+            const line = pending ? "Connecting…" : connection.status !== "connected" ? connection.error ?? connectionStatusText(connection)
+              : view ? machineLine(view) : "Checking…";
             return (
               <div key={connection.id}>
                 <div className="server-row" data-editing={connection.id === editing || undefined}>
                   <Laptop size={16} aria-hidden="true" />
                   <span className="server-text">
                     <span className="server-label">{connection.label}</span>
-                    <span className="server-meta" title={connection.url}>{connection.url}</span>
-                    {connection.error && !pending && <span className="server-error">{connection.error}</span>}
+                    <span className="server-meta" title={connection.url}>{line}</span>
+                    {notes[connection.id] && <span className="server-error" role="alert">{notes[connection.id]}</span>}
                   </span>
-                  <span className="server-status" title={connection.error}>
-                    <span className="conn-dot" data-error={connection.error ? "" : undefined} data-status={connection.status} />
-                    {pending ? "Connecting…" : connection.error ? "Offline" : connectionStatusText(connection)}
-                  </span>
-                  {connection.status === "connected" && (
-                    <IconButton aria-label={`Open terminal on ${connection.label}`} onClick={() => onTerminal(connection.id)}>
-                      <Terminal size={16} />
-                    </IconButton>
+                  <span className="conn-dot" data-error={connection.error ? "" : undefined} data-status={pending ? "connecting" : connection.status} />
+                  {connection.status === "connected" && !pending && (
+                    <>
+                      <Button size="sm" aria-label={`Open screen of ${connection.label}`} onClick={() => onScreen(connection.id)}><Monitor size={14} />Open screen</Button>
+                      <Button size="sm" aria-label={`Open terminal on ${connection.label}`} onClick={() => onTerminal(connection.id)}><SquareTerminal size={14} />Open terminal</Button>
+                    </>
                   )}
                   <MenuButton
                     label={`Actions for ${connection.label}`}
                     items={[
-                      { label: "Edit connection", onSelect: () => edit(connection) },
+                      { label: "Rename or edit…", onSelect: () => edit(connection) },
                       { label: "Reconnect", disabled: pending, onSelect: () => onReconnect(connection.id) },
                       { label: "Remove", divided: true, danger: true, onSelect: () => setRemoving(connection) },
                     ]}
@@ -448,18 +455,6 @@ export function ConnectionsSection({
           })}
         </div>
       )}
-      <div className="settings-group server-host">
-        <Row title="Remote Access" hint={remoteAccessHint(mobile)}>
-          {(label) => (
-            <Button aria-describedby={label["aria-describedby"]} onClick={onOpenMobile}>
-              {mobile.running || mobile.waiting !== undefined ? "Manage access…" : "Pair a device…"}
-            </Button>
-          )}
-        </Row>
-        <Row title="Remote control" hint="Control this screen from a paired device.">
-          {(label) => <Button aria-describedby={label["aria-describedby"]} onClick={() => showMachines({ section: "Screen", id: "local" })}>Set up…</Button>}
-        </Row>
-      </div>
       {removing !== null && (
         <ConfirmDialog
           body={

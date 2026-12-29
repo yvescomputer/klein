@@ -1,20 +1,16 @@
 import { ArrowUp, Download, File, Folder, RefreshCw } from "./icons/index.js";
 import { useEffect, useRef, useState } from "react";
-import { Button, IconButton, ItemButton, LabeledField, SelectField } from "./controls.js";
+import { Button, IconButton, ItemButton } from "./controls.js";
 import { Facts } from "./facts.js";
-import type { MachineCalls, MachineSnapshot, MachineView } from "../shared/machines.js";
-import type { RunAction } from "./machine-work.js";
-import { bytes, cleanMessage, machineLabel } from "./machine-status.js";
+import type { MachineCalls } from "../shared/machines.js";
+import { bytes, cleanMessage } from "./machine-status.js";
 
-export function MachineFiles({ view, data, workspace, run }: {
-  view: MachineView; data: MachineSnapshot; workspace: string | undefined; run: RunAction;
-}) {
-  const connectionId = view.connection.id;
-  const [cwd, choose] = useState(data.workspaces.find((w) => w.id === workspace && w.connectionId === connectionId)?.workspace.cwd ?? "");
-  const [folders, setFolders] = useState<{ name: string; path: string }[]>();
+/** The folder of a chat that runs on another computer: browse it, read a file, save a copy here. */
+export function RemoteFiles({ chatId, refreshKey }: { chatId: string; refreshKey: number }) {
   const [path, navigate] = useState("");
   const [file, setFile] = useState("");
   const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
   const [tick, refresh] = useState(0);
   const [cursor, setCursor] = useState(0);
   const upButton = useRef<HTMLButtonElement>(null);
@@ -23,30 +19,18 @@ export function MachineFiles({ view, data, workspace, run }: {
   const returning = useRef<string>();
   const [list, setList] = useState<MachineCalls["files"]["result"]>();
   const [preview, setPreview] = useState<MachineCalls["file"]["result"]>();
-  const disabled = connectionId !== "local" && !view.health?.compute;
   useEffect(() => {
-    if (disabled) return;
-    let canceled = false;
-    void window.klein.machines.call("inspect", { connectionId }).then(({ projects, workspaces }) => {
-      if (canceled) return;
-      const roots = [...projects, ...workspaces.map((w) => ({ name: w.branch, path: w.cwd }))];
-      setFolders(roots);
-      choose((prev) => prev || roots[0]?.path || "");
-    }).catch((e) => { if (!canceled) setError(cleanMessage(e)); });
-    return () => { canceled = true; };
-  }, [connectionId, disabled, tick]);
-  useEffect(() => {
-    if (!cwd || disabled) return;
     let canceled = false;
     setError("");
     setList(undefined);
     setPreview(undefined);
-    const task = file ? window.klein.machines.call("file", { connectionId, cwd, path: file })
+    setSaved("");
+    const task = file ? window.klein.machines.call("file", { chatId, path: file })
       .then((result) => { if (!canceled) setPreview(result); }) :
-      window.klein.machines.call("files", { connectionId, cwd, path }).then((result) => { if (!canceled) setList(result); });
+      window.klein.machines.call("files", { chatId, path }).then((result) => { if (!canceled) setList(result); });
     void task.catch((e) => { if (!canceled) setError(cleanMessage(e)); });
     return () => { canceled = true; };
-  }, [connectionId, cwd, file, path, tick, disabled]);
+  }, [chatId, file, path, tick, refreshKey]);
   const active = Math.max(0, Math.min(cursor, (list?.entries.length ?? 0) - 1));
   const goUp = () => {
     returning.current = (file || path).split("/").at(-1);
@@ -62,19 +46,7 @@ export function MachineFiles({ view, data, workspace, run }: {
     if (index < 0 || document.activeElement !== refreshButton.current) return;
     fileList.current?.querySelectorAll("button")[index]?.focus();
   }, [list]);
-  if (disabled) return <p>Connect to {machineLabel(view)} and enable background compute there to browse files.</p>;
-  return <>
-    <LabeledField label="Project or isolated copy">
-      <SelectField value={cwd} disabled={!folders?.length} onChange={(e) => {
-        returning.current = undefined;
-        setCursor(0);
-        choose(e.target.value);
-        navigate("");
-        setFile("");
-      }}>
-        {folders?.map((folder) => <option key={folder.path} value={folder.path}>{folder.name} · {folder.path}</option>)}
-      </SelectField>
-    </LabeledField>
+  return <div className="remote-pane mc-content">
     <div className="mc-row">
       <IconButton
         ref={upButton}
@@ -84,16 +56,13 @@ export function MachineFiles({ view, data, workspace, run }: {
       <IconButton ref={refreshButton} aria-label="Refresh files" onClick={() => refresh((n) => n + 1)}><RefreshCw size={14}/></IconButton>
     </div>
     {error && <div className="mc-error" role="alert">{error}</div>}
-    {!error && (!cwd ? (
-      <p role="status">{folders ? "No projects or isolated copies found." : "Loading projects…"}</p>
-    ) : !preview && !list && <p role="status">{file ? "Loading file…" : "Listing files…"}</p>)}
+    {!error && !preview && !list && <p role="status">{file ? "Loading file…" : "Listing files…"}</p>}
     {preview && file && <>
       <div className="mc-row"><small className="mc-grow">{bytes(preview.size)}{preview.truncated && <Facts text=" · partial preview" />}</small>
-        <Button onClick={() => run("Saving…", async () => {
-          const saved = await window.klein.machines.call("download", { connectionId, cwd, path: file });
-          if (saved) return "Saved " + saved;
-        })}><Download size={14}/>Save as…</Button>
+        <Button size="sm" onClick={() => void window.klein.machines.call("download", { chatId, path: file })
+          .then((to) => { if (to) setSaved("Saved " + to); }, (e) => setError(cleanMessage(e)))}><Download size={14}/>Save as…</Button>
       </div>
+      {saved && <small role="status">{saved}</small>}
       <pre className="mc-log" role="region" aria-label={file} tabIndex={0}>{preview.text ?? "Binary file"}</pre>
     </>}
     {list && <>
@@ -132,5 +101,5 @@ export function MachineFiles({ view, data, workspace, run }: {
         </div>
       )}
     </>}
-  </>;
+  </div>;
 }

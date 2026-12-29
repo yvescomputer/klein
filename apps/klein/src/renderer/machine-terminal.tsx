@@ -1,46 +1,32 @@
 import { Eraser, Maximize2, Minimize2, RotateCcw, Square } from "./icons/index.js";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Button, IconButton } from "./controls.js";
 import { useTerminal } from "./terminal.js";
 
-/** One interactive PTY per visited computer. Its destination and starting
- * directory stay fixed while the user browses files or changes project. */
-export default function MachineTerminal({ connectionId, label, projectId, picker, visible, running, close }: {
+/** A shell on a computer, in the place of the list. It ends when it is closed or the page is left. */
+export default function MachineTerminal({ connectionId, label, close }: {
   connectionId: string;
   label: string;
-  projectId: string | undefined;
-  picker: ReactNode;
-  visible: boolean;
-  running: (id: string, active: boolean) => void;
   close: () => void;
 }) {
-  const [startProject] = useState(projectId);
   const [expanded, setExpanded] = useState(false);
-  const { shell, end, terminal, clear, viewport, events, retry } = useTerminal({
-    connectionId, ...(startProject && { projectId: startProject }),
-  }, { visible });
+  const { shell, end, terminal, clear, viewport, events, retry } = useTerminal({ connectionId }, {});
   useEffect(() => {
     if (end?.error) setExpanded(false);
   }, [end]);
   useEffect(() => {
-    if (!shell || end) return;
-    running(connectionId, true);
-    return () => running(connectionId, false);
-  }, [shell, end, connectionId, running]);
-
-  useEffect(() => {
     const term = terminal.current;
     term?.textarea?.setAttribute("aria-label", "Terminal on " + label);
-    if (visible && shell && !end && !document.activeElement?.matches(".settings-search-input:not(:placeholder-shown)")) term?.focus();
-  }, [shell, label, visible, end]);
+    if (shell && !end && !document.activeElement?.matches(".settings-search-input:not(:placeholder-shown)")) term?.focus();
+  }, [shell, label, end]);
 
   const unavailable = !!end && !shell;
   return (
-    <div className="mc-terminal" hidden={!visible} data-expanded={expanded || undefined}>
+    <div className="mc-terminal" data-expanded={expanded || undefined}>
       <div className="mc-toolbar">
-        {picker}
+        <strong>{label}</strong>
+        <span className="mc-shell" title={shell?.cwd}>{shell?.shell ?? (unavailable ? "" : "Connecting…")}</span>
         {!unavailable && <>
-          <span className="mc-shell" title={shell?.cwd}>{shell?.shell ?? "Connecting…"}</span>
           <IconButton
             ref={clear}
             aria-label="Clear terminal"
@@ -54,8 +40,8 @@ export default function MachineTerminal({ connectionId, label, projectId, picker
           >
             {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </IconButton>
-          <IconButton aria-label="Close terminal" onClick={close}><Square size={14} /></IconButton>
         </>}
+        <IconButton aria-label="Close terminal" onClick={close}><Square size={14} /></IconButton>
       </div>
       <div className="mc-console" hidden={unavailable} {...events}>
         <div className="mc-viewport" ref={viewport} />
@@ -76,7 +62,7 @@ export default function MachineTerminal({ connectionId, label, projectId, picker
         </div>
       ) : (
         <div className="mc-terminal-hint">
-          <span>Sessions end when you leave Machines.</span>
+          <span>The shell ends when you close it or leave this page.</span>
           <span><kbd>Shift</kbd> <kbd>Esc</kbd> to focus controls</span>
         </div>
       )}

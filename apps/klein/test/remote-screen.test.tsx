@@ -6,9 +6,10 @@ import { ComputerCard } from "../src/renderer/computer.js";
 import { focusMachines } from "../src/renderer/machine-status.js";
 import { RemoteKeys } from "../src/renderer/remote-keys.js";
 import RemoteScreen, { cursorStyle } from "../src/renderer/remote-screen.js";
-import { PeerScreen, RemoteAccess, ThisScreen } from "../src/renderer/remote-settings.js";
+import { PairedAccessRows, RecentSessions, RemoteAccess, usePairedAccess } from "../src/renderer/remote-settings.js";
 import { avcCodec } from "../src/renderer/remote-video.js";
 import type { PromptAnswer } from "../src/shared/ipc.js";
+import { ACCESS_LEVELS, type AccessLevel, type PairedAccess } from "../src/shared/machines.js";
 import type { RemoteApi, RemoteClientMessage, RemoteControlOverview, RemoteEvent, RemoteFrame, RemoteHostMessage, ScreenPrompt } from "../src/shared/remote.js";
 
 let host: HTMLDivElement;
@@ -19,6 +20,7 @@ beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   document.body.dataset["platform"] = "linux";
+  HTMLElement.prototype.scrollIntoView ??= () => {};
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -214,7 +216,7 @@ function api() {
 }
 
 const view = async (props: Partial<Parameters<typeof RemoteScreen>[0]> = {}) => {
-  await act(async () => root.render(<RemoteScreen computer="studio" label="Studio" visible close={() => {}} {...props} />));
+  await act(async () => root.render(<RemoteScreen computer="studio" label="Studio" close={() => {}} {...props} />));
 };
 const canvas = () => host.querySelector("canvas")!;
 const catcher = () => host.querySelector("textarea")!;
@@ -407,9 +409,11 @@ describe("the viewer", () => {
     await view();
     await klein.tell(hello());
     klein.take();
-    await view({ visible: false });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
     expect(klein.take()).toContainEqual({ t: "pause" });
-    await view();
+    hidden.mockRestore();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
     expect(klein.take()).toContainEqual({ t: "resume" });
     await act(async () => root.render(<div />));
     expect(klein.remote.close).toHaveBeenCalledWith(klein.opens[0]);
@@ -464,7 +468,7 @@ describe("the handed-off step's card", () => {
     const opened = vi.fn();
     window.addEventListener("klein:machines-open", (raised) => opened((raised as CustomEvent).detail), { once: true });
     await click("Open screen");
-    expect(opened).toHaveBeenCalledWith({ section: "Screen", id: "studio", handoff: { id: "h1", reason: "Type the sudo password" } });
+    expect(opened).toHaveBeenCalledWith({ id: "studio", handoff: { id: "h1", reason: "Type the sudo password" } });
     await click("Done");
     await click("I can't");
     expect(onAnswer.mock.calls).toEqual([["h1", "done"], ["h1", "deny"]]);
@@ -479,56 +483,61 @@ describe("the handed-off step's card", () => {
   });
 });
 
-describe("this computer's setting", () => {
+describe("what paired devices may do here", () => {
   const overview = (extra: Partial<RemoteControlOverview> = {}): RemoteControlOverview => ({
-    enabled: false, remoteAccess: true, log: [], screen: { id: "self", name: "Mac mini", platform: "linux", available: true }, ...extra,
+    access: ACCESS_LEVELS.chat, remoteAccess: true, log: [], screen: { id: "self", name: "Mac mini", platform: "linux", available: true }, ...extra,
   });
+  function Page() {
+    const access = usePairedAccess();
+    return <><PairedAccessRows access={access} /><RecentSessions log={access.overview?.log ?? []} /></>;
+  }
   const show = async (first: RemoteControlOverview, mac?: { helper: boolean; accessibility: boolean; screenRecording: boolean }) => {
     const remote = {
-      overview: vi.fn(async () => first), setEnabled: vi.fn(async (enabled: boolean) => ({ ...first, enabled })),
+      overview: vi.fn(async () => first), setAccess: vi.fn(async (level: AccessLevel) => ({ ...first, access: ACCESS_LEVELS[level] as PairedAccess })),
       requestPermissions: vi.fn(async () => first), onEvent: () => () => {},
     };
     vi.stubGlobal("klein", { remote, computerOverview: async () => ({ support: { macos: mac } }) });
-    const onConnections = vi.fn();
-    await act(async () => root.render(<ThisScreen onConnections={onConnections} />));
-    return { remote, onConnections };
+    await act(async () => root.render(<Page />));
+    return remote;
+  };
+  const choice = () => host.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!;
+  const choices = async () => {
+    await act(async () => choice().click());
+    return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
   };
 
-  it("is off, and turns on with one switch and a yes", async () => {
-    const { remote } = await show(overview());
-    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(host.textContent).toContain("Let me control this computer from my devices");
-    await act(async () => toggle.click());
-    expect(host.ownerDocument.querySelector('[role="alertdialog"]')?.textContent).toContain("Let your devices control this computer?");
-    expect(remote.setEnabled).not.toHaveBeenCalled();
-    await click("Cancel");
-    expect(remote.setEnabled).not.toHaveBeenCalled();
-    await act(async () => toggle.click());
-    await click("Turn on");
-    expect(remote.setEnabled).toHaveBeenCalledWith(true);
-    expect(host.querySelector('[role="switch"]')!.getAttribute("aria-checked")).toBe("true");
+  it("is one choice, from chat up to the screen", async () => {
+    const remote = await show(overview());
+    expect(choice().textContent).toBe("Chat");
+    const options = await choices();
+    expect(options.map((option) => option.textContent)).toEqual(["Chat", "Chat and work", "Chat, work and use the screen"]);
+    await act(async () => options[2]!.click());
+    expect(remote.setAccess).toHaveBeenCalledWith("screen");
+    expect(choice().textContent).toBe("Chat, work and use the screen");
+    expect(host.textContent).toContain("Also see this screen, type, click and unlock it.");
   });
 
-  it("shows a Mac's two permissions and asks for the missing one", async () => {
-    const { remote } = await show(
-      overview({ screen: { id: "self", name: "Mac", platform: "macos", available: false, unavailable: "permission" } }),
-      { helper: true, accessibility: true, screenRecording: false },
-    );
-    expect(host.textContent).toMatch(/Screen Recording[\s\S]*Allow…[\s\S]*Accessibility[\s\S]*Granted/);
+  it("names an earlier mix instead of rounding it to a level", async () => {
+    const remote = await show(overview({ access: { work: false, screen: true, agents: false } }));
+    expect(choice().textContent).toBe("As set before");
+    expect(host.textContent).toContain("Set before: chat, see and control the screen.");
+    expect(remote.setAccess).not.toHaveBeenCalled();
+  });
+
+  it("doesn't offer a screen that can't be shown, and says why", async () => {
+    await show(overview({ screen: { id: "self", name: "PC", available: false, unavailable: "unsupported", message: "GNOME isn’t supported yet." } }));
+    expect(host.textContent).toContain("GNOME isn’t supported yet.");
+    expect((await choices()).map((option) => option.textContent)).toEqual(["Chat", "Chat and work"]);
+  });
+
+  it("asks for a Mac's missing permission once the screen is allowed", async () => {
+    const mac = { helper: true, accessibility: true, screenRecording: false };
+    const screen = { id: "self", name: "Mac", platform: "macos" as const, available: false, unavailable: "permission" as const };
+    const remote = await show(overview({ screen, access: ACCESS_LEVELS.screen }), mac);
+    expect(host.textContent).toContain("Screen Recording");
+    expect(host.textContent).not.toContain("Accessibility");
     await click("Allow…");
     expect(remote.requestPermissions).toHaveBeenCalled();
-  });
-
-  it("leads to Remote Access when nothing could reach it, and says why it can't work", async () => {
-    const { onConnections } = await show(overview({ enabled: true, remoteAccess: false }));
-    await click("Set up…");
-    expect(onConnections).toHaveBeenCalled();
-    act(() => root.unmount());
-    root = createRoot(host);
-    await show(overview({ screen: { id: "self", name: "PC", available: false, unavailable: "unsupported", message: "GNOME isn’t supported yet." } }));
-    expect(host.querySelector('[role="switch"]')).toBeNull();
-    expect(host.textContent).toContain("GNOME isn’t supported yet.");
   });
 
   it("lists who was here, and never what they did", async () => {
@@ -536,18 +545,6 @@ describe("this computer's setting", () => {
     expect(host.textContent).toContain("iPhone controlled Mac mini");
     expect(host.textContent).toContain("4 min");
   });
-});
-
-it("opens a paired computer's screen only on a click", async () => {
-  const open = vi.fn();
-  vi.stubGlobal("klein", { remote: { computers: async () => [{ id: "studio", name: "Studio", available: true, locked: true }] } });
-  await act(async () => root.render(<PeerScreen id="studio" label="Studio" online open={open} />));
-  expect(open).not.toHaveBeenCalled();
-  expect(host.textContent).toContain("unlock it from here");
-  await click("Open screen");
-  expect(open).toHaveBeenCalledOnce();
-  await act(async () => root.render(<PeerScreen key="other" id="other" label="Old PC" online open={open} />));
-  expect(host.textContent).toContain("Old PC doesn’t offer its screen");
 });
 
 it("names everyone who has a screen open, each with a Stop", async () => {
@@ -565,9 +562,9 @@ it("names everyone who has a screen open, each with a Stop", async () => {
   expect(host.innerHTML).toBe("");
 });
 
-it("takes the notification to the switch", () => {
+it("takes the notification to Machines", () => {
   const opened = vi.fn();
   window.addEventListener("klein:machines-open", (raised) => opened((raised as CustomEvent).detail), { once: true });
   focusMachines("machines:screen");
-  expect(opened).toHaveBeenCalledWith({ section: "Screen", id: "local" });
+  expect(opened).toHaveBeenCalledWith({});
 });

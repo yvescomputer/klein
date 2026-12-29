@@ -120,15 +120,14 @@ describe("searchSettingsSections", () => {
     }
   });
 
-  it.each([
-    ["Mobile", "Connections"], ["phone", "Connections"], ["iOS", "Connections"], ["Remote Access", "Connections"],
-    ["pair code", "Connections"], ["servers", "Connections"], ["CPU", "Overview"], ["remote control", "Screen"], ["let me control this computer", "Screen"], ["unlock", "Screen"],
-    ["project sharing", "Sharing"], ["limits", "Compute"], ["move", "Transfer"],
-    ["artifacts", "Jobs"], ["terminal", "Terminal"], ["shell", "Terminal"], ["command line", "Terminal"], ["patch", "Changes"], ["unpublish", "Sites"], ["browse machine files", "Files"],
-  ])("routes %s to the matching Machines view", (query, target) => {
-    const match = searchSettingsSections(entries, query);
-    expect(match.matchingSections).toContain("machines");
-    expect(match.machinePage).toBe(target);
+  it.each(["Mobile", "phone", "iOS", "Remote Access", "pair code", "servers", "remote control", "see this screen", "unlock", "trust", "allow", "terminal", "shell", "rename"])(
+    "finds %s under Machines",
+    (query) => expect(searchSettingsSections(entries, query).matchingSections).toContain("machines"),
+  );
+
+  it("finds published sites under Tools, and nothing for what Klein now decides itself", () => {
+    expect(searchSettingsSections(entries, "unpublish").firstSection).toBe("tools");
+    for (const query of ["project sharing", "wake", "specialties", "battery"]) expect(searchSettingsSections(entries, query).firstSection).toBeNull();
   });
 
   it("scores exact, prefix, word-start, substring, and hint matches in descending order", () => {
@@ -182,6 +181,11 @@ describe("SettingsPage search UI", () => {
       computerOverview: vi.fn().mockResolvedValue(null),
       onComputer: vi.fn().mockReturnValue(() => {}),
       fetchUsage: vi.fn().mockResolvedValue([]),
+      remote: { overview: vi.fn().mockResolvedValue({
+        access: { work: false, screen: false, agents: false }, remoteAccess: false, log: [], screen: { id: "self", name: "PC", available: true },
+      }), onEvent: () => () => {} },
+      machines: { call: vi.fn().mockResolvedValue({ machines: [], settings: { hostCompute: false, projects: {} }, jobs: [], workspaces: [], pending: [] }), subscribe: () => () => {} },
+      sites: { list: vi.fn().mockResolvedValue([]) },
       onUsageUpdate: vi.fn().mockReturnValue(() => {}),
       listBackdrops: vi.fn().mockResolvedValue([]),
       mcpStanding: vi.fn().mockResolvedValue([]),
@@ -226,7 +230,7 @@ describe("SettingsPage search UI", () => {
       onSavePreset: vi.fn(),
       onRenamePreset: vi.fn(),
       projects: [],
-      machines: { initial: {}, request: 0, chats: [], agent: vi.fn() },
+      machines: { initial: {}, request: 0 },
       servers: {
         mobile: { running: false },
         onOpenMobile: vi.fn(),
@@ -325,18 +329,17 @@ describe("SettingsPage search UI", () => {
     expect(document.activeElement).toBe(search);
   });
 
-  it("keeps the same Settings dialog for a deep link, including when filtered to another machine view", async () => {
+  it("keeps the same Settings dialog for a deep link, and clears the search", async () => {
     const { render, getSection } = setup();
     const input = container.querySelector<HTMLInputElement>(".settings-search-input")!;
     const dialog = container.querySelector('[role="dialog"]');
     await typeInSearch(input, "pair code");
     expect(getSection()).toBe("machines");
     expect(container.querySelector(".server-code-input")).not.toBeNull();
-    render({ machines: { initial: { section: "Changes" }, request: 1, agent: vi.fn(), chats: [] } });
+    render({ machines: { initial: {}, request: 1 } });
     expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(container.querySelector('[role="dialog"]')).toBe(dialog);
     expect(input.value).toBe("");
-    expect(container.querySelector('.mc-pages [aria-current="page"]')?.textContent).toBe("Changes");
     expect(container.querySelector('.section-link[aria-current="page"]')?.textContent).toBe("Machines");
   });
 
@@ -518,7 +521,7 @@ describe("SettingsPage search UI", () => {
     await act(async () => render({ settings: { ...BASE_SETTINGS, computer: { ...DEFAULT_COMPUTER_SETTINGS, enabled: true } } }));
     const section = container.querySelector(".computer-settings")!;
     expect([...section.querySelectorAll(".settings-row .settings-label > span, .disclosure-title")].map((el) => el.textContent))
-      .toEqual(["Let agents use this computer", "Allow paired computers", "Ask before risky actions", "Apps"]);
+      .toEqual(["Let agents use this computer", "Ask before risky actions", "Apps"]);
     // A terminal is asked about in every chat, so there is no Allow to save.
     const choices = (name: string) => [...section.querySelectorAll(`[aria-label="Access to ${name}"] button`)].map((el) => el.textContent);
     expect(choices("Foot")).toEqual(["Ask", "Never"]);
@@ -676,7 +679,7 @@ describe("SettingsPage search UI", () => {
     );
     expect(document.activeElement).toBe(searchInput);
 
-    // Background is a title in Appearance and Machines, and a hint in General, Computer use and About.
+    // Background is a title in Appearance, and a hint in General, Computer use and About.
     await typeInSearch(searchInput, "background");
     expect(getSection()).toBe("appearance");
     expect(container.querySelector(".settings-search-count")?.textContent).toBe("1 of 1");
@@ -696,11 +699,6 @@ describe("SettingsPage search UI", () => {
       searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
     expect(getSection()).toBe("appearance");
-    await act(async () => {
-      searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    });
-    expect(getSection()).toBe("machines");
-    expect(container.querySelector('.mc-pages [aria-current="page"]')?.textContent).toBe("Background jobs");
     await act(async () => {
       searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
