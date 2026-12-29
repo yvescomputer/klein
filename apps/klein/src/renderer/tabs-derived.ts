@@ -3,7 +3,6 @@ import { askingUser, attentionLine, attentionOf, awaitingAnswer, isWaiting, open
 import { awaitingApproval, type Tab } from "./state.js";
 import { getTimelineMeta } from "./timeline.js";
 import { lastResultLabel } from "./turn-result.js";
-import { pendingApprovals } from "./workflow-state.js";
 
 export interface TabsDerived {
   readonly tabs: readonly Tab[];
@@ -31,22 +30,13 @@ export interface TabsDerived {
   readonly noteTabsVersion: number;
 }
 
-function isEphemeralWorkflow(tab: Tab): boolean {
-  return tab.workflow !== undefined && tab.workflow.runId === undefined;
-}
-
 function samePersistedTab(a: Tab, b: Tab): boolean {
-  const ea = isEphemeralWorkflow(a);
-  const eb = isEphemeralWorkflow(b);
-  if (ea !== eb) return false;
-  if (ea) return true;
   return (
     a.id === b.id &&
     a.projectId === b.projectId &&
     a.connectionId === b.connectionId &&
     a.chatId === b.chatId &&
     a.provider === b.provider &&
-    a.workflow?.runId === b.workflow?.runId &&
     a.openedAt === b.openedAt &&
     (a.pinned === true) === (b.pinned === true) &&
     savedMode(a) === savedMode(b) &&
@@ -86,7 +76,6 @@ function sameSidebarTab(a: Tab, b: Tab): boolean {
     a.startedBy === b.startedBy &&
     a.worktree?.branch === b.worktree?.branch &&
     a.execution?.id === b.execution?.id &&
-    a.workflow?.phase === b.workflow?.phase &&
     (a.typed === true) === (b.typed === true) &&
     attentionOf(a) === attentionOf(b) &&
     // One request can follow another, and the files a turn changed are counted after it ended.
@@ -112,21 +101,15 @@ function computeThreadAttention(tabs: readonly Tab[]): string {
 }
 
 function tabAskingUser(tab: Tab): boolean {
-  return tab.workflow !== undefined
-    ? pendingApprovals(tab.workflow) > 0
-    : getTimelineMeta(tab.items).pendingPermission !== undefined;
-}
-
-function approvalOwner(tab: Tab): string | undefined {
-  return tab.workflow !== undefined ? tab.workflow.runId : tab.sessionId;
+  return getTimelineMeta(tab.items).pendingPermission !== undefined;
 }
 
 function sameOpenApprovalsTab(a: Tab, b: Tab): boolean {
-  const aa = approvalOwner(a) !== undefined && awaitingAnswer(a);
-  const ab = approvalOwner(b) !== undefined && awaitingAnswer(b);
+  const aa = a.sessionId !== undefined && awaitingAnswer(a);
+  const ab = b.sessionId !== undefined && awaitingAnswer(b);
   if (aa !== ab) return false;
   if (!aa) return true;
-  if (approvalOwner(a) !== approvalOwner(b)) return false;
+  if (a.sessionId !== b.sessionId) return false;
   const idsA = openRequestIds(a);
   const idsB = openRequestIds(b);
   return idsA.length === idsB.length && idsA.every((id, index) => id === idsB[index]);
@@ -159,7 +142,7 @@ function sameNoteTab(a: Tab, b: Tab): boolean {
   const sb = b.chatId === undefined || b.running;
   if (sa !== sb) return false;
   if (sa) return true;
-  return a.chatId === b.chatId && a.items === b.items && a.workflow === b.workflow;
+  return a.chatId === b.chatId && a.items === b.items;
 }
 
 const EMPTY_TABS: readonly Tab[] = [];

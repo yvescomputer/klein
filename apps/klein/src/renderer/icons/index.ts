@@ -40,7 +40,6 @@ export const CornerDownRight = icon("corner-down-right", { line: CORNER, flip: t
 
 export const X = icon("x", { line: "M5.8 5.8 18.2 18.2M18.2 5.8 5.8 18.2" });
 export const Plus = icon("plus", { line: "M12 4.4V19.6M4.4 12H19.6" });
-export const Minus = icon("minus", { line: "M4.4 12H19.6" });
 export const Check = icon("check", { line: "M4.4 12.9C6.4 14.3 8 16 9.3 18.2C12 12.7 15.3 8.9 19.8 5.8" });
 export const CheckCheck = icon("check-check", {
   quiet: "M12.3 17.4 12.7 18.2C15.2 12.9 18 9.2 21.8 6.2",

@@ -19,7 +19,6 @@ vi.mock("electron", () => ({
 }));
 
 const { TimelineStore, WorkspaceStore, removeProfile } = await import("./stores.js");
-const { trimForDisk } = await import("../src/main/timelines.js");
 
 let dir: string;
 
@@ -164,19 +163,6 @@ describe("TimelineStore row saves & zero-copy trim", () => {
     expect(wholeMs / Math.max(rowMs, 0.001)).toBeGreaterThan(5);
     await timelines.settled();
     timelines.close();
-  });
-
-  it("zero-copy trims settled items without allocating clones", () => {
-    const settled = buildLargeTimeline(300, 6); // 1,800 settled items
-    const t0 = performance.now();
-    const trimmed = trimForDisk(settled);
-    const trimMs = performance.now() - t0;
-
-    // Exact same array and object references returned when nothing needed clipping!
-    expect(trimmed).toBe(settled);
-    expect(trimmed[0]).toBe(settled[0]);
-    console.log(`[bench] trimForDisk(1,800 settled items, zero-copy): ${trimMs.toFixed(2)}ms`);
-    expect(trimMs).toBeLessThan(15);
   });
 });
 

@@ -9,7 +9,7 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   were before it. Outside git, the changes the agent reports are shown instead.
 - **Review panel** (⇧⌘D / Ctrl+Shift+D): the folder's changes against `HEAD`,
   per-file stage, discard, commit, push, and **Create PR** (via `gh`).
-- **Worktrees.** A new chat, or a workflow, can run in its own branch and
+- **Worktrees.** A new chat can run in its own branch and
   working copy (under Klein's data folder). The review panel merges it back.
   A new worktree gets the project's ignored files it needs (`.env*` by
   default) and can run a setup command such as `pnpm install`, its output in
@@ -17,8 +17,8 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   commit them for everyone as `.klein/worktree.json`:
   `{ "copy": [".env*"], "setup": "pnpm install" }`. A committed command only
   runs once you allow it in the project's settings, and again after it
-  changes. **Unused worktrees** in ⌘K / Ctrl+K lists the ones no chat or workflow uses
-  any more, to remove.
+  changes. **Unused worktrees** in ⌘K / Ctrl+K lists the ones no chat uses any
+  more, to remove.
 - **Run panel** (⌘J / Ctrl+J): run a command in the chat's folder and watch its
   output. Toolbar buttons open the folder in your editor or a terminal.
 - **Document pane:** read lecture slides and papers beside the chat. PDFs open
@@ -53,8 +53,6 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   server, get a new session handed the conversation. The copy hears what
   the chat says after it opens, can read but never change anything, and is
   saved nowhere; **Quote in chat** brings an answer back into the chat.
-- **Workflows.** Several agents on one task — plan, build, review, test — with
-  review loops and test-driven repair, built on `@klein-kit/orchestrate`.
 - **Usage** (Settings → Usage, or ⌘K → Usage): every agent's plan limits as
   its provider reports them now (Claude's 5-hour and weekly windows, Codex's
   limits and credits, Cursor's included and on-demand spend) and the last 30

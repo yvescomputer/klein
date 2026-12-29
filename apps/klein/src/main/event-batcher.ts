@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@klein-kit/core";
-import type { EventEnvelope, WorkflowUpdate } from "../shared/ipc.js";
+import type { EventEnvelope } from "../shared/ipc.js";
 import { unseen } from "../shared/unseen-events.js";
 
 /** Target frame window for coalescing streamed text deltas before IPC. */
@@ -27,7 +27,7 @@ export interface Batcher<T> {
 }
 
 interface Coalescer<T> {
-  /** Scope within which relative event ordering must be preserved (e.g. a session or workflow run). */
+  /** Scope within which relative event ordering must be preserved (e.g. a session). */
   scope(item: T): string;
   /** True when the window shows nothing of the item, so it is never sent. */
   unseen(item: T): boolean;
@@ -240,92 +240,6 @@ export function createSessionEventBatcher(
       urgent: (envelope) => isUrgentAgentEvent(envelope.event),
       clone: (envelope) => ({ ...envelope, event: { ...envelope.event } }),
       merge: (target, next) => mergeAgentDelta(target.event, next.event),
-    },
-    options,
-  );
-}
-
-interface WorkflowAgentEvent {
-  type: "agent";
-  stepId: string;
-  event: AgentEvent;
-}
-
-function workflowAgentEvent(update: WorkflowUpdate): WorkflowAgentEvent | undefined {
-  const event = update.event;
-  if (
-    event !== null &&
-    typeof event === "object" &&
-    (event as { type?: unknown }).type === "agent" &&
-    typeof (event as { stepId?: unknown }).stepId === "string" &&
-    (event as { event?: unknown }).event !== null &&
-    typeof (event as { event?: unknown }).event === "object"
-  ) {
-    return event as WorkflowAgentEvent;
-  }
-  return undefined;
-}
-
-/** A step's agent event, when the update says nothing else. */
-function onlyAgentEvent(update: WorkflowUpdate): WorkflowAgentEvent | undefined {
-  if (update.changes !== undefined || update.finished !== undefined || update.approval !== undefined || update.note !== undefined) {
-    return undefined;
-  }
-  return workflowAgentEvent(update);
-}
-
-/**
- * Coalesces streamed agent deltas per workflow run and step before crossing
- * IPC, flushing approvals and completion updates immediately.
- */
-export function createWorkflowUpdateBatcher(
-  onFlush: (batch: WorkflowUpdate[]) => void,
-  options?: BatcherOptions,
-): Batcher<WorkflowUpdate> {
-  return createBatcher<WorkflowUpdate>(
-    onFlush,
-    {
-      scope: (update) => `${update.runId}:${update.go ?? ""}`,
-      unseen: (update) => {
-        const wrapped = onlyAgentEvent(update);
-        return wrapped !== undefined && unseen(wrapped.event);
-      },
-      isDelta: (update) => {
-        const wrapped = onlyAgentEvent(update);
-        return wrapped !== undefined && isAgentDelta(wrapped.event);
-      },
-      textKind: (update) => {
-        const wrapped = workflowAgentEvent(update);
-        return wrapped !== undefined ? agentTextDeltaKind(wrapped.event) : undefined;
-      },
-      resetsTurn: (update) => {
-        if (update.finished !== undefined) return true;
-        const wrapped = workflowAgentEvent(update);
-        return wrapped !== undefined && resetsAgentTurn(wrapped.event);
-      },
-      endsScope: (update) => update.finished !== undefined,
-      sameDelta: (target, next) => {
-        const a = workflowAgentEvent(target);
-        const b = workflowAgentEvent(next);
-        return a !== undefined && b !== undefined && a.stepId === b.stepId && sameAgentDelta(a.event, b.event);
-      },
-      urgent: (update) => {
-        if (update.finished !== undefined || update.approval !== undefined) return true;
-        const wrapped = workflowAgentEvent(update);
-        return wrapped !== undefined && isUrgentAgentEvent(wrapped.event);
-      },
-      clone: (update) => {
-        const wrapped = workflowAgentEvent(update);
-        if (wrapped === undefined) return { ...update };
-        return { ...update, event: { ...wrapped, event: { ...wrapped.event } } };
-      },
-      merge: (target, next) => {
-        const targetWrapped = workflowAgentEvent(target);
-        const nextWrapped = workflowAgentEvent(next);
-        if (targetWrapped !== undefined && nextWrapped !== undefined) {
-          mergeAgentDelta(targetWrapped.event, nextWrapped.event);
-        }
-      },
     },
     options,
   );

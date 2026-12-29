@@ -40,7 +40,7 @@ const answers: Record<string, (...args: never[]) => unknown> = {
       { id: "local", kind: "local", label: "Desktop", status: "connected" },
       { id: "server", kind: "remote", label: "Server", status: "connected" },
     ],
-    workflowRuns: {}, mobile: { running: false }, update: null, settings: { ...DEFAULT_SETTINGS, onboarded: true },
+    mobile: { running: false }, update: null, settings: { ...DEFAULT_SETTINGS, onboarded: true },
     computer: { paused: false, chats: [] }, computerPrompts: [], themes: [], pets: [],
   }),
   listChats: () => chats,

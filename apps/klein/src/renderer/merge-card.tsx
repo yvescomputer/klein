@@ -36,7 +36,7 @@ export function MergeCard({
 }: {
   preview: MergePreview;
   busy?: boolean;
-  /** A chat can be asked to resolve; a workflow run has no composer. */
+  /** Its chat can be asked to resolve conflicts. */
   canAsk?: boolean;
   /** The details popover: the graph and the status, without the diffs or the buttons. */
   compact?: boolean;

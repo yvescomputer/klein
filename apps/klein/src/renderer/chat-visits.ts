@@ -101,8 +101,8 @@ export function useVisits(): Visits {
 
 /** A cold tab can be marked without starting its agent or displaying its history. */
 export function markUnread(tab: Tab): Tab {
-  if (tab.unread || tab.running || (!tab.chatId && !tab.workflow)) return tab;
-  const end = tab.chatId && !tab.items.length ? chatVisits().get(tab.chatId)?.end : undefined;
+  if (tab.unread || tab.running || !tab.chatId) return tab;
+  const end = !tab.items.length ? chatVisits().get(tab.chatId)?.end : undefined;
   return { ...tab, unread: true, ...(end && end !== "done" ? { unreadEnd: end } : {}) };
 }
 

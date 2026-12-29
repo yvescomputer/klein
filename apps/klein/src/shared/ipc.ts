@@ -601,7 +601,7 @@ export interface MergePreview {
 }
 
 /**
- * What a new worktree gets before its chat or workflow starts working:
+ * What a new worktree gets before its chat starts working:
  * ignored files copied over from the project (matched like .gitignore
  * patterns), and a command run in it.
  */
@@ -653,7 +653,7 @@ export interface WorktreeSetupReport {
   configError?: string;
 }
 
-/** A worktree Klein made that no chat or workflow uses any more. */
+/** A worktree Klein made that no chat uses any more. */
 export interface OrphanWorktree {
   /** The worktree's top folder. */
   path: string;
@@ -719,13 +719,12 @@ export interface RunState {
 }
 
 /**
- * The folder an action applies to: a workflow run's, a chat's (its worktree,
- * when it has one) or else the project's.
+ * The folder an action applies to: a chat's (its worktree, when it has one)
+ * or else the project's.
  */
 export interface DirTarget {
   projectId: string;
   chatId?: string;
-  workflowId?: string;
 }
 
 /** A PDF the document pane opened: its bytes, where it is, and when it last changed. */
@@ -748,119 +747,6 @@ export interface HtmlDocumentFile {
 export interface ToolImage {
   bytes: Uint8Array;
   mime: string;
-}
-
-// ---- workflows ------------------------------------------------------------------------
-
-export type WorkflowRole = "plan" | "implement" | "review" | "verify";
-
-/** One step in a saved workflow plan. */
-export interface WorkflowPlanStep {
-  execution?: import("./machines.js").ExecutionHint;
-  id: string;
-  role: WorkflowRole;
-  agent: ProviderId | "auto";
-  /** Verify steps: the shell command whose exit code is the check. */
-  command?: string;
-}
-
-export interface WorkflowPlan {
-  /** The computer that owns the working copy. Individual steps can run elsewhere. */
-  machine?: string;
-  goal: string;
-  steps: WorkflowPlanStep[];
-  /** Extra attempts for review/verify repair loops. */
-  retries: number;
-}
-
-export interface WorkflowStarted {
-  execution?: { connectionId: string; workspaceId?: string; hosted?: boolean };
-  runId: string;
-  cwd: string;
-  /** Its first go: the number its updates carry. */
-  go: number;
-  /** The steps as they will run, in order: ids match the events' `stepId`. */
-  steps: { id: string; role: WorkflowRole; target?: string; command?: string }[];
-  worktree?: WorktreeInfo;
-}
-
-/** A resumed run: where it works now, and the step it picks up at. */
-export interface WorkflowResumed {
-  runId: string;
-  cwd: string;
-  worktree?: WorktreeInfo;
-  from: string;
-  /** The new go: updates with a lower number are from the go before, winding down. */
-  go: number;
-}
-
-export type WorkflowStepStatus = "pending" | "running" | "completed" | "failed" | "skipped";
-
-/** How a kept run ended; "interrupted" when Klein quit (or died) while it was going. */
-export type WorkflowRunStatus = "running" | "completed" | "failed" | "canceled" | "interrupted";
-
-/** A kept workflow run, as shown in the palette. */
-export interface WorkflowRunSummary {
-  execution?: WorkflowStarted["execution"];
-  runId: string;
-  projectId: string;
-  plan: WorkflowPlan;
-  mode: PermissionMode;
-  status: WorkflowRunStatus;
-  error?: string;
-  startedAt: number;
-  endedAt?: number;
-  cwd: string;
-  worktree?: WorktreeInfo;
-  steps: {
-    id: string;
-    role: WorkflowRole;
-    target?: string;
-    command?: string;
-    status: WorkflowStepStatus;
-    provider?: ProviderId;
-    attempts?: number;
-  }[];
-  /**
-   * The step a resume picks up at; unset when there is nothing to resume, or
-   * the run is from a Klein that didn't keep what resuming needs.
-   */
-  resumeFrom?: string;
-}
-
-/** A kept run with the view its tab last saved, if it saved one. */
-export interface SavedWorkflowRun {
-  summary: WorkflowRunSummary;
-  state?: unknown;
-}
-
-/**
- * Everything a running workflow reports, pushed as it happens: orchestration
- * events (agent events inside carry the step they came from), approvals that
- * wait on the person, the run's overall changes once it ends, and its final state.
- */
-export interface WorkflowUpdate {
-  runId: string;
-  /**
-   * Which go of the run sent it (its start, or a resume), higher for each new
-   * one: a go stopped just before a resume still reports as it winds down.
-   */
-  go?: number;
-  /** A @klein-kit/orchestrate WorkflowEvent, `raw` payloads stripped. */
-  event?: unknown;
-  /** A request is now waiting on the person (not one the run settled itself). */
-  approval?: { title: string; requestId: string };
-  changes?: FileDiff[];
-  /** Something the run's log should say that no step reported. */
-  note?: string;
-  /** How much `note` matters; info when absent. */
-  noteLevel?: "info" | "warning";
-  finished?: {
-    status: "completed" | "failed" | "canceled";
-    error?: string;
-    /** Klein quit or reloaded under it; it is kept to resume. */
-    interrupted?: boolean;
-  };
 }
 
 /** An entry for the composer's `@` picker. */
@@ -1314,8 +1200,6 @@ export interface PersistedTab {
   connectionId: string;
   chatId?: string;
   provider?: ProviderId;
-  /** A workflow tab: the run it shows, reopened read-only from its saved record. */
-  workflowRunId?: string;
   /** When the user last had it open, to keep the last few at hand in the sidebar. */
   openedAt?: number;
   pinned?: boolean;
@@ -1473,8 +1357,6 @@ export interface Bootstrap {
   chats: ChatSummary[];
   connections: ConnectionInfo[];
   layout: Layout;
-  /** The kept workflow runs the layout's tabs show, by run id. */
-  workflowRuns: Record<string, SavedWorkflowRun>;
   mobile: MobileStatus;
   /** An update already downloaded and waiting for a restart, if any. */
   update: UpdateReady | null;
@@ -1751,9 +1633,9 @@ export interface PetHatch {
   skillPath?: string;
 }
 
-/** An approval a chat or workflow is waiting on. */
+/** An approval a chat is waiting on. */
 export interface PendingApproval {
-  /** The chat's session id, or the workflow's run id: request ids are only unique within one. */
+  /** The chat's session id: request ids are only unique within one. */
   owner: string;
   requestId: string;
 }
@@ -2273,7 +2155,7 @@ export interface KleinApi {
   gitPush(target: DirTarget): Promise<string>;
   /** Opens a pull request with `gh`, returning its URL. */
   gitCreatePr(target: DirTarget, title: string, body: string): Promise<CreatedPr>;
-  /** Merge a chat's or a workflow run's worktree branch into the branch it was cut from. */
+  /** Merge a chat's worktree branch into the branch it was cut from. */
   mergeWorktree(target: DirTarget): Promise<string>;
   /** That merge, previewed: the two lanes of commits, and conflicts, without merging. */
   mergePreview(target: DirTarget): Promise<MergePreview>;
@@ -2327,27 +2209,6 @@ export interface KleinApi {
   clearRun(runId: string): Promise<void>;
   /** The projects with a Run panel command still running somewhere in them. */
   liveRunProjects(): Promise<string[]>;
-
-  cancelWorkflow(runId: string): Promise<void>;
-  /** Answer an approval or question a workflow step is waiting on; false when nothing waits on it any more. */
-  respondWorkflow(
-    runId: string,
-    stepId: string,
-    requestId: string,
-    response: PermissionResponse,
-  ): Promise<boolean>;
-  /** Keep a workflow tab's view of its run, so the run reopens as it looked. */
-  saveWorkflow(runId: string, state: unknown): Promise<void>;
-  /** Every kept run, newest first. */
-  listWorkflowRuns(): Promise<WorkflowRunSummary[]>;
-  /** A kept run and its last saved view, to reopen in a tab; null once it is gone. */
-  openWorkflowRun(runId: string): Promise<SavedWorkflowRun | null>;
-  /** Run a failed, stopped or interrupted run again from the step it didn't finish. */
-  resumeWorkflow(runId: string): Promise<WorkflowResumed>;
-  /** Its tab was closed: stop the run if it is still going, and keep it. */
-  closeWorkflow(runId: string): Promise<void>;
-  /** Stop a run if it is still going and drop it for good, with its worktree if nothing is left in it. */
-  forgetWorkflow(runId: string): Promise<void>;
 
   /** Klein Computer's dependencies, state, apps and profiles, for Settings > Computer. */
   computerOverview(): Promise<ComputerOverview>;
@@ -2474,8 +2335,6 @@ export interface KleinApi {
   onRunOutput(listener: (output: RunOutput) => void): () => void;
   /** Klein started a command itself (a worktree's setup): Run panels and indicators look again. */
   onRunStarted(listener: (runId: string) => void): () => void;
-  onWorkflowUpdate(listener: (update: WorkflowUpdate) => void): () => void;
-  onWorkflowUpdates(listener: (updates: WorkflowUpdate[]) => void): () => void;
   onComputer(listener: (event: ComputerEvent) => void): () => void;
   onComputerFrame(listener: (frame: ComputerFrame) => void): () => void;
   /** A paired phone pinned, archived or deleted a chat: its tab follows. */

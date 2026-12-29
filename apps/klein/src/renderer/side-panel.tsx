@@ -88,16 +88,16 @@ function announceGitChange(): void {
   window.dispatchEvent(new Event("klein:git-changed"));
 }
 
-/** A target as a value: workflow runs, drafts and chats of one project never share a key. */
+/** A target as a value: drafts and chats of one project never share a key. */
 export function targetKey(target: DirTarget): string {
-  return `${target.projectId}:${target.workflowId !== undefined ? `wf:${target.workflowId}` : (target.chatId ?? "")}`;
+  return `${target.projectId}:${target.chatId ?? ""}`;
 }
 
 /**
  * The starting folder key for changes, command approvals and terminals.
  */
 export function runFolder(target: DirTarget, worktree: WorktreeInfo | undefined, executionCwd?: string): string {
-  return executionCwd ?? worktree?.path ?? (target.workflowId !== undefined || target.projectId === NO_PROJECT ? targetKey(target) : target.projectId);
+  return executionCwd ?? worktree?.path ?? (target.projectId === NO_PROJECT ? targetKey(target) : target.projectId);
 }
 
 /**
@@ -378,7 +378,6 @@ export const SidePanel = memo(function SidePanel({
       icon: <ListChecks size={16} />,
       letter: "L",
       available: checklist !== null && checklist !== undefined,
-      reason: "Workflow runs keep their own steps.",
       open: has("checklist"),
       onSelect: () => onPanel({ type: "show", kind: "checklist" }),
     },
@@ -847,11 +846,11 @@ function ReviewTab({
         </IconButton>
       </div>
 
-      {worktree !== undefined && (target.chatId !== undefined || target.workflowId !== undefined) && (
+      {worktree !== undefined && target.chatId !== undefined && (
         preview !== null ? (
           <MergeCard
             busy={busy === "merge"}
-            canAsk={target.chatId !== undefined}
+            canAsk
             preview={preview}
             onMerge={() => void act("merge", () => window.klein.mergeWorktree(target), true)}
           />
