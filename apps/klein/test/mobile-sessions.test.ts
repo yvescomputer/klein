@@ -489,6 +489,42 @@ describe("desktop/mobile shared sessions", () => {
     expect(resumed.attach(() => undefined, old.lastSeq).replay).toBe("snapshot");
     expect(resumed.snapshot().settledTurns).toEqual(old.snapshot().settledTurns);
   });
+
+  it("retires ended session hosts so closed chats do not leak buffered events while preserving cursor monotonicity", async () => {
+    const state = workspace();
+    const chat = state.chats[0]!;
+    const old = await state.source.open(chat.id);
+    const session = old.session;
+    state.source.receive(chat.id, session, {
+      type: "message.delta", provider: "pi", sessionId: session.id, timestamp: 1, turnId: "t1", text: "chunk", raw: undefined,
+    });
+    const lastSeqBeforeEnd = old.lastSeq;
+    const disposeSpy = vi.spyOn(old, "dispose");
+    state.source.receive(chat.id, session, {
+      type: "session.ended", provider: "pi", sessionId: session.id, timestamp: 2, reason: "closed", raw: undefined,
+    });
+    await expect.poll(() => state.source.get(chat.id)).toBeUndefined();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    const endedSeq = lastSeqBeforeEnd + 1;
+    expect(state.source.list()[0]).toMatchObject({ sessionId: chat.id, status: "ended", lastSeq: endedSeq });
+    const history = await state.source.history(chat.id);
+    expect(history.seq).toBe(endedSeq + 1);
+    // Reopening starts past the retired host's sequence so stale cursors fall back to snapshot.
+    const reopened = await state.source.open(chat.id);
+    expect(reopened.lastSeq).toBeGreaterThan(endedSeq);
+    expect(reopened.attach(() => undefined, endedSeq).replay).toBe("snapshot");
+  });
+
+  it("forgets live and retired state when a chat is deleted from the desktop", async () => {
+    const state = workspace();
+    const chat = state.chats[0]!;
+    const host = await state.source.open(chat.id);
+    const disposeSpy = vi.spyOn(host, "dispose");
+    state.source.forget(chat.id);
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    expect(state.source.get(chat.id)).toBeUndefined();
+    expect(state.source.list()[0]).toMatchObject({ sessionId: chat.id, status: "ended", lastSeq: 0 });
+  });
 });
 
 describe("what a phone's thread list is told", () => {

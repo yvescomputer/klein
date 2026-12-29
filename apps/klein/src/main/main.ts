@@ -2261,6 +2261,7 @@ async function deleteChatFully(
   // still settling, would pin the chat's ref again after the drop below, and
   // nothing would drop it then.
   const settling = await closeChatSessions(chat.id);
+  mobileSessions?.forget(chat.id);
   await sides.closeChat(chat.id);
   store.deleteChat(chat.id);
   userWords.forget(chat.id);
