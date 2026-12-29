@@ -2,7 +2,7 @@
 // file read-only, highlighted, with Markdown also readable as a page).
 import { Button, IconButton, ItemButton, Segmented, TextField } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import hljs from "highlight.js/lib/common";
 import { ChevronRight, Code2, File, FileText, Folder, FolderOpen, Image as ImageIcon, RefreshCw, Search } from "./icons/index.js";
 import type { DirTarget, PanelFile } from "../shared/ipc.js";
@@ -14,61 +14,119 @@ interface TreeNode {
   name: string;
   path: string;
   children?: Map<string, TreeNode>;
+  sorted?: TreeNode[];
 }
+
+const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 export function buildTree(files: readonly string[]): TreeNode {
   const root: TreeNode = { name: "", path: "", children: new Map() };
-  for (const file of files) {
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files[i]!;
     let node = root;
-    const parts = file.split("/");
-    for (let index = 0; index < parts.length; index += 1) {
-      const name = parts[index]!;
-      const leaf = index === parts.length - 1;
+    let start = 0;
+    while (true) {
+      const slash = file.indexOf("/", start);
+      const leaf = slash === -1;
+      const name = leaf ? file.slice(start) : file.slice(start, slash);
       let child = node.children!.get(name);
       if (child === undefined) {
-        child = { name, path: parts.slice(0, index + 1).join("/"), ...(leaf ? {} : { children: new Map() }) };
+        child = { name, path: leaf ? file : file.slice(0, slash), ...(leaf ? {} : { children: new Map() }) };
         node.children!.set(name, child);
       } else if (!leaf && child.children === undefined) {
         child.children = new Map();
       }
       node = child;
+      if (leaf) break;
+      start = slash + 1;
     }
   }
   return root;
 }
 
 function sortedChildren(node: TreeNode): TreeNode[] {
-  return [...(node.children?.values() ?? [])].sort((a, b) => {
+  if (node.sorted !== undefined) return node.sorted;
+  const list = [...(node.children?.values() ?? [])].sort((a, b) => {
     const folder = Number(b.children !== undefined) - Number(a.children !== undefined);
-    return folder !== 0 ? folder : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+    return folder !== 0 ? folder : NAME_COLLATOR.compare(a.name, b.name);
   });
+  node.sorted = list;
+  return list;
+}
+
+interface FilterEntry {
+  path: string;
+  lower: string;
+  lastSlash: number;
+  mask: number;
+}
+
+function charBit(code: number): number {
+  if (code >= 97 && code <= 122) return 1 << (code - 97);
+  if (code >= 48 && code <= 57) return 1 << 26;
+  if (code === 47) return 1 << 27;
+  if (code === 46) return 1 << 28;
+  if (code === 45 || code === 95) return 1 << 29;
+  return 0;
+}
+
+function stringMask(lower: string): number {
+  let mask = 0;
+  for (let i = 0; i < lower.length; i += 1) mask |= charBit(lower.charCodeAt(i));
+  return mask;
+}
+
+function prepareFilter(files: readonly string[]): FilterEntry[] {
+  const out = new Array<FilterEntry>(files.length);
+  for (let i = 0; i < files.length; i += 1) {
+    const path = files[i]!;
+    const lower = path.toLowerCase();
+    out[i] = { path, lower, lastSlash: lower.lastIndexOf("/"), mask: stringMask(lower) };
+  }
+  return out;
+}
+
+function filterPrepared(entries: readonly FilterEntry[], query: string, limit = 200): string[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === "" || limit <= 0) return [];
+  const needleLen = needle.length;
+  const needleMask = stringMask(needle);
+  const top: Array<{ path: string; score: number }> = [];
+  let worst = Infinity;
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i]!;
+    if ((entry.mask & needleMask) !== needleMask || entry.lower.length < needleLen) continue;
+    const lower = entry.lower;
+    const contains = lower.indexOf(needle);
+    let tier: number;
+    if (contains !== -1) {
+      tier = contains >= entry.lastSlash ? 0 : 1;
+    } else {
+      let at = 0;
+      for (let j = 0; j < needleLen; j += 1) {
+        at = lower.indexOf(needle[j]!, at);
+        if (at === -1) break;
+        at += 1;
+      }
+      if (at === -1) continue;
+      tier = 2;
+    }
+    const score = tier * 1000 + entry.path.length;
+    if (top.length === limit && score >= worst) continue;
+    let pos = top.length;
+    while (pos > 0 && top[pos - 1]!.score > score) pos -= 1;
+    top.splice(pos, 0, { path: entry.path, score });
+    if (top.length > limit) top.pop();
+    if (top.length === limit) worst = top[limit - 1]!.score;
+  }
+  return top.map((entry) => entry.path);
 }
 
 /** Paths that hold every letter of the query in order, best (shortest span in the name) first. */
 export function filterPaths(files: readonly string[], query: string, limit = 200): string[] {
   const needle = query.trim().toLowerCase();
-  if (needle === "") return [];
-  const scored: Array<{ path: string; score: number }> = [];
-  for (const path of files) {
-    const lower = path.toLowerCase();
-    const contains = lower.indexOf(needle);
-    let score: number;
-    if (contains !== -1) {
-      score = contains >= lower.lastIndexOf("/") ? 0 : 1;
-    } else {
-      let at = 0;
-      for (const char of needle) {
-        at = lower.indexOf(char, at);
-        if (at === -1) break;
-        at += 1;
-      }
-      if (at === -1) continue;
-      score = 2;
-    }
-    scored.push({ path, score: score * 1000 + path.length });
-  }
-  scored.sort((a, b) => a.score - b.score);
-  return scored.slice(0, limit).map((entry) => entry.path);
+  if (needle === "" || limit <= 0) return [];
+  return filterPrepared(prepareFilter(files), needle, limit);
 }
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
@@ -110,6 +168,12 @@ function visibleRows(root: TreeNode, expanded: ReadonlySet<string>): VisibleRow[
   return rows;
 }
 
+/** Must match `.files-row { height: 24px }` in panel.css. */
+const TREE_ROW_HEIGHT = 24;
+const TREE_OVERSCAN = 15;
+/** Render small trees directly; virtualize once an expanded tree grows past this. */
+const VIRTUAL_THRESHOLD = 200;
+
 export function FilesSurface({
   target,
   refreshKey,
@@ -130,6 +194,9 @@ export function FilesSurface({
   const [reload, setReload] = useState(0);
   const [cursor, setCursor] = useState(0);
   const [treeFocus, setTreeFocus] = useState<string | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const pendingFocus = useRef<number | null>(null);
   const listId = useId();
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -161,9 +228,21 @@ export function FilesSurface({
     });
   }, [selected]);
 
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list === null) return;
+    const measure = () => setViewportHeight(list.clientHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
+
   const tree = useMemo(() => (files === null ? null : buildTree(files)), [files]);
+  const filterEntries = useMemo(() => (files === null ? null : prepareFilter(files)), [files]);
   const rows = useMemo(() => tree === null ? [] : visibleRows(tree, expanded), [tree, expanded]);
-  const matches = useMemo(() => (files === null ? [] : filterPaths(files, query)), [files, query]);
+  const matches = useMemo(() => (filterEntries === null ? [] : filterPrepared(filterEntries, query)), [filterEntries, query]);
   const toggle = useCallback(
     (path: string) =>
       setExpanded((current) => {
@@ -176,8 +255,24 @@ export function FilesSurface({
 
   const filtering = query.trim() !== "";
   const activeMatch = Math.min(cursor, Math.max(0, matches.length - 1));
-  const tabStop = rows.some(({ node }) => node.path === treeFocus) ? treeFocus : rows[0]?.node.path;
+  const virtual = !filtering && rows.length > VIRTUAL_THRESHOLD;
+  const viewStart = virtual ? Math.max(0, Math.floor(scrollTop / TREE_ROW_HEIGHT) - TREE_OVERSCAN) : 0;
+  const viewEnd = virtual
+    ? Math.min(rows.length, Math.ceil((scrollTop + (viewportHeight || 600)) / TREE_ROW_HEIGHT) + TREE_OVERSCAN)
+    : rows.length;
+  const renderedRows = virtual ? rows.slice(viewStart, viewEnd) : rows;
+  const tabStop = renderedRows.some(({ node }) => node.path === treeFocus) ? treeFocus : renderedRows[0]?.node.path;
   const empty = error !== null || tree === null || (filtering ? matches : rows).length === 0;
+
+  useLayoutEffect(() => {
+    const targetIndex = pendingFocus.current;
+    if (targetIndex === null) return;
+    const element = listRef.current?.querySelector<HTMLElement>(`[data-index="${targetIndex}"]`);
+    if (element) {
+      pendingFocus.current = null;
+      element.focus();
+    }
+  }, [viewStart, viewEnd, rows]);
 
   useEffect(() => {
     if (filtering) listRef.current?.querySelector('[data-cursor="true"]')?.scrollIntoView?.({ block: "nearest" });
@@ -209,7 +304,17 @@ export function FilesSurface({
       default: return;
     }
     event.preventDefault();
-    if (next !== index) listRef.current?.querySelector<HTMLElement>(`[data-index="${next}"]`)?.focus();
+    if (next !== index && next >= 0 && next < rows.length) {
+      const element = listRef.current?.querySelector<HTMLElement>(`[data-index="${next}"]`);
+      if (element) {
+        element.focus();
+      } else if (listRef.current !== null) {
+        pendingFocus.current = next;
+        const nextTop = Math.max(0, next * TREE_ROW_HEIGHT - (viewportHeight || 600) / 2);
+        listRef.current.scrollTop = nextTop;
+        setScrollTop(nextTop);
+      }
+    }
   };
 
   return (
@@ -251,8 +356,15 @@ export function FilesSurface({
           <RefreshCw size={12} />
         </IconButton>
       </div>
-      <div className="files-list" id={listId} ref={listRef} role={empty ? "group" : filtering ? "listbox" : "tree"}
-        aria-label={filtering ? "Matching files" : "Files"} onKeyDown={filtering ? undefined : treeKeys}>
+      <div
+        className="files-list"
+        id={listId}
+        ref={listRef}
+        role={empty ? "group" : filtering ? "listbox" : "tree"}
+        aria-label={filtering ? "Matching files" : "Files"}
+        onKeyDown={filtering ? undefined : treeKeys}
+        onScroll={virtual ? (event) => setScrollTop(event.currentTarget.scrollTop) : undefined}
+      >
         {error !== null ? (
           <div className="side-empty" role="alert">{error}</div>
         ) : tree === null ? (
@@ -283,44 +395,49 @@ export function FilesSurface({
             </ItemButton>
           ))
         ) : (
-          rows.map(({ node, level, position, siblings }, index) => {
-            const folder = node.children !== undefined;
-            const open = folder && expanded.has(node.path);
-            return (
-              <ItemButton
-                kind="row"
-                aria-expanded={folder ? open : undefined}
-                aria-level={level}
-                aria-posinset={position}
-                aria-setsize={siblings}
-                aria-selected={folder ? undefined : selected === node.path}
-                className="files-row"
-                data-index={index}
-                data-selected={selected === node.path ? "true" : undefined}
-                key={node.path}
-                role="treeitem"
-                style={{ paddingLeft: `calc(var(--panel-x) + ${(level - 1) * 12}px)` }}
-                tabIndex={node.path === tabStop ? 0 : -1}
-                title={node.path}
-                onFocus={() => setTreeFocus(node.path)}
-                onClick={() => (folder ? toggle(node.path) : onOpen(node.path, false))}
-                onDoubleClick={() => !folder && onOpen(node.path, true)}
-              >
-                {folder ? (
-                  <>
-                    <ChevronRight aria-hidden className="files-chevron" data-open={open ? "true" : undefined} size={12} />
-                    {open ? <FolderOpen aria-hidden size={14} /> : <Folder aria-hidden size={14} />}
-                  </>
-                ) : (
-                  <>
-                    <span className="files-chevron-space" />
-                    <FileGlyph path={node.path} />
-                  </>
-                )}
-                <span className="files-name">{node.name}</span>
-              </ItemButton>
-            );
-          })
+          <>
+            {viewStart > 0 && <div aria-hidden style={{ height: viewStart * TREE_ROW_HEIGHT }} />}
+            {renderedRows.map(({ node, level, position, siblings }, offset) => {
+              const index = viewStart + offset;
+              const folder = node.children !== undefined;
+              const open = folder && expanded.has(node.path);
+              return (
+                <ItemButton
+                  kind="row"
+                  aria-expanded={folder ? open : undefined}
+                  aria-level={level}
+                  aria-posinset={position}
+                  aria-setsize={siblings}
+                  aria-selected={folder ? undefined : selected === node.path}
+                  className="files-row"
+                  data-index={index}
+                  data-selected={selected === node.path ? "true" : undefined}
+                  key={node.path}
+                  role="treeitem"
+                  style={{ paddingLeft: `calc(var(--panel-x) + ${(level - 1) * 12}px)` }}
+                  tabIndex={node.path === tabStop ? 0 : -1}
+                  title={node.path}
+                  onFocus={() => setTreeFocus(node.path)}
+                  onClick={() => (folder ? toggle(node.path) : onOpen(node.path, false))}
+                  onDoubleClick={() => !folder && onOpen(node.path, true)}
+                >
+                  {folder ? (
+                    <>
+                      <ChevronRight aria-hidden className="files-chevron" data-open={open ? "true" : undefined} size={12} />
+                      {open ? <FolderOpen aria-hidden size={14} /> : <Folder aria-hidden size={14} />}
+                    </>
+                  ) : (
+                    <>
+                      <span className="files-chevron-space" />
+                      <FileGlyph path={node.path} />
+                    </>
+                  )}
+                  <span className="files-name">{node.name}</span>
+                </ItemButton>
+              );
+            })}
+            {viewEnd < rows.length && <div aria-hidden style={{ height: (rows.length - viewEnd) * TREE_ROW_HEIGHT }} />}
+          </>
         )}
       </div>
       {truncated && !filtering && <div className="files-note" role="status">Only the first {files?.length.toLocaleString()} files are listed.</div>}
