@@ -11,46 +11,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Klein's isolated browser page script", () => {
-  it("paginates rows, returns actionable refs and excludes passwords and non-web links", () => {
-    document.body.innerHTML = `
-      <input type="hidden" value="private">
-      <label>PIN <input type="password" value="secret"></label>
-      <div role="textbox" aria-placeholder="Passcode">private</div>
-      <a href="data:text/plain,no">Data</a>
-      <a href="https://user:pass@example.org/detail">Details</a>
-      <table><tr><th>City</th><th>Quantity</th></tr><tr><td>Zurich</td><td>3</td></tr></table>
-      <div id="host"></div>`;
-    const shadow = document.querySelector("#host")!.attachShadow({ mode: "open" });
-    shadow.innerHTML = "<h3>Shadow heading</h3>";
-    // JSDOM doesn't lay out a page.
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(2, 4, 100, 60));
-    for (const element of [...document.querySelectorAll("*"), ...shadow.querySelectorAll("*")]) {
-      Object.defineProperty(element, "innerText", { get: () => element.textContent ?? "" });
-    }
-    const url = "https://example.org/";
-    const api = runInNewContext(script("page.js") + "\nglobalThis.__klein", {
-      document, location: { href: url }, URL, getComputedStyle: () => ({ opacity: 1 }),
-    }) as { extract(input: Record<string, unknown>): { items: unknown[]; next_offset?: number; error?: string } };
-    const read = (kind: string, offset = 0, query?: string) => api.extract({ kind, offset, limit: 1, url, query });
-    const headers = read("rows");
-    expect(headers).toMatchObject({ next_offset: 1, items: [{ table: 1, cells: ["City", "Quantity"] }] });
-    const rows = read("rows", headers.next_offset);
-    expect(rows.items).toMatchObject([{ table: 1, cells: ["Zurich", "3"] }]);
-    expect(rows.next_offset).toBeUndefined();
-    expect(read("rows", 0, "ZURICH").items).toEqual(rows.items);
-    const fields = read("fields");
-    expect(fields.items).toMatchObject([{ type: "password", name: "PIN" }]);
-    expect(JSON.stringify(fields)).not.toMatch(/secret|private/);
-    expect(read("fields", 1).items).toMatchObject([{ name: "Passcode" }]);
-    expect(read("fields", 0, "private").items).toEqual([]);
-    expect(read("links", 0, "href").items).toEqual([]);
-    expect(read("links")).toMatchObject({ items: [{ ref: expect.stringMatching(/^r\d+$/), name: "Details", href: "https://example.org/detail" }] });
-    expect(read("headings")).toMatchObject({ items: [{ name: "Shadow heading", level: 3 }] });
-    expect(api.extract({ url: "https://different.invalid/" }).error).toBe("STALE_ELEMENT");
-  });
-});
-
 describe("Klein's browser navigation and waits", () => {
   it("navigates without a fixed 150 ms sleep and waits for DOMContentLoaded before exiting early on slow subresources", async () => {
     const updated: Array<(tabId: number, change: Record<string, unknown>) => void> = [];
@@ -194,6 +154,46 @@ describe("Klein's browser navigation and waits", () => {
     const urlMs = performance.now() - t1;
     expect(urlRes).toMatchObject({ matched: true, url: "https://example.org/done" });
     expect(urlMs).toBeLessThan(150);
+  });
+});
+
+describe("Klein's isolated browser page script", () => {
+  it("paginates rows, returns actionable refs and excludes passwords and non-web links", () => {
+    document.body.innerHTML = `
+      <input type="hidden" value="private">
+      <label>PIN <input type="password" value="secret"></label>
+      <div role="textbox" aria-placeholder="Passcode">private</div>
+      <a href="data:text/plain,no">Data</a>
+      <a href="https://user:pass@example.org/detail">Details</a>
+      <table><tr><th>City</th><th>Quantity</th></tr><tr><td>Zurich</td><td>3</td></tr></table>
+      <div id="host"></div>`;
+    const shadow = document.querySelector("#host")!.attachShadow({ mode: "open" });
+    shadow.innerHTML = "<h3>Shadow heading</h3>";
+    // JSDOM doesn't lay out a page.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(2, 4, 100, 60));
+    for (const element of [...document.querySelectorAll("*"), ...shadow.querySelectorAll("*")]) {
+      Object.defineProperty(element, "innerText", { get: () => element.textContent ?? "" });
+    }
+    const url = "https://example.org/";
+    const api = runInNewContext(script("page.js") + "\nglobalThis.__klein", {
+      document, location: { href: url }, URL, getComputedStyle: () => ({ opacity: 1 }),
+    }) as { extract(input: Record<string, unknown>): { items: unknown[]; next_offset?: number; error?: string } };
+    const read = (kind: string, offset = 0, query?: string) => api.extract({ kind, offset, limit: 1, url, query });
+    const headers = read("rows");
+    expect(headers).toMatchObject({ next_offset: 1, items: [{ table: 1, cells: ["City", "Quantity"] }] });
+    const rows = read("rows", headers.next_offset);
+    expect(rows.items).toMatchObject([{ table: 1, cells: ["Zurich", "3"] }]);
+    expect(rows.next_offset).toBeUndefined();
+    expect(read("rows", 0, "ZURICH").items).toEqual(rows.items);
+    const fields = read("fields");
+    expect(fields.items).toMatchObject([{ type: "password", name: "PIN" }]);
+    expect(JSON.stringify(fields)).not.toMatch(/secret|private/);
+    expect(read("fields", 1).items).toMatchObject([{ name: "Passcode" }]);
+    expect(read("fields", 0, "private").items).toEqual([]);
+    expect(read("links", 0, "href").items).toEqual([]);
+    expect(read("links")).toMatchObject({ items: [{ ref: expect.stringMatching(/^r\d+$/), name: "Details", href: "https://example.org/detail" }] });
+    expect(read("headings")).toMatchObject({ items: [{ name: "Shadow heading", level: 3 }] });
+    expect(api.extract({ url: "https://different.invalid/" }).error).toBe("STALE_ELEMENT");
   });
 });
 
