@@ -256,7 +256,8 @@ moves rows. Reduced motion turns all of it off.
   too) is one line: what it is, the start of what it would do, then Deny and Allow in words. A click
   on the line unfolds all of it in place: the whole command, the diffs, the note, the screenshot. A
   warning takes the place of the start, in amber. Only a very narrow pane puts the answers on a
-  second line.
+  second line. While an Auto chat waits for its model, a muted line under the request says so and
+  how far the download is (`auto-note.tsx`); nothing else in the app does.
 - An answered request folds to one line, all of it a click away.
 - `option` has its own colours: a native popup would otherwise be white on white.
 - `forced-colors` rules in `list.css` outline the open chat, whose fill is dropped there.

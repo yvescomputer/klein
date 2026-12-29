@@ -31,7 +31,8 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The note for an Auto chat's requests, while there is one. */
-export function useAutoNote(): string | undefined {
-  return autoModelNote(useSyncExternalStore(subscribe, () => current));
+/** Why an Auto chat asks about this request, while that is because its model isn't here. */
+export function AutoNote() {
+  const note = autoModelNote(useSyncExternalStore(subscribe, () => current));
+  return note === undefined ? null : <div className="ask-note">{note}</div>;
 }

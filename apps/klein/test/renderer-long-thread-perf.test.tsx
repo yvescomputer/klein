@@ -50,6 +50,8 @@ function setupDomGlobals() {
       gitDiff: vi.fn().mockResolvedValue([]),
       gitBranch: vi.fn().mockResolvedValue(null),
       mergePreview: vi.fn().mockResolvedValue(null),
+      autoModelState: vi.fn().mockResolvedValue({ state: "ready" }),
+      onAutoModelState: vi.fn(),
     },
   });
 }

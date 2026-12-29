@@ -26,8 +26,8 @@ export function AskLine({
   stat?: ReactNode;
   /** Everything, for the unfolded line. Without it the line has nothing to open. */
   details?: ReactNode;
-  /** Why Klein asks, when that isn't the request itself. Always whole, under the line. */
-  note?: string | undefined;
+  /** Why Klein asks, when that isn't the request itself: a `.ask-note` under the line, always whole. */
+  note?: ReactNode;
   actions: ReactNode;
   busy?: boolean | undefined;
   requestId?: string;
@@ -72,7 +72,7 @@ export function AskLine({
         </ItemButton>
         <div className="permission-actions">{actions}</div>
       </div>
-      {note && <div className="ask-note">{note}</div>}
+      {note}
       {opens && <Collapse open={open}><div className="ask-details">{details}</div></Collapse>}
     </div>
   );

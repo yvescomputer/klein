@@ -3556,7 +3556,6 @@ const windowIpc: Pick<typeof electronIpc, "handle" | "on"> = {
 function registerWindowIpc(): void {
   const ipcMain = windowIpc;
   const dictation = new Dictation();
-  ipcMain.handle("auto-model:state", () => autoPermission.state);
   ipcMain.handle("dictation:prepare", () => dictation.prepare());
   ipcMain.handle("dictation:transcribe", (_event, samples: unknown) => dictation.transcribe(samples));
   ipcMain.on("dictation:recording", (event, recording: unknown) => {
@@ -3785,6 +3784,7 @@ function pressureAlert(reasons: string, connectionId: string) {
 
 function registerIpc(): void {
   const ipcMain = hosting ? handlers : windowIpc;
+  ipcMain.handle("auto-model:state", () => autoPermission.state);
   ipcMain.handle("machines:call", machineHandlers(machines, {
     move: moveToMachine,
     download: async (params) => {

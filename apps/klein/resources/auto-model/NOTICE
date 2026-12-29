@@ -1,0 +1,9 @@
+Klein's Auto permission model (klein-auto-perm-qwen2.5-coder-0.5b-int8)
+
+Based on Qwen2.5-Coder-0.5B, Copyright 2024 Alibaba Cloud, licensed under the
+Apache License, Version 2.0. https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B
+
+Changed by the Klein authors: the language model head was replaced with two
+classification heads, the weights were fine-tuned to judge an agent's
+permission requests, and the result was exported to ONNX and quantized to
+8 bits. tokenizer.json is the base model's.

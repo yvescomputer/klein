@@ -49,6 +49,8 @@ async function test(win) {
   }
   const start = 'klein.startSession({chatId:"40af1cb3-5a0c-4d9a-84fb-465d65f21181",projectId:"test",connectionId:"local",provider:"pi"})';
   await visible("Welcome back");
+  // The service that runs the chats answers this, not the window.
+  assert.equal((await js("klein.autoModelState()")).state, "missing");
   const session = await js(start);
   if (existsSync("/work/retry.cjs")) {
     await require("./retry.cjs").run({ web, js, visible, session, start });

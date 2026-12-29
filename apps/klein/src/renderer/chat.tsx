@@ -58,11 +58,10 @@ import {
   PathBaseContext,
   Plan,
   Reasoning,
-  AutoNoteContext,
+  AutoChatContext,
   ProjectScopeContext,
   WorkGroup,
 } from "./items.js";
-import { useAutoNote } from "./auto-model.js";
 import { showMachines } from "./machine-status.js";
 import { lastSeen, workBefore } from "./problems.js";
 import { RecoveryContext, type RecoveryAgent } from "./recovery.js";
@@ -391,7 +390,6 @@ function ChatPane({
     }),
     [blockedReason, connection?.label, connection?.status, onCheckAgents, onPickProvider, onRecheckAgents, providers, tab.connectionId, tab.id, tab.projectId],
   );
-  const autoNote = useAutoNote();
   // For the failure at the end of the thread, which is the current agent's, whatever is chosen next.
   const recovering = useMemo((): RecoveryAgent | undefined => tab.provider === undefined ? undefined : {
     provider: tab.provider,
@@ -1257,7 +1255,7 @@ function ChatPane({
               <ShowCallContext.Provider value={showCallRow}>
               <OpenFileContext.Provider value={tab.local ? openLink : undefined}>
                 <ToolImageContext.Provider value={readImage}>
-                <AutoNoteContext.Provider value={tab.local && tab.mode === "accept-edits" ? autoNote : undefined}>
+                <AutoChatContext.Provider value={tab.local && tab.mode === "accept-edits"}>
                 <ProjectScopeContext.Provider value={tab.local && tab.projectId !== NO_PROJECT && tab.mode !== "read-only"}>
                   <div className="thread-inner" ref={setInner} style={{ paddingBottom: composerMounted ? "calc(var(--composer-height) + var(--thread-gap))" : 32 }}>
                     {settledTurns.length > 0 && (
@@ -1372,7 +1370,7 @@ function ChatPane({
                     )}
                   </div>
                 </ProjectScopeContext.Provider>
-                </AutoNoteContext.Provider>
+                </AutoChatContext.Provider>
                 </ToolImageContext.Provider>
               </OpenFileContext.Provider>
               </ShowCallContext.Provider>
