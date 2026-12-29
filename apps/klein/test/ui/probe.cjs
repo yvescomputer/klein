@@ -549,10 +549,10 @@ async function run(win) {
     const overflow = await js('document.querySelector(".workspace-scroll").scrollWidth - document.querySelector(".workspace-scroll").clientWidth');
     assert.ok(overflow <= 1, id + " settings overflow at 200% zoom");
   }
-  // Pairing is a focused task inside Settings → Machines → Connections.
+  // Pairing is a focused task inside Settings → Machines.
   await key("f", ["control"]);
   await web.insertText("phone");
-  const manageAccess = ".settings-servers .settings-row .btn";
+  const manageAccess = ".mc-panel .settings-group .settings-row .btn";
   await ready(manageAccess);
   assert.equal(await js(`${visible(manageAccess)}.textContent`), "Manage access…");
   await js(`${visible(manageAccess)}.focus()`);
@@ -576,7 +576,7 @@ async function run(win) {
   await js('document.querySelector(".mobile-dialog summary").click()');
   await ready('.mobile-meta [aria-label="Show token"]');
   await key("Escape");
-  assert.ok(await js(`document.activeElement.matches("${manageAccess}")`), "Pairing returns focus to Connections");
+  assert.ok(await js(`document.activeElement.matches("${manageAccess}")`), "Pairing returns focus to Machines");
   await key("f", ["control"]);
   await key("Escape");
   web.setZoomFactor(1);
