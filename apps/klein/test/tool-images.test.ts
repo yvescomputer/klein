@@ -1,9 +1,9 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readToolImage, sniffImage } from "../src/main/tool-images.js";
-import { imageReadPath, turnImages } from "../src/renderer/tool-images.js";
+import { imageReadPath, loadToolImage, turnImages } from "../src/renderer/tool-images.js";
 import type { TimelineRow, ToolItem } from "../src/renderer/workgroups.js";
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
@@ -95,5 +95,71 @@ describe("turnImages", () => {
 
   it("is empty for a turn that looked at no images", () => {
     expect(turnImages([{ kind: "group", id: "g1", entries: [at("a", "README.md")] }])).toEqual([]);
+  });
+});
+
+describe("loadToolImage encoding", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function stubImageGlobals(width: number, height: number) {
+    const encodedSizes: Array<{ width: number; height: number }> = [];
+    let urlCounter = 0;
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width, height, close: vi.fn() })));
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        width: number;
+        height: number;
+        constructor(w: number, h: number) {
+          this.width = w;
+          this.height = h;
+        }
+        getContext() {
+          return { imageSmoothingQuality: "", drawImage: vi.fn() };
+        }
+        async convertToBlob() {
+          encodedSizes.push({ width: this.width, height: this.height });
+          return new Blob(["webp"], { type: "image/webp" });
+        }
+      },
+    );
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:mock-${++urlCounter}`);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    return encodedSizes;
+  }
+
+  it("skips eager 2400px WebP re-encoding for standard 2560x1440 screenshots up to 1 MB", async () => {
+    const encoded = stubImageGlobals(2560, 1440);
+    const bytes = new Uint8Array(200_000);
+    const view = await loadToolImage("row-1440p", "/tmp/shot.png", async () => ({ mime: "image/png", bytes }));
+    expect(view).not.toBeNull();
+    expect(view!.width).toBe(2560);
+    expect(view!.height).toBe(1440);
+    expect(view!.thumb).not.toBe(view!.full);
+    // Only the 480px thumbnail should be encoded; full reuses the raw PNG blob directly.
+    expect(encoded).toEqual([{ width: 480, height: 270 }]);
+  });
+
+  it("reuses the raw blob without encoding for small images already within 480px", async () => {
+    const encoded = stubImageGlobals(320, 200);
+    const bytes = new Uint8Array(24_000);
+    const view = await loadToolImage("row-small", "/tmp/icon.png", async () => ({ mime: "image/png", bytes }));
+    expect(view).not.toBeNull();
+    expect(view!.thumb).toBe(view!.full);
+    expect(encoded).toEqual([]);
+  });
+
+  it.each([
+    ["a large file", 6000, 4000, 5 * 1024 * 1024, { width: 2400, height: 1600 }],
+    ["a small file with huge dimensions", 20_000, 10_000, 200_000, { width: 2400, height: 1200 }],
+    ["a large file within the viewer's size", 2000, 1000, 5 * 1024 * 1024, { width: 2000, height: 1000 }],
+  ])("still encodes a full-size copy of %s", async (name, width, height, size, full) => {
+    const encoded = stubImageGlobals(width, height);
+    await loadToolImage(`row-${name}`, "/tmp/big.png", async () => ({ mime: "image/png", bytes: new Uint8Array(size) }));
+    expect(encoded).toHaveLength(2);
+    expect(encoded[1]).toEqual(full);
   });
 });
