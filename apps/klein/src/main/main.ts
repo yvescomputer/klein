@@ -121,6 +121,7 @@ import { promptTitle } from "../shared/title.js";
 import { DEEP_LINK_SCHEME, findLinkedChat, findLinkedServer, historyTranscript, inputText, linksInArgv, parseDeepLink } from "./deep-links.js";
 import type { HostedSessionInfo } from "./connections.js";
 import { AgentSetup } from "./agent-setup.js";
+import { ModelProbeCache } from "./model-probes.js";
 import type { AgentSetupRequest } from "../shared/agent-setup.js";
 import { describeInstall, installCli, systemIo } from "./cli-install.js";
 import { MobileGateway } from "./mobile.js";
@@ -504,7 +505,10 @@ const agentSetup = new AgentSetup({
     core.clearProviderDetectionCache();
     return core.detectProviders();
   },
-  emit: (state) => send("klein:agent-setup", state),
+  emit: (state) => {
+    if (state.status === "done") modelProbes.invalidate(LOCAL_CONNECTION_ID, state.provider);
+    send("klein:agent-setup", state);
+  },
   ...(systemIo.windowsUserPath !== undefined ? { userPath: systemIo.windowsUserPath.get } : {}),
 });
 
@@ -553,12 +557,28 @@ function chatDir(chat: ChatRecord | undefined, project: Project): string {
   return chat?.execution?.cwd ?? chat?.worktree?.path ?? project.path;
 }
 
-const modelProbes = new Map<string, Promise<ProviderModels>>();
 /** How long an agent gets to come up for a chat, and to answer a model probe. */
 const START_TIMEOUT_MS = 45_000;
 /** Codex's bundled computer-use plugin, as a config override path (see startSession). */
 const CODEX_COMPUTER_PLUGIN = "plugins.unified-computer-use@openai-bundled.enabled";
 const PROBE_TIMEOUT_MS = 30_000;
+
+const modelProbes = new ModelProbeCache({
+  timeoutMs: PROBE_TIMEOUT_MS,
+  findLive: (connectionId, provider, projectId) => {
+    for (const entry of live.values()) {
+      if (
+        entry.connectionId === connectionId &&
+        entry.session.provider === provider &&
+        !entry.replaced &&
+        store.chat(entry.chatId)?.projectId === projectId
+      ) {
+        return entry.session;
+      }
+    }
+    return undefined;
+  },
+});
 
 /** A folder the probe session may start in on that machine: the project when it lives there. */
 async function probeDir(connection: Connection, project: Project | undefined): Promise<string> {
@@ -577,16 +597,14 @@ async function probeDir(connection: Connection, project: Project | undefined): P
 
 /**
  * Agents only report their models from a running session, so a new chat asks
- * a throwaway one: started read-only, never prompted, closed straight after.
- * Asks for the same agent while one is running share it; nothing is kept after.
+ * an already-live session for that agent, or else a throwaway one (read-only,
+ * never prompted, closed straight after). Successful lists are cached and
+ * shared across drafts, `@` mentions, Settings › Models, and `list_agents`.
  */
 function probeModels(connectionId: string, provider: ProviderId, projectId: string): Promise<ProviderModels> {
-  const key = `${connectionId}:${provider}`;
-  const pending = modelProbes.get(key);
-  if (pending !== undefined) return pending;
   // A hung agent mustn't hold the probe forever: every later draft would join it.
   const timedOut = `${PROVIDER_LABELS[provider]} didn't list its models within ${PROBE_TIMEOUT_MS / 1000} seconds.`;
-  const probe = (async (): Promise<ProviderModels> => {
+  return modelProbes.probe(connectionId, provider, projectId, timedOut, async () => {
     const connection = connections.get(connectionId);
     const cwd = await probeDir(connection, store.project(projectId));
     // Read-only unless the server refuses it; the probe never runs a turn either way.
@@ -609,14 +627,7 @@ function probeModels(connectionId: string, provider: ProviderId, projectId: stri
     } finally {
       void session.close().catch(() => undefined);
     }
-  })();
-  modelProbes.set(key, probe);
-  void probe
-    .finally(() => {
-      if (modelProbes.get(key) === probe) modelProbes.delete(key);
-    })
-    .catch(() => undefined);
-  return probe;
+  });
 }
 
 /** Starts in flight, by chat: a second Resume while one runs joins it rather than starting another agent. */
@@ -3866,7 +3877,10 @@ function registerIpc(): void {
   ipcMain.handle("agent-setup:start", (_event, request: AgentSetupRequest) => agentSetup.start(request));
   ipcMain.handle("agent-setup:stop", () => agentSetup.stop());
   ipcMain.handle("agent-setup:signed-in", (_event, { provider }: { provider: ProviderId }) => agentSetup.signedIn(provider));
-  ipcMain.handle("agent-setup:forget", () => core.clearProviderDetectionCache());
+  ipcMain.handle("agent-setup:forget", () => {
+    core.clearProviderDetectionCache();
+    modelProbes.invalidate(LOCAL_CONNECTION_ID);
+  });
 
   ipcMain.handle("projects:add", async (event): Promise<Project | null> => {
     const [path] = await showOpenDialog(window, {
@@ -4665,9 +4679,16 @@ function registerIpc(): void {
   );
   ipcMain.handle(
     "servers:update",
-    (_event, request: UpdateServerRequest): Promise<ConnectionInfo> => connections.update(request),
+    async (_event, request: UpdateServerRequest): Promise<ConnectionInfo> => {
+      try {
+        return await connections.update(request);
+      } finally {
+        modelProbes.invalidate(request.id);
+      }
+    },
   );
   ipcMain.handle("servers:remove", async (_event, { id }: { id: string }) => {
+    modelProbes.invalidate(id);
     await connections.remove(id);
     // Chats that were waiting for it to come back now never will: stop their
     // spinners. Added again, they Resume onto their still-hosted sessions.
@@ -4678,7 +4699,10 @@ function registerIpc(): void {
       send("klein:session-lost", lost);
     }
   });
-  ipcMain.handle("servers:reconnect", (_event, { id }: { id: string }) => connections.reconnect(id));
+  ipcMain.handle("servers:reconnect", (_event, { id }: { id: string }) => {
+    modelProbes.invalidate(id);
+    return connections.reconnect(id);
+  });
   ipcMain.handle(
     "servers:mcp",
     (_event, { connectionId, action }: { connectionId: string; action: McpHostAction }): Promise<McpHostResult> =>
@@ -5096,9 +5120,19 @@ function registerIpc(): void {
     },
   );
 
-  ipcMain.handle("session:list-models", (_event, { sessionId }: { sessionId: string }) =>
-    requireLive(sessionId).session.listModels(),
-  );
+  ipcMain.handle("session:list-models", async (_event, { sessionId }: { sessionId: string }) => {
+    const entry = requireLive(sessionId);
+    const models = await entry.session.listModels();
+    const projectId = store.chat(entry.chatId)?.projectId;
+    if (projectId !== undefined) {
+      modelProbes.record(entry.connectionId, entry.session.provider, projectId, {
+        models,
+        modelChangeSupported: entry.session.capabilities.midSessionModelChange !== "none",
+        effortSupported: entry.session.capabilities.reasoningControls !== "none",
+      });
+    }
+    return models;
+  });
 
   ipcMain.handle(
     "providers:models",
@@ -5224,10 +5258,18 @@ function registerIpc(): void {
     if (layout.projectOrder?.join("\n") !== order) mobile?.notifyProjectsChanged();
   });
   ipcMain.handle("accounts:list", () => listProviderAccounts());
-  ipcMain.handle("accounts:add", (_event, input) => addProviderAccount(input));
-  ipcMain.handle("accounts:update", (_event, { id, enabled }: { id: string; enabled: boolean }) => updateProviderAccount(id, enabled));
+  ipcMain.handle("accounts:add", async (_event, input) => {
+    const added = await addProviderAccount(input);
+    modelProbes.invalidate(LOCAL_CONNECTION_ID, added.provider);
+    return added;
+  });
+  ipcMain.handle("accounts:update", async (_event, { id, enabled }: { id: string; enabled: boolean }) => {
+    await updateProviderAccount(id, enabled);
+    modelProbes.invalidate(LOCAL_CONNECTION_ID);
+  });
   ipcMain.handle("accounts:remove", async (_event, { id }: { id: string }) => {
     await removeProviderAccount(id);
+    modelProbes.invalidate(LOCAL_CONNECTION_ID);
     mcpProblems.forgetAccount(id);
   });
   ipcMain.handle("mcp:standing", () => mcpProblems.standing());
