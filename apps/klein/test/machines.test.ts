@@ -248,7 +248,64 @@ it("browses remote files in chunks while excluding credentials, links and traver
   }
   expect(await fleet.previewFile({ ...query, path: "large" })).toMatchObject({ size: bytes.length, truncated: true });
   expect(await fleet.download({ ...query, path: "large" })).toEqual(bytes);
+  await writeFile(join(cwd, "empty"), Buffer.alloc(0));
+  expect(await fleet.download({ ...query, path: "empty" })).toEqual(Buffer.alloc(0));
   await expect(fleet.files({ ...query, connectionId: "local", cwd: base })).rejects.toThrow(/Choose a project/);
+}, 15000);
+
+it("pipelines remote download chunks in parallel and aborts cleanly if the file changes or a chunk fails", async () => {
+  await share();
+  const link = await fleet.isolate(fleet.source(project.id), "peer", "DownloadWindow");
+  const cwd = link.workspace.cwd;
+  const payload = Buffer.alloc(256 * 1024 * 6 + 12345);
+  for (let i = 0; i < payload.length; i += 4096) payload.writeUInt32BE(i, i);
+  await writeFile(join(cwd, "multi.bin"), payload);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const origRequest = remote.request.bind(remote);
+  const spy = vi.spyOn(remote, "request").mockImplementation((async (op: string, params: unknown, opts?: unknown) => {
+    if (op === "workspace.file") {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      try {
+        return await origRequest(op as never, params as never, opts as never);
+      } finally {
+        inFlight -= 1;
+      }
+    }
+    return origRequest(op as never, params as never, opts as never);
+  }) as typeof remote.request);
+  try {
+    const downloaded = await fleet.download({ connectionId: "peer", cwd, path: "multi.bin" });
+    expect(downloaded.equals(payload)).toBe(true);
+    expect(maxInFlight).toBeGreaterThanOrEqual(4);
+    expect(inFlight).toBe(0);
+    // File changed mid-download: fails cleanly without leaking in-flight work.
+    let calls = 0;
+    spy.mockImplementation((async (op: string, params: unknown, opts?: unknown) => {
+      if (op === "workspace.file") {
+        const res = await origRequest(op as never, params as never, opts as never) as { size: number; modified: number; data: string };
+        if (++calls === 3) return { ...res, modified: res.modified + 1 };
+        return res;
+      }
+      return origRequest(op as never, params as never, opts as never);
+    }) as typeof remote.request);
+    await expect(fleet.download({ connectionId: "peer", cwd, path: "multi.bin" })).rejects.toThrow(/File changed/);
+    // Incomplete middle chunk: rejected.
+    calls = 0;
+    spy.mockImplementation((async (op: string, params: unknown, opts?: unknown) => {
+      if (op === "workspace.file") {
+        const res = await origRequest(op as never, params as never, opts as never) as { size: number; modified: number; data: string };
+        if (++calls === 2) return { ...res, data: Buffer.from("short").toString("base64") };
+        return res;
+      }
+      return origRequest(op as never, params as never, opts as never);
+    }) as typeof remote.request);
+    await expect(fleet.download({ connectionId: "peer", cwd, path: "multi.bin" })).rejects.toThrow(/Incomplete download/);
+  } finally {
+    spy.mockRestore();
+  }
 }, 15000);
 
 it("uses the last synced copy for offline review and recovery without editing either original", async () => {
