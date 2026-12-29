@@ -23,7 +23,6 @@ import {
 import { MCP_SERVER_NAME } from "@klein-kit/computer";
 import { CHECKLIST_SERVER_NAME } from "../src/shared/checklists.js";
 import { KLEIN_SERVERS } from "../src/shared/klein-tools.js";
-import { UI_SERVER_NAME } from "../src/shared/live-ui.js";
 import { SITES_SERVER_NAME } from "../src/shared/sites.js";
 import { VIZ_SERVER_NAME } from "../src/shared/visualizations.js";
 import { THREADS_SERVER_NAME } from "../src/threads-mcp/tools.js";
@@ -358,9 +357,22 @@ describe("tool rows", () => {
     expect(summarizeGroup([item("Bash", "shell", { command: "ls" }), ...seven], false).rest).toBe("1 command, used the Browser 7 times");
   });
 
+  it("shows a retired server as ordinary MCP history and continues after a missing tool", () => {
+    const name = "mcp__klein-ui__inspect_ui";
+    const [call, reply] = fold([
+      { type: "tool.started", tool: { id: "old", name, kind: "mcp", input: {} } },
+      { type: "tool.output", toolId: "old", chunk: "Tool not found" },
+      { type: "tool.completed", toolId: "old", outcome: "error" },
+      { type: "message.delta", text: "I can still help." },
+    ]);
+    expect(call).toMatchObject({ kind: "tool", status: "error", output: "Tool not found" });
+    expect(toolDetail(call as ToolItem)).toBe("klein-ui · inspect ui");
+    expect(reply).toMatchObject({ kind: "assistant", text: "I can still help." });
+  });
+
   it("knows every server Klein builds in", () => {
     expect([...KLEIN_SERVERS].sort()).toEqual(
-      [MCP_SERVER_NAME, THREADS_SERVER_NAME, SITES_SERVER_NAME, UI_SERVER_NAME, VIZ_SERVER_NAME, CHECKLIST_SERVER_NAME].sort(),
+      [MCP_SERVER_NAME, THREADS_SERVER_NAME, SITES_SERVER_NAME, VIZ_SERVER_NAME, CHECKLIST_SERVER_NAME].sort(),
     );
   });
 

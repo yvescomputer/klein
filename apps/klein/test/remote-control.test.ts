@@ -95,7 +95,7 @@ describe("the owner's consent", () => {
     cleanups.push(() => removeProfile(dir));
     const store = new WorkspaceStore(dir);
     expect(store.remoteControl()).toBe(false);
-    // What klein-ui, a paired phone's settings.update and imports all end in.
+    // What a paired phone's settings.update and imports all end in.
     store.saveSettings({ ...store.settings(), remoteControl: true, computer: { ...store.settings().computer, remoteControl: true } } as never);
     expect(store.remoteControl()).toBe(false);
     expect(new WorkspaceStore(dir).remoteControl()).toBe(false);

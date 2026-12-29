@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
-import { askingUser, openApprovals } from "../src/renderer/attention.js";
+import { openApprovals } from "../src/renderer/attention.js";
 import { applySessionEventBatch, coldTab, draftTab, type Tab } from "../src/renderer/state.js";
 import { deriveTabsSnapshot, type TabsDerived } from "../src/renderer/tabs-derived.js";
 import { nextId } from "../src/renderer/timeline.js";
@@ -80,7 +80,6 @@ describe("deriveTabsSnapshot", () => {
     expect(derived.projectIdsVersion).toBe(initial.projectIdsVersion);
     expect(derived.persistedVersion).toBe(initial.persistedVersion);
     expect(derived.threadAttention).toBe(initial.threadAttention);
-    expect(derived.cardsAsking).toBe(false);
     expect(derived.approvals).toBe(initial.approvals);
     expect(derived.approvalsKey).toBe("");
     expect(derived.anyAwaiting).toBe(false);
@@ -93,7 +92,7 @@ describe("deriveTabsSnapshot", () => {
     let tabs = makeWorkspaceTabs(10);
     let derived = deriveTabsSnapshot(undefined, tabs);
 
-    // Permission request flips askingUser, approvals, anyAwaiting, sidebarTabs, petWaitingTabs
+    // Permission request flips approvals, anyAwaiting, sidebarTabs, petWaitingTabs
     tabs = applySessionEventBatch(
       tabs,
       [
@@ -112,8 +111,6 @@ describe("deriveTabsSnapshot", () => {
       "tab-live",
     );
     const afterPerm = deriveTabsSnapshot(derived, tabs);
-    expect(afterPerm.cardsAsking).toBe(askingUser(tabs));
-    expect(afterPerm.cardsAsking).toBe(true);
     expect(afterPerm.approvals).toEqual(openApprovals(tabs));
     expect(afterPerm.approvals).toHaveLength(1);
     expect(afterPerm.anyAwaiting).toBe(true);

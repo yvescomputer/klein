@@ -3,7 +3,6 @@
 import type { PermissionMode, ProviderId } from "@klein-kit/core";
 import { ItemButton } from "../controls.js";
 import { Eye, Shield, ShieldCheck, ShieldOff, ShieldQuestion } from "../icons/index.js";
-import { LiveUiShield } from "../live-ui-shield.js";
 import { modeHint, modeHolds, modeLabel, modeNote, modeOptions } from "../../shared/chat-modes.js";
 import { ChoiceMenu, useChoice } from "./choice-menu.js";
 
@@ -53,8 +52,6 @@ export function ModeMenu({ mode, disabled, unknown = false, provider, modes, rem
         <Icon size={16} />
         {named && <span className="permission-trigger-label">{choose ? "Choose access" : label}</span>}
       </ItemButton>
-      {/* Picking here can raise what the agent may do: custom CSS and surfaces stand aside meanwhile. */}
-      {open && <LiveUiShield />}
       {open && (
         <ChoiceMenu
           wrapRef={wrapRef}

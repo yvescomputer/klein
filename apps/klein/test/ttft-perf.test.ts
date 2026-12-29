@@ -10,7 +10,6 @@ import { LOCAL_CONNECTION_ID, type EventEnvelope } from "../src/shared/ipc.js";
 import { createSessionEventBatcher } from "../src/main/event-batcher.js";
 import { VizHost } from "../src/main/visualizations.js";
 import { SitesHost } from "../src/main/sites.js";
-import { LiveUiHost } from "../src/main/live-ui.js";
 import { ChecklistHost } from "../src/main/checklists.js";
 import { ThreadHost } from "../src/main/threads.js";
 import { Checkpoints, clearGitCaches } from "../src/main/git.js";
@@ -115,7 +114,6 @@ describe("TTFT performance regressions & benchmarks", () => {
       ask: async () => null,
       secrets: { seal: () => undefined, open: () => undefined },
     });
-    const liveUi = new LiveUiHost({ root: join(root, "ui"), mcpScript: "x.mjs", runtimeDir: root, platform: "linux" });
     const checklists = new ChecklistHost({
       root: join(root, "checklists"),
       mcpScript: "x.mjs",
@@ -136,12 +134,12 @@ describe("TTFT performance regressions & benchmarks", () => {
       request: async () => ({ chatId: "c1" }),
     });
     cleanups.push(async () => {
-      await Promise.all([viz.close(), sites.close(), liveUi.close(), checklists.close(), threads.close()]);
+      await Promise.all([viz.close(), sites.close(), checklists.close(), threads.close()]);
     });
 
     // Startup warm() brings up all loopback listeners once in parallel.
     const warmStart = performance.now();
-    await Promise.all([viz.warm(), sites.warm(), liveUi.warm(), checklists.warm(), threads.warm()]);
+    await Promise.all([viz.warm(), sites.warm(), checklists.warm(), threads.warm()]);
     const warmMs = performance.now() - warmStart;
 
     // Hot-path parallel attach on new chat send (median across 5 chats avoids single-spike CI noise).
@@ -152,7 +150,6 @@ describe("TTFT performance regressions & benchmarks", () => {
       attached = await Promise.all([
         viz.attach(id),
         sites.attach(id, root),
-        liveUi.attach(id, "ask", root),
         checklists.attach(id),
         threads.attach(id, "ask"),
       ]);
@@ -165,7 +162,7 @@ describe("TTFT performance regressions & benchmarks", () => {
     expect(attachMs).toBeLessThan(50);
 
     console.info(
-      `[ttft-bench] 5 built-in MCP hosts (Linux HTTP): warm=${warmMs.toFixed(2)}ms, parallel attach=${attachMs.toFixed(2)}ms, stdioSpawns=0 (was 5-6 Electron forks)`,
+      `[ttft-bench] 4 built-in MCP hosts (Linux HTTP): warm=${warmMs.toFixed(2)}ms, parallel attach=${attachMs.toFixed(2)}ms, stdioSpawns=0`,
     );
   });
 

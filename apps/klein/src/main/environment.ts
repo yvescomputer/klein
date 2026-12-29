@@ -387,13 +387,6 @@ export function ensureLoginShellEnv(): Promise<void> {
   return defaultAdopter.adopt();
 }
 
-export interface VerifiedEnvDir {
-  expectedRealDir: string;
-  expectedIdentity: { dev: number; ino: number };
-  /** Linux `/proc/self/fd/<fd>` path for an already-opened, verified directory descriptor. */
-  pinnedFdPath?: string;
-}
-
 const MISE_ENV_TTL_MS = 30_000;
 const MISE_CONFIG_FILES = ["mise.toml", ".mise.toml", "mise.local.toml", ".mise.local.toml", ".tool-versions"] as const;
 const miseEnvCache = new Map<string, { at: number; fingerprint: string; pathEnv: string | undefined; env: Record<string, string> }>();
@@ -404,13 +397,6 @@ export function clearMiseEnvCache(): void {
   miseEnvCache.clear();
 }
 
-function miseCacheKey(dir: string, verified?: VerifiedEnvDir): string {
-  if (verified !== undefined) {
-    return `v:${verified.expectedRealDir}:${verified.expectedIdentity.dev}:${verified.expectedIdentity.ino}`;
-  }
-  return `d:${dir}`;
-}
-
 async function miseConfigFingerprint(dir: string): Promise<string> {
   const files = MISE_CONFIG_FILES.map((name) => join(dir, name));
   return fingerprintFiles(files, defaultStatFile);
@@ -419,25 +405,21 @@ async function miseConfigFingerprint(dir: string): Promise<string> {
 /**
  * The project's own environment under mise (its pinned tool versions on PATH,
  * its `[env]`), or nothing when mise isn't installed or doesn't trust the folder.
- * When `verified` is supplied, binds mise to the verified directory identity so a
- * directory swap during lookup cannot inject environment variables (e.g. PATH).
  */
-export async function miseEnv(dir: string, verified?: VerifiedEnvDir): Promise<Record<string, string>> {
+export async function miseEnv(dir: string): Promise<Record<string, string>> {
   if (process.platform === "win32") return {};
-  const key = miseCacheKey(dir, verified);
   const pathEnv = process.env["PATH"];
-  const configDir = verified?.pinnedFdPath ?? verified?.expectedRealDir ?? dir;
-  const cached = miseEnvCache.get(key);
+  const cached = miseEnvCache.get(dir);
   const now = Date.now();
   if (cached !== undefined && cached.pathEnv === pathEnv && now - cached.at < MISE_ENV_TTL_MS) {
-    const fp = await miseConfigFingerprint(configDir);
+    const fp = await miseConfigFingerprint(dir);
     if (fp === cached.fingerprint) return { ...cached.env };
   }
-  const existing = miseEnvInFlight.get(key);
+  const existing = miseEnvInFlight.get(dir);
   if (existing !== undefined) return { ...(await existing) };
 
   const probe = (async (): Promise<Record<string, string>> => {
-    const fp = await miseConfigFingerprint(configDir);
+    const fp = await miseConfigFingerprint(dir);
     const result = await new Promise<Record<string, string>>((resolve) => {
       const parse = (error: Error | null, stdout: string) => {
         if (error) return resolve({});
@@ -453,35 +435,14 @@ export async function miseEnv(dir: string, verified?: VerifiedEnvDir): Promise<R
           resolve({});
         }
       };
-      if (verified?.pinnedFdPath !== undefined) {
-        // Linux fd-pinned cwd: enter the exact verified directory inode directly without passing a pathname `-C`.
-        execFile("mise", ["env", "--json"], { cwd: verified.pinnedFdPath, timeout: 3000 }, parse);
-        return;
-      }
-      if (verified !== undefined && process.platform === "darwin") {
-        // macOS: verify the child's own cwd vnode `(dev, ino)` and canonical `pwd -P` before exec'ing mise.
-        execFile(
-          "/bin/sh",
-          [
-            "-c",
-            'test "$(/usr/bin/stat -f "%d:%i" .)" = "$1" && test "$(pwd -P)" = "$2" && exec mise env --json',
-            "_",
-            `${verified.expectedIdentity.dev}:${verified.expectedIdentity.ino}`,
-            verified.expectedRealDir,
-          ],
-          { cwd: verified.expectedRealDir, timeout: 3000 },
-          parse,
-        );
-        return;
-      }
       execFile("mise", ["env", "-C", dir, "--json"], { cwd: dir, timeout: 3000 }, parse);
     });
-    miseEnvCache.set(key, { at: Date.now(), fingerprint: fp, pathEnv, env: result });
+    miseEnvCache.set(dir, { at: Date.now(), fingerprint: fp, pathEnv, env: result });
     return result;
   })().finally(() => {
-    if (miseEnvInFlight.get(key) === probe) miseEnvInFlight.delete(key);
+    if (miseEnvInFlight.get(dir) === probe) miseEnvInFlight.delete(dir);
   });
 
-  miseEnvInFlight.set(key, probe);
+  miseEnvInFlight.set(dir, probe);
   return { ...(await probe) };
 }

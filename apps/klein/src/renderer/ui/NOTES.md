@@ -46,7 +46,7 @@ browser extension use `controls.css` on its own.
   `surfaces.css` what opens in it (files, browser, documents, checklist, computer).
 - `css/settings.css`, `dialogs.css` (each dialog, image viewer, crash card),
   `welcome.css` (onboarding, whose blue
-  pigment is the one thing here that isn't quiet: `pigment.tsx`), `live.css` (Live UI).
+  pigment is the one thing here that isn't quiet: `pigment.tsx`).
 - `shell.tsx` the window and toolbar, `list/` the chat list, `thread/` the
   conversation's own parts, `composer.tsx`, `start.tsx`, `context.tsx` the chat's
   context and the button that pins it.
@@ -249,9 +249,9 @@ moves rows. Reduced motion turns all of it off.
   versions still fit. The resizer takes it off again.
 - `.review-spacer` in the Changes bar wraps as a zero-height row, so Discard all never
   ends up alone on a line in a narrow panel.
+- Paired access and remote control each get a row above the chat while in use. The chat runs under the toolbar only when both are absent.
 - The merge graph is grey but for the merge's own state; its branches need no colours.
 - A panel tab's X uses the gap after its name, so tabs don't change width on hover.
-- Custom floating widgets sit above the composer, never over it.
 - What asks the user is an outline without a fill. An approval (`ask-line.tsx`, Klein Computer's
   too) is one line: what it is, the start of what it would do, then Deny and Allow in words. A click
   on the line unfolds all of it in place: the whole command, the diffs, the note, the screenshot. A

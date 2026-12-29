@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { cpuMs, medianCpuMs } from "./perf-timing.js";
 import type { AgentEvent } from "@klein-kit/core";
 import { listAgents } from "../src/renderer/agents.js";
-import { askingUser, attentionOf, lastTurnEnd, openApprovals } from "../src/renderer/attention.js";
+import { attentionOf, lastTurnEnd, openApprovals } from "../src/renderer/attention.js";
 import { chatFiles } from "../src/renderer/chat-files.js";
 import { ChatView } from "../src/renderer/chat.js";
 import { ContextButton } from "../src/renderer/ui/context.js";
@@ -476,7 +476,6 @@ describe("TimelineMeta and streaming across 20 tabs with 300 turns in the active
     const optimizedMetaMs = medianMs(() => {
       for (const snap of snapshots) {
         tabs[0] = snap;
-        askingUser(tabs);
         openApprovals(tabs);
         for (const t of tabs) attentionOf(t);
         pendingPermission(snap.items);
