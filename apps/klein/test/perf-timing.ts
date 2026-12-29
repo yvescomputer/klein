@@ -5,8 +5,16 @@ import { performance } from "node:perf_hooks";
  * Unlike wall-clock `performance.now()`, this excludes time the OS spent
  * descheduling the worker while other CI shards ran, so regressions still fail
  * the exact same budget without flaking under CPU contention.
+ *
+ * Windows counts CPU time in steps of about 16 ms, too coarse for these budgets
+ * (a 2 ms run reads as 0 or 16), so it gets the wall clock.
  */
 export function cpuMs(run: () => void): number {
+  if (process.platform === "win32") {
+    const start = performance.now();
+    run();
+    return performance.now() - start;
+  }
   const before = process.cpuUsage();
   run();
   const delta = process.cpuUsage(before);
