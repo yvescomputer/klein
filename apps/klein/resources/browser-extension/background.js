@@ -401,9 +401,12 @@ async function screenshot(tab) {
     let data;
     try {
       await attach(tab.id);
-      // A background tab draws a frame only when something on it changes, and a
-      // capture waits for the next frame: ask first, then change one nearly
-      // transparent pixel until the frame comes.
+      // A capture waits for a few frames, and a tab out of sight may draw one a
+      // second. While a screencast runs the browser draws it at full speed; its
+      // own pictures are tiny and not used.
+      await cdp(tab.id, "Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1000 }).catch(() => {});
+      // It still draws only when something changes: ask first, then change one
+      // nearly transparent pixel until the picture comes.
       const started = Date.now();
       const capture = cdp(tab.id, "Page.captureScreenshot", { format: "jpeg", quality: 75, fromSurface: true });
       let settled = false;
@@ -418,6 +421,7 @@ async function screenshot(tab) {
         ({ data } = await timeout(capture, SHOT_TIMEOUT_MS, "the tab drew no picture in time"));
       } finally {
         settled = true;
+        await cdp(tab.id, "Page.stopScreencast").catch(() => {});
         await inPage(tab.id, "nudge", { on: false }).catch(() => {});
       }
     } catch (error) {
