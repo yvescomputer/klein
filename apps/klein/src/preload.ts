@@ -2,6 +2,7 @@ import { ipcValue } from "./shared/ipc-result.js";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import type { PermissionMode, PermissionResponse, ProviderId, ProviderUsageUpdate, ReasoningEffort } from "@klein-kit/core";
 import type {
+  AutoModelState,
   AddServerRequest,
   AgentIdle,
   Attachment,

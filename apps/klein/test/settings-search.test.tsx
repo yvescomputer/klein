@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { DEFAULT_COMPUTER_SETTINGS } from "@klein-kit/computer/settings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_AUTO_PERMISSION_SETTINGS, formatAccelerator, SHORTCUTS, SUPPORT_EMAIL, type Settings } from "../src/shared/ipc.js";
+import { formatAccelerator, SHORTCUTS, SUPPORT_EMAIL, type Settings } from "../src/shared/ipc.js";
 import { BUILTIN_THEMES } from "../src/shared/themes.js";
 import {
   SettingsPage,
@@ -53,7 +53,6 @@ const BASE_SETTINGS: Settings = {
   },
   presets: [],
   computer: DEFAULT_COMPUTER_SETTINGS,
-  autoPermission: DEFAULT_AUTO_PERMISSION_SETTINGS,
 };
 
 describe("searchSettingsSections", () => {

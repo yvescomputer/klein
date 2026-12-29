@@ -10,7 +10,7 @@ import { ChevronDown } from "./icons/index.js";
  * right under it, so nothing is ever allowed unseen.
  */
 export function AskLine({
-  label, icon, title, summary, code = false, warning = false, stat, details, actions, busy, requestId, kind, findId,
+  label, icon, title, summary, code = false, warning = false, stat, details, note, actions, busy, requestId, kind, findId,
 }: {
   label: string;
   icon: ReactNode;
@@ -26,6 +26,8 @@ export function AskLine({
   stat?: ReactNode;
   /** Everything, for the unfolded line. Without it the line has nothing to open. */
   details?: ReactNode;
+  /** Why Klein asks, when that isn't the request itself. Always whole, under the line. */
+  note?: string | undefined;
   actions: ReactNode;
   busy?: boolean | undefined;
   requestId?: string;
@@ -70,6 +72,7 @@ export function AskLine({
         </ItemButton>
         <div className="permission-actions">{actions}</div>
       </div>
+      {note && <div className="ask-note">{note}</div>}
       {opens && <Collapse open={open}><div className="ask-details">{details}</div></Collapse>}
     </div>
   );

@@ -2210,6 +2210,8 @@ export const Plan = memo(function Plan({ item }: { item: Extract<TimelineItem, {
 
 /** Whether approvals here can be remembered for the chat's project. */
 export const ProjectScopeContext = createContext(false);
+/** Why an Auto chat asks about everything for now (auto-model.ts); undefined once its model decides. */
+export const AutoNoteContext = createContext<string | undefined>(undefined);
 
 /** Answer a card: allow or deny, how long an allow lasts, and a question's answers. */
 export type PermissionResponder = (
@@ -2255,6 +2257,7 @@ export const PermissionCard = memo(function Permission({
     ? rememberableCheck(request) : undefined;
   const proposals = useMemo(() => proposedChanges(request.changes ?? []), [request.changes]);
   const base = useContext(PathBaseContext);
+  const autoNote = useContext(AutoNoteContext);
   if (item.computer !== undefined && onComputer !== undefined) {
     return (
       <ComputerCard
@@ -2350,6 +2353,7 @@ export const PermissionCard = memo(function Permission({
       busy={item.responding}
       code={Boolean(request.command)}
       details={request.command || request.detail || proposals.length > 0 ? details : undefined}
+      note={item.klein === undefined && request.requiresUserInteraction !== true ? autoNote : undefined}
       findId={item.id}
       icon={request.command ? <Terminal size={14} /> : <ShieldQuestion size={14} />}
       label={request.title}
