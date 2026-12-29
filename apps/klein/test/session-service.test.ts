@@ -20,7 +20,7 @@ describe("window handoff", () => {
     stream.send("klein:workspace", "included in bootstrap");
     expect(stream.bootstrap()).toEqual([]);
     stream.send("klein:workspace", "after bootstrap");
-    stream.send("klein:workflows", "finished");
+    stream.send("klein:connections", "finished");
     expect(received).toEqual(["before"]);
     stream.resume();
     stream.resume();

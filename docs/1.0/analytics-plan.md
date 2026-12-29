@@ -40,7 +40,7 @@ The workspace owner stores a random installation UUID, optionally followed by a 
 | agent_turn_finished | Provider, outcome, tools used, tool errors, approval count, available numeric token counters, context and USD cost |
 | agent_session_failed | Local provider only. Launch errors and agent error events can both contribute. |
 | renderer_crashed | Unexpected renderer termination. No stacks, messages, minidumps or window titles. |
-| feature_used | A fixed action name for import, summary, usage, workflow, suggestions, generated title, retry, interrupt, cancellation, steering or handoff |
+| feature_used | A fixed action name for import, summary, usage, suggestions, generated title, retry, interrupt, cancellation, steering or handoff |
 | $feature_flag_called | Known flag key and boolean decision on first use or change |
 
 Turn events exclude replayed remote sessions, subagent events and queued cancellations. A paired device can cause a local turn. No prompts, responses, custom model names, file or project names, tool arguments, chat IDs, device names, URLs, clipboard or screen content go into these properties. Local history and provider requests are described in the [data review](security-review.md).

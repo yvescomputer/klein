@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentEvent } from "@klein-kit/core";
-import type { EventEnvelope, WorkflowUpdate } from "../src/shared/ipc.js";
-import { createSessionEventBatcher, createWorkflowUpdateBatcher } from "../src/main/event-batcher.js";
+import type { EventEnvelope } from "../src/shared/ipc.js";
+import { createSessionEventBatcher } from "../src/main/event-batcher.js";
 
 const base = (sessionId: string) => ({
   provider: "claude" as const,
@@ -22,21 +22,6 @@ const toolOut = (sessionId: string, toolId: string, chunk: string, subagentId?: 
     type: "tool.output",
     toolId,
     chunk,
-  },
-});
-
-const wfDelta = (runId: string, stepId: string, text: string, extra?: { go?: number; subagentId?: string }): WorkflowUpdate => ({
-  runId,
-  ...(extra?.go !== undefined ? { go: extra.go } : {}),
-  event: {
-    type: "agent",
-    stepId,
-    event: {
-      ...base("s"),
-      ...(extra?.subagentId !== undefined ? { subagentId: extra.subagentId } : {}),
-      type: "message.delta",
-      text,
-    } satisfies AgentEvent,
   },
 });
 
@@ -234,34 +219,5 @@ describe("createSessionEventBatcher", () => {
     batcher.clear();
     vi.advanceTimersByTime(50);
     expect(batches).toHaveLength(1);
-  });
-});
-
-describe("createWorkflowUpdateBatcher", () => {
-  it("flushes first workflow delta immediately and coalesces subsequent deltas per run/step/subagent", () => {
-    const batches: WorkflowUpdate[][] = [];
-    const batcher = createWorkflowUpdateBatcher((batch) => batches.push(batch), { intervalMs: 16 });
-
-    batcher.push(wfDelta("r1", "implement-1", "foo", { go: 1 }));
-    batcher.push(wfDelta("r2", "plan-1", "x", { go: 2 }));
-    expect(batches).toHaveLength(2);
-
-    batcher.push(wfDelta("r1", "implement-1", "bar", { go: 1 }));
-    batcher.push(wfDelta("r1", "implement-1", "baz", { go: 1 }));
-    batcher.push(wfDelta("r2", "plan-1", "y", { go: 2 }));
-
-    expect(batches).toHaveLength(2);
-    vi.advanceTimersByTime(16);
-    expect(batches).toHaveLength(3);
-    expect(batches[2]).toHaveLength(2);
-    expect((batches[2]?.[0]?.event as { event: { text: string } }).event.text).toBe("barbaz");
-    expect((batches[2]?.[1]?.event as { event: { text: string } }).event.text).toBe("y");
-
-    // Within the active frame (< 16ms since last flush), a buffered delta flushes together with an urgent approval.
-    vi.advanceTimersByTime(5);
-    batcher.push(wfDelta("r1", "implement-1", "before", { go: 1 }));
-    batcher.push({ runId: "r1", go: 1, approval: { title: "Run tests", requestId: "req-1" } });
-    expect(batches).toHaveLength(4);
-    expect(batches[3]).toHaveLength(2);
   });
 });

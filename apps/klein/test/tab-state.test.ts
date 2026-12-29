@@ -21,7 +21,6 @@ import {
   type QueuedPrompt,
   type Tab,
 } from "../src/renderer/state.js";
-import { workflowRun } from "./workflow-fixture.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -142,7 +141,6 @@ describe("openFolderChats", () => {
 
   it.each<[string, Partial<Tab>]>([
     ["a typed prompt", { typed: true }],
-    ["a workflow run", { workflow: workflowRun() }],
     ["a failed first send", { error: "No agent" }],
   ])("leaves a draft in front with %s where it is", (_, extra) => {
     const front = { ...draftTab("alpha", "local"), ...extra };

@@ -52,7 +52,6 @@ import type {
   WallhavenSearch,
   WallhavenWallpaper,
   WarmSessionRequest,
-  WorkflowUpdate,
   WorktreeSetup,
 } from "./shared/ipc.js";
 import type { RemoteClientMessage, RemoteEvent, RemoteFrame, RemoteOpenRequest } from "./shared/remote.js";
@@ -316,15 +315,6 @@ const api: KleinApi = {
   clearRun: (runId: string) => invoke("run:clear", { runId }),
   liveRunProjects: () => invoke("run:live"),
 
-  cancelWorkflow: (runId: string) => invoke("workflow:cancel", { runId }),
-  respondWorkflow: (runId: string, stepId: string, requestId: string, response: PermissionResponse) =>
-    invoke("workflow:respond", { runId, stepId, requestId, response }),
-  saveWorkflow: (runId: string, state: unknown) => invoke("workflow:save", { runId, state }),
-  listWorkflowRuns: () => invoke("workflow:list"),
-  openWorkflowRun: (runId: string) => invoke("workflow:open", { runId }),
-  resumeWorkflow: (runId: string) => invoke("workflow:resume", { runId }),
-  closeWorkflow: (runId: string) => invoke("workflow:close", { runId }),
-  forgetWorkflow: (runId: string) => invoke("workflow:forget", { runId }),
 
   computerOverview: () => invoke("computer:overview"),
   respondComputer: (promptId: string, answer: PromptAnswer) => invoke("computer:respond", { promptId, answer }),
@@ -428,10 +418,6 @@ const api: KleinApi = {
   onComputer: (listener: (event: ComputerEvent) => void) => subscribe("klein:computer", listener),
   onComputerFrame: (listener: (frame: ComputerFrame) => void) => subscribe("klein:computer-frame", listener),
   onRunStarted: (listener: (runId: string) => void) => subscribe<string>("klein:run-started", listener),
-  onWorkflowUpdate: (listener: (update: WorkflowUpdate) => void) =>
-    subscribe<WorkflowUpdate>("klein:workflow", listener),
-  onWorkflowUpdates: (listener: (updates: WorkflowUpdate[]) => void) =>
-    subscribe<WorkflowUpdate[]>("klein:workflows", listener),
   onChatChanged: (listener: (change: ChatChange) => void) => subscribe<ChatChange>("klein:chat-changed", listener),
   onKept: (listener: (notes: string[]) => void) => subscribe<string[]>("klein:kept", listener),
 

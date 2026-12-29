@@ -275,7 +275,6 @@ export class Machines extends MachineFleet {
     const host = link?.connectionId ?? connectionId;
     if (!host) throw new Error("Choose the computer that owns this checkout.");
     this.assertIdentity(host, link?.identity);
-    if (this.options.workflowUses?.(id)) throw new Error("Stop the workflow before removing its copy.");
     if (this.options.store.activeChats().some((chat) => chat.execution?.id === id)) throw new Error("A saved chat still needs this workspace.");
     if (link && this.state.data.workspaces.some((w) => w.origin === host && w.originCwd === link.workspace.cwd)) throw new Error("Another workspace still points to this one.");
     const src = await this.channel(host);

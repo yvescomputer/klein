@@ -17,8 +17,6 @@ export interface FleetOptions {
   registry: Pick<ConnectionRegistry, "list" | "get" | "require">;
   store: Pick<WorkspaceStore, "chat" | "project" | "chatProject" | "projects" | "activeChats">;
   active: () => MachineActivity[];
-  workflows?: () => number;
-  workflowUses?: (workspaceId: string) => boolean;
   incoming: () => MachineHost | undefined;
   power: NonNullable<MachineOptions["power"]>;
   counterpart: (projectId: string, connectionId: string) => Promise<Project | null>;
@@ -60,7 +58,6 @@ export class MachineFleet {
     this.state = new MachineState(options.profile);
     const shared: MachineOptions = {
       reservations: new Set(),
-      ...(options.workflows && { otherAgents: options.workflows }),
       power: options.power,
       budget: () => this.settings.budget,
       specialties: () => this.settings.specialties,

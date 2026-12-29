@@ -15,7 +15,7 @@ const answers: Record<string, (...args: never[]) => unknown> = {
   bootstrap: () => ({
     homeDir: "/", platform: "linux", projects: [project], chats: [chat], layout: { tabs: [], chatsHidden: false, collapsed: [] },
     connections: [{ id: "local", kind: "local", label: "Desktop", status: "connected" }],
-    workflowRuns: {}, mobile: { running: false }, update: null, settings: { ...DEFAULT_SETTINGS, onboarded: true },
+    mobile: { running: false }, update: null, settings: { ...DEFAULT_SETTINGS, onboarded: true },
     computer: { paused: false, chats: [] }, computerPrompts: [], themes: [], pets: [],
   }),
   listChats: () => [chat],

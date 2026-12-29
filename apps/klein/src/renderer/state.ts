@@ -17,14 +17,12 @@ import type {
   MessageOrigin,
   ConnectionInfo,
   PersistedTab,
-  SavedWorkflowRun,
   Project,
   PromptInput,
   SessionRestored,
   StartSessionResult,
   TranscriptMessage,
   WorktreeInfo,
-  WorkflowUpdate,
 } from "../shared/ipc.js";
 import { isPermissionMode, NO_PROJECT, PROVIDER_LABELS } from "../shared/ipc.js";
 import type { ComposerContextItem } from "./composer-context.js";
@@ -32,7 +30,7 @@ import type { FoundMessage } from "./find.js";
 import { groupOf } from "./project-groups.js";
 import { addComputerPrompt, applyEvent, DETACHED, getTimelineMeta, legacyOrigin, nextId, pendingPermission, reopenTurn, restoreTimeline, settleTurn, type TimelineItem } from "./timeline.js";
 import { lastTurnEnd } from "./attention.js";
-import { applyWorkflowUpdate, restoredWorkflow, workflowTitle, type WorkflowState } from "./workflow-state.js";
+
 import { sessionGone } from "../shared/sessions.js";
 
 import type { Reference } from "../shared/references.js";
@@ -191,8 +189,6 @@ export interface Tab {
   petStudio?: string;
   /** Drafts only: files attached before the session exists, staged under `draftAttachmentsId`. */
   draftContext?: ComposerContextItem[];
-  /** A saved workflow run. */
-  workflow?: WorkflowState;
   /** A restore is putting the chat's files back: to before this turn, or "undo" for undoing one. */
   restoring?: string;
   /**
@@ -362,7 +358,7 @@ export function sortChats(chats: readonly ChatSummary[]): ChatSummary[] {
  * the conversation can show it.
  */
 export function onStartPage(tab: Tab): boolean {
-  return tab.status === "draft" || (tab.status === "starting" && tab.chatId === undefined && tab.workflow === undefined);
+  return tab.status === "draft" || (tab.status === "starting" && tab.chatId === undefined);
 }
 
 /**
@@ -379,7 +375,7 @@ export function shouldMountTabPane(
   hasRestoredStash: boolean,
 ): boolean {
   if (tab.id === activeTabId || mountedIds.has(tab.id)) return true;
-  if (onStartPage(tab) || tab.workflow !== undefined) return true;
+  if (onStartPage(tab)) return true;
   if (hasRestoredStash || tab.reopened !== undefined) return true;
   return false;
 }
@@ -532,7 +528,6 @@ export function isNewChatPage(tab: Tab): boolean {
     && tab.chatId === undefined
     // A first send that failed still shows its error; that page isn't blank.
     && tab.error === undefined
-    && tab.workflow === undefined
   );
 }
 
@@ -547,14 +542,13 @@ export function emptyNewChatPage(tab: Tab): boolean {
 }
 
 /**
- * A new-chat page with nothing on it yet — no chat, no workflow, no typed
- * prompt — so opening something else from it can take its place.
+ * A new-chat page with nothing on it yet — no chat, no typed prompt —
+ * so opening something else from it can take its place.
  */
 export function replaceableDraft(tab: Tab | undefined): boolean {
   return (
     tab?.status === "draft"
     && tab.chatId === undefined
-    && tab.workflow === undefined
     && tab.typed !== true
     && tab.pinned !== true
   );
@@ -572,7 +566,7 @@ export function dropDuplicateDrafts(tabs: Tab[]): Tab[] {
  * Folders opened from a terminal (`klein <folder>…`), each in a chat. A
  * folder goes back to its blank new-chat page if it has one, as the + button
  * does; otherwise the first takes the draft in front if nothing is on it yet
- * (no prompt typed, no workflow, no failed send), and the rest get new
+ * (no prompt typed, no failed send), and the rest get new
  * drafts, on `effort`, beside it. The last folder's chat ends up in front.
  */
 export function openFolderChats(
@@ -607,18 +601,14 @@ export function openFolderChats(
   return { tabs: next, activeId: active };
 }
 
-/** Closing the tab would stop work in progress: a turn, queued prompts or a workflow. One still waiting for its agent to start hasn't left, and is kept like a draft. */
+/** Closing the tab would stop work in progress: a turn or queued prompts. One still waiting for its agent to start hasn't left, and is kept like a draft. */
 export function isBusy(tab: Tab): boolean {
-  return (
-    tab.running
-    || tab.queue.some((entry) => entry.unsent === undefined)
-    || tab.workflow?.phase === "running"
-  );
+  return tab.running || tab.queue.some((entry) => entry.unsent === undefined);
 }
 
 /** Whether an agent with nothing to do can end without anything in its tab changing. The active tab never asks. */
 export function canSleep(tab: Tab, unseenSince: number): boolean {
-  return tab.status === "live" && !tab.ended && !isBusy(tab) && tab.chatId !== undefined && tab.workflow === undefined
+  return tab.status === "live" && !tab.ended && !isBusy(tab) && tab.chatId !== undefined
     && tab.handoff === undefined && tab.restoring === undefined && tab.prefill === undefined && tab.lost === undefined
     && (tab.openedAt ?? 0) <= unseenSince;
 }
@@ -795,19 +785,18 @@ export function readOnActivation(tab: Tab, previousId: string | undefined): Tab 
 /** Keep the outcome with the reply even if the visits cache later evicts this chat. */
 function persistedReply(tab: Tab): Pick<PersistedTab, "unread" | "unreadEnd"> {
   if (!tab.unread) return {};
-  if (tab.running || tab.workflow) return { unread: true };
+  if (tab.running) return { unread: true };
   const end = lastTurnEnd(tab);
   return { unread: true, ...(end !== "done" ? { unreadEnd: end } : {}) };
 }
 
 export function toPersisted(tabs: Tab[]): PersistedTab[] {
-  return tabs.filter((tab) => tab.workflow === undefined || tab.workflow.runId !== undefined).map((tab) => ({
+  return tabs.map((tab) => ({
     id: tab.id,
     projectId: tab.projectId,
     connectionId: tab.connectionId,
     ...(tab.chatId !== undefined ? { chatId: tab.chatId } : {}),
     ...(tab.provider !== undefined ? { provider: tab.provider } : {}),
-    ...(tab.workflow?.runId !== undefined ? { workflowRunId: tab.workflow.runId } : {}),
     ...persistedReply(tab),
     ...(tab.openedAt !== undefined ? { openedAt: tab.openedAt } : {}),
     ...(tab.pinned === true ? { pinned: true } : {}),
@@ -816,24 +805,9 @@ export function toPersisted(tabs: Tab[]): PersistedTab[] {
   }));
 }
 
-/** A workflow tab reopened from its kept run; undefined when nothing of it is left. */
-export function restoredWorkflowTab(persisted: PersistedTab, saved: SavedWorkflowRun | undefined): Tab | undefined {
-  if (saved === undefined) return undefined;
-  const workflow = restoredWorkflow(saved.state, saved.summary);
-  if (workflow === undefined) return undefined;
-  return {
-    ...draftTab(persisted.projectId, persisted.connectionId),
-    id: persisted.id,
-    ...(persisted.openedAt !== undefined ? { openedAt: persisted.openedAt } : {}),
-    title: titleFrom(workflowTitle(workflow.plan.goal)),
-    status: "live",
-    // One still going in main (nobody stopped it) settles through its own updates.
-    running: workflow.phase === "running",
-    unread: persisted.unread === true,
-    workflow,
-    ...(workflow.worktreeInfo !== undefined ? { worktree: workflow.worktreeInfo } : {}),
-    ...(persisted.pinned === true ? { pinned: true } : {}),
-  };
+/** A tab an older Klein saved for a workflow run. Klein has no workflows now, and it would open as a blank new chat. */
+export function showedWorkflow(tab: PersistedTab): boolean {
+  return "workflowRunId" in tab;
 }
 
 /** A pipelined first prompt may already be pending or recorded when start returns. */
@@ -1153,30 +1127,6 @@ export function applySessionEventBatch(
   return changed ? next : tabs;
 }
 
-/** Apply workflow updates to the tabs of their runs; `tabs` itself when they change nothing. */
-export function applyWorkflowBatch(
-  tabs: Tab[],
-  byRun: ReadonlyMap<string, readonly WorkflowUpdate[]>,
-  activeTabId: string | undefined,
-): Tab[] {
-  let changed = false;
-  const next = tabs.map((tab) => {
-    const runId = tab.workflow?.runId;
-    const updates = runId !== undefined ? byRun.get(runId) : undefined;
-    if (updates === undefined || tab.workflow === undefined) return tab;
-    let workflow = tab.workflow;
-    let unread = tab.unread;
-    for (const update of updates) {
-      workflow = applyWorkflowUpdate(workflow, update);
-      if (update.finished !== undefined && tab.id !== activeTabId) unread = true;
-    }
-    if (workflow === tab.workflow && unread === tab.unread) return tab;
-    changed = true;
-    return { ...tab, workflow, running: workflow.phase === "running", ...(unread ? { unread: true } : {}) };
-  });
-  return changed ? next : tabs;
-}
-
 /**
  * A remote session reattached: the server says which turn runs, which
  * prompts it still queues and which turns it finished meanwhile. Queued
@@ -1349,7 +1299,7 @@ export function shortenPath(path: string, homeDir: string): string {
 }
 
 /**
- * Why a chat or workflow in this folder can't run in its own worktree, or
+ * Why a chat in this folder can't run in its own worktree, or
  * undefined when it can — or when the folder hasn't been looked at yet.
  */
 export function worktreeBlocker(git: GitStatus | null | undefined): string | undefined {

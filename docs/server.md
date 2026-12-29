@@ -29,7 +29,7 @@ Run `klein serve --help` for network, TLS and attachment options.
 ### Offloading work
 
 Open **Settings → Machines** on desktop to check computer health and route
-agents, commands and workflows to approved computers. Start a trusted worker with
+agents and commands to approved computers. Start a trusted worker with
 `klein serve --compute` or turn on background compute in the desktop app.
 This grants shell access to paired devices with **Full access**.
 Open **Terminal** for an interactive shell on the selected computer or
