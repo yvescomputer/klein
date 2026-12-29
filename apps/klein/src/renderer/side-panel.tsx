@@ -38,6 +38,8 @@ import { PanelShell, type SurfaceStatus } from "./panel-shell.js";
 import { activeSurface, type PanelAction, type PanelState, type Surface, type SurfaceKind } from "./panel-surfaces.js";
 
 const PanelTerminal = lazy(() => import("./panel-terminal.js"));
+const RemoteFiles = lazy(() => import("./remote-files.js").then((module) => ({ default: module.RemoteFiles })));
+const CopyChanges = lazy(() => import("./remote-job.js").then((module) => ({ default: module.CopyChanges })));
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -217,6 +219,8 @@ export const SidePanel = memo(function SidePanel({
   targetLabel,
   worktree,
   executionCwd,
+  copyId,
+  elsewhere,
   refreshKey,
   checklist,
   computer,
@@ -235,11 +239,15 @@ export const SidePanel = memo(function SidePanel({
 }: {
   panel: PanelState;
   onPanel: (action: PanelAction) => void;
-  /** Null when the active chat's files aren't on this machine, or it has no folder yet. */
+  /** Null when the active chat's files aren't on this computer (then see `elsewhere`), or it has no folder yet. */
   target: DirTarget | null;
   targetLabel: string;
   worktree: WorktreeInfo | undefined;
   executionCwd?: string | undefined;
+  /** The isolated copy the chat works in, wherever that is: Changes shows what came of it. */
+  copyId?: string | undefined;
+  /** The chat's folder when it is on another computer. */
+  elsewhere?: { connectionId: string; chatId: string; label: string } | undefined;
   /** Bumped when something (a finished turn, a restore) likely changed the files. */
   refreshKey: number;
   /** Live interactive checklist for the active chat. */
@@ -287,7 +295,11 @@ export const SidePanel = memo(function SidePanel({
   const folder = target === null ? "" : runFolder(target, worktree, executionCwd);
   const unreachable = noFolder
     ? "Pick a folder for this chat first."
-    : "This chat runs on another machine, so its files aren't reachable from here.";
+    : "This works once the chat has started on the other computer.";
+  const reachable = target !== null || elsewhere !== undefined;
+  const reviewable = target !== null || copyId !== undefined;
+  const unreviewable = elsewhere === undefined ? unreachable
+    : `This chat works right in its folder on ${elsewhere.label}. Ask the agent, or run git in Terminal, to see its changes.`;
 
   const available = (surface: Surface): boolean => {
     switch (surface.kind) {
@@ -312,8 +324,8 @@ export const SidePanel = memo(function SidePanel({
       description: "Review, commit and ship",
       icon: <GitCompareArrows size={16} />,
       letter: "C",
-      available: target !== null,
-      reason: unreachable,
+      available: reviewable,
+      reason: unreviewable,
       open: has("review"),
       onSelect: () => onPanel({ type: "show", kind: "review" }),
     },
@@ -323,7 +335,7 @@ export const SidePanel = memo(function SidePanel({
       description: "Run a shell in this folder",
       icon: <Terminal size={16} />,
       letter: "T",
-      available: target !== null,
+      available: reachable,
       reason: unreachable,
       open: has("run"),
       onSelect: () => onPanel({ type: "show", kind: "run" }),
@@ -334,7 +346,7 @@ export const SidePanel = memo(function SidePanel({
       description: "Browse and read the folder",
       icon: <FolderTree size={16} />,
       letter: "F",
-      available: target !== null,
+      available: reachable,
       reason: unreachable,
       open: has("files"),
       onSelect: () => onPanel({ type: "show", kind: "files" }),
@@ -396,6 +408,29 @@ export const SidePanel = memo(function SidePanel({
   );
 
   const render = (surface: Surface, place: "front" | "stacked"): ReactNode => {
+    if (surface.kind === "review") {
+      if (!reviewable) return <div className="side-empty">{unreviewable}</div>;
+      if (copyId !== undefined) return <Suspense fallback={null}><CopyChanges id={copyId} key={copyId} refreshKey={refreshKey} /></Suspense>;
+    }
+    if (target === null && elsewhere !== undefined) {
+      const { connectionId, chatId } = elsewhere;
+      if (surface.kind === "files") return <Suspense fallback={null}><RemoteFiles chatId={chatId} key={chatId} refreshKey={refreshKey} /></Suspense>;
+      if (surface.kind === "run" && terminalCache !== undefined) {
+        return (
+          <div className="run">
+            <Suspense fallback={null}>
+              <PanelTerminal
+                autoFocus={focusRun && place === "front"}
+                cache={terminalCache}
+                destination={{ connectionId, chatId }}
+                key={terminalCache.sessionKey}
+                onError={() => undefined}
+              />
+            </Suspense>
+          </div>
+        );
+      }
+    }
     const needsFolder = surface.kind === "review" || surface.kind === "run" || surface.kind === "files" || surface.kind === "file";
     if (needsFolder && target === null) return <div className="side-empty">{unreachable}</div>;
     switch (surface.kind) {
@@ -1296,7 +1331,7 @@ function RunTab({
     <div className="run" data-running={runId !== null}>
       {terminalCache && (
         <Suspense fallback={<div className="side-empty">Opening terminal…</div>}>
-          <PanelTerminal target={target} cache={terminalCache} autoFocus={initiallyFocused.current} onError={setError} />
+          <PanelTerminal destination={{ target }} cache={terminalCache} autoFocus={initiallyFocused.current} onError={setError} />
         </Suspense>
       )}
       {error !== null && (

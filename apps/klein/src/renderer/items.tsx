@@ -1347,7 +1347,7 @@ function MentionedText({ text, references }: { text: string; references: readonl
       const open = !("mention" in reference)
         ? () => threadSource()?.open(reference.thread)
         : reference.mention === "machine"
-          ? () => showMachines({ id: reference.machine, section: "Overview" })
+          ? () => showMachines()
           : reference.mention === "file" && openFile !== undefined
             ? isPdfPath(reference.path) ? () => openDocument({ path: reference.path }) : () => openFile(reference.path)
             : undefined;

@@ -67,7 +67,8 @@ import { computerCommand, computerSettings, KleinComputer, unpackedPath, validCo
 import { Machines } from "./machines.js";
 import { machineHandlers } from "./machines-ipc.js";
 import { machineTool } from "./machine-tools.js";
-import type { MachineMove, WorkspaceLink as SyncedCheckout } from "../shared/machines.js";
+import type { MachineMove, PairedAccess, WorkspaceLink as SyncedCheckout } from "../shared/machines.js";
+import { setPairedAccess } from "./paired-access.js";
 import { ThreadHost } from "./threads.js";
 import { handleVizProtocol, setVizState, VizHost, vizState, VIZ_SCHEME_PRIVILEGES } from "./visualizations.js";
 import type { SitesHost } from "./sites.js";
@@ -663,10 +664,6 @@ async function startNewSession(
     const link = placement?.link;
     const result = await openSession(link ? { ...request, connectionId: link.connectionId, worktree: false } : request, initialPrompt, link);
     if (link) machines.bind(link, result.chatId);
-    if (request.execution?.machine) {
-      machines.settings.chats[result.chatId] = machines.resolveName(request.execution.machine);
-      void machines.state.save().catch(() => {});
-    }
     return result;
   } finally { placement?.release(); }
 }
@@ -3663,7 +3660,6 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
   if (connectionId === current.connectionId) throw new Error("Choose another computer.");
   if (!recover) machines.assertChat(current);
   machines.assertIdentity(connectionId, queuedIdentity);
-  machines.assertSharing(current.projectId, current.connectionId, connectionId);
   const identity = machines.identity(connectionId);
   if (action === "after" && !movable(chatId)) {
     remove();
@@ -3672,7 +3668,7 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
     machines.emit();
     return { chatId };
   }
-  if (!recover && !movable(chatId)) throw new Error("Finish this turn and its subthreads first, or choose Move after turn.");
+  if (!recover && !movable(chatId)) throw new Error("Finish this turn and its subthreads first, or choose to move it after the turn.");
   if (!recover && ([...detached.values()].some((item) => item.chatId === chatId) ||
     (current.hostedSessionId && !live.has(current.hostedSessionId)))) {
     throw new Error("Reconnect and open the original chat before transferring so Klein can check its latest turn.");
@@ -3685,7 +3681,6 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
   const pid = current.projectId;
   const check = () => {
     machines.assertIdentity(connectionId, identity);
-    machines.assertSharing(pid, previous, connectionId);
     if (!recover) machines.assertChat(current);
     const latest = store.chat(chatId);
     if (latest !== current || latest.archived || latest.connectionId !== previous || latest.provider !== provider ||
@@ -3697,7 +3692,7 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
   movingMachines.add(chatId);
   let release: (() => void) | undefined;
   try {
-    const placement = await machines.place({ machine: dest.id, provider, mode, projectId: pid, origin: recover ? LOCAL_CONNECTION_ID : previous, compute: true, background: false });
+    const placement = await machines.place({ machine: dest.id, provider, mode, origin: recover ? LOCAL_CONNECTION_ID : previous, compute: true, background: false });
     release = placement.release;
     await original?.chain;
     check();
@@ -3758,7 +3753,7 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
     if (resume) {
       await promptSession(result.sessionId, {
         text: "Continue the remaining work from the last checkpoint. Verify what is already done and avoid repeating external actions.",
-        attachments: [], turnId: randomUUID(), from: { title: "Klein Machines", report: true },
+        attachments: [], turnId: randomUUID(), from: { title: "Klein", report: true },
       });
     }
     return { chatId: newId, result };
@@ -3783,10 +3778,17 @@ async function chooseArtifact(name: string): Promise<string | undefined> {
   return canceled ? undefined : filePath;
 }
 
-function pressureAlert(reasons: string, connectionId: string) {
-  const label = connections.get(connectionId).info.label;
-  notify({ tabId: "machines:pressure:" + connectionId, title: label + " is under load", body: reasons });
+/** Asked by the system, where nothing on the page can answer or cover it. */
+async function askHere(message: string, detail: string, action: string): Promise<boolean> {
+  const options = { type: "warning" as const, message, detail, buttons: ["Cancel", action], defaultId: 0, cancelId: 0 };
+  const answer = hosting ? await requireClient().call<{ response: number }>("confirm", options)
+    : window && !window.isDestroyed() ? await dialog.showMessageBox(window, options) : undefined;
+  return answer?.response === 1;
 }
+
+const pairedAccess = (): PairedAccess => ({
+  work: machines.settings.hostCompute, screen: store.remoteControl(), agents: store.pairedAgents(),
+});
 
 function registerIpc(): void {
   const ipcMain = hosting ? handlers : windowIpc;
@@ -4999,7 +5001,19 @@ function registerIpc(): void {
     },
   );
 
-  registerRemoteIpc(ipcMain, () => remote, remoteViewers);
+  registerRemoteIpc(ipcMain, () => remote, remoteViewers, {
+    get: pairedAccess,
+    set: (level) => setPairedAccess({
+      get: pairedAccess,
+      setWork: (allowed) => machines.allowWork(allowed),
+      setScreen: (allowed) => remote.setEnabled(allowed),
+      setAgents: (allowed) => {
+        store.setPairedAgents(allowed);
+        computer.settingsChanged();
+      },
+      confirm: askHere,
+    }, level),
+  });
 
   ipcMain.handle("computer:overview", () => computer.overview());
   ipcMain.handle("computer:respond", (_event, { promptId, answer }: { promptId: string; answer: PromptAnswer }) => {
@@ -5830,6 +5844,7 @@ async function startUp(): Promise<void> {
     notifyTurn: (chatId, title, body) => notify({ tabId: store.layout().tabs.find((tab) => tab.chatId === chatId)?.id ?? chatId, title, body }),
     pairing: {
       connections: () => connections,
+      allowed: () => store.pairedAgents(),
       confirm: async (message, detail, accept) => {
         const options: Electron.MessageBoxOptions = {
           type: "question", title: "Klein Computer", message, detail,
@@ -5987,12 +6002,7 @@ async function startUp(): Promise<void> {
     profile, directory: join(dataDir ?? profile, "compute"), registry: connections, store,
     incoming: () => mobile?.machine,
     counterpart,
-    active: () => [...live.values()].flatMap((entry) => {
-      if (entry.connectionId !== LOCAL_CONNECTION_ID || !chatActivity(entry.chatId).running) return [];
-      const chat = store.chat(entry.chatId);
-      return [{ id: entry.session.id, chatId: entry.chatId, title: chat?.title || "Agent",
-        provider: entry.session.provider, approvals: entry.approvals.size }];
-    }),
+    active: () => [...live.values()].filter((entry) => entry.connectionId === LOCAL_CONNECTION_ID && chatActivity(entry.chatId).running).length,
     power: () => ({
       idleSeconds: powerMonitor.getSystemIdleTime(),
       ...(process.platform !== "linux" && { onBattery: powerMonitor.isOnBatteryPower() }),
@@ -6002,13 +6012,7 @@ async function startUp(): Promise<void> {
       send("klein:machines", snapshot);
       if (snapshot.pending.some((item) => !item.error)) setImmediate(checkPendingTransfers);
     },
-    alert: pressureAlert,
-    confirm: async (message, detail, action) => {
-      const options = { type: "warning" as const, message, detail, buttons: ["Cancel", action], defaultId: 0, cancelId: 0 };
-      const answer = hosting ? await requireClient().call<{ response: number }>("confirm", options)
-        : window && !window.isDestroyed() ? await dialog.showMessageBox(window, options) : undefined;
-      return answer?.response === 1;
-    },
+    confirm: askHere,
     finished: (id, title, success) => notify({ tabId: "machines:job:" + id, title, body: success ? "Command completed" : "Command stopped or failed" }),
   });
   remote = new RemoteControls({

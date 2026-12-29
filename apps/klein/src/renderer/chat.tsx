@@ -1128,10 +1128,10 @@ function ChatPane({
     const step = dropped ? lastSeen(activeTurn, pathBase) : undefined;
     return step !== undefined ? `Last seen: ${step}` : undefined;
   }, [activeTurn, dropped, pathBase]);
-  // The dial under way needs no second one; a refused token needs a new one, which Connections takes.
+  // The dial under way needs no second one; a refused token needs a new one, which Machines takes.
   const reconnection = useMemo(() => {
     if (connection === undefined) return undefined;
-    if (connection.status === "blocked") return { label: "Open connections", run: () => showMachines({ section: "Connections" }) };
+    if (connection.status === "blocked") return { label: "Open Machines", run: () => showMachines() };
     if (onReconnect === undefined || connection.status === "connecting" || connection.status === "connected") return undefined;
     return { label: "Reconnect now", run: () => onReconnect(connection.id) };
   }, [connection, onReconnect]);
@@ -1446,7 +1446,7 @@ function ChatPane({
       )}
       footer={!composerMounted && serverRemoved ? (
         <div className="ended-bar" role="status">
-          <span>Server removed. Add it again in Settings → Machines → Connections.</span>
+          <span>Server removed. Add it again in Settings → Machines.</span>
         </div>
       ) : !composerMounted && tab.lost?.reattaching === true ? (
         <div className="ended-bar" role="status">

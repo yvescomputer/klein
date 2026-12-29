@@ -6,28 +6,29 @@ person at a Mac. Do this once on every new version of macOS, and before a
 release that touches `KleinRemoteScreen`.
 
 You need the Mac with the Klein you are checking, open and in front of you, its
-login password, and an iPhone paired with it (**Settings → Machines →
-Connections**). Use a signed build, from the DMG: macOS ties a development
+login password, and an iPhone paired with it (**Settings →
+Machines**). Use a signed build, from the DMG: macOS ties a development
 build's permissions to that one build. Start it from Terminal with
 `/Applications/Klein.app/Contents/MacOS/Klein` to see the helper's messages;
 they start with `klein remote control:` and never contain what you type.
 
 ## 1. Permissions
 
-1. Open **Settings → Machines → Screen**.
-   - *Should:* no system prompt appears by itself. **Screen Recording** and
-     **Accessibility** each say **Granted** or show **Allow…**.
+1. Open **Settings → Machines** and set **Paired devices may** to **Chat, work
+   and use the screen**.
+   - *Should:* Klein asks first, and no system prompt appears by itself.
+     **Screen Recording** and **Accessibility** each have an **Allow…** row
+     while they are missing, and no row once granted.
 2. If one is missing, look at the Mac on the phone: **… → Screens** in the
    thread list.
    - *Should:* the Mac can't be opened, and the line under it says what to
      allow for *Klein Computer*.
 3. Press **Allow…**, turn both on in System Settings, then **Check again**.
    - *Should:* the prompts and both lists in System Settings say **Klein
-     Computer**, not Klein, Electron or Terminal. Both rows change to
-     **Granted**.
+     Computer**, not Klein, Electron or Terminal. Both rows go
+     away.
    - *Report:* the name you saw, or that a row stays on **Allow…** after you
      granted it, and whether restarting Klein changes that.
-4. Turn on **Let me control this computer from my devices**.
 
 ## 2. The picture
 

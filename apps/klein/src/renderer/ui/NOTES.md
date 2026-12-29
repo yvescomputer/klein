@@ -74,6 +74,11 @@ is an overlay: a click beside it, the X and Escape close it.
 A standing problem is told once, in the chat that met it, and then stays where it is set
 right: an MCP server that needs a sign-in is an amber line under its own row, no badge.
 
+Machines is one page: this computer, then the paired ones, each a row with one plain line on how it is doing,
+Open screen, Open terminal and a small menu. What a paired computer may do is one choice (chat, work, screen),
+shown the same way in the pairing dialog. No tabs, graphs or limits to set: Klein decides those.
+What belongs to one chat on another computer (its files, changes and terminal) is in that chat's side panel.
+
 Klein joins facts with " · ". `Facts` (`src/renderer/facts.tsx`) wraps that dot, and
 the look hides it and leaves space. Its parent must not be a flex row, or the row's gap adds to the space; put it in a span there.
 

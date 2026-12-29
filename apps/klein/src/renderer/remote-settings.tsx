@@ -1,13 +1,14 @@
-// Remote control in Klein's window: this computer's setting, who is in, and
-// the way to a paired computer's screen (Settings → Machines → Screen).
-import { Check, CircleStop, Monitor } from "./icons/index.js";
+// What paired devices may do on this computer (Settings → Machines, and the
+// pairing dialog), and who has its screen open.
+import { CircleStop, Monitor } from "./icons/index.js";
 import { useCallback, useEffect, useState } from "react";
 import type { ComputerOverview } from "../shared/ipc.js";
-import type { RemoteComputer, RemoteController, RemoteControlOverview, RemoteControlState, RemoteLogEntry } from "../shared/remote.js";
-import { Button, Disclosure, Row, Toggle } from "./controls.js";
+import { ACCESS_LEVELS, accessLevel, type AccessLevel, type PairedAccess } from "../shared/machines.js";
+import type { RemoteController, RemoteControlOverview, RemoteControlState, RemoteLogEntry } from "../shared/remote.js";
+import { Button, Disclosure, Row } from "./controls.js";
 import { Facts } from "./facts.js";
 import { cleanMessage } from "./machine-status.js";
-import { ConfirmDialog } from "./menu.js";
+import { Select } from "./select.js";
 
 /** "Ada's iPhone is controlling this computer" */
 export function accessLine({ device, through, agentDesktop, viewOnly }: RemoteController): string {
@@ -40,114 +41,95 @@ const when = (entry: RemoteLogEntry) => {
   return `${start} · ${minutes < 1 ? "under a minute" : `${minutes} min`}`;
 };
 
-/** This computer: the one place remote control is turned on. */
-export function ThisScreen({ onConnections }: { onConnections: () => void }) {
+const LEVELS: Record<AccessLevel, { label: string; hint: string }> = {
+  chat: { label: "Chat", hint: "Read, start and answer chats here. The agents in them can still work on this computer." },
+  work: { label: "Chat and work", hint: "Also open a terminal, run commands as you, and read and change your files." },
+  screen: { label: "Chat, work and use the screen", hint: "Also see this screen, type, click and unlock it. Agents on paired computers still ask here first." },
+};
+
+/** A mix set before there was one choice, in words. It stays until another choice is made. */
+function earlier({ work, screen, agents }: PairedAccess): string {
+  return "Set before: chat" + [
+    work && ", work", screen && ", see and control the screen", agents && ", agents may ask to use apps here",
+  ].filter(Boolean).join("") + ".";
+}
+
+export function usePairedAccess() {
   const [overview, setOverview] = useState<RemoteControlOverview>();
   const [mac, setMac] = useState<ComputerOverview["support"]["macos"]>();
   const [error, setError] = useState("");
-  const [asking, setAsking] = useState(false);
   const load = useCallback((work: Promise<RemoteControlOverview> = window.klein.remote.overview()) => {
     setError("");
-    void work.then(async (next) => {
+    return work.then(async (next) => {
       setOverview(next);
       if (next.screen.platform === "macos") setMac((await window.klein.computerOverview()).support.macos);
     }).catch((reason: unknown) => setError(cleanMessage(reason)));
   }, []);
   useEffect(() => {
-    load();
-    return window.klein.remote.onEvent((event) => { if (event.type === "state") load(); });
+    void load();
+    return window.klein.remote.onEvent((event) => { if (event.type === "state") void load(); });
   }, [load]);
-  if (!overview) return <p role={error ? "alert" : "status"} className={error ? "mc-error" : undefined}>{error || "Checking this computer’s screen…"}</p>;
-  const { enabled, screen, remoteAccess, log } = overview;
-  // Permission is something to fix here; anything else means it can't work.
-  const possible = screen.available || screen.unavailable === "permission" || screen.unavailable === "no-screen";
+  return { overview, mac, error, load };
+}
+
+/** The one choice about paired devices. Main asks before it gives them more. */
+export function PairedAccessRows({ access }: { access: ReturnType<typeof usePairedAccess> }) {
+  const { overview, mac, error, load } = access;
+  const [asking, setAsking] = useState(false);
+  if (!overview) return error ? <p className="mc-error" role="alert">{error}</p> : null;
+  const { screen } = overview;
+  const level = accessLevel(overview.access);
+  // Permission is something to fix here; anything else means the screen can't be shown at all.
+  const possible = screen.available || screen.unavailable === "permission" || screen.unavailable === "no-screen" || level === "screen";
+  const options = (Object.keys(ACCESS_LEVELS) as AccessLevel[])
+    .filter((entry) => entry !== "screen" || possible)
+    .map((entry): { value: AccessLevel | "earlier"; label: string } => ({ value: entry, label: LEVELS[entry].label }));
   return (
-    <div className="mc-content">
-      {asking && (
-        <ConfirmDialog
-          title="Let your devices control this computer?"
-          body="Any paired device can view and control this screen and unlock it with your password."
-          confirmLabel="Turn on"
-          onClose={() => setAsking(false)}
-          onConfirm={() => load(window.klein.remote.setEnabled(true))}
-        />
-      )}
-      <div className="settings-group">
+    <>
+      <Row title="Paired devices may" hint={level ? LEVELS[level].hint : earlier(overview.access)}>
+        {(label) => (
+          <Select<AccessLevel | "earlier">
+            {...label}
+            options={level ? options : [{ value: "earlier", label: "As set before" }, ...options]}
+            value={level ?? "earlier"}
+            onChange={(next) => {
+              if (next === "earlier" || next === level || asking) return;
+              setAsking(true);
+              void load(window.klein.remote.setAccess(next)).finally(() => setAsking(false));
+            }}
+          />
+        )}
+      </Row>
+      {!possible && screen.message && <p className="settings-note">This screen can’t be shared. {screen.message}</p>}
+      {overview.access.screen && mac && (["screenRecording", "accessibility"] as const).filter((permission) => !mac[permission]).map((permission) => (
         <Row
-          title="Let me control this computer from my devices"
-          hint="Any paired device can see this screen, type and click."
-          more="While Klein runs, you can see and stop remote sessions. Klein never saves typed input or shows it to agents."
+          key={permission}
+          title={permission === "screenRecording" ? "Screen Recording" : "Accessibility"}
+          hint={permission === "screenRecording" ? "Needed to share this screen." : "Needed for typing and clicking."}
         >
-          {(label) => possible || enabled ? (
-            <Toggle {...label} checked={enabled} onChange={(next) => (next ? setAsking(true) : load(window.klein.remote.setEnabled(false)))} />
-          ) : <small>Unavailable</small>}
+          {(label) => <Button aria-describedby={label["aria-describedby"]} onClick={() => void load(window.klein.remote.requestPermissions())}>Allow…</Button>}
         </Row>
-        {mac && (["screenRecording", "accessibility"] as const).map((permission) => (
-          <Row
-            key={permission}
-            title={permission === "screenRecording" ? "Screen Recording" : "Accessibility"}
-            hint={permission === "screenRecording" ? "Shares this screen." : "Enables typing and clicking."}
-          >
-            {(label) => mac[permission]
-              ? <span className="computer-done"><Check size={14} /> Granted</span>
-              : <Button aria-describedby={label["aria-describedby"]} onClick={() => load(window.klein.remote.requestPermissions())}>Allow…</Button>}
-          </Row>
-        ))}
-        {mac && !(mac.screenRecording && mac.accessibility) && (
-          <Row title="Permissions" hint="Look for Klein Computer in System Settings → Privacy & Security.">
-            {() => <Button onClick={() => load()}>Check again</Button>}
-          </Row>
-        )}
-        {enabled && !remoteAccess && (
-          <Row title="Remote Access is off">
-            {() => <Button onClick={onConnections}>Set up…</Button>}
-          </Row>
-        )}
-      </div>
-      {!screen.available && !mac && screen.message && <p>{screen.message}</p>}
-      {error && <p className="mc-error" role="alert">{error}</p>}
-      {log.length > 0 && (
-        <Disclosure title="Recent sessions" hint={<Facts text={`Last ${when(log[0]!)}`} />}>
-          {log.map((entry) => (
-            <div className="mc-row" key={entry.at}>
-              <span className="mc-grow">{entry.device}{entry.viewOnly ? " watched" : " controlled"} {entry.screen}</span>
-              <small><Facts text={`${when(entry)}${entry.address ? ` · ${entry.address}` : ""}`} /></small>
-            </div>
-          ))}
-        </Disclosure>
+      ))}
+      {overview.access.screen && mac && !(mac.screenRecording && mac.accessibility) && (
+        <Row title="Permissions" hint="Look for Klein Computer in System Settings → Privacy & Security.">
+          {() => <Button onClick={() => void load()}>Check again</Button>}
+        </Row>
       )}
-    </div>
+      {error && <p className="mc-error" role="alert">{error}</p>}
+    </>
   );
 }
 
-/** A paired computer, before its screen is open. */
-export function PeerScreen({ id, label, online, open }: { id: string; label: string; online: boolean; open: () => void }) {
-  const [screen, setScreen] = useState<RemoteComputer | null>();
-  useEffect(() => {
-    if (!online) return;
-    let current = true;
-    setScreen(undefined);
-    const look = () => void window.klein.remote.computers()
-      .then((found) => { if (current) setScreen(found.find((entry) => entry.id === id) ?? null); })
-      .catch(() => { if (current) setScreen(null); });
-    look();
-    // Turned on over there while this page is open.
-    const timer = window.setInterval(look, 5000);
-    return () => { current = false; window.clearInterval(timer); };
-  }, [id, online]);
-  if (!online) return <p>{label} is offline.</p>;
-  if (screen === undefined) return <p role="status">Asking {label}…</p>;
-  if (screen?.available) {
-    return (
-      <div className="mc-row">
-        <Button variant="primary" onClick={open}><Monitor size={16} /> Open screen</Button>
-        <span>{screen.locked ? "It’s locked. You can unlock it from here." : "See it, type and click from here."}</span>
-      </div>
-    );
-  }
+export function RecentSessions({ log }: { log: readonly RemoteLogEntry[] }) {
+  if (log.length === 0) return null;
   return (
-    <div className="mc-content">
-      <p>{screen ? screen.message : `${label} doesn’t offer its screen. Turn it on at that computer, in Klein: Settings → Machines → Screen.`}</p>
-    </div>
+    <Disclosure title="Who used this screen" hint={<Facts text={`Last ${when(log[0]!)}`} />}>
+      {log.map((entry) => (
+        <div className="mc-row" key={entry.at}>
+          <span className="mc-grow">{entry.device}{entry.viewOnly ? " watched" : " controlled"} {entry.screen}</span>
+          <small><Facts text={`${when(entry)}${entry.address ? ` · ${entry.address}` : ""}`} /></small>
+        </div>
+      ))}
+    </Disclosure>
   );
 }

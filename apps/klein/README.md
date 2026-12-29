@@ -76,23 +76,21 @@ Use **Local** or the server name before the project title to switch workspaces. 
 - **Local** — agents run on this computer through `@klein-kit/core`.
 - **A server** — `@klein-kit/client` drives a `@klein-kit/server` over klein-remote/1. Sessions live on that machine and keep running when the app quits; the toolbar dot shows connected / reconnecting / rejected.
 
-Start a server with [`klein serve`](../../docs/server.md#hosting-sessions-with-klein-serve). Open **Settings → Machines → Connections** or choose **Manage connections** in the command palette. Choose **Add computer** if you already have a connection. Enter the pair code, paste a connection link or open **Manual setup** for the URL and token. For a `wss://` server with a self-signed certificate, also paste its SHA-256 fingerprint to pin it. Tokens are stored with Electron's `safeStorage` when the OS provides a keychain. A dropped server is retried with backoff; its running sessions are reattached when it comes back, and a session that dies outright offers **Resume** through the provider's native session id.
+Start a server with [`klein serve`](../../docs/server.md#hosting-sessions-with-klein-serve). Open **Settings → Machines**, or search for **Machines** in the command palette. Choose **Add computer** if you already have a connection. Enter the pair code, paste a connection link or open **Manual setup** for the URL and token. For a `wss://` server with a self-signed certificate, also paste its SHA-256 fingerprint to pin it. Tokens are stored with Electron's `safeStorage` when the OS provides a keychain. A dropped server is retried with backoff; its running sessions are reattached when it comes back, and a session that dies outright offers **Resume** through the provider's native session id.
 
 ### Machines
 
-Open **Settings → Machines** to choose a computer and check its load.
-**Terminal** opens an interactive shell on that computer. It uses xterm.js
-and a native PTY, so editors and other full-screen tools work in place.
-You can return to the shell while browsing Files. Leaving Machines ends
-the shell. Use **More → Background jobs** for long-running work.
+**Settings → Machines** is one page: this computer and what paired devices may
+do on it, then every paired computer with one line on how it is doing, **Open
+screen** and **Open terminal**. The terminal uses xterm.js and a native PTY, so
+editors and other full-screen tools work in place. Closing it ends the shell.
 
-For remote access, connect both desktops to the same Tailscale network.
-On the trusted worker, enable **Remote Access** under **Connections** and
-**Allow background compute** under **More → Compute**. To send project
-files, approve the destination in **More → Sharing** for each project. See [Running work on other computers](../../docs/remote-compute.md)
-for host limits, agent tools and offline recovery.
-[Paired Computer Use](../../docs/computer-use.md#using-paired-computers)
-has its own permissions.
+Press **Pair a device…** on the computer you want to reach. **Paired devices
+may** there decides between chat only, chat and work, and also using the
+screen. The host enforces it. A chat on another computer has its terminal,
+files and changes in its own side panel. See
+[Running work on other computers](../../docs/remote-compute.md) for agent tools,
+moving chats and offline recovery.
 
 ### klein:// links
 

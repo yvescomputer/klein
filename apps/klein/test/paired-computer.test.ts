@@ -34,7 +34,7 @@ async function setup(options: { sharing?: boolean; host?: boolean; local?: boole
     const computer = new KleinComputer({
       platform: "macos",
       userData: root, mcpScript: join(root, "noop.mjs"), nativeDir: root,
-      settings: () => ({ ...DEFAULT_COMPUTER_SETTINGS, enabled: true, allowPaired: (destination || options.both === true) && sharing, alwaysConfirmRisky: false,
+      settings: () => ({ ...DEFAULT_COMPUTER_SETTINGS, enabled: true, alwaysConfirmRisky: false,
         ...(options.trusted ? { apps: { "com.apple.TextEdit": { user: "allow" } }, sites: { "example.org": "allow" } } : {}),
       }),
       saveSettings: () => {}, send: () => {}, onPausedChange: () => {},
@@ -42,7 +42,7 @@ async function setup(options: { sharing?: boolean; host?: boolean; local?: boole
         host: () => undefined, homesDir: join(root, "homes"), audit: null,
         macHelper: () => new MacHelper({ path: process.execPath, args: [fake], kleinPids: [process.pid], timeoutMs: 5000 }),
       },
-      pairing: { connections: () => destination ? reverse : connections, confirm: destination ? allowThere : allowHere },
+      pairing: { allowed: () => (destination || options.both === true) && sharing, connections: () => destination ? reverse : connections, confirm: destination ? allowThere : allowHere },
     });
     cleanups.push(() => computer.dispose());
     return computer;

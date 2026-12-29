@@ -67,7 +67,7 @@ import { HelpSection, helpSearchEntries } from "./help.js";
 import { Select, type SelectOption } from "./select.js";
 import { ConnectionsSection, remoteAccessHint } from "./servers.js";
 import { MachinesSection } from "./machines.js";
-import { MACHINE_PAGES, showMachines, type MachineSection } from "./machine-status.js";
+import { showMachines } from "./machine-status.js";
 import { MODE_OPTIONS, defaultChatMode, modeDetail, modeHolds } from "../shared/chat-modes.js";
 import { UsageSection } from "./usage.js";
 import { downloadText, useUpdateStatus } from "./update-status.js";
@@ -539,7 +539,7 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
   const [overview, setOverview] = useState<ComputerOverview | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const set = <K extends keyof ComputerSettings>(key: K, next: ComputerSettings[K]) =>
-    onChange({ ...value, [key]: next, ...(key === "enabled" && !next ? { allowPaired: false } : {}) });
+    onChange({ ...value, [key]: next });
 
   const load = () =>
     window.klein.computerOverview().then(setOverview, (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)));
@@ -586,14 +586,6 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
           <Toggle {...label} checked={value.enabled} onChange={(enabled) => set("enabled", enabled)} />
         )}
       </Row>
-      {value.enabled && (
-        <Row
-          title="Allow paired computers"
-          hint="Paired computers need your approval to view and control apps." more="Requires Remote Access. Turning this off ends all incoming sessions."
-        >
-          {(label) => <Toggle {...label} checked={value.allowPaired === true} onChange={(next) => set("allowPaired", next)} />}
-        </Row>
-      )}
       {value.enabled && (!unsupported || browserAvailable) && (
         <Row hint="Covers deleting, sending, installing and changing settings." more="Requests cover the steps they require, such as DNS changes for a website. Agents always ask before payments, final submissions or using credentials you didn’t request." title="Ask before risky actions">
           {(label) => (
@@ -1135,7 +1127,6 @@ const SETTINGS_ITEM_SELECTOR =
 
 export interface SettingsSearchEntry {
   section: SettingsSection;
-  machinePage?: MachineSection;
   title: string;
   text: string;
 }
@@ -1323,7 +1314,6 @@ export function settingsSearchEntries({
     },
     ...(settings.computer.enabled
       ? [
-          { section: "computer" as const, title: "Allow paired computers", text: "Remote Access watch live desktop browser approve screen control End access" },
           {
             section: "computer" as const,
             title: "Ask before risky actions",
@@ -1347,31 +1337,27 @@ export function settingsSearchEntries({
     })),
 
     // Machines. Never index pair codes, tokens, command drafts or output.
-    { section: "machines", title: "Machines", text: "remote computers" },
-    ...MACHINE_PAGES.map((page) => ({
-      section: "machines" as const, machinePage: page.value, title: page.label, text: page.keywords,
-    })),
+    { section: "machines", title: "Machines", text: "remote computers Open screen Open terminal console shell" },
     {
-      section: "machines", machinePage: "Connections", title: "Servers",
-      text: "Saved computers Add computer Connect Reconnect Edit connection Remove",
+      section: "machines", title: "Paired devices may",
+      text: "Allow chat, work, screen. Trust, permission, remote control. Run commands, read files, see this screen, unlock it, type and click from your iPhone or another Klein. Who used this screen",
     },
     {
-      section: "machines", machinePage: "Connections", title: "Remote Access",
+      section: "machines", title: "Paired computers",
+      text: "Servers Add computer Connect Reconnect Rename Edit Remove",
+    },
+    {
+      section: "machines", title: "Remote Access",
       text: `Mobile iPhone iPad iOS phone pair a device QR code Tailscale manage access ${remoteAccessHint(mobile)}`,
-    },
-    {
-      section: "machines", machinePage: "Screen", title: "Let me control this computer from my devices",
-      text: "Remote control. See this screen, type and click from your iPhone or another Klein. Recent sessions",
     },
     ...connections.filter((connection) => connection.kind === "remote").map((connection) => ({
       section: "machines" as const,
-      machinePage: "Connections" as const,
       title: connection.label,
       text: connection.url ?? "",
     })),
     {
-      section: "machines", machinePage: "Connections", title: "Add connection",
-      text: "Name Address Token Certificate SHA-256 Host one with klein serve Paste a klein:// link",
+      section: "machines", title: "Add a computer",
+      text: "Pair code Manual setup Name Address Token Certificate SHA-256 Host one with klein serve Paste a klein:// link",
     },
 
     // Klein MCP, which runs on a server
@@ -1404,7 +1390,7 @@ export function settingsSearchEntries({
 
     // Sites
     {
-      section: "machines", machinePage: "Sites",
+      section: "tools",
       title: "Sites",
       text: `${SITES_BLURB} Publish pages Cloudflare Pages GitHub Pages Tailscale Funnel password protected Unpublish Change password Copy link`,
     },
@@ -1435,16 +1421,14 @@ export function settingsSearchEntries({
 export function searchSettingsSections(
   entries: readonly SettingsSearchEntry[],
   query: string,
-): { matchingSections: SettingsSection[]; firstSection: SettingsSection | null; machinePage?: MachineSection } {
+): { matchingSections: SettingsSection[]; firstSection: SettingsSection | null } {
   const needle = query.trim().toLowerCase();
   if (needle === "") return { matchingSections: [], firstSection: null };
-  let machinePage: MachineSection | undefined;
   const sectionTier = new Map<SettingsSection, number>();
   for (const entry of entries) {
     const tier = entryMatchTier(entry, needle);
     if (tier > (sectionTier.get(entry.section) ?? 0)) {
       sectionTier.set(entry.section, tier);
-      if (entry.section === "machines") machinePage = entry.machinePage;
     }
   }
   const matchingSections = SECTIONS.map((section) => section.id).filter((id) => (sectionTier.get(id) ?? 0) > 0);
@@ -1457,7 +1441,7 @@ export function searchSettingsSections(
       firstSection = id;
     }
   }
-  return { matchingSections, firstSection, ...(machinePage && { machinePage }) };
+  return { matchingSections, firstSection };
 }
 
 interface DomSearchMatch {
@@ -1641,13 +1625,13 @@ export function SettingsPage({
   onSavePreset: () => void;
   onRenamePreset: (id: string) => void;
   projects: readonly Project[];
-  servers: Omit<ComponentProps<typeof ConnectionsSection>, "onTerminal" | "revealSetup">;
-  machines: Pick<ComponentProps<typeof MachinesSection>, "initial" | "chats" | "agent"> & { request: number };
+  servers: Omit<ComponentProps<typeof ConnectionsSection>, "onTerminal" | "onScreen" | "views" | "notes" | "revealSetup">;
+  machines: Pick<ComponentProps<typeof MachinesSection>, "initial"> & { request: number };
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [stepPick, setStepPick] = useState<number | "first" | "last" | null>(null);
-  // A job notification can arrive while a search is filtering the rail. Clear
-  // the old query before rendering the requested machine, job or project.
+  // A chat can ask for Machines while a search is filtering the rail. Clear
+  // the old query before rendering it.
   const [lastRequest, setLastRequest] = useState(machines.request);
   if (machines.request !== lastRequest) {
     setLastRequest(machines.request);
@@ -1706,7 +1690,7 @@ export function SettingsPage({
     [settings, themes, pets, efforts, defaultTerminal, defaultEditor, servers.mobile, servers.connections, catalog.models],
   );
   const needle = searchQuery.trim().toLowerCase();
-  const { matchingSections, machinePage } = useMemo(
+  const { matchingSections } = useMemo(
     () => searchSettingsSections(searchEntries, searchQuery),
     [searchEntries, searchQuery],
   );
@@ -2187,9 +2171,11 @@ export function SettingsPage({
               <>
                 <h3 className="settings-subhead" id="settings-klein-mcp">Klein MCP</h3>
                 <p className="settings-blurb">Let MCP clients run agents on your server.</p>
-                <KleinMcpSection connections={servers.connections} onAddServer={() => showMachines({ section: "Connections" })} />
+                <KleinMcpSection connections={servers.connections} onAddServer={() => showMachines()} />
               </>
             )}
+            <h3 className="settings-subhead" id="settings-sites">Sites</h3>
+            <SitesSection />
             </>
           )}
 
@@ -2200,21 +2186,10 @@ export function SettingsPage({
           {current.id === "machines" && (
             <MachinesSection
               key={machines.request}
+              {...servers}
               initial={machines.initial}
-              searchPage={machinePage}
-              projects={projects}
-              chats={machines.chats}
-              reconnect={servers.onReconnect}
-              agent={machines.agent}
               close={onClose}
-              sites={<SitesSection />}
-              connections={(onTerminal) => (
-                <ConnectionsSection
-                  {...servers}
-                  onTerminal={onTerminal}
-                  revealSetup={/code|manual|klein:\/\/|add (server|computer|connection)|token|certificate|address/.test(needle)}
-                />
-              )}
+              revealSetup={/code|manual|klein:\/\/|add (a )?(server|computer|connection)|token|certificate|address/.test(needle)}
             />
           )}
 

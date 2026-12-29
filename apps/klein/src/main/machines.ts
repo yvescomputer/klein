@@ -1,11 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PermissionMode } from "@klein-kit/core";
 import { copyWorkspace, receiveChanges, type CommandRequest, type CommandResult, type CommandSummary, type WorkspaceReview } from "@klein-kit/server";
 import { LOCAL_CONNECTION_ID as LOCAL, NO_PROJECT, type Project, type StartSessionRequest } from "../shared/ipc.js";
-import { pickedMachine, taskSlotLabel, type BrowseLocation, type MachineCalls, type MachineJob, type MachineResult, type MachineRun, type WorkspaceLink } from "../shared/machines.js";
+import { pickedMachine, type BrowseLocation, type MachineCalls, type MachineJob, type MachineResult, type MachineRun, type WorkspaceLink } from "../shared/machines.js";
 import { familyMemberOn, projectFamilies } from "../shared/project-families.js";
 import { MachineFleet, message } from "./machine-fleet.js";
-import { observe, rankMachines, timingKey } from "./machine-routing.js";
+import { machineChoices } from "./machine-routing.js";
 import type { ChatRecord } from "./store.js";
 import { withDeadline } from "./deadline.js";
 
@@ -19,6 +19,7 @@ export interface PreparedExecution {
   link?: WorkspaceLink;
   release: () => void;
 }
+const digest = (projectId: string, value: string) => createHash("sha256").update(projectId + "\0" + value.trim()).digest("hex");
 function summary({ output, truncated, ...entry }: CommandResult): CommandSummary { return entry; }
 
 export class Machines extends MachineFleet {
@@ -58,48 +59,29 @@ export class Machines extends MachineFleet {
     return await this.options.counterpart(projectId, id).catch(() => null) ?? undefined;
   }
 
-  preview(params: MachineCalls["preview"]["params"]) {
-    const { projectId, chatId, command } = params;
-    const source = this.source(projectId, chatId);
-    const timing = command ? this.state.data.history[timingKey(projectId, command)] : undefined;
-    const mode = params.provider && chatId ? this.options.store.chat(chatId)?.mode : undefined;
-    const origin = this.views.get(source.connectionId)?.health;
-    const picked = params.machine || (params.anywhere ? undefined : this.preference(projectId, chatId));
-    return rankMachines(this.snapshot().machines, this.settings, {
-      ...params, origin: source.connectionId, ...(picked && { machine: picked }),
-      background: true, compute: true, reserved: this.reserved, ...(mode && { mode }), ...(timing && { timing }),
-    }).map(({ id, estimateMs, blocked }) => {
-      const view = this.views.get(id);
-      const health = view?.health;
-      const reasons = [
-        ...(id !== source.connectionId && origin?.pressure === "overloaded" ? ["Source under load"] : []),
-        ...(id !== source.connectionId && origin?.onBattery ? ["Source on battery"] : []),
-        ...(id === source.connectionId && !params.isolate ? ["No transfer"] : []),
-        ...(health ? [health.pressure, taskSlotLabel(health.slots), ...health.specialties] : []),
-        ...(view?.latencyMs !== undefined ? [view.latencyMs + " ms"] : []),
-      ];
-      return { id, reason: reasons.join(" · "), ...(blocked && { blocked }), ...(estimateMs !== undefined && { estimateMs }) };
-    });
+  /** The computers a chat could move to. */
+  preview(chatId: string) {
+    const chat = this.options.store.chat(chatId);
+    if (!chat) throw new Error("Chat no longer available.");
+    return machineChoices(this.snapshot().machines, {
+      origin: chat.connectionId, provider: chat.provider, ...(chat.mode && { mode: chat.mode }),
+      anywhere: true, background: true, compute: true, reserved: this.reserved,
+    }).filter(({ id }) => id !== chat.connectionId);
   }
 
   async isolate(source: ExecutionSource, id: string, label: string, signal?: AbortSignal) {
     const { connectionId: origin, cwd, projectId } = source;
     const identity = this.identity(id);
     const originIdentity = this.identity(origin);
-    this.assertSharing(projectId, origin, id);
     const [src, dst, target] = await Promise.all([this.channel(origin), this.channel(id), this.counterpart(projectId, id)]);
     signal?.throwIfAborted();
-    this.assertSharing(projectId, origin, id);
     this.assertIdentity(origin, originIdentity);
     this.assertIdentity(id, identity);
     const project = this.settings.projects[projectId];
-    const start = performance.now();
     const extras = origin === LOCAL && id !== LOCAL ? project?.extras : undefined;
     const cached = this.state.data.workspaces.find((w) => w.projectId === projectId && w.connectionId === id &&
       w.identity === identity && w.workspace.project === target?.path && w.origin === origin && w.originCwd === cwd);
     const { workspace, bytes, omitted } = await copyWorkspace(src, dst, cwd, target?.path, extras, cached?.workspace);
-    const view = this.views.get(id);
-    if (view && bytes >= 65536) view.throughputMBs = bytes / 1024 ** 2 * 1000 / Math.max(1, performance.now() - start);
     const link: WorkspaceLink = {
       id: workspace.id, projectId, origin, originCwd: cwd, workspace, bytes, omitted, label, connectionId: id,
       ...(identity && { identity }), ...(originIdentity && { originIdentity }),
@@ -109,7 +91,6 @@ export class Machines extends MachineFleet {
     this.emit();
     signal?.throwIfAborted();
     this.assertIdentity(id, identity);
-    this.assertSharing(projectId, origin, id);
     if (project?.setup && id !== LOCAL) {
       const setup = await this.dispatch(id, { id: randomUUID(), cwd: workspace.cwd, command: project.setup, timeoutMs: 10 * 60_000 });
       const done = await this.wait(id, setup, signal);
@@ -128,7 +109,7 @@ export class Machines extends MachineFleet {
     const sameParent = parent && parent.projectId === here.id ? parent : undefined;
     this.assertChat(sameParent);
     const hint = request.execution;
-    const machine = pickedMachine(hint?.machine) ?? this.preference(here.id, parentId);
+    const machine = pickedMachine(hint?.machine);
     const remoteWorktree = request.connectionId !== LOCAL && request.worktree === true;
     const canUseSource = !remoteWorktree && !sameParent?.execution && !sameParent?.worktree;
     // A chat the user starts runs on the computer picked for it in the composer.
@@ -139,7 +120,7 @@ export class Machines extends MachineFleet {
     const { machine: _named, ...needs } = hint ?? {};
     const choice = await this.place({
       ...needs, ...(target && { machine: target }),
-      projectId: here.id, origin: source.connectionId, provider: request.provider, mode,
+      origin: source.connectionId, provider: request.provider, mode,
       compute: remoteWorktree, background: !!parent,
     });
     try {
@@ -163,7 +144,7 @@ export class Machines extends MachineFleet {
 
   getLink(id: string) {
     const link = this.state.data.workspaces.find((w) => w.id === id);
-    if (!link) throw new Error("This checkout is no longer in Machines.");
+    if (!link) throw new Error("Klein no longer has this copy.");
     return link;
   }
 
@@ -310,20 +291,11 @@ export class Machines extends MachineFleet {
     } finally { signal?.removeEventListener("abort", cancel); }
   }
 
-  #runner(id: string) {
-    if (!id.startsWith("incoming:")) return { jobs: this.local.jobs, id };
-    const incoming = this.options.incoming();
-    if (!incoming) throw new Error("Remote Access is off.");
-    return { jobs: incoming.jobs, id: id.slice("incoming:".length) };
-  }
-
   async job({ connectionId, id, cancel, waitMs }: MachineCalls["job"]["params"]): Promise<CommandResult> {
     this.assertIdentity(connectionId, this.state.data.jobs.find((j) => j.id === id && j.connectionId === connectionId)?.identity);
     let result: CommandResult;
     if (connectionId === LOCAL) {
-      const local = this.#runner(id);
-      result = cancel ? await local.jobs.cancel(local.id) : await local.jobs.get(local.id, waitMs);
-      result.id = id;
+      result = cancel ? await this.local.jobs.cancel(id) : await this.local.jobs.get(id, waitMs);
     } else {
       const client = await this.client(connectionId);
       result = cancel ? await client.request("command.cancel", { id }) :
@@ -335,37 +307,37 @@ export class Machines extends MachineFleet {
 
   async artifact({ connectionId, id, name }: MachineCalls["artifact"]["params"]) {
     this.assertIdentity(connectionId, this.state.data.jobs.find((j) => j.id === id && j.connectionId === connectionId)?.identity);
-    const local = this.#runner(id);
-    const file = connectionId === LOCAL ? await local.jobs.artifact(local.id, name) :
+    const file = connectionId === LOCAL ? await this.local.jobs.artifact(id, name) :
       await (await this.client(connectionId)).request("command.artifact", { id, name });
     if (file.name !== name || file.data.length > 24 * 1024 ** 2) throw new Error("Invalid artifact.");
     return Buffer.from(file.data, "base64");
   }
 
-  async #browser({ connectionId, cwd }: BrowseLocation) {
-    this.assertIdentity(connectionId, this.state.data.workspaces.find((w) => w.connectionId === connectionId && w.workspace.cwd === cwd)?.identity);
-    const channel = await this.channel(connectionId);
-    if (connectionId === LOCAL && !this.options.store.projects().some((p) => !p.connectionId && p.path === cwd) &&
-      !(await channel.request("workspace.list", {})).some((w) => w.cwd === cwd)) throw new Error("Choose a project or isolated copy.");
-    return channel;
+  /** The folder a chat works in, wherever that is. */
+  async #folder(chatId: string) {
+    const chat = this.options.store.chat(chatId);
+    if (!chat) throw new Error("Chat no longer available.");
+    this.assertChat(chat);
+    const { connectionId, cwd } = this.source(chat.projectId, chatId);
+    return { channel: await this.channel(connectionId), cwd };
   }
 
   async files(params: BrowseLocation) {
-    const { cwd, path } = params;
-    return (await this.#browser(params)).request("workspace.files", { cwd, path });
+    const { channel, cwd } = await this.#folder(params.chatId);
+    return channel.request("workspace.files", { cwd, path: params.path });
   }
 
   async previewFile(params: BrowseLocation) {
-    const { cwd, path } = params;
-    const { size, data } = await (await this.#browser(params)).request("workspace.file", { cwd, path, offset: 0 });
+    const { channel, cwd } = await this.#folder(params.chatId);
+    const { size, data } = await channel.request("workspace.file", { cwd, path: params.path, offset: 0 });
     if (data.length > 360_000) throw new Error("Invalid file preview.");
     const bytes = Buffer.from(data, "base64");
     return { size, truncated: bytes.length < size, ...(!bytes.includes(0) && { text: bytes.toString() }) };
   }
 
   async download(params: BrowseLocation) {
-    const { cwd, path } = params;
-    const channel = await this.#browser(params);
+    const { path } = params;
+    const { channel, cwd } = await this.#folder(params.chatId);
     const parts: Buffer[] = [];
     let size = 0;
     let modified = 0;
@@ -396,10 +368,6 @@ export class Machines extends MachineFleet {
       changed = true;
       if (entry.status !== "running") {
         if (job.workspaceId) void this.checkpoint(job.workspaceId);
-        // Elapsed host time plus the setup and transfer measured at dispatch.
-        if (entry.status === "completed" && entry.endedAt) {
-          observe(this.state.data.history, job.timingKey, id, entry.endedAt - entry.startedAt + (job.setupMs ?? 0));
-        }
         this.options.finished(job.id, entry.executable + " · " + this.options.registry.get(id).info.label, entry.status === "completed");
       }
     }
@@ -409,11 +377,10 @@ export class Machines extends MachineFleet {
   async run(request: MachineRun, caller?: { chatId: string; mode: PermissionMode }, signal?: AbortSignal): Promise<MachineResult> {
     if (!request.command?.trim() || request.command.length > 64_000) throw new Error("Enter a command of up to 64,000 characters.");
     if (caller && (caller.mode === "read-only" || caller.chatId !== request.chatId)) throw new Error("This chat cannot run commands.");
-    const id = request.requestId && request.chatId ? timingKey(request.chatId, request.requestId) : randomUUID();
-    const key = timingKey(request.projectId, request.command);
-    const hash = timingKey(request.projectId, JSON.stringify([
-      request.command, request.machine, request.isolate, request.remoteOnly, request.artifacts, request.timeoutMs,
-      request.platform, request.tools, request.specialty, request.gpuMB,
+    const id = request.requestId && request.chatId ? digest(request.chatId, request.requestId) : randomUUID();
+    const hash = digest(request.projectId, JSON.stringify([
+      request.command, request.machine, request.remoteOnly, request.artifacts, request.timeoutMs,
+      request.platform, request.tools, request.gpuMB,
     ]));
     const pending = this.#launching.get(id);
     if (pending) {
@@ -422,52 +389,45 @@ export class Machines extends MachineFleet {
     }
     const existing = this.state.data.jobs.find((job) => job.id === id);
     if (existing) {
-      if (existing.requestHash ? existing.requestHash !== hash : existing.timingKey !== key) throw new Error("Use a fresh request id for a different command.");
+      if (existing.requestHash !== hash) throw new Error("Use a fresh request id for a different command.");
       return { job: existing, result: await this.job({ connectionId: existing.connectionId, id }) };
     }
-    const work = this.#startJob(id, key, hash, request, caller, signal);
+    const work = this.#startJob(id, hash, request, caller, signal);
     this.#launching.set(id, { hash, work });
     try { return await work; } finally { this.#launching.delete(id); }
   }
 
-  async #startJob(id: string, timing: string, requestHash: string, request: MachineRun, caller?: { chatId: string; mode: PermissionMode }, signal?: AbortSignal) {
+  async #startJob(id: string, requestHash: string, request: MachineRun, caller?: { chatId: string; mode: PermissionMode }, signal?: AbortSignal) {
     if (request.chatId) this.assertChat(this.options.store.chat(request.chatId));
     const source = this.source(request.projectId, request.chatId);
     const originIdentity = this.identity(source.connectionId);
-    const machine = request.machine || this.preference(request.projectId, request.chatId);
-    const history = this.state.data.history[timing];
     const startedAt = Date.now();
-    const choice = await this.place({ ...request, ...(machine && { machine }), origin: source.connectionId, compute: true, background: true,
-      ...(history && { timing: history }) }, signal);
+    const choice = await this.place({ ...request, origin: source.connectionId, compute: true, background: true }, signal);
     try {
       const connectionId = choice.id;
       const identity = this.identity(connectionId);
       const host = this.options.registry.require(connectionId).info;
-      if (caller && connectionId === LOCAL && request.remoteOnly) throw new Error("No authorized remote computer is available for this task.");
+      if (caller && connectionId === LOCAL && request.remoteOnly) throw new Error("No paired computer is available for this task.");
       if (caller && caller.mode !== "full-auto" && !await this.options.confirm("Run command on " + host.label + "?",
         "This runs a shell command as the account on that machine.\n\n" + request.command, "Run command")) throw new Error("The command was declined.");
       signal?.throwIfAborted();
       if (caller?.mode === "read-only") throw new Error("This chat is now read-only.");
       this.assertIdentity(connectionId, identity);
       this.assertIdentity(source.connectionId, originIdentity);
-      const isolate = connectionId !== source.connectionId || request.isolate;
-      const link = isolate ? await this.isolate(source, connectionId, "Command", signal) : undefined;
-      const cwd = link?.workspace.cwd ?? source.cwd;
+      const link = await this.isolate(source, connectionId, "Command", signal);
       signal?.throwIfAborted();
       const job: MachineJob = {
-        id, connectionId, projectId: request.projectId, startedAt, setupMs: Date.now() - startedAt, timingKey: timing, requestHash,
+        id, connectionId, projectId: request.projectId, startedAt, requestHash, workspaceId: link.id,
         ...(identity && { identity }),
-        ...(request.chatId && { chatId: request.chatId }), ...(link && { workspaceId: link.id }),
-        ...(choice.estimatedMs !== undefined && { estimatedMs: choice.estimatedMs }),
+        ...(request.chatId && { chatId: request.chatId }),
       };
       this.state.data.jobs.unshift(job);
       this.state.data.jobs = this.state.data.jobs.filter((j, i) => i < 100 || j.summary?.status === "running");
       await this.state.save();
       try {
         this.assertIdentity(connectionId, identity);
-        this.assertSharing(request.projectId, source.connectionId, connectionId);
         signal?.throwIfAborted();
-        const result = await this.dispatch(connectionId, { id, cwd, command: request.command,
+        const result = await this.dispatch(connectionId, { id, cwd: link.workspace.cwd, command: request.command,
           ...(request.artifacts && { artifacts: request.artifacts }), ...(request.timeoutMs && { timeoutMs: request.timeoutMs }) });
         this.recordJobs(connectionId, [summary(result)]);
         return { job, result };

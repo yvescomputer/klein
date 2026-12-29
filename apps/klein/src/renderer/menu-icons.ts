@@ -38,7 +38,7 @@ const ACTIONS: readonly (readonly [RegExp, KleinIcon])[] = [
   [/^regroup/i, Shuffle],
   [/^(stack|unstack)/i, Layers],
   [/^keep open/i, Pin],
-  [/^(project settings|project sharing)/i, FolderCog],
+  [/^project settings/i, FolderCog],
   [/^import/i, Download],
   [/^(changes|review)/i, GitCompare],
   [/^checklist/i, ListChecks],

@@ -138,17 +138,16 @@ it("lists every computer in one group, each with its icon, state and load", () =
       "Studio Mac, Connected, 12 ms, 7% CPU, 41 GB free",
       "Lab, Token rejected",
       "separator",
-      "Machine details…, 1 job running",
-      "Manage connections…",
+      "Manage computers…",
       "separator",
       "Mobile access on this computer…, 1 device connected",
       "Stop mobile server",
-    ].map((name) => name === "Manage connections…" || name === "Stop mobile server" ? "menuitem" : name));
+    ].map((name) => name === "Manage computers…" || name === "Stop mobile server" ? "menuitem" : name));
     const computers = items.slice(1, 4);
     expect(computers.map((item) => item.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
     expect(computers.every((item) => item.querySelector(".ki-monitor"))).toBe(true);
     const icons = items.slice(5).flatMap((item) => item.querySelector("svg")?.getAttribute("class") ?? []);
-    expect(new Set(icons).size).toBe(4);
+    expect(new Set(icons).size).toBe(3);
     expect(open({ running: false, waiting: "Tailscale is off" }).at(-2)?.getAttribute("aria-label"))
       .toBe("Mobile access on this computer…, Waiting for Tailscale: Tailscale is off");
   } finally {

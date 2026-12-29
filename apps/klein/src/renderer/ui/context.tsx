@@ -15,6 +15,7 @@ import { DiffStat } from "../diff.js";
 import { subagentLabel } from "../items.js";
 import { actionIcon, type ActionIcon } from "../menu-icons.js";
 import { MergeCard } from "../merge-card.js";
+import { RemoteJobs } from "../remote-job.js";
 import { onStartPage, type Tab } from "../state.js";
 import { groupTimeline, splitTurns } from "../workgroups.js";
 import { AsideHost, type ContextCard } from "./aside-host.js";
@@ -294,6 +295,7 @@ function Facts({ tab, git, target, refreshKey, actions = [], context, folder, op
       {/* Docked, the running ones put themselves here. */}
       {!docked && <Agents title="Agents" entries={agents.filter((entry) => entry.item.agentKind !== "shell")} onShow={show} />}
       {!docked && <Agents title="Commands" entries={agents.filter((entry) => entry.item.agentKind === "shell")} onShow={show} />}
+      <RemoteJobs chatId={tab.chatId} onOpen={done} />
       <Actions actions={docked ? actions.filter((action) => action.shownDocked !== true) : actions} done={done} />
     </>
   );

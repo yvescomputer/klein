@@ -85,7 +85,7 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   once. The Computer pane shows what the agent sees live, and lets you pause
   it or take over; on Omarchy a bar widget, notifications and a
   Super+Shift+Esc stop key go with it. See [Klein Computer](computer-use.md).
-- **Remote control** (off until you turn it on in Settings > Machines > Screen):
+- **Remote control** (off until you allow it in Settings > Machines):
   see and use your own Mac or Linux computer from your iPhone or another Klein,
   to enter a password without going home, say. Agents can hand you a step on
   any of your computers and wait for it, and never see what you type. See
