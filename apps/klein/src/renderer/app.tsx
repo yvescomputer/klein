@@ -531,7 +531,8 @@ export function App() {
   /** The first-run welcome is up: a fresh workspace that never finished it, or asked for from ⌘K. */
   const [onboarding, setOnboarding] = useState<boolean | "account">(false);
   // Each chat tab's side panel: its tabs, the one in front, the one stacked under it (panel-surfaces.ts).
-  const panels = usePanels();
+  const closePanelBrowser = useCallback((id: string) => window.klein?.panelBrowser?.close?.(id), []);
+  const panels = usePanels(closePanelBrowser);
   const updatePanel = panels.update;
   const activePanel = panels.get(activeTabId);
   const sidePanel: SidePanelTab | null = frontKind(activePanel);
