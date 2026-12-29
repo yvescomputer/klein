@@ -13,14 +13,23 @@ import { git, repoRoot } from "./git.js";
 
 const FILE_CACHE_MS = 5_000;
 const COMMAND_CACHE_MS = 5_000;
-const MAX_LISTED_FILES = 60_000;
+/** Cap for git ls-files listings: high enough for 100k+ monorepos without silent truncation. */
+const MAX_GIT_FILES = 500_000;
+/** Cap for non-git filesystem walks so opening a huge folder (e.g. ~) stays bounded. */
+const MAX_WALK_FILES = 100_000;
+const GIT_LS_LIMIT_BYTES = 64 * 1024 * 1024;
 const WALK_CONCURRENCY = 16;
 const SKIPPED_DIRS = new Set([".git", "node_modules", "dist", "build", ".next", "target", ".venv", "__pycache__"]);
 
-const fileCache = new Map<string, { at: number; files: Promise<string[]> }>();
+interface FileListing {
+  files: string[];
+  truncated: boolean;
+}
+
+const fileCache = new Map<string, { at: number; listing: Promise<FileListing> }>();
 const commandCache = new Map<string, { at: number; commands: Promise<CustomCommand[]> }>();
 /** Each listing's candidates, built once rather than on every keystroke. */
-const candidateCache = new WeakMap<Promise<string[]>, Promise<FileCandidate[]>>();
+const candidateCache = new WeakMap<Promise<FileListing>, Promise<FileCandidate[]>>();
 
 /** Clear cached file and command listings (used in tests). */
 export function clearFinderCache(): void {
@@ -29,38 +38,49 @@ export function clearFinderCache(): void {
 }
 
 /** Every file under `dir` a person would mention: git's view when it is a repo, a bounded parallel walk otherwise. */
-function listAll(dir: string): Promise<string[]> {
+function listAll(dir: string): Promise<FileListing> {
   const cached = fileCache.get(dir);
-  if (cached && Date.now() - cached.at < FILE_CACHE_MS) return cached.files;
-  const files = (async () => {
+  if (cached && Date.now() - cached.at < FILE_CACHE_MS) return cached.listing;
+  const listing = (async (): Promise<FileListing> => {
     if ((await repoRoot(dir)) !== undefined) {
       const [output, deleted] = await Promise.all([
-        git(dir, ["-c", "core.quotepath=off", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]),
+        git(dir, ["-c", "core.quotepath=off", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+          limit: GIT_LS_LIMIT_BYTES,
+        }),
         // The index still lists a tracked file deleted from disk until the deletion is staged.
-        git(dir, ["-c", "core.quotepath=off", "ls-files", "-z", "--deleted"]),
+        git(dir, ["-c", "core.quotepath=off", "ls-files", "-z", "--deleted"], { limit: GIT_LS_LIMIT_BYTES }),
       ]);
+      const hitByteLimit = Buffer.byteLength(output, "utf8") >= GIT_LS_LIMIT_BYTES;
+      // Drop any partial trailing path if stdout was cut at the byte limit.
+      const trimmed = hitByteLimit ? output.slice(0, Math.max(0, output.lastIndexOf("\0"))) : output;
       const gone = deleted === "" ? undefined : new Set(deleted.split("\0").filter(Boolean));
-      const parts = output.split("\0");
+      const parts = trimmed.split("\0");
       const out: string[] = [];
-      for (let i = 0; i < parts.length && out.length < MAX_LISTED_FILES; i += 1) {
+      let hitCountLimit = false;
+      for (let i = 0; i < parts.length; i += 1) {
         const path = parts[i];
-        if (path && (gone === undefined || !gone.has(path))) out.push(path);
+        if (!path || (gone !== undefined && gone.has(path))) continue;
+        if (out.length >= MAX_GIT_FILES) {
+          hitCountLimit = true;
+          break;
+        }
+        out.push(path);
       }
-      return out;
+      return { files: out, truncated: hitByteLimit || hitCountLimit };
     }
     const found: string[] = [];
+    let truncated = false;
     const queue: Array<{ path: string; depth: number }> = [{ path: dir, depth: 0 }];
     let active = 0;
     await new Promise<void>((resolve) => {
       const pump = () => {
-        while (active < WALK_CONCURRENCY && queue.length > 0 && found.length < MAX_LISTED_FILES) {
+        while (active < WALK_CONCURRENCY && queue.length > 0 && found.length < MAX_WALK_FILES) {
           const next = queue.pop()!;
           active += 1;
           void readdir(next.path, { withFileTypes: true })
             .catch(() => [] as Dirent[])
             .then((entries) => {
               for (const entry of entries) {
-                if (found.length >= MAX_LISTED_FILES) break;
                 if (entry.name.startsWith(".") && entry.name !== ".github") continue;
                 const full = join(next.path, entry.name);
                 if (entry.isDirectory()) {
@@ -68,13 +88,17 @@ function listAll(dir: string): Promise<string[]> {
                     queue.push({ path: full, depth: next.depth + 1 });
                   }
                 } else if (entry.isFile()) {
+                  if (found.length >= MAX_WALK_FILES) {
+                    truncated = true;
+                    break;
+                  }
                   found.push(relative(dir, full).split(sep).join("/"));
                 }
               }
             })
             .finally(() => {
               active -= 1;
-              if (active === 0 && (queue.length === 0 || found.length >= MAX_LISTED_FILES)) {
+              if (active === 0 && (queue.length === 0 || truncated)) {
                 resolve();
               } else {
                 pump();
@@ -85,19 +109,19 @@ function listAll(dir: string): Promise<string[]> {
       };
       pump();
     });
-    return found;
+    return { files: found, truncated };
   })();
-  fileCache.set(dir, { at: Date.now(), files });
-  files.catch(() => fileCache.delete(dir));
-  return files;
+  fileCache.set(dir, { at: Date.now(), listing });
+  listing.catch(() => fileCache.delete(dir));
+  return listing;
 }
 
 function listCandidates(dir: string): Promise<FileCandidate[]> {
-  const files = listAll(dir);
-  let candidates = candidateCache.get(files);
+  const listing = listAll(dir);
+  let candidates = candidateCache.get(listing);
   if (candidates === undefined) {
-    candidates = files.then(fileCandidates);
-    candidateCache.set(files, candidates);
+    candidates = listing.then((entry) => fileCandidates(entry.files));
+    candidateCache.set(listing, candidates);
   }
   return candidates;
 }
@@ -108,14 +132,13 @@ export async function findFiles(dir: string, query: string, limit = 40): Promise
 
 /** Every file in the folder, for the side panel's Files tree; `truncated` when the listing hit its cap. */
 export async function listFolderFiles(dir: string): Promise<{ files: string[]; truncated: boolean }> {
-  const files = await listAll(dir);
-  return { files, truncated: files.length >= MAX_LISTED_FILES };
+  return listAll(dir);
 }
 
 /** The PDFs and HTML files in the folder, for the document pane's list: shallowest first, then by path. */
 export async function findDocuments(dir: string, limit = 300): Promise<string[]> {
   const depth = (path: string) => path.split("/").length;
-  return (await listAll(dir))
+  return (await listAll(dir)).files
     .filter((path) => path.toLowerCase().endsWith(".pdf") || isHtmlPath(path))
     .sort((a, b) => depth(a) - depth(b) || a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))
     .slice(0, limit);
