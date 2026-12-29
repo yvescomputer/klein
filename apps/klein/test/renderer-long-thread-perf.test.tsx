@@ -3,7 +3,7 @@ import { performance } from "node:perf_hooks";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import { cpuMs, medianCpuMs } from "./perf-timing.js";
+import { compareCpuMs, cpuMs, medianCpuMs } from "./perf-timing.js";
 import type { AgentEvent } from "@klein-kit/core";
 import { listAgents } from "../src/renderer/agents.js";
 import { attentionOf, lastTurnEnd, openApprovals } from "../src/renderer/attention.js";
@@ -309,16 +309,17 @@ describe("long-running single mega-turn performance & correctness", () => {
       frames.push(cur);
     }
 
-    const baselineMs = medianMs(() => {
-      for (const frame of frames) splitTurns(keepGroups(initial.rows, groupTimeline(frame)), true);
-    });
-
     let derived = initial;
-    const incrementalMs = medianMs(() => {
-      derived = initial;
-      for (const frame of frames) derived = deriveTurns(derived, frame, true);
-    });
-    const speedup = baselineMs / Math.max(incrementalMs, 0.001);
+    const { baselineMs, optimizedMs: incrementalMs, speedup } = compareCpuMs(
+      () => {
+        for (const frame of frames) splitTurns(keepGroups(initial.rows, groupTimeline(frame)), true);
+      },
+      () => {
+        derived = initial;
+        for (const frame of frames) derived = deriveTurns(derived, frame, true);
+      },
+      9,
+    );
 
     items = frames[frames.length - 1]!;
     expect(derived.turns).toEqual(splitTurns(groupTimeline(items), true));
