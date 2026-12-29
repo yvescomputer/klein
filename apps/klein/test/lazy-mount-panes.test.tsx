@@ -29,7 +29,7 @@ describe("shouldMountTabPane", () => {
     expect(shouldMountTabPane(cold, "tab-other", new Set([cold.id]), false)).toBe(true);
   });
 
-  it("mounts tabs with restored drafts, stashes, drafts on start page, or workflows", () => {
+  it("mounts tabs with restored drafts, stashes, or drafts on start page", () => {
     expect(shouldMountTabPane({ ...cold, reopened: { draft: "wip" } }, "tab-other", new Set(), false)).toBe(true);
     expect(shouldMountTabPane(cold, "tab-other", new Set(), true)).toBe(true);
     expect(shouldMountTabPane(draftTab("p1", "local"), "tab-other", new Set(), false)).toBe(true);

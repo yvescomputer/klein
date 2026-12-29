@@ -25,7 +25,6 @@ import {
 } from "../src/renderer/state.js";
 import { tabShortcut } from "../src/renderer/shortcuts.js";
 import { applyEvent, DETACHED, settleTurn, type TimelineItem } from "../src/renderer/timeline.js";
-import { workflowRun } from "./workflow-fixture.js";
 
 function tab(id: string, projectId: string, extra: Partial<Tab> = {}): Tab {
   return { ...draftTab(projectId, "local"), id, title: id, status: "live", chatId: `chat-${id}`, ...extra };
@@ -148,11 +147,6 @@ describe("blank drafts", () => {
     expect(blankDraft([failed], "a", "local")).toBeUndefined();
   });
 
-  it("ignores a workflow run", () => {
-    const workflow = { ...draftTab("a", "local"), id: "w", workflow: workflowRun() };
-    expect(blankDraft([workflow], "a", "local")).toBeUndefined();
-  });
-
   it("restores one blank draft per project and machine", () => {
     const tabs = [
       { ...draftTab("a", "local"), id: "d1" },
@@ -185,13 +179,10 @@ describe("blank drafts", () => {
 });
 
 describe("busy tabs", () => {
-  it("counts a running turn, queued prompts and a running workflow", () => {
+  it("counts a running turn and queued prompts", () => {
     expect(isBusy(tab("a", "p"))).toBe(false);
     expect(isBusy(tab("a", "p", { running: true }))).toBe(true);
     expect(isBusy(tab("a", "p", { queue: [{ turnId: "t", text: "next", attachments: [] }] }))).toBe(true);
-    const workflow = workflowRun();
-    expect(isBusy(tab("a", "p", { workflow }))).toBe(false);
-    expect(isBusy(tab("a", "p", { workflow: { ...workflow, phase: "running" } }))).toBe(true);
   });
 });
 
@@ -455,7 +446,6 @@ describe("replaceableDraft", () => {
     expect(replaceableDraft({ ...draft, typed: true })).toBe(false);
     expect(replaceableDraft({ ...draft, chatId: "c1" })).toBe(false);
     expect(replaceableDraft(tab("t1", "p1"))).toBe(false);
-    expect(replaceableDraft({ ...draft, workflow: workflowRun() })).toBe(false);
     expect(replaceableDraft(undefined)).toBe(false);
   });
 });

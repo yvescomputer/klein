@@ -2292,7 +2292,7 @@ function validProject(project: Project): boolean {
 function checkedLayout(layout: Layout): Layout {
   const tabs = layout.tabs.map((tab) => {
     const { unread, unreadEnd, ...rest } = tab;
-    if (unread !== true || (!tab.chatId && !tab.workflowRunId)) return rest;
+    if (unread !== true || !tab.chatId) return rest;
     return {
       ...rest, unread: true,
       ...(unreadEnd === "failed" || unreadEnd === "stopped" ? { unreadEnd } : {}),

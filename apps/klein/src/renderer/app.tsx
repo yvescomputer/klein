@@ -46,8 +46,6 @@ import type {
   ThreadRequest,
   EventEnvelope,
   UpdateReady,
-  WorkflowRunSummary,
-  WorkflowUpdate,
   UpdateServerRequest,
 } from "../shared/ipc.js";
 import {
@@ -95,7 +93,6 @@ import { PairedComputerAccess, type ComputerControl } from "./computer.js";
 import {
   batchLabel,
   closedTab,
-  foldClosedWorkflow,
   forgetChats,
   groupIndexOf,
   oneAtATime,
@@ -127,18 +124,6 @@ import { useDocumentHost } from "./document-host.js";
 import { withoutPage } from "./document-links.js";
 import { DocumentPane, FIND_DOCUMENT_EVENT } from "./document-pane.js";
 import { requestSide } from "./side-chat.js";
-import { runOutcome, WorkflowView } from "./workflow.js";
-import {
-  fromEarlierGo,
-  noteWorkflow,
-  resumedAt,
-  resumedWorkflow,
-  resumeTarget,
-  savedWorkflow,
-  withLogEntry,
-  workflowTitle,
-  type WorkflowState,
-} from "./workflow-state.js";
 import { Shell } from "./ui/shell.js";
 import { ContextButton, type ChatAction } from "./ui/context.js";
 import { fixtureFailedItems, fixtureGitStatus, fixtureItems, fixtureQuestionItems } from "./fixture.js";
@@ -183,7 +168,6 @@ import {
   applySessionEventBatch,
   bindFirstPrompt,
   applyToTab,
-  applyWorkflowBatch,
   awaitingApproval,
   blankDraft,
   canSleep,
@@ -222,12 +206,12 @@ import {
   restoredCollapsed,
   restoreTab,
   newTabId,
-  restoredWorkflowTab,
   selectionOutside,
   shortenPath,
   sleepTab,
   sortChats,
   sortProjects,
+  showedWorkflow,
   toPersisted,
   visibleTabs,
   worktreeBlocker,
@@ -240,7 +224,6 @@ import { setThreadSource } from "./thread-mentions.js";
 import { answerSiteQuestion, useSiteEvents } from "./sites.js";
 import { awaitsAgent, handBack, editUnsent, handBackHeld, holdPrompt, isUnsent, letEditGo, mustHold, releaseHeld, withUnsent } from "./held-prompts.js";
 import { promptTitle } from "../shared/title.js";
-import { unseen } from "../shared/unseen-events.js";
 import { backdropActive, capturePreset, PRESET_LIMIT, presetLook, presetName, sameAppearance, suggestPresetName } from "../shared/presets.js";
 import { BUILTIN_THEMES, DEFAULT_THEME, findTheme, type ThemeInfo } from "../shared/themes.js";
 import type { PetInfo, PetState } from "../shared/pets.js";
@@ -282,24 +265,6 @@ const MAX_STREAMED = 256;
 const NO_FOLDERS: ServerFolder[] = [];
 const NO_CONTEXT_ITEMS: ComposerContextItem[] = [];
 const NO_HIDDEN_MODELS: readonly string[] = [];
-
-/** The event of a step's agent, when a workflow update says nothing else. */
-function workflowAgentEvent(update: WorkflowUpdate): AgentEvent | undefined {
-  if (
-    update.changes !== undefined ||
-    update.finished !== undefined ||
-    update.approval !== undefined ||
-    update.note !== undefined
-  ) {
-    return undefined;
-  }
-  const event = update.event;
-  if (event === null || typeof event !== "object" || (event as { type?: unknown }).type !== "agent") return undefined;
-  const inner = (event as { event?: unknown }).event;
-  return inner !== null && typeof inner === "object" && typeof (inner as { type?: unknown }).type === "string"
-    ? (inner as AgentEvent)
-    : undefined;
-}
 
 /** What the prompt says when closing tabs would stop work. */
 type CloseWording = { title: string; body: string; confirmLabel: string };
@@ -367,8 +332,8 @@ function latestLocalProject(projects: readonly Project[]): Project | undefined {
 /** The tab a context menu is open for, without the timelines it holds. */
 function menuTarget(tab: Tab | undefined) {
   if (tab === undefined) return undefined;
-  const { id, projectId, connectionId, chatId, title, execution, pinned, unread, running, startedBy, workflow } = tab;
-  return { id, projectId, connectionId, chatId, title, execution, pinned, unread, running, startedBy, isWorkflow: workflow !== undefined };
+  const { id, projectId, connectionId, chatId, title, execution, pinned, unread, running, startedBy } = tab;
+  return { id, projectId, connectionId, chatId, title, execution, pinned, unread, running, startedBy };
 }
 
 /** One tab that fails to render shows why in its own pane; the rest of the window carries on. */
@@ -394,10 +359,6 @@ export function App() {
   const [editors, setEditors] = useState<readonly string[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [chats, setChats] = useState<ChatSummary[]>([]);
-  /** Kept workflow runs, newest first, for the palette. */
-  const [workflowRuns, setWorkflowRuns] = useState<WorkflowRunSummary[]>([]);
-  /** A run just opened from the palette: its tab focuses what it offers next once it shows. */
-  const [focusRun, setFocusRun] = useState<string | undefined>(undefined);
   const [connections, setConnections] = useState<ConnectionInfo[]>([]);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | undefined>(undefined);
@@ -629,14 +590,10 @@ export function App() {
       whole: (chatId, items) => window.klein.saveTimeline(chatId, items),
     },
   ));
-  /** The next round of workflow view saves, while one is waiting. */
-  const workflowSaveTimer = useRef<number | undefined>(undefined);
   /** The layout as last saved, serialized. */
   const savedLayout = useRef<string | undefined>(undefined);
-  const savedWorkflows = useRef(new Map<string, WorkflowState | string>());
   const flushSessions = useRef<() => void>(() => {});
   const flushSession = useRef<(sessionId: string) => void>(() => {});
-  const flushRuns = useRef<() => void>(() => {});
   const reconnectChats = useRef(new Set<string>());
   const buffered = useRef(new Map<string, EventEnvelope[]>());
   /** Recently closed tabs, one batch per close, newest last, for Reopen Closed Tab and the palette. */
@@ -648,14 +605,6 @@ export function App() {
   const mountedTabs = useRef(new Set<string>());
   /** Projects being removed, until main has them aside: reopening one waits for that first. */
   const removals = useRef(new Map<string, Promise<void>>());
-  /** Runs stopped by closing their tab: what they report while winding down is already shown. */
-  const stoppedRuns = useRef(new Set<string>());
-  /**
-   * Updates for runs main is resuming, held until it says which go is the
-   * new one: the go before may still be winding down, and its end isn't the
-   * resumed run's.
-   */
-  const resumingRuns = useRef(new Map<string, WorkflowUpdate[]>());
   const detected = useRef(new Set<string>());
   /** When each connection's agents were last looked for, and the latest look's number. */
   const detectedAt = useRef(new Map<string, number>());
@@ -759,19 +708,6 @@ export function App() {
     setClosed(next);
   }, []);
 
-  /**
-   * Closed tabs that can't come back any more: a workflow's saved run, kept
-   * for reopening its tab, goes now, unless a tab shows it again.
-   */
-  const discardClosed = useCallback((batches: readonly ClosedBatch[]) => {
-    for (const entry of batches.flatMap((batch) => batch.tabs)) {
-      const runId = entry.workflow?.runId;
-      if (runId === undefined || tabsRef.current.some((tab) => tab.workflow?.runId === runId)) continue;
-      stoppedRuns.current.delete(runId);
-      void window.klein.forgetWorkflow(runId);
-    }
-  }, []);
-
   const registerPane = useCallback((tabId: string, read: (() => PaneSnapshot) | undefined) => {
     if (read !== undefined) paneSnapshots.current.set(tabId, read);
     else paneSnapshots.current.delete(tabId);
@@ -873,11 +809,6 @@ export function App() {
     void window.klein.listChats().then(setChats);
   }, []);
 
-  const refreshRuns = useCallback(() => {
-    if (fixture.current) return;
-    void window.klein.listWorkflowRuns().then(setWorkflowRuns, () => undefined);
-  }, []);
-
   /** Save a chat's timeline, so reopening it shows its tool calls and diffs, unless this one already was. */
   const saveTimeline = useCallback(
     (tab: Tab): Promise<void> | undefined => (fixture.current ? undefined : timelineSaves.save(tab)),
@@ -942,7 +873,6 @@ export function App() {
       setHomeDir(info.homeDir);
       setProjects(info.projects);
       setChats(info.chats);
-      refreshRuns();
       setConnections(info.connections);
       setMobileStatus(info.mobile);
       setNightly(info.nightly === true);
@@ -979,7 +909,7 @@ export function App() {
       const restored = dropDuplicateDrafts(
         info.layout.tabs
           // A tab whose project was removed elsewhere has nowhere to run.
-          .filter((persisted) => known.has(persisted.projectId))
+          .filter((persisted) => known.has(persisted.projectId) && !showedWorkflow(persisted))
           .flatMap((persisted) => {
             const previous = warm.get(persisted.id);
             if (previous && previous.chatId === persisted.chatId && previous.projectId === persisted.projectId) {
@@ -992,16 +922,12 @@ export function App() {
               }
               return [previous];
             }
-            if (persisted.workflowRunId === undefined) {
-              const cold = coldTab(persisted, persisted.chatId !== undefined ? byId.get(persisted.chatId) : undefined);
-              const kept = info.drafts?.[draftKey(cold)];
-              if (kept === undefined) return [cold];
-              if (cold.status !== "draft") return [{ ...cold, reopened: { draft: kept.draft, context: kept.context } }];
-              draftTexts.current.set(cold.id, kept.draft);
-              return [{ ...cold, typed: true, draftContext: kept.context }];
-            }
-            const tab = restoredWorkflowTab(persisted, info.workflowRuns[persisted.workflowRunId]);
-            return tab !== undefined ? [tab] : [];
+            const cold = coldTab(persisted, persisted.chatId !== undefined ? byId.get(persisted.chatId) : undefined);
+            const kept = info.drafts?.[draftKey(cold)];
+            if (kept === undefined) return [cold];
+            if (cold.status !== "draft") return [{ ...cold, reopened: { draft: kept.draft, context: kept.context } }];
+            draftTexts.current.set(cold.id, kept.draft);
+            return [{ ...cold, typed: true, draftContext: kept.context }];
           }),
       );
       // Folders named on the command line (`klein .`) each open in a chat, the
@@ -1163,7 +1089,7 @@ export function App() {
     if (!settingsRef.current.autoSummaries || text.length < SUMMARY_MIN_CHARS) return;
     const tab = tabsRef.current.find((entry) => entry.id === tabId);
     // A subthread's reply is for the chat that started it.
-    if (tab === undefined || tab.startedBy !== undefined || tab.workflow !== undefined) return;
+    if (tab === undefined || tab.startedBy !== undefined) return;
     void window.klein.summarizeReply(text).then((summary) => {
       updateTab(tabId, (current) => {
         const at = current.items.findLastIndex((item) => item.kind === "assistant" && item.text === text && item.summary === undefined);
@@ -1332,117 +1258,6 @@ export function App() {
       offRestored();
     };
   }, []);
-
-  /** Fold a batch of workflow updates into their tabs in a single state update, with notifications and refreshes. */
-  const foldWorkflowUpdates = useCallback((updates: WorkflowUpdate[]) => {
-    if (updates.length === 0) return;
-    const ready: WorkflowUpdate[] = [];
-    let sideDirty = false;
-    let runsDirty = false;
-    const notify: { tab: Tab; update: WorkflowUpdate }[] = [];
-    for (const update of updates) {
-      const resuming = resumingRuns.current.get(update.runId);
-      if (resuming !== undefined) {
-        resuming.push(update);
-        continue;
-      }
-      const tab = tabsRef.current.find((entry) => entry.workflow?.runId === update.runId);
-      // The go before a resume, winding down: nothing to show, mark or notify.
-      if (tab?.workflow !== undefined && fromEarlierGo(tab.workflow, update)) continue;
-      if (stoppedRuns.current.has(update.runId)) {
-        // Closing its tab stopped the run, and it is shown stopped already;
-        // only what it changed, and why it can't say, are still news.
-        if (update.changes === undefined && update.note === undefined) continue;
-        // Still closed: the closed tab keeps it for when it reopens.
-        if (!tab) {
-          commitClosed(foldClosedWorkflow(closedRef.current, update));
-          continue;
-        }
-      }
-      if (!tab) continue;
-      ready.push(update);
-      if (update.changes !== undefined || update.finished !== undefined) sideDirty = true;
-      if (update.finished !== undefined) runsDirty = true;
-      if (update.finished !== undefined || update.approval !== undefined) notify.push({ tab, update });
-    }
-    if (ready.length > 0) {
-      const byRun = new Map<string, WorkflowUpdate[]>();
-      for (const update of ready) {
-        const list = byRun.get(update.runId);
-        if (list !== undefined) list.push(update);
-        else byRun.set(update.runId, [update]);
-      }
-      const active = activeRef.current;
-      foldTabEvents((current) => applyWorkflowBatch(current, byRun, active));
-    }
-    if (sideDirty) setSideRefresh((value) => value + 1);
-    if (runsDirty) refreshRuns();
-    for (const { tab, update } of notify) {
-      const background = tab.id !== activeRef.current || !document.hasFocus();
-      if (background && update.finished !== undefined) {
-        const status = update.finished.status;
-        void notifyWithPet(tab, status === "completed" ? "jumping" : status === "failed" ? "failed" : "idle", {
-          tabId: tab.id,
-          title: tab.title,
-          kind: status === "completed" ? "done" : status === "failed" ? "failed" : "stopped",
-          body:
-            update.finished.status === "completed"
-              ? "Workflow finished."
-              : update.finished.status === "canceled"
-                ? "Workflow stopped."
-                : `Workflow failed${update.finished.error !== undefined ? `: ${update.finished.error}` : "."}`,
-        });
-      } else if (background && update.approval !== undefined) {
-        // Only requests that wait on the person; read-only steps deny theirs unasked.
-        void notifyWithPet(tab, "waiting", {
-          tabId: tab.id,
-          title: tab.title,
-          body: `Needs your approval: ${update.approval.title}`,
-          urgency: "critical",
-          kind: "approval",
-          approval: { owner: update.runId, requestId: update.approval.requestId },
-        });
-      }
-    }
-  }, [commitClosed, foldTabEvents, refreshRuns]);
-
-  useEffect(() => {
-    // Batch streamed workflow agent deltas per animation frame, matching chat
-    // sessions so concurrent workflows never trigger one React render per token.
-    let waiting: WorkflowUpdate[] = [];
-    let frame: number | undefined;
-    const flush = () => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      frame = undefined;
-      if (waiting.length === 0) return;
-      const batch = waiting;
-      waiting = [];
-      foldWorkflowUpdates(batch);
-    };
-    const push = (batch: WorkflowUpdate[]) => {
-      let immediate = false;
-      for (const update of batch) {
-        const event = workflowAgentEvent(update);
-        if (event !== undefined && unseen(event)) continue;
-        waiting.push(update);
-        if (event === undefined || !STREAMED.has(event.type)) immediate = true;
-      }
-      if (waiting.length === 0) return;
-      if (!immediate && waiting.length < MAX_STREAMED) {
-        frame ??= requestAnimationFrame(flush);
-        return;
-      }
-      flush();
-    };
-    flushRuns.current = flush;
-    const offSingle = window.klein.onWorkflowUpdate((update) => push([update]));
-    const offBatch = window.klein.onWorkflowUpdates(push);
-    return () => {
-      offSingle();
-      offBatch();
-      if (frame !== undefined) cancelAnimationFrame(frame);
-    };
-  }, [foldWorkflowUpdates]);
 
   // ---- provider detection ------------------------------------------------------
 
@@ -1957,7 +1772,7 @@ export function App() {
   );
 
   /**
-   * Remove tabs in one go: their sessions and workflows stop, and selection
+   * Remove tabs in one go: their sessions stop, and selection
    * moves once, to the nearest tab left — so closing several never wakes a
    * cold one that is about to go too.
    */
@@ -1999,35 +1814,15 @@ export function App() {
           if (item.kind !== "attachment") continue;
           void window.klein.discardAttachment(draftAttachmentsId(tab.id), item.attachment).catch(() => undefined);
         }
-        // A run is saved as far as it got and stopped if it was still going,
-        // to reopen with its tab or resume from its project's runs; deleting
-        // it for good forgets it.
-        const workflow = tab.workflow;
-        if (workflow?.runId !== undefined) {
-          const runId = workflow.runId;
-          savedWorkflows.current.delete(runId);
-          if (record === "forget") {
-            void window.klein.forgetWorkflow(runId).catch(() => undefined).then(refreshRuns);
-          } else {
-            if (!fixture.current) {
-              void window.klein.saveWorkflow(runId, savedWorkflow(workflow)).catch(() => undefined);
-            }
-            // What it reports while winding down goes to the closed tab, for when it reopens.
-            if (workflow.phase === "running") stoppedRuns.current.add(runId);
-            void window.klein.closeWorkflow(runId).catch(() => undefined).then(refreshRuns);
-          }
-        }
       }
       if (record !== "forget" && (remembered.length > 0 || record.removedProject !== undefined)) {
-        const { stack, dropped } = pushClosed(closedRef.current, {
+        commitClosed(pushClosed(closedRef.current, {
           id: crypto.randomUUID(),
           closedAt: Date.now(),
           tabs: remembered,
           ...(record.cause !== undefined ? { cause: record.cause } : {}),
           ...(record.removedProject !== undefined ? { removedProject: record.removedProject } : {}),
-        });
-        commitClosed(stack);
-        discardClosed(dropped);
+        }));
       }
       if (closing.length === 0) return;
       const { survivors, select: fallback } = afterClose(current, ids, activeRef.current, collapsedRef.current, new Set(loadDeferred().keys()));
@@ -2041,11 +1836,11 @@ export function App() {
       commitTabs(survivors);
       if (fallback) activate(fallback.id, "later");
     },
-    [activate, commitClosed, commitTabs, discardClosed, ensureProviders, refreshRuns, saveTimeline, select],
+    [activate, commitClosed, commitTabs, ensureProviders, saveTimeline, select],
   );
 
   /**
-   * Close tabs, asking first when that would stop an agent or workflow
+   * Close tabs, asking first when that would stop an agent
    * mid-run. `proceed` runs once the close goes ahead, before the tabs go;
    * `wording` replaces the prompt when closing is part of something bigger,
    * like a delete, and gets how many of the tabs are busy. Something that
@@ -2080,13 +1875,7 @@ export function App() {
                 : `${working === 1 ? "One of them is" : `${working} of them are`} still working. Closing stops ${working === 1 ? "it" : "them"} mid-run.`,
               confirmLabel: "Close chats",
             }
-          : only.workflow !== undefined
-            ? {
-                title: "Stop this workflow?",
-                body: "Closing this chat stops the workflow. Resume it by reopening the chat or selecting the run in its project.",
-                confirmLabel: "Stop and close",
-              }
-            : isHeld(only)
+          : isHeld(only)
             ? {
                 title: "Close this chat?",
                 body: `${only.queue.length === 1 ? "A queued message hasn't" : `${only.queue.length} queued messages haven't`} been sent. Closing this chat drops ${only.queue.length === 1 ? "it" : "them"}.`,
@@ -2219,10 +2008,9 @@ export function App() {
         // Taken off the stack at once, so the next reopen brings back the close before it.
         const taken =
           batchId !== undefined
-            ? { ...takeBatch(closedRef.current, batchId), dropped: [] }
+            ? takeBatch(closedRef.current, batchId)
             : takeLatest(closedRef.current, canReopen);
         commitClosed(taken.stack);
-        discardClosed(taken.dropped);
         const batch = taken.batch;
         if (batch === undefined) return;
         const entries = batch.tabs.filter((entry) => canReopen(entry, batch));
@@ -2238,7 +2026,6 @@ export function App() {
           if (back === undefined) {
             // Asked for by name, so say why nothing came: never reopen some other close instead.
             if (failure !== undefined) commitClosed([...closedRef.current, batch]);
-            else discardClosed([batch]);
             setConfirm({
               title: `Couldn't bring back ${removed.name}`,
               body:
@@ -2264,7 +2051,6 @@ export function App() {
           ...(removed !== undefined ? { removed: { id: removed.id, back } } : {}),
         });
         if (pairs.length === 0) {
-          discardClosed([batch]);
           // The project is back with nothing to show in it: its group opens on a new chat.
           if (back !== undefined) {
             newTab(back.id);
@@ -2294,7 +2080,7 @@ export function App() {
         return;
       }
     },
-    [activate, commitClosed, commitTabs, discardClosed, ensureProviders, newTab, pinnedProjectIds],
+    [activate, commitClosed, commitTabs, ensureProviders, newTab, pinnedProjectIds],
   );
 
   /** Reopens run one at a time: a second Ctrl+Shift+T waits for the first, and takes the close before it. */
@@ -2512,12 +2298,10 @@ export function App() {
   const addNotice = useCallback(
     (tabId: string, error: unknown, level: "warning" | "error" | "info" = "error") => {
       updateTab(tabId, (current) =>
-        current.workflow !== undefined
-          ? { ...current, workflow: withLogEntry(current.workflow, level, describeError(error)) }
-          // A new-chat page shows no timeline: there it goes where its errors go,
-          // rather than surfacing later in the chat it starts.
-          : current.status === "draft"
-            ? { ...current, error: describeError(error) }
+        // A new-chat page shows no timeline: there it goes where its errors go,
+        // rather than surfacing later in the chat it starts.
+        current.status === "draft"
+          ? { ...current, error: describeError(error) }
           : {
               ...current,
               items: [...current.items, { ...notice(error, level === "info" ? "warning" : level), level }],
@@ -3275,20 +3059,10 @@ export function App() {
     [updateTab],
   );
 
-  /** An action on a tab failed: say why where that tab shows it, a workflow's included. */
+  /** An action on a tab failed: say why in it. */
   const report = useCallback(
-    (tabId: string, error: unknown) => {
-      if (tabsRef.current.find((entry) => entry.id === tabId)?.workflow === undefined) {
-        addNotice(tabId, describeError(error), "warning");
-        return;
-      }
-      updateTab(tabId, (current) =>
-        current.workflow === undefined
-          ? current
-          : { ...current, workflow: noteWorkflow(current.workflow, describeError(error)) },
-      );
-    },
-    [addNotice, updateTab],
+    (tabId: string, error: unknown) => addNotice(tabId, describeError(error), "warning"),
+    [addNotice],
   );
 
   const interrupt = useCallback(
@@ -3408,11 +3182,6 @@ export function App() {
   );
 
   const targetOf = useCallback((tab: Tab | undefined): DirTarget | null => {
-    if (tab?.workflow !== undefined) {
-      return tab.workflow.runId !== undefined
-        ? { projectId: tab.projectId, workflowId: tab.workflow.runId }
-        : { projectId: tab.projectId };
-    }
     if (!tab?.local) return null;
     if (tab.projectId === NO_PROJECT) {
       return tab.chatId === undefined ? null : { projectId: NO_PROJECT, chatId: tab.chatId };
@@ -3437,7 +3206,7 @@ export function App() {
     shown: booted && sidePanel === "document",
   });
 
-  /** The tab's folder, or a file in it, in the editor; a failure shows in the chat, or the workflow's log. */
+  /** The tab's folder, or a file in it, in the editor; a failure shows in the chat. */
   const openFile = useCallback(
     (tabId: string, path?: string, link?: FileLinkAction) => {
       const target = targetOf(tabsRef.current.find((entry) => entry.id === tabId));
@@ -3785,119 +3554,6 @@ export function App() {
     const dialog = retryConfirmation(tab, userItemId, editMessage, retryLast);
     if (dialog) setConfirm(dialog);
   }, [editMessage, retryLast]);
-
-  /** A kept run in a tab: the one already showing it, else a new one, read-only until it resumes. */
-  const openRun = useCallback(
-    (runId: string) => {
-      const showing = () => tabsRef.current.find((tab) => tab.workflow?.runId === runId);
-      const existing = showing();
-      if (existing !== undefined) {
-        setFocusRun(existing.id);
-        activate(existing.id);
-        return;
-      }
-      void window.klein.openWorkflowRun(runId).then(
-        (saved) => {
-          // Asked for twice before the first came back.
-          const opened = showing();
-          if (opened !== undefined) {
-            setFocusRun(opened.id);
-            activate(opened.id);
-            return;
-          }
-          const tab =
-            saved !== null
-              ? restoredWorkflowTab(
-                  { id: newTabId(), projectId: saved.summary.projectId, connectionId: projectsRef.current.find((p) => p.id === saved.summary.projectId)?.connectionId ?? LOCAL_CONNECTION_ID },
-                  saved,
-                )
-              : undefined;
-          // Gone since the list was read.
-          if (tab === undefined) {
-            refreshRuns();
-            return;
-          }
-          const source = tabsRef.current.find((entry) => entry.id === activeRef.current);
-          const replace = replaceableDraft(source) ? source?.id : undefined;
-          const list = replace !== undefined ? tabsRef.current.filter((entry) => entry.id !== replace) : tabsRef.current;
-          commitTabs(insertTab(list, tab, replace === undefined ? source?.id : undefined, pinnedProjectIds()));
-          select(tab.id, tab.projectId);
-          // Whoever opened it lands on what it offers next, not back at the top of the window.
-          setFocusRun(tab.id);
-        },
-        reportLaunch,
-      );
-    },
-    [activate, commitTabs, pinnedProjectIds, refreshRuns, reportLaunch, select],
-  );
-
-  /** Run a stopped run again from the step it didn't finish, in the tab showing it. */
-  const resumeRun = useCallback(
-    async (tabId: string) => {
-      const workflow = tabsRef.current.find((entry) => entry.id === tabId)?.workflow;
-      const from = workflow !== undefined ? resumeTarget(workflow) : undefined;
-      if (workflow?.runId === undefined || from === undefined) return;
-      // Going before main says so: its first updates can come before its answer.
-      const runId = workflow.runId;
-      const going = (tab: Tab): Tab => ({ ...tab, running: true, workflow: resumedWorkflow(workflow, from.id) });
-      tabsRef.current = tabsRef.current.map((entry) => (entry.id === tabId ? going(entry) : entry));
-      updateTab(tabId, going);
-      // Until main answers with the new go, nothing tells its updates from the last go's.
-      resumingRuns.current.set(runId, []);
-      const release = () => {
-        const held = resumingRuns.current.get(runId) ?? [];
-        resumingRuns.current.delete(runId);
-        return held;
-      };
-      try {
-        const resumed = await window.klein.resumeWorkflow(runId);
-        // Its tab was closed while main got it going (checking its worktree
-        // out again, say): nothing would show it, or answer what it asks.
-        if (!tabsRef.current.some((entry) => entry.id === tabId && entry.workflow?.runId === runId)) {
-          release();
-          void window.klein.closeWorkflow(runId).catch(() => undefined).then(refreshRuns);
-          return;
-        }
-        // The worktree may have been cut again, somewhere new; and main, whose
-        // record is never behind, says where it picked up.
-        const answered = ({ worktree: _earlier, ...current }: Tab): Tab => ({
-          ...current,
-          ...(resumed.worktree !== undefined ? { worktree: resumed.worktree } : {}),
-          ...(current.workflow !== undefined
-            ? {
-                workflow: {
-                  ...(resumed.from !== from.id ? resumedAt(current.workflow, workflow, resumed.from) : current.workflow),
-                  cwd: resumed.cwd,
-                  go: resumed.go,
-                  ...(resumed.worktree !== undefined ? { worktreeInfo: resumed.worktree } : {}),
-                },
-              }
-            : {}),
-        });
-        // Into the ref now, so the held updates are told apart by the new go.
-        tabsRef.current = tabsRef.current.map((entry) => (entry.id === tabId ? answered(entry) : entry));
-        updateTab(tabId, answered);
-        foldWorkflowUpdates(release());
-        setSideRefresh((value) => value + 1);
-      } catch (error) {
-        // Nothing ran: it stands as it was, with why in its log; and, if main
-        // won't take it up at all, without a Resume that only fails again.
-        const kept = await window.klein.openWorkflowRun(runId).catch(() => null);
-        const resumable = kept !== null && kept.summary.resumeFrom !== undefined;
-        const stands = (current: Tab): Tab => ({
-          ...current,
-          running: false,
-          workflow: { ...withLogEntry(workflow, "error", describeError(error)), ...(resumable ? {} : { resumable: false }) },
-        });
-        tabsRef.current = tabsRef.current.map((entry) => (entry.id === tabId ? stands(entry) : entry));
-        updateTab(tabId, stands);
-        // What came meanwhile was the last go's, as no new one began.
-        foldWorkflowUpdates(release());
-      }
-      refreshRuns();
-    },
-    [foldWorkflowUpdates, refreshRuns, updateTab],
-  );
 
   /**
    * Klein's own slash commands, from a chat or a new chat's page. True once one
@@ -4816,49 +4472,6 @@ export function App() {
     return () => clearTimeout(timer);
   }, [layout, saveLayout]);
 
-  // A workflow tab's view of its run is kept too, so the tab reopens after a relaunch.
-  // The view holds every step's timeline, so a running run is saved when its steps
-  // move on, plus every 30 s so a relaunch knows roughly when it stopped; not on
-  // every streamed event. Throttled (not reset on every render) so continuous
-  // streaming neither starves saves nor tears down timers every frame.
-  const saveWorkflows = useCallback((force = false): Promise<void>[] => {
-    if (fixture.current) return [];
-    const saving: Promise<void>[] = [];
-    for (const tab of tabsRef.current) {
-      const workflow = tab.workflow;
-      if (workflow?.runId === undefined) continue;
-      const steps = workflow.steps.map((step) => `${step.status}:${step.attempt}`).join();
-      const mark =
-        !force && workflow.phase === "running"
-          ? `${steps}|${workflow.log.length}|${Math.floor(Date.now() / 30_000)}`
-          : workflow;
-      if (savedWorkflows.current.get(workflow.runId) === mark) continue;
-      savedWorkflows.current.set(workflow.runId, mark);
-      saving.push(window.klein.saveWorkflow(workflow.runId, savedWorkflow(workflow)).catch(() => undefined));
-    }
-    return saving;
-  }, []);
-
-  useEffect(() => {
-    if (fixture.current || workflowSaveTimer.current !== undefined) return;
-    workflowSaveTimer.current = window.setTimeout(() => {
-      workflowSaveTimer.current = undefined;
-      saveWorkflows();
-    }, 700);
-  }, [tabs, saveWorkflows]);
-
-  useEffect(() => {
-    if (fixture.current) return;
-    const heartbeat = window.setInterval(() => saveWorkflows(), 30_000);
-    return () => {
-      window.clearInterval(heartbeat);
-      if (workflowSaveTimer.current !== undefined) {
-        window.clearTimeout(workflowSaveTimer.current);
-        workflowSaveTimer.current = undefined;
-      }
-    };
-  }, [saveWorkflows]);
-
   useEffect(() => timelineSaves.changed(), [tabs, timelineSaves]);
   useEffect(() => {
     const onVisibility = () => {
@@ -4875,7 +4488,6 @@ export function App() {
     const saving: Promise<unknown>[] = [];
     const keep = new Set<string>();
     for (const tab of tabsRef.current) {
-      if (tab.workflow !== undefined) continue;
       const key = draftKey(tab);
       keep.add(key);
       const view = onStartPage(tab)
@@ -4906,10 +4518,7 @@ export function App() {
   useEffect(() => window.klein.onSnapshot(() => {
     // IPC batches may still be waiting for an animation frame in a hidden
     // window. Fold them before handing over the exact point in the stream.
-    flushSync(() => {
-      flushSessions.current();
-      flushRuns.current();
-    });
+    flushSync(() => flushSessions.current());
     void saveDrafts();
     return tabsRef.current.map((tab) => {
       const view = onStartPage(tab)
@@ -4920,12 +4529,11 @@ export function App() {
   }), []);
 
   // Leaving — a quit, a reload, the window closing — saves whatever is still
-  // waiting, running turns' timelines and workflow views included.
+  // waiting, running turns' timelines included.
   useEffect(() => {
     const flush = () => {
       flushSessions.current();
-      flushRuns.current();
-      return Promise.all([settingsFlusher.flush().catch(() => undefined), saveLayout(), saveDrafts(), ...tabsRef.current.map(saveTimeline), ...saveWorkflows(true)]);
+      return Promise.all([settingsFlusher.flush().catch(() => undefined), saveLayout(), saveDrafts(), ...tabsRef.current.map(saveTimeline)]);
     };
     const onHide = () => void flush();
     window.addEventListener("pagehide", onHide);
@@ -4934,7 +4542,7 @@ export function App() {
       window.removeEventListener("pagehide", onHide);
       off();
     };
-  }, [saveDrafts, saveLayout, saveTimeline, saveWorkflows, settingsFlusher]);
+  }, [saveDrafts, saveLayout, saveTimeline, settingsFlusher]);
 
   const builtTarget = targetOf(activeTab);
   const activeTargetKey = builtTarget ? targetKey(builtTarget) : "";
@@ -4947,7 +4555,7 @@ export function App() {
   // The folder the branch chip describes: chats sharing it keep the chip
   // steady, and a status read for another folder is never shown here.
   const gitKey = activeTarget
-    ? `${activeTarget.projectId}:${activeTab?.execution?.cwd ?? activeTab?.worktree?.path ?? activeTab?.scratchDir ?? activeTarget.workflowId ?? ""}`
+    ? `${activeTarget.projectId}:${activeTab?.execution?.cwd ?? activeTab?.worktree?.path ?? activeTab?.scratchDir ?? ""}`
     : "";
   const gitInfo = git !== null && git.key === gitKey ? git.status : null;
   // Hide and stack detach the screen. Closing the terminal or its chat,
@@ -4987,69 +4595,6 @@ export function App() {
   /** The folder the active chat works in: its worktree when it has one. */
   const activeFolder = activeTab?.execution?.cwd ?? activeTab?.worktree?.path ?? activeTab?.scratchDir ?? activeProject?.path;
   const openInEditorLabel = `Open in ${editorName(settings.editorCommand) ?? editorName(defaultEditor ?? "") ?? "editor"}`;
-  const workflowResume = useCallback((tabId: string) => void resumeRun(tabId), [resumeRun]);
-  const workflowCancel = useCallback(
-    (tabId: string) => {
-      const runId = tabsRef.current.find((entry) => entry.id === tabId)?.workflow?.runId;
-      if (runId === undefined) return;
-      updateTab(tabId, (current) =>
-        current.workflow === undefined ? current : { ...current, workflow: { ...current.workflow, stopping: true } },
-      );
-      void window.klein.cancelWorkflow(runId);
-    },
-    [updateTab],
-  );
-  const workflowRespond = useCallback(
-    (tabId: string, stepId: string, requestId: string, allow: boolean, answers?: Record<string, string[]>) => {
-      const runId = tabsRef.current.find((entry) => entry.id === tabId)?.workflow?.runId;
-      if (runId === undefined) return;
-      // Only that step's card: ids restart with each agent process.
-      const settle = (update: Parameters<typeof resolvePermission>[2], inFlight = false) =>
-        updateTab(tabId, (current) =>
-          current.workflow === undefined
-            ? current
-            : {
-                ...current,
-                workflow: {
-                  ...current.workflow,
-                  steps: current.workflow.steps.map((step) =>
-                    step.id === stepId
-                      ? { ...step, items: resolvePermission(step.items, requestId, update, inFlight) }
-                      : step),
-                },
-              });
-      settle({ responding: true });
-      void window.klein
-        .respondWorkflow(runId, stepId, requestId, {
-          behavior: allow ? "allow" : "deny",
-          ...(answers !== undefined ? { answers } : {}),
-        })
-        .then(
-          // Nothing waits on it any more (the run ended or already answered
-          // it): it can't be allowed now, and an earlier answer stands.
-          (answered) =>
-            settle(
-              answered
-                ? { resolved: allow ? "allow" : "deny", ...(answers !== undefined ? { answers } : {}) }
-                : { resolved: "deny", expired: true },
-              true,
-            ),
-          (error: unknown) => {
-            settle({ responding: false }, true);
-            updateTab(tabId, (current) =>
-              current.workflow === undefined
-                ? current
-                : {
-                    ...current,
-                    workflow: withLogEntry(current.workflow, "warning", describeError(error), stepId),
-                  });
-          },
-        );
-    },
-    [updateTab],
-  );
-  const workflowReview = useCallback(() => openReview("review"), [openReview]);
-  const clearFocusRun = useCallback(() => setFocusRun(undefined), []);
   useEffect(() => {
     if (fixture.current) {
       setGit(activeTarget === null ? null : { key: gitKey, status: fixtureGitStatus() });
@@ -5073,7 +4618,7 @@ export function App() {
       window.removeEventListener("focus", load);
     };
     // Keyed by value: the target object is rebuilt on every render. gitKey
-    // too, as a tab's folder can change under the same chat (a workflow's
+    // too, as a tab's folder can change under the same chat (its
     // worktree arriving, say).
   }, [activeTargetKey, gitKey, sideRefresh]);
 
@@ -5498,7 +5043,7 @@ export function App() {
     if (provider !== undefined) {
       // From the ref: a closure over this render's tab would keep its chat in memory after it closes.
       const front = tabsRef.current.find((entry) => entry.id === activeRef.current);
-      if (front?.status === "draft" && front.workflow === undefined && front.connectionId === LOCAL_CONNECTION_ID) {
+      if (front?.status === "draft" && front.connectionId === LOCAL_CONNECTION_ID) {
         // The page behind the welcome goes on with this account, and what is typed there stays.
         updateTab(front.id, ({ error: _solved, ...current }) => (provider === current.provider ? current
           : { ...current, provider, model: null, effort: settingsRef.current.defaultEffort, fastMode: undefined }));
@@ -5600,9 +5145,8 @@ export function App() {
   const openPalette = useCallback(() => {
     setSidebarOpen(false);
     refreshChats();
-    refreshRuns();
     setPaletteOpen(true);
-  }, [refreshChats, refreshRuns]);
+  }, [refreshChats]);
 
   // ⌘B shows and hides the chats list.
   const toggleSidebar = useCallback(() => {
@@ -5635,7 +5179,7 @@ export function App() {
             newChatRef.current();
             break;
           case "close-tab":
-            // Only what can't be settled closes: a page not sent yet, a workflow, a chat that waits for an answer.
+            // Only what can't be settled closes: a page not sent yet, a chat that waits for an answer.
             if (!putAwayActiveChat() && activeRef.current !== undefined) closeTab(activeRef.current);
             break;
           case "reopen-tab":
@@ -6081,7 +5625,7 @@ export function App() {
             },
           ]
         : []),
-      ...(activeTab?.chatId !== undefined && activeTab.workflow === undefined && activeTab.items.length > 0
+      ...(activeTab?.chatId !== undefined && activeTab.items.length > 0
         ? [
             {
               id: "cmd-side",
@@ -6204,23 +5748,6 @@ export function App() {
         actions.push(chatAction(chat.archived === true ? "Archived" : "Recent chats", chat));
       }
     }
-    // Kept workflow runs; the ones open in a tab are listed with the tabs.
-    if (!isRemoteWorkspace) {
-      for (const run of workflowRuns) {
-        const project = projects.find((entry) => entry.id === run.projectId);
-        if (project === undefined || tabs.some((tab) => tab.workflow?.runId === run.runId)) continue;
-        actions.push({
-          id: `run-${run.runId}`,
-          group: "Workflow runs",
-          label: workflowTitle(run.plan.goal),
-          hint: [project.name, runOutcome(run), formatAge(Date.now() - (run.endedAt ?? run.startedAt), true)].join(" · "),
-          // Found by how it ended and what it was asked, as the hint reads.
-          keywords: `${project.name} workflow run ${runOutcome(run)} ${run.plan.goal}`,
-          swatch: project.color,
-          run: () => openRun(run.runId),
-        });
-      }
-    }
     for (const project of paletteProjects) {
       actions.push({
         id: `project-${project.id}`,
@@ -6255,7 +5782,6 @@ export function App() {
     isRemoteWorkspace,
     openFile,
     openReview,
-    openRun,
     mobileStatus.running,
     mobileStatus.waiting,
     nextNeedingYou,
@@ -6278,7 +5804,6 @@ export function App() {
     togglePinTab,
     archiveChat,
     toggleSidebar,
-    workflowRuns,
   ]);
 
   const forkAfter = useCallback(
@@ -6311,7 +5836,7 @@ export function App() {
   const openChecklistPanel = useCallback(() => openReview("checklist"), [openReview]);
 
   const activeChecklistKey =
-    activeTab === undefined || activeTab.workflow !== undefined
+    activeTab === undefined
       ? undefined
       : (activeTab.chatId ?? `draft:${activeTab.id}`);
   const activeChecklist = activeChecklistKey !== undefined ? checklists[activeChecklistKey] : undefined;
@@ -6670,10 +6195,9 @@ export function App() {
     activeTab !== undefined && (onStartPage(activeTab) || (activeTab.status === "live" && !activeTab.ended));
   const activeChecklistProviders = activeTab !== undefined ? (providers[activeTab.connectionId] ?? null) : null;
   const activeChecklistRunning = activeTab?.running === true;
-  const activeTabIsWorkflow = activeTab?.workflow !== undefined;
   const activeTabIdForChecklist = activeTab?.id;
   const sidePanelChecklist = useMemo(() => {
-    if (activeTabIdForChecklist === undefined || activeTabIsWorkflow) return null;
+    if (activeTabIdForChecklist === undefined) return null;
     return (
       <ChecklistPane
         canSend={activeChecklistCanSend}
@@ -6752,7 +6276,6 @@ export function App() {
     activeChecklistProviders,
     activeChecklistRunning,
     activeTabIdForChecklist,
-    activeTabIsWorkflow,
     continueRemainingChecklist,
     handoffChecklistToProvider,
     openActiveFile,
@@ -6917,22 +6440,6 @@ export function App() {
           onTypedChange={(typed) =>
             updateTab(tab.id, (current) => ((current.typed ?? false) === typed ? current : { ...current, typed }))
           }
-        />
-      </ErrorBoundary>
-    ) : tab.workflow !== undefined ? (
-      <ErrorBoundary fallback={isTabActive ? PANE_CRASH_ACTIVE : PANE_CRASH_INACTIVE}>
-        <WorkflowView
-          tabId={tab.id}
-          active={isTabActive}
-          projectId={tab.projectId}
-          state={tab.workflow}
-          onResume={workflowResume}
-          focusAction={focusRun === tab.id && isTabActive}
-          onActionFocused={clearFocusRun}
-          onCancel={workflowCancel}
-          onOpenFile={openFile}
-          onRespond={workflowRespond}
-          onReview={workflowReview}
         />
       </ErrorBoundary>
     ) : (
@@ -7361,12 +6868,12 @@ export function App() {
               ...(menuTab.id === activeTabId ? { hint: keysFor("pin-chat") } : {}),
               onSelect: () => togglePinTab(menuTab.id),
             },
-            ...(menuTab.chatId || menuTab.isWorkflow ? [{
+            ...(menuTab.chatId ? [{
               label: "Mark as unread",
               disabled: menuTab.unread || menuTab.running,
               onSelect: () => markChatUnread(menuTab.id),
             }] : []),
-            ...(menuTab.chatId !== undefined && !menuTab.isWorkflow && settings.notifications && !settings.notifyFinished
+            ...(menuTab.chatId !== undefined && settings.notifications && !settings.notifyFinished
               && (menuTab.running || watching.has(menuTab.chatId))
               ? [{
                   label: "Tell me when it’s done",

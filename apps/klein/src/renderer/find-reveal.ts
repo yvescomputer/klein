@@ -79,7 +79,7 @@ export class RevealBus {
   }
 }
 
-/** The chat's reveal bus; absent outside a chat (a workflow's steps), where nothing searches. */
+/** The chat's reveal bus; absent outside a chat, where nothing searches. */
 export const RevealContext = createContext<RevealBus | null>(null);
 
 /** Brings one call's row into view from elsewhere in the chat: the folds it sits behind, and its id. */

@@ -249,25 +249,4 @@ describe("needs you", () => {
     expect(nextAttention([tabs[0]!, tabs[1]!], tabs[0]!.id, undefined, true)).toBeUndefined();
     expect(nextAttention([tabs[0]!, tabs[1]!], tabs[0]!.id)?.tab.id).toBe(tabs[1]!.id);
   });
-
-  it("counts a workflow's open approval or question, and how its run ended", () => {
-    const workflow = (patch: object) => ({ runId: "w", phase: "running", steps: [], log: [], ...patch }) as never;
-    const waiting = tab({
-      running: true,
-      workflow: workflow({ steps: [{ items: [permission("shell")] }] }),
-    });
-    expect(attentionOf(waiting)).toBe("approval");
-    // A read-only step can only ask questions.
-    const asking = tab({
-      running: true,
-      workflow: workflow({ steps: [{ items: [permission("shell", "allow")] }, { items: [permission("question")] }] }),
-    });
-    expect(attentionOf(asking)).toBe("question");
-    const broke = tab({ unread: true, workflow: workflow({ phase: "done", finished: { status: "failed" } }) });
-    expect(attentionOf(broke)).toBe("failed");
-    const canceled = tab({ unread: true, workflow: workflow({ phase: "done", finished: { status: "canceled" } }) });
-    expect(attentionOf(canceled)).toBe("stopped");
-    const finished = tab({ unread: true, workflow: workflow({ phase: "done", finished: { status: "completed" } }) });
-    expect(attentionOf(finished)).toBe("done");
-  });
 });

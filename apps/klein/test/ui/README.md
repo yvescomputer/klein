@@ -28,7 +28,7 @@ and whether the telemetry opt-out survives until the first chat. Add
 
 - `seed.mjs` reads the projects, chats, layout and appearance from one JSON
   snapshot. Chat text and paths are private. Server configuration, mobile
-  pairing, workflows, provider homes and browser storage are excluded.
+  pairing, provider homes and browser storage are excluded.
 - `run.sh` builds in a fresh directory and launches Electron with a private
   home, display and network namespace. The checkout is mounted read-only.
   The temporary profile, build and screenshots are removed on exit.

@@ -1552,33 +1552,6 @@ export async function addWorktree(
 }
 
 /**
- * A worktree for a branch whose earlier one was deleted: the branch checked
- * out again, commits and all, or cut afresh from HEAD when it is gone too
- * (`fresh`). `base` is the branch it was first cut from, when the branch
- * still exists.
- */
-export async function reopenWorktree(
-  cwd: string,
-  directory: string,
-  branch: string,
-  base: string,
-): Promise<{ path: string; base: string; fresh: boolean }> {
-  const root = await repoRoot(cwd);
-  if (root === undefined) throw new Error("Worktrees need a git repository.");
-  const exists = await git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).then(
-    () => true,
-    () => false,
-  );
-  if (!exists) return { ...(await addWorktree(cwd, directory, branch)), fresh: true };
-  // Git still lists a worktree deleted by hand, and won't check its branch out twice.
-  await git(root, ["worktree", "prune"]).catch(() => undefined);
-  await mkdir(resolve(directory, ".."), { recursive: true });
-  await git(root, ["worktree", "add", directory, branch]);
-  const prefix = (await git(cwd, ["rev-parse", "--show-prefix"])).trim();
-  return { path: prefix ? join(directory, prefix) : directory, base, fresh: false };
-}
-
-/**
  * Whether a worktree holds uncommitted work anywhere — not just in the
  * project's folder, as a chat in a subfolder project often edits siblings.
  * When git can't tell, it counts as dirty.

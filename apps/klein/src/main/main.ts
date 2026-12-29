@@ -106,7 +106,6 @@ import { adoptLoginShellEnv, ensureLoginShellEnv, miseEnv } from "./environment.
 import {
   createCoalescedBroadcaster,
   createSessionEventBatcher,
-  createWorkflowUpdateBatcher,
   sanitizeForIpc,
 } from "./event-batcher.js";
 import { handoffText, providerHandoffText } from "./handoff.js";
@@ -140,7 +139,6 @@ import * as tools from "./tools.js";
 import { Updates } from "./updates.js";
 import { SideQuestions, type SideSource } from "./side.js";
 import { restoreBounds } from "./window-bounds.js";
-import { Workflows } from "./workflows.js";
 import { AutoPermissionService } from "./auto-permission/index.js";
 import {
   combineMcpServers,
@@ -418,7 +416,6 @@ let analytics: Analytics;
 let waitingForOnboarding = true;
 let timelines: TimelineStore;
 let storage: StorageUpkeep | undefined;
-let workflows: Workflows;
 let mcpProblems: McpProblems;
 let autoPermission: AutoPermissionService;
 /** What the user themselves said in each chat, which is what can allow a step without asking them again. */
@@ -511,7 +508,6 @@ function deliver(channel: string, payload: unknown): void {
 
 /** Frame-paced IPC batchers: coalesce per-token deltas so many concurrent agents can't flood IPC. */
 const sessionEvents = createSessionEventBatcher((batch) => send("klein:events", batch));
-const workflowUpdates = createWorkflowUpdateBatcher((batch) => send("klein:workflows", batch));
 /** Coalesces full workspace snapshots (`projects` + `chats`) on a frame window, skipping unchanged revisions. */
 const workspaceBroadcast = createCoalescedBroadcaster(
   () => store?.workspaceRevision ?? 0,
@@ -2375,14 +2371,6 @@ async function moveChatToProject(id: string, projectId: string): Promise<MoveCha
   return { movedChatIds, promoted: promote, notes };
 }
 
-/** The MCP servers a workflow's steps get: the same as a chat's; steps whose agent can't take them go without. */
-function enabledMcpServers(): McpServerConfig[] {
-  return store
-    .settings()
-    .mcpServers.filter((server) => server.enabled && server.name.trim())
-    .map(({ enabled: _enabled, ...server }) => server);
-}
-
 /** Whether a chat has a session here, whether its agent has work it hasn't finished (prompts up next included), and how it takes a steer. */
 function chatActivity(chatId: string): { live: boolean; running: boolean; steering?: "native" | "emulated" } {
   for (const entry of live.values()) {
@@ -2528,8 +2516,6 @@ function attachmentDraft(owner: AttachmentOwner): string {
 function bootstrap(): Bootstrap {
   const layout = store.layout();
   const warmTabs = handoff.bootstrap();
-  const runIds = layout.tabs.flatMap((tab) => (tab.workflowRunId !== undefined ? [tab.workflowRunId] : []));
-  workflows.prune(new Set(runIds), new Set(store.projects().map((project) => project.id)));
   const defaultTerminal = tools.defaultTerminalName();
   const openProjectIds = launchProjectIds;
   launchProjectIds = [];
@@ -2553,7 +2539,6 @@ function bootstrap(): Bootstrap {
     connections: connections.list(),
     ...(store.writeError !== undefined ? { storeError: store.writeError } : {}),
     layout,
-    workflowRuns: workflows.load(runIds),
     mobile: mobile.status(),
     update: updates?.ready ?? null,
     ...(warmTabs ? { warmTabs } : {}),
@@ -2820,11 +2805,10 @@ function otherKleins(): string[] {
     .filter((profile) => resolve(profile) !== self && existsSync(profile));
 }
 
-/** Worktrees Klein made that no chat, workflow run or project works in any more. */
+/** Worktrees Klein made that no chat or project works in any more. */
 function listOrphans(): Promise<OrphanWorktree[]> {
   const inUse = [
     ...store.chatWorktrees(),
-    ...workflows.folders(),
     ...creatingWorktrees,
     // A project opened inside one of Klein's worktrees (`klein <folder>` from there), and so its chats.
     ...store
@@ -2846,19 +2830,6 @@ async function dirFor(target: DirTarget): Promise<string> {
     ? store.chatProject(chat)
     : store.project(target.projectId);
   if (!project) throw new Error("That project no longer exists.");
-  if (typeof target.workflowId === "string") {
-    const dir = workflows.dir(target.workflowId, project.id);
-    if (dir === undefined) throw new Error("That workflow run is gone.");
-    // Its worktree goes when a closed tab left nothing in it; a resume cuts it again.
-    if (!(await tools.isDirectory(dir))) {
-      throw new Error(
-        workflows.worktree(target.workflowId, project.id) !== undefined
-          ? "This run's worktree was removed; resume it to check it out again."
-          : `${dir} no longer exists.`,
-      );
-    }
-    return dir;
-  }
   if (project.connectionId !== undefined || (chat !== undefined && connections.get(chat.connectionId).info.kind !== "local")) {
     throw new Error("This chat runs on another machine; its files aren't reachable from here.");
   }
@@ -3001,7 +2972,7 @@ function withdrawApprovals(owner: string, requestId?: string): void {
 
 /**
  * Closes the approval notifications nothing waits on any more. Stopping a
- * turn, closing a chat or cancelling a workflow drops its approvals without
+ * turn or closing a chat drops its approvals without
  * an answer, and a critical notification would otherwise stay up for good.
  */
 function keepApprovals(pending: readonly PendingApproval[]): void {
@@ -3055,7 +3026,7 @@ async function showIsland(request: NotifyRequest): Promise<boolean> {
   const key = approval !== undefined ? approvalKey(approval) : `tab:${request.tabId}`;
   const kind = notifyKind(request);
   // Plain allow/deny on a running chat can be answered from the island; a
-  // question, or a workflow's step, opens Klein instead.
+  // question opens Klein instead.
   const answerable =
     approval !== undefined
     && kind === "approval"
@@ -4365,11 +4336,6 @@ function registerIpc(): void {
   const worktreeFor = (target: DirTarget): { projectPath: string; worktree: WorktreeInfo } => {
     const project = store.project(target.projectId);
     if (!project) throw new Error("That project no longer exists.");
-    if (typeof target.workflowId === "string") {
-      const worktree = workflows.worktree(target.workflowId, project.id);
-      if (!worktree) throw new Error("This workflow didn't run in a worktree.");
-      return { projectPath: project.path, worktree };
-    }
     const chat = target.chatId !== undefined ? store.chat(target.chatId) : undefined;
     if (!chat?.worktree || chat.projectId !== project.id) throw new Error("This chat doesn't run in a worktree.");
     return { projectPath: project.path, worktree: chat.worktree };
@@ -4526,51 +4492,6 @@ function registerIpc(): void {
   });
   ipcMain.handle("run:clear", (_event, { runId }: { runId: string }) => tools.clearRun(runId));
   ipcMain.handle("run:live", () => tools.liveRunProjects());
-
-  ipcMain.handle("workflow:cancel", (_event, { runId }: { runId: string }) => {
-    withdrawApprovals(runId);
-    return workflows.cancel(runId);
-  });
-  ipcMain.handle(
-    "workflow:respond",
-    (
-      _event,
-      { runId, stepId, requestId, response }: {
-        runId: string;
-        stepId: string;
-        requestId: string;
-        response: PermissionResponse;
-      },
-    ) => {
-      withdrawApprovals(runId, requestId);
-      return workflows.respond(runId, stepId, requestId, response);
-    },
-  );
-  ipcMain.handle("workflow:save", (_event, { runId, state }: { runId: string; state: unknown }) =>
-    workflows.save(runId, state),
-  );
-  ipcMain.handle("workflow:list", () => {
-    // A run in a folder that's gone from the projects has nowhere to show.
-    const known = new Set(store.projects().map((project) => project.id));
-    return workflows.list().filter((run) => known.has(run.projectId));
-  });
-  ipcMain.handle("workflow:open", (_event, { runId }: { runId: string }) => workflows.load([String(runId)])[runId] ?? null);
-  ipcMain.handle("workflow:resume", (_event, { runId }: { runId: string }) => {
-    const run = workflows.load([String(runId)])[runId]?.summary;
-    if (run === undefined) throw new Error("That workflow run is gone.");
-    const project = store.project(run.projectId);
-    if (!project) throw new Error("That project no longer exists.");
-    return workflows.resume(run.runId, {
-      projectPath: project.path,
-      projectName: project.name,
-      mcpServers: enabledMcpServers(),
-    });
-  });
-  ipcMain.handle("workflow:close", (_event, { runId }: { runId: string }) => {
-    withdrawApprovals(runId);
-    return workflows.close(runId);
-  });
-  ipcMain.handle("workflow:forget", (_event, { runId }: { runId: string }) => workflows.forget(runId));
 
   ipcMain.handle(
     "servers:add",
@@ -5414,7 +5335,7 @@ function createWindow(): void {
   let unresponsiveAt = 0;
   window.on("unresponsive", () => {
     unresponsiveAt = Date.now();
-    console.warn(`[klein] renderer became unresponsive (live sessions: ${live.size}, active workflows: ${workflows?.activeCount ?? 0})`);
+    console.warn(`[klein] renderer became unresponsive (live sessions: ${live.size})`);
   });
   window.on("responsive", () => {
     if (unresponsiveAt > 0) {
@@ -5434,7 +5355,7 @@ function createWindow(): void {
     if (workspace) workspace.send("pause");
     else pauseWindow();
     console.error(
-      `[klein] render-process-gone: reason=${details.reason} exitCode=${details.exitCode} (live sessions: ${live.size}, active workflows: ${workflows?.activeCount ?? 0})`,
+      `[klein] render-process-gone: reason=${details.reason} exitCode=${details.exitCode} (live sessions: ${live.size})`,
     );
     const crashed = window;
     const now = Date.now();
@@ -5685,7 +5606,7 @@ void app.whenReady().then(startUp).catch((error: unknown) => {
 async function startUp(): Promise<void> {
   if (!primaryInstance || stopOnly) return;
   if (desktop) return startDesktop();
-  // Before anything can spawn an agent: chats, workflows and phones all do.
+  // Before anything can spawn an agent: chats and phones do.
   const reaper = new GroupReaper();
   onProcessGroup((pgid) => reaper.track(pgid));
   lockDownWebContents();
@@ -5857,27 +5778,6 @@ async function startUp(): Promise<void> {
     },
   });
   mcpProblems = new McpProblems(join(userDataDir, "mcp-problems.json"), () => store.settings().mcpServers);
-  workflows = new Workflows(
-    worktreeRoot(),
-    join(userDataDir, "workflows"),
-    (update) => {
-      if (update.finished !== undefined) withdrawApprovals(update.runId);
-      workflowUpdates.push(update);
-    },
-    userDataDir,
-    async (projectId) => {
-      const project = store.project(projectId);
-      return project === undefined ? [] : projectFolders(project, true);
-    },
-    {
-      evaluate: (request, input) => autoPermission.evaluate(request, input),
-      recordUserResponse: (threadId, requestId, response) => autoPermission.recordUserResponse(threadId, requestId, response),
-      resetThread: (threadId) => autoPermission.resetThread(threadId),
-      computerAllowed: () => currentSettings().computer.enabled,
-    },
-    () => machines,
-    (event, servers) => mcpProblems.tells(event, servers),
-  );
   attachments = new AttachmentStore(userDataDir);
   drafts = new DraftStore(join(userDataDir, "drafts.json"));
   imports = new ChatImports({
@@ -6086,8 +5986,6 @@ async function startUp(): Promise<void> {
   machines = new Machines({
     profile, directory: join(dataDir ?? profile, "compute"), registry: connections, store,
     incoming: () => mobile?.machine,
-    workflows: () => workflows.localCount,
-    workflowUses: (id) => workflows.usesWorkspace(id),
     counterpart,
     active: () => [...live.values()].flatMap((entry) => {
       if (entry.connectionId !== LOCAL_CONNECTION_ID || !chatActivity(entry.chatId).running) return [];
@@ -6274,9 +6172,7 @@ async function startUp(): Promise<void> {
     deferredStarted = true;
     if (!hosting) updates.start();
     if (store.writable) storage?.run({ kind: "start" });
-    void claimWorktrees([...store.chatWorktrees(), ...workflows.folders()], userDataDir, worktreeRoot()).catch(
-      () => undefined,
-    );
+    void claimWorktrees(store.chatWorktrees(), userDataDir, worktreeRoot()).catch(() => undefined);
     if (store.loadState === "loaded") void projectImages.sweep(store.projectImageFiles());
     void backdrops.pruneCache().catch(() => undefined);
     void computer
@@ -6499,7 +6395,6 @@ function activeWork(): string {
   const counts = (
     [
       [agents, "agent"],
-      [workflows?.activeCount ?? 0, "workflow"],
       [tools.activeRunCount() + (agentSetup.installing ? 1 : 0) + (machines?.local.activeCommands ?? 0) + (mobile?.machine?.activeCommands ?? 0), "command"],
     ] as const
   ).filter(([count]) => count > 0);
@@ -6521,7 +6416,7 @@ async function confirmStop(work: string, verb: "Quit" | "Restart" = "Quit"): Pro
     const options = {
       type: "warning" as const,
       message: `${verb === "Quit" ? "Quit" : "Restart to update"} while ${work}?`,
-      detail: `${verb === "Quit" ? "Quitting" : "Restarting"} stops agents mid-turn, cancels workflows, ends running commands and drops queued messages.`,
+      detail: `${verb === "Quit" ? "Quitting" : "Restarting"} stops agents mid-turn, ends running commands and drops queued messages.`,
       buttons: [verb, "Cancel"],
       defaultId: 1,
       cancelId: 1,
@@ -6537,21 +6432,18 @@ async function confirmStop(work: string, verb: "Quit" | "Restart" = "Quit"): Pro
 }
 
 /**
- * Stop what the renderer's tabs ran: commands, workflows and sessions (local
+ * Stop what the renderer's tabs ran: commands and sessions (local
  * ones close, remote ones detach and carry on on their server). Connections
  * and the mobile gateway stay up.
  */
 async function releaseRenderer(): Promise<void> {
   sessionEvents.clear();
-  workflowUpdates.clear();
   // Side questions belong to the page that asked them.
   const sidesClosed = sides?.closeAll();
   // Notifications for what the page could answer go with it.
   for (const sessionId of live.keys()) withdrawApprovals(sessionId);
   // Commands get a grace period to stop, waited out with the sessions.
   const runsStopped = tools.killAllRuns();
-  // Workflow agents close asynchronously after the abort; wait for them like chats.
-  const workflowsStopped = workflows?.cancelAll();
   const sessions = [...live.values()];
   live.clear();
   detached.clear();
@@ -6562,7 +6454,6 @@ async function releaseRenderer(): Promise<void> {
     }),
     ...ending.values(),
     runsStopped,
-    workflowsStopped,
     sidesClosed,
   ]);
 }
@@ -6604,7 +6495,7 @@ async function shutdown(): Promise<void> {
         autoPermission?.dispose(),
         (core as unknown as { disposeWarmPools?: () => Promise<void> }).disposeWarmPools?.(),
       ]);
-      await Promise.allSettled([timelines?.settled(), workflows?.settled(), store?.settled(), storage?.stop()]);
+      await Promise.allSettled([timelines?.settled(), store?.settled(), storage?.stop()]);
     })(),
   );
   store?.flush();
@@ -6675,7 +6566,6 @@ function requireClient(): WorkspaceLink {
 
 function pauseWindow(): void {
   sessionEvents.flush();
-  workflowUpdates.flush();
   handoff.pause();
   // What was being edited went with the page: those prompts take their turn as they were.
   for (const [sessionId, entry] of live) {
