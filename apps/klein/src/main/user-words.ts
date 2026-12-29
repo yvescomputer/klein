@@ -2,8 +2,8 @@ import type { TranscriptMessage } from "../shared/ipc.js";
 
 /*
  * What the user themselves said in a chat: the words that can allow a step
- * without another card (allowed_by in Klein Computer, implied.ts for an
- * agent's own approvals). Messages other threads or Klein sent are left out,
+ * without another card (allowed_by in Klein Computer, and what the
+ * Auto model reads next to a request). Messages other threads or Klein sent are left out,
  * and so are quoted replies: an agent wrote those. A thread an agent started
  * works on what the user asked for in the chat it came from, so that chat's
  * words count there too.

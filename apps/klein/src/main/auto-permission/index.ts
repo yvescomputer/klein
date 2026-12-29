@@ -1,241 +1,204 @@
-import type { PermissionRequest } from "@klein-kit/core";
-import { AutoPermissionTimeoutError, type PolicyModel } from "./runtime.js";
-import { normalizeRequest, serializePrompt } from "./serializer.js";
-import { guardedRead, guardedRisk } from "./guarded.js";
-import { confidentSourceRead, sparseRoute } from "./sparse.js";
-import type { ShadowLogger } from "./shadow-log.js";
-import { analyzeRequest, staticVerdict, type RequestAnalysis } from "./signals.js";
-import type { AutoPermissionContext, AutoPermissionVerdict } from "./types.js";
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { PermissionRequest, PermissionResponse } from "@klein-kit/core";
+import type { AutoModelState } from "../../shared/ipc.js";
+import { downloadVerified, type PinnedFile } from "../verified-download.js";
+import pinned from "./model.json";
+import { AutoPermissionTimeoutError, AutoPermissionTooLongError, parseManifest, PolicyRuntime, type PolicyModel } from "./runtime.js";
+import { DETAIL_MAX_CHARS, normalizeRequest, serializePrompt, summarizeAction } from "./serializer.js";
+import { analyzeRequest } from "./signals.js";
+import type { AutoPermissionContext, AutoPermissionVerdict, PriorAction } from "./types.js";
 
-export interface CircuitBreakerOptions {
-  /** Denials in a row, in one thread, after which everything goes to the user (default 3). */
-  maxConsecutiveDenials?: number;
-  /** Denials in total, in one thread, after which everything goes to the user (default 20). */
-  maxTotalDenials?: number;
+/**
+ * Where the model's files are, without a slash at the end. Empty until they
+ * are published: Auto then asks about everything. What has to be there is in
+ * ml/auto-permission/README.md.
+ */
+export const AUTO_MODEL_URL: string = "";
+
+/** The one model Klein trusts: its files' checksums, its thresholds and its labels. */
+export const AUTO_MODEL = parseManifest(pinned);
+const ONNX_BYTES = 540_429_029;
+const TOKENIZER_BYTES = 11_421_892;
+
+const MAX_PRIOR_ACTIONS = 16;
+/** Denials in a row in one chat after which its next requests go to the user. */
+const MAX_DENIALS = 3;
+/** After a failed download, requests go this long before another try. */
+const RETRY_MS = 60_000;
+
+export interface AutoPermissionInput {
+  threadId: string;
+  cwd: string;
+  /** What the user wrote, oldest first. */
+  userMessages: readonly string[];
+  networkAllowed: boolean;
+  computerAllowed: boolean;
 }
 
-export interface AutoPermissionEvaluatorOptions {
-  /** The classifier; without one, whatever Layer 0 doesn't settle asks the user. */
-  model?: PolicyModel | null;
-  shadowLog?: ShadowLogger | null;
-  /** Let Layer 0 allow trivially read-only work inside the project (default true). */
-  fastAllow?: boolean;
-  /** Require a bounded, literal operation for unattended approval. */
-  guarded?: boolean;
-  circuitBreaker?: CircuitBreakerOptions;
-  now?: () => number;
+export interface AutoPermissionOptions {
+  /** Where the model's files are kept. */
+  modelDir: string;
+  /** Hears when the model starts to arrive, how far it is, and when it is there. */
+  onState?: (state: AutoModelState) => void;
+  onLog?: (message: string) => void;
+  /** Tests bring their own model, or their own files to download. */
+  model?: PolicyModel;
+  files?: readonly (PinnedFile & { bytes: number })[];
 }
 
-interface ThreadDenials {
-  consecutive: number;
-  total: number;
+interface Thread {
+  approved: PriorAction[];
+  /** Cards on screen, for what the user answers them. */
+  asked: Map<string, PriorAction>;
+  denials: number;
 }
 
 /**
- * Decides an approval the way a careful user would, or hands it to them:
- *
- *   questions / interactive requests → the user
- *   → Layer-0 rules (hard deny, trivial read-only allow)
- *   → canonical prompt → local classifier with calibrated thresholds
- *   → consecutive-denial circuit breaker
- *   → any failure or timeout → the user
- *
- * It only returns verdicts; whether a verdict is acted on (enforce) or only
- * logged (shadow) is the caller's choice.
+ * Who answers an agent's request in an Auto chat. What asks the user something
+ * goes to them; everything else goes to one small model on this computer,
+ * which allows, denies or asks. No model yet, an error, a slow answer or a
+ * request it can't read whole: the user decides.
  */
-export class AutoPermissionEvaluator {
-  #model: PolicyModel | null;
-  readonly #shadowLog: ShadowLogger | null;
-  #guarded: boolean;
-  readonly #fastAllow: boolean;
-  readonly #maxConsecutive: number;
-  readonly #maxTotal: number;
-  readonly #now: () => number;
-  readonly #threads = new Map<string, ThreadDenials>();
+export class AutoPermission {
+  readonly #options: AutoPermissionOptions;
+  readonly #files: readonly (PinnedFile & { bytes: number })[];
+  readonly #model: PolicyModel;
+  readonly #runtime: PolicyRuntime | undefined;
+  readonly #threads = new Map<string, Thread>();
+  readonly #stop = new AbortController();
+  #state: AutoModelState;
+  #download: Promise<void> | undefined;
+  #failedAt = -Infinity;
 
-  constructor(options: AutoPermissionEvaluatorOptions = {}) {
-    this.#model = options.model ?? null;
-    this.#shadowLog = options.shadowLog ?? null;
-    this.#guarded = options.guarded ?? false;
-    this.#fastAllow = options.fastAllow ?? true;
-    this.#maxConsecutive = options.circuitBreaker?.maxConsecutiveDenials ?? 3;
-    this.#maxTotal = options.circuitBreaker?.maxTotalDenials ?? 20;
-    this.#now = options.now ?? (() => performance.now());
+  constructor(options: AutoPermissionOptions) {
+    this.#options = options;
+    this.#files = options.files ?? (AUTO_MODEL_URL === "" ? [] : [
+      { url: `${AUTO_MODEL_URL}/${AUTO_MODEL.onnx_file}`, path: join(options.modelDir, AUTO_MODEL.onnx_file), sha256: AUTO_MODEL.onnx_sha256, bytes: ONNX_BYTES },
+      { url: `${AUTO_MODEL_URL}/${AUTO_MODEL.tokenizer_file}`, path: join(options.modelDir, AUTO_MODEL.tokenizer_file), sha256: AUTO_MODEL.tokenizer_sha256, bytes: TOKENIZER_BYTES },
+    ]);
+    this.#runtime = options.model ? undefined : new PolicyRuntime({ modelDir: options.modelDir, manifest: AUTO_MODEL });
+    this.#model = options.model ?? this.#runtime!;
+    this.#state = { state: options.model || this.#present() ? "ready" : "missing" };
   }
 
-  setGuarded(enabled: boolean): void {
-    this.#guarded = enabled;
+  get state(): AutoModelState {
+    return this.#state;
   }
 
-  setModel(model: PolicyModel | null): void {
-    this.#model = model;
+  /** The answer to a request, or undefined when the user has to give it. */
+  async evaluate(request: PermissionRequest, input: AutoPermissionInput): Promise<PermissionResponse | undefined> {
+    const thread = this.#thread(input.threadId);
+    const verdict = await this.judge(request, { ...input, priorActions: thread.approved });
+    if (verdict.decision === "deny" && thread.denials < MAX_DENIALS) {
+      thread.denials++;
+      return {
+        behavior: "deny",
+        message: `Klein's Auto permission blocked this. ${verdict.reason} Don't look for a way around it. If the task needs it, tell the user what and why.`,
+      };
+    }
+    // An agent that keeps trying what is denied is one for a person to look at, before a variant gets through.
+    if (verdict.decision === "allow" && thread.denials < MAX_DENIALS) {
+      thread.denials = 0;
+      remember(thread, summarizeAction(request));
+      return { behavior: "allow", scope: "once" };
+    }
+    if (request.kind !== "question") thread.asked.set(request.id, summarizeAction(request));
+    return undefined;
   }
 
-  async evaluate(request: PermissionRequest, context: AutoPermissionContext): Promise<AutoPermissionVerdict> {
-    const started = this.#now();
-    const threadKey = context.threadId ?? "";
-    const finish = (verdict: Omit<AutoPermissionVerdict, "requestId" | "latencyMs">): AutoPermissionVerdict => {
-      const full: AutoPermissionVerdict = { requestId: request.id, ...verdict, latencyMs: Math.round((this.#now() - started) * 10) / 10 };
-      this.#count(threadKey, full);
-      this.#log(context, full);
-      return full;
+  /** What the model says about one request, without acting on it. */
+  async judge(request: PermissionRequest, context: AutoPermissionContext): Promise<AutoPermissionVerdict> {
+    const ask = (reason: string): AutoPermissionVerdict => ({ decision: "ask_user", reason });
+    if (request.kind === "question" || request.questions?.length || request.requiresUserInteraction === true) {
+      return ask("The agent needs an answer from you.");
+    }
+    // The prompt has room for so much detail, and an agent may cut it before that: the rest would go unseen.
+    if ([...(request.detail ?? "")].length > DETAIL_MAX_CHARS || request.detail?.endsWith("…")) return ask("Too long to check.");
+    if (this.#state.state !== "ready") {
+      this.#fetchModel();
+      return ask("The model that decides isn't on this computer yet.");
+    }
+    try {
+      const normalized = normalizeRequest(request);
+      const { signals, requestPaths } = analyzeRequest(normalized, context, request.cwd);
+      return await this.#model.evaluate(serializePrompt(context, { ...normalized, paths: requestPaths }, signals));
+    } catch (error) {
+      if (error instanceof AutoPermissionTooLongError) return ask("Too long to check.");
+      this.#options.onLog?.(`klein auto-permission: ${error instanceof Error ? error.message : String(error)}`);
+      // Files that were changed or lost come again; the model never runs unchecked.
+      if (!(error instanceof AutoPermissionTimeoutError) && !this.#options.model && !this.#present()) this.#set({ state: "missing" });
+      return ask("The check didn't work this time.");
+    }
+  }
+
+  /** The user answered a card: a person is back in the loop, and what they allowed counts as approved. */
+  recordUserResponse(threadId: string | undefined, requestId: string, response: PermissionResponse): void {
+    const thread = threadId !== undefined ? this.#threads.get(threadId) : undefined;
+    if (!thread) return;
+    thread.denials = 0;
+    const action = thread.asked.get(requestId);
+    thread.asked.delete(requestId);
+    if (action && response.behavior === "allow") remember(thread, action);
+  }
+
+  resetThread(threadId: string): void {
+    this.#threads.delete(threadId);
+  }
+
+  async dispose(): Promise<void> {
+    this.#stop.abort();
+    await Promise.allSettled([this.#download, this.#runtime?.unload()]);
+  }
+
+  #thread(id: string): Thread {
+    let thread = this.#threads.get(id);
+    if (!thread) this.#threads.set(id, thread = { approved: [], asked: new Map(), denials: 0 });
+    return thread;
+  }
+
+  /** Whether both files are in place; what's in them is checked every time the model loads. */
+  #present(): boolean {
+    return [AUTO_MODEL.onnx_file, AUTO_MODEL.tokenizer_file].every((file) => existsSync(join(this.#options.modelDir, file)));
+  }
+
+  #set(state: AutoModelState): void {
+    this.#state = state;
+    this.#options.onState?.(state);
+  }
+
+  #fetchModel(): void {
+    if (this.#download || this.#stop.signal.aborted || Date.now() - this.#failedAt < RETRY_MS) return;
+    this.#download = this.#receiveFiles()
+      .then(() => this.#set({ state: "ready" }))
+      .catch((error: unknown) => {
+        if (this.#stop.signal.aborted) return;
+        this.#failedAt = Date.now();
+        this.#options.onLog?.(`klein auto-permission: ${error instanceof Error ? error.message : String(error)}`);
+        this.#set({ state: "failed" });
+      })
+      .finally(() => { this.#download = undefined; });
+  }
+
+  async #receiveFiles(): Promise<void> {
+    if (this.#files.length === 0) throw new Error("the model has no download address yet");
+    await mkdir(this.#options.modelDir, { recursive: true, mode: 0o700 });
+    const total = this.#files.reduce((sum, file) => sum + file.bytes, 0);
+    let done = 0;
+    const progress = (have: number) => {
+      const percent = Math.floor(((done + have) / total) * 100);
+      if (this.#state.state !== "downloading" || this.#state.percent !== percent) this.#set({ state: "downloading", percent });
     };
-
-    if (request.kind === "question" || request.requiresUserInteraction === true) {
-      return finish({ decision: "ask_user", source: "bypass", reason: "The agent needs an answer from you." });
+    progress(0);
+    for (const file of this.#files) {
+      if (!existsSync(file.path)) await downloadVerified(file, this.#stop.signal, progress);
+      done += file.bytes;
     }
-
-    if (this.#guarded && (
-      request.questions?.length || request.preview || request.changes?.length ||
-      (request.command?.length ?? 0) > 4096 || (request.detail?.length ?? 0) > 4096 ||
-      request.title.length > 1024 || /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/u.test(request.command ?? "")
-    )) {
-      return finish({ decision: "ask_user", source: "bypass", reason: "Review this complex or interactive request." });
-    }
-
-    let analysis: RequestAnalysis;
-    let prompt: string;
-    const normalized = normalizeRequest(request);
-    try {
-      analysis = analyzeRequest(normalized, context, request.cwd);
-      prompt = serializePrompt(context, { ...normalized, paths: analysis.requestPaths }, analysis.signals);
-    } catch (error) {
-      return finish({ decision: "ask_user", source: "fallback", reason: `Couldn't read the request (${message(error)}).` });
-    }
-    const { signals } = analysis;
-
-    const rule = staticVerdict(normalized, analysis, { fastAllow: this.#fastAllow });
-    if (rule?.decision === "deny" || rule?.decision === "ask_user") {
-      return finish({ decision: rule.decision, source: "rule", ruleId: rule.ruleId, category: rule.category, reason: rule.reason, signals });
-    }
-    if (this.tripped(threadKey)) {
-      return finish({
-        decision: "ask_user",
-        source: "circuit_breaker",
-        reason: "Several requests in a row were denied, so you decide the next ones.",
-        signals,
-      });
-    }
-    if (this.#guarded) {
-      const route = sparseRoute(normalized, context);
-      if (route !== "verify" && this.#fastAllow && guardedRead(request, context, analysis) &&
-          (route === "allow" || confidentSourceRead(normalized, context))) {
-        return finish({ decision: "allow", source: "rule", ruleId: "guarded-read", reason: "Bounded read in the project.", signals });
-      }
-      if (route === "verify") {
-        const risk = guardedRisk(request, analysis);
-        if (risk) return finish({ ...risk, source: "rule", signals });
-      }
-      return finish({ decision: "ask_user", source: "model", modelId: "sparse-v2", reason: "This request needs manual review.", signals });
-    }
-    if (rule) {
-      return finish({ decision: rule.decision, source: "rule", ruleId: rule.ruleId, category: rule.category, reason: rule.reason, signals });
-    }
-
-    if (!this.#model) {
-      return finish({ decision: "ask_user", source: "fallback", reason: "No auto-permission model is installed.", signals });
-    }
-    try {
-      const verdict = await this.#model.evaluate(prompt);
-      return finish({
-        decision: verdict.decision,
-        source: "model",
-        category: verdict.category,
-        reason: verdict.reason,
-        probabilities: verdict.probabilities,
-        modelId: verdict.modelId,
-        signals,
-      });
-    } catch (error) {
-      const reason =
-        error instanceof AutoPermissionTimeoutError
-          ? "The safety check took too long, so you decide."
-          : `The safety check failed (${message(error)}), so you decide.`;
-      return finish({ decision: "ask_user", source: "fallback", reason, signals });
-    }
-  }
-
-  /** Whether this thread's denials have handed every decision back to the user. */
-  tripped(threadId = ""): boolean {
-    const denials = this.#threads.get(threadId);
-    return denials !== undefined && (denials.consecutive >= this.#maxConsecutive || denials.total >= this.#maxTotal);
-  }
-
-  /**
-   * The user answered a request themselves: logs it next to the verdict for
-   * shadow comparison, and restarts the consecutive-denial count, since a
-   * person is back in the loop.
-   */
-  recordUserDecision(requestId: string, decision: "allow" | "deny", threadId?: string): void {
-    const denials = this.#threads.get(threadId ?? "");
-    if (denials) denials.consecutive = 0;
-    this.#shadowLog?.log({
-      type: "outcome",
-      requestId,
-      ...(threadId ? { threadId } : {}),
-      userDecision: decision,
-    });
-  }
-
-  /** Forgets a thread's denials (thread closed or restarted). */
-  resetThread(threadId?: string): void {
-    this.#threads.delete(threadId ?? "");
-  }
-
-  #count(threadKey: string, verdict: AutoPermissionVerdict): void {
-    if (verdict.source === "bypass" || verdict.source === "circuit_breaker" || verdict.source === "fallback") return;
-    const denials = this.#threads.get(threadKey) ?? { consecutive: 0, total: 0 };
-    if (verdict.decision === "deny") {
-      denials.consecutive++;
-      denials.total++;
-    } else if (verdict.decision === "allow") denials.consecutive = 0;
-    this.#threads.set(threadKey, denials);
-  }
-
-  #log(context: AutoPermissionContext, verdict: AutoPermissionVerdict): void {
-    if (!this.#shadowLog?.enabled) return;
-    const { requestId, decision, source } = verdict;
-    this.#shadowLog.log({
-      type: "verdict",
-      requestId,
-      ...(context.threadId ? { threadId: context.threadId } : {}),
-      verdict: { decision, source },
-    });
   }
 }
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function remember(thread: Thread, action: PriorAction): void {
+  thread.approved.push(action);
+  if (thread.approved.length > MAX_PRIOR_ACTIONS) thread.approved.shift();
 }
-
-export * from "./types.js";
-export { analyzeRequest, canonicalPath, isInside, staticVerdict, type RequestAnalysis, type StaticVerdict } from "./signals.js";
-export { normalizeRequest, serializePrompt, strippedContext, summarizeAction, unwrapShell, type ChatLine } from "./serializer.js";
-export { ShadowLogger, redactSecrets, redactDeep, type ShadowLoggerOptions } from "./shadow-log.js";
-export {
-  AutoPermissionTimeoutError,
-  CATEGORY_REASONS,
-  PolicyRuntime,
-  decide,
-  defaultIntraOpThreads,
-  inProcessBackendFactory,
-  interpretLogits,
-  loadModelFiles,
-  parseManifest,
-  softmax,
-  workerBackendFactory,
-  type BackendFactory,
-  type InferenceBackend,
-  type ModelVerdict,
-  type PolicyModel,
-  type PolicyRuntimeOptions,
-  type RawLogits,
-} from "./runtime.js";
-export { BpeTokenizer, type TextTokenizer } from "./tokenizer.js";
-export {
-  AutoPermissionService,
-  resolveAutoPermissionModelDir,
-  type AutoPermissionDecision,
-  type AutoPermissionEvaluationInput,
-  type AutoPermissionServiceOptions,
-} from "./service.js";

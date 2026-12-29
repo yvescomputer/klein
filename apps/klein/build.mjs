@@ -39,6 +39,7 @@ await Promise.all([
   build({
     entryPoints: ["src/main/dictation-models.ts"],
     outfile: "dist/dictation-models.mjs",
+    bundle: true,
     platform: "node",
     format: "esm",
   }),

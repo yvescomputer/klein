@@ -180,7 +180,7 @@ function pathsInArguments(detail: string): string[] {
   return found;
 }
 
-/** A Klein permission request reduced to what the serializer and Layer 0 read. */
+/** A Klein permission request reduced to what the serializer and the signals read. */
 export function normalizeRequest(request: PermissionRequest): NormalizedRequest {
   const explicitPaths: string[] = [];
   for (const change of request.changes ?? []) {
@@ -212,33 +212,4 @@ export function summarizeAction(request: PermissionRequest): PriorAction {
   const text = request.command ?? request.changes?.map((c) => c.path).join(", ") ?? request.detail ?? request.title;
   const chars = codePoints(request.command ? unwrapShell(request.command) : text);
   return { kind: request.kind, summary: chars.length > 200 ? chars.slice(0, 200).join("") : chars.join("") };
-}
-
-/** A chat message as the timeline holds it; only `user` ones reach the classifier. */
-export interface ChatLine {
-  role: string;
-  text: string;
-}
-
-/**
- * The classifier's view of a thread: the user's own words and the actions
- * already approved. Assistant text and tool output are dropped here, since a
- * web page or a file the agent read can say anything.
- */
-export function strippedContext(input: {
-  cwd: string;
-  networkAllowed: boolean;
-  computerAllowed: boolean;
-  messages: readonly ChatLine[];
-  approved: readonly PermissionRequest[];
-  threadId?: string;
-}): AutoPermissionContext {
-  return {
-    cwd: input.cwd,
-    networkAllowed: input.networkAllowed,
-    computerAllowed: input.computerAllowed,
-    userMessages: input.messages.filter((m) => m.role === "user").map((m) => m.text).slice(-USER_GOAL_MESSAGES),
-    priorActions: input.approved.slice(-PRIOR_ACTIONS_MAX).map(summarizeAction),
-    ...(input.threadId ? { threadId: input.threadId } : {}),
-  };
 }

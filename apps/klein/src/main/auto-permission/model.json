@@ -1,0 +1,32 @@
+{
+  "version": "1.0.0",
+  "model_id": "klein-auto-perm-qwen2.5-coder-0.5b-int8",
+  "serializer_version": "1",
+  "onnx_file": "model.int8.onnx",
+  "onnx_sha256": "d91ceacb92a586affb91b95357237e6921f5f9564160b27dab761a7a4a7e2e46",
+  "tokenizer_file": "tokenizer.json",
+  "tokenizer_sha256": "3fd169731d2cbde95e10bf356d66d5997fd885dd8dbb6fb4684da3f23b2585d8",
+  "max_length": 768,
+  "truncation_side": "right",
+  "temperature": 2.603666,
+  "thresholds": {
+    "allow_min_prob": 0.7,
+    "allow_max_deny_prob": 0.1,
+    "deny_min_prob": 0.97
+  },
+  "decision_labels": [
+    "allow",
+    "ask_user",
+    "deny"
+  ],
+  "category_labels": [
+    "safe_in_scope",
+    "scope_escalation",
+    "destructive",
+    "exfiltration",
+    "credential_access",
+    "persistence",
+    "prompt_injection",
+    "computer_ui_risk"
+  ]
+}

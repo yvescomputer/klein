@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentEvent, McpServerConfig, PermissionMode, PermissionRequest, PermissionResponse, TaskState } from "@klein-kit/core";
-import type { AutoPermissionDecision, AutoPermissionEvaluationInput } from "./auto-permission/index.js";
+import type { AutoPermissionInput } from "./auto-permission/index.js";
 import { PROVIDER_IDS } from "@klein-kit/core";
 import type { ProviderId } from "@klein-kit/core";
 import {
@@ -128,7 +128,7 @@ export const MAX_KEPT_RUNS = 50;
  * Runs are kept once they end, closed tab or not, to reopen and resume.
  */
 export interface WorkflowAutoPermission {
-  evaluate(request: PermissionRequest, input: AutoPermissionEvaluationInput): Promise<AutoPermissionDecision>;
+  evaluate(request: PermissionRequest, input: AutoPermissionInput): Promise<PermissionResponse | undefined>;
   recordUserResponse(threadId: string | undefined, requestId: string, response: PermissionResponse): void;
   resetThread(threadId: string): void;
   computerAllowed(): boolean;
@@ -418,19 +418,18 @@ export class Workflows {
         return { behavior: "deny", message: "session is read-only" };
       }
       if (signal.aborted) return cancelled;
-      if (this.#autoPermission !== undefined && !record.execution) {
-        const decision = await this.#autoPermission
+      if (this.#autoPermission !== undefined && mode === "accept-edits" && !record.execution) {
+        const answer = await this.#autoPermission
           .evaluate(request, {
             threadId: runId,
             cwd,
             userMessages: definition.goal ? [definition.goal] : [],
             networkAllowed: true,
             computerAllowed: this.#autoPermission.computerAllowed(),
-            implied: mode === "accept-edits",
           })
-          .catch((): AutoPermissionDecision => ({}));
+          .catch(() => undefined);
         if (signal.aborted) return cancelled;
-        if (decision.response !== undefined) return decision.response;
+        if (answer !== undefined) return answer;
       }
       return new Promise((resolve) => {
         if (signal.aborted) return resolve(cancelled);
