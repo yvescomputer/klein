@@ -64,6 +64,8 @@ const THUMB_WIDTH = 76;
 const MAX_CANVAS_PIXELS = 24_000_000;
 /** A dragged box smaller than this (in CSS pixels) is a click, not a region. */
 const MIN_REGION_PX = 8;
+/** Upper bound on pages kept mounted with text layers to hold an active cross-page text selection. */
+const MAX_SELECTION_PAGES = 32;
 const THUMBS_KEY = "klein.documents.thumbnails";
 
 interface LoadedDocument {
@@ -91,6 +93,14 @@ interface Box {
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function selectionPageOf(node: Node | null, scroller: HTMLElement | null): number | null {
+  if (node === null || scroller === null) return null;
+  const element = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-page]");
+  if (element === null || element === undefined || !scroller.contains(element)) return null;
+  const value = Number(element.dataset["page"]);
+  return Number.isInteger(value) && value >= 1 ? value : null;
 }
 
 /**
@@ -154,27 +164,33 @@ export function DocumentPane({
           return;
         }
         const { pdf, destroy } = await openPdf(file.bytes);
-        const sizes = await Promise.all(
-          Array.from({ length: pdf.numPages }, (_, index) =>
-            pdf.getPage(index + 1).then((page) => {
-              const viewport = page.getViewport({ scale: CSS_UNITS });
-              return { width: viewport.width, height: viewport.height };
-            }),
-          ),
+        const place = recallPlace(file.path);
+        // The same file again (changed on disk) keeps the page it was on.
+        const targetPage = Math.min(
+          Math.max(1, request.page ?? (open?.path === file.path ? undefined : place?.page) ?? 1),
+          pdf.numPages,
         );
+        // Read page 1 (and the target page if different) upfront instead of fetching all N pages.
+        // Remaining pages assume page 1's dimensions until rendered, when any mixed-size page refines itself.
+        const firstPage = await pdf.getPage(1);
+        const firstView = firstPage.getViewport({ scale: CSS_UNITS });
+        const defaultSize = { width: firstView.width, height: firstView.height };
+        const sizes = Array.from({ length: pdf.numPages }, () => ({ ...defaultSize }));
+        if (targetPage !== 1) {
+          const targetProxy = await pdf.getPage(targetPage);
+          const targetView = targetProxy.getViewport({ scale: CSS_UNITS });
+          sizes[targetPage - 1] = { width: targetView.width, height: targetView.height };
+        }
         if (!live) {
           void destroy();
           return;
         }
-        const place = recallPlace(file.path);
-        // The same file again (changed on disk) keeps the page it was on.
-        const page = request.page ?? (open?.path === file.path ? undefined : place?.page) ?? 1;
         setInitialZoom(place?.zoom ?? "fit");
         setDoc((previous) => {
           if (previous !== null) void previous.destroy();
           return { path: file.path, name: file.name, modified: file.modified, pdf, destroy, sizes };
         });
-        setJump({ page: Math.min(page, pdf.numPages), nonce: request.nonce });
+        setJump({ page: targetPage, nonce: request.nonce });
       } catch (failure) {
         if (live) setError(message(failure));
       } finally {
@@ -417,12 +433,15 @@ function DocumentView({
   const [regionMode, setRegionMode] = useState(false);
   const [drag, setDrag] = useState<{ page: number; region: Region } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [selectionSpan, setSelectionSpan] = useState<{ anchor: number; focus: number } | null>(null);
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [findOpen, setFindOpen] = useState(false);
+  const [sizes, setSizes] = useState(doc.sizes);
+  useEffect(() => setSizes(doc.sizes), [doc]);
   const dpr = useDevicePixelRatio();
-  const pages = doc.sizes.length;
+  const pages = sizes.length;
 
   // ---- layout ----
   useLayoutEffect(() => {
@@ -435,18 +454,18 @@ function DocumentView({
     observer.observe(scroller);
     return () => observer.disconnect();
   }, []);
-  const widest = useMemo(() => Math.max(...doc.sizes.map((size) => size.width)), [doc.sizes]);
+  const widest = useMemo(() => sizes.reduce((max, size) => Math.max(max, size.width), 0), [sizes]);
   const scale = zoom === "fit" ? (width > 0 ? Math.max(ZOOM_MIN, (width - PAD * 2) / widest) : 1) : zoom;
   const tops = useMemo(() => {
     const list: number[] = [];
     let y = PAD;
-    for (const size of doc.sizes) {
+    for (const size of sizes) {
       list.push(y);
       y += size.height * scale + GAP;
     }
     list.push(y - GAP + PAD);
     return list;
-  }, [doc.sizes, scale]);
+  }, [sizes, scale]);
   const contentHeight = tops[pages] ?? 0;
   const contentWidth = widest * scale + PAD * 2;
 
@@ -472,18 +491,29 @@ function DocumentView({
   const reading = useRef<{ page: number; offset: number } | null>(null);
   const placeOf = (scrollTop: number) => {
     const at = pageAt(scrollTop);
-    const height = (doc.sizes[at - 1]?.height ?? 1) * scale;
+    const height = (sizes[at - 1]?.height ?? 1) * scale;
     return { page: at, offset: (scrollTop - (tops[at - 1] ?? 0)) / height };
   };
+  const onPageSize = useCallback((number: number, pageWidth: number, pageHeight: number) => {
+    setSizes((current) => {
+      const existing = current[number - 1];
+      if (existing === undefined || (Math.abs(existing.width - pageWidth) <= 0.5 && Math.abs(existing.height - pageHeight) <= 0.5)) {
+        return current;
+      }
+      const next = current.slice();
+      next[number - 1] = { width: pageWidth, height: pageHeight };
+      return next;
+    });
+  }, []);
   // Before the scroll handler below sees the new layout with the old scrollTop.
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     const kept = anchor.current ?? reading.current;
     if (scroller === null || kept === null) return;
     anchor.current = null;
-    const height = (doc.sizes[kept.page - 1]?.height ?? 1) * scale;
+    const height = (sizes[kept.page - 1]?.height ?? 1) * scale;
     scroller.scrollTop = (tops[kept.page - 1] ?? 0) + kept.offset * height;
-  }, [scale]);
+  }, [scale, sizes]);
 
   const onScroll = (event?: React.UIEvent<HTMLDivElement>) => {
     const scroller = scrollerRef.current;
@@ -493,7 +523,7 @@ function DocumentView({
     // The page being read: the top one, until less than half of it is left on screen
     // (or a third of the screen, for pages taller than it).
     const top = pageAt(scroller.scrollTop);
-    const height = (doc.sizes[top - 1]?.height ?? 0) * scale;
+    const height = (sizes[top - 1]?.height ?? 0) * scale;
     setPage(pageAt(scroller.scrollTop + Math.min(scroller.clientHeight / 3, height / 2)));
   };
   useLayoutEffect(() => onScroll(), [tops]);
@@ -539,7 +569,7 @@ function DocumentView({
         const base = current === "fit" ? scale : current;
         anchor.current = (() => {
           const at = pageAt(scroller.scrollTop);
-          const height = (doc.sizes[at - 1]?.height ?? 1) * base;
+          const height = (sizes[at - 1]?.height ?? 1) * base;
           return { page: at, offset: (scroller.scrollTop - (tops[at - 1] ?? 0)) / height };
         })();
         return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, base * Math.exp(-event.deltaY / 400)));
@@ -547,7 +577,7 @@ function DocumentView({
     };
     scroller.addEventListener("wheel", wheel, { passive: false });
     return () => scroller.removeEventListener("wheel", wheel);
-  }, [scale, tops, pageAt, doc.sizes]);
+  }, [scale, tops, pageAt, sizes]);
 
   // The page (and zoom) each file was left at.
   useEffect(() => {
@@ -578,6 +608,11 @@ function DocumentView({
             items: content.items.map((item) => ("str" in item ? { ...item, str: repairText(item.str) } : item)),
           }));
         texts.current.set(number, text);
+        // Bound cached raw TextContent objects so scrolling/searching huge books doesn't retain every page.
+        while (texts.current.size > 64) {
+          const oldest = texts.current.keys().next().value;
+          if (oldest !== undefined) texts.current.delete(oldest);
+        }
       }
       return text;
     },
@@ -627,7 +662,25 @@ function DocumentView({
   useEffect(() => {
     const changed = () => {
       const selection = window.getSelection();
-      if (selection === null || selection.isCollapsed) setPending((current) => (current?.kind === "text" ? null : current));
+      if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
+        setPending((current) => (current?.kind === "text" ? null : current));
+        setSelectionSpan((current) => (current === null ? current : null));
+        return;
+      }
+      const scroller = scrollerRef.current;
+      const anchor = selectionPageOf(selection.anchorNode, scroller);
+      const focus = selectionPageOf(selection.focusNode, scroller);
+      if (anchor === null && focus === null) {
+        setSelectionSpan((current) => (current === null ? current : null));
+        return;
+      }
+      const nextAnchor = anchor ?? focus!;
+      const nextFocus = focus ?? anchor!;
+      setSelectionSpan((current) =>
+        current !== null && current.anchor === nextAnchor && current.focus === nextFocus
+          ? current
+          : { anchor: nextAnchor, focus: nextFocus },
+      );
     };
     document.addEventListener("selectionchange", changed);
     return () => document.removeEventListener("selectionchange", changed);
@@ -663,7 +716,7 @@ function DocumentView({
     if (start === null) return;
     regionStart.current = null;
     const region = regionBetween(start, pointOn(start.element, event));
-    const size = doc.sizes[start.page - 1];
+    const size = sizes[start.page - 1];
     setDrag(null);
     if (size === undefined || region.width * size.width * scale < MIN_REGION_PX || region.height * size.height * scale < MIN_REGION_PX) return;
     setPending({ kind: "region", page: start.page, region });
@@ -902,7 +955,7 @@ function DocumentView({
         </div>
       )}
       <div className="document-body">
-        {thumbs && <Thumbnails current={page} doc={doc} onPick={(number) => goTo(number)} />}
+        {thumbs && <Thumbnails current={page} doc={doc} sizes={sizes} onPick={(number) => goTo(number)} />}
         <div
           className="document-scroller"
           data-mode={regionMode ? "region" : "text"}
@@ -917,42 +970,76 @@ function DocumentView({
           tabIndex={-1}
         >
           <div className="document-pages" style={{ height: contentHeight, width: contentWidth > width + 1 ? contentWidth : "100%" }}>
-            {doc.sizes.map((size, index) => {
-              const number = index + 1;
-              const shown = number >= first && number <= last;
-              const box = pending !== null && pending.page === number ? pending : null;
-              return (
-                <PageView
-                  active={shown}
-                  dpr={dpr}
-                  height={size.height * scale}
-                  key={number}
-                  left={Math.max(PAD, (Math.max(contentWidth, width) - size.width * scale) / 2)}
-                  number={number}
-                  pdf={doc.pdf}
-                  scale={scale}
-                  textOf={textOf}
-                  top={tops[index] ?? 0}
-                  width={size.width * scale}
-                  onLayer={registerLayer}
-                >
-                  {drag !== null && drag.page === number && <RegionBox region={drag.region} />}
-                  {box !== null && box.kind === "region" && <RegionBox region={box.region} settled />}
-                  {box !== null && (
-                    <AskBubble
-                      asking={asking}
-                      error={askError}
-                      place={bubblePlace(box, size.width * scale, size.height * scale)}
-                      onAsk={() => void ask()}
-                      onDismiss={() => {
-                        setPending(null);
-                        window.getSelection()?.removeAllRanges();
-                      }}
-                    />
-                  )}
-                </PageView>
-              );
-            })}
+            {(() => {
+              const mountedSet = new Set<number>();
+              for (let number = first; number <= last; number += 1) mountedSet.add(number);
+              if (selectionSpan !== null) {
+                const low = Math.min(selectionSpan.anchor, selectionSpan.focus, first);
+                const high = Math.max(selectionSpan.anchor, selectionSpan.focus, last);
+                if (high - low + 1 <= MAX_SELECTION_PAGES) {
+                  for (let number = low; number <= high; number += 1) mountedSet.add(number);
+                } else {
+                  const target =
+                    selectionSpan.focus !== selectionSpan.anchor
+                      ? selectionSpan.focus
+                      : first > selectionSpan.anchor
+                        ? last
+                        : first;
+                  const from =
+                    target >= selectionSpan.anchor
+                      ? selectionSpan.anchor
+                      : Math.max(1, selectionSpan.anchor - MAX_SELECTION_PAGES + 1);
+                  const to =
+                    target >= selectionSpan.anchor
+                      ? Math.min(pages, selectionSpan.anchor + MAX_SELECTION_PAGES - 1)
+                      : selectionSpan.anchor;
+                  for (let number = from; number <= to; number += 1) mountedSet.add(number);
+                }
+              }
+              if (drag !== null) mountedSet.add(drag.page);
+              if (pending !== null) mountedSet.add(pending.page);
+              const mounted = [...mountedSet].sort((a, b) => a - b);
+              return mounted.map((number) => {
+                const index = number - 1;
+                const size = sizes[index];
+                if (size === undefined) return null;
+                const box = pending !== null && pending.page === number ? pending : null;
+                const inViewport = number >= first && number <= last;
+                return (
+                  <PageView
+                    active={inViewport}
+                    dpr={dpr}
+                    height={size.height * scale}
+                    key={number}
+                    left={Math.max(PAD, (Math.max(contentWidth, width) - size.width * scale) / 2)}
+                    number={number}
+                    pdf={doc.pdf}
+                    scale={scale}
+                    textActive
+                    textOf={textOf}
+                    top={tops[index] ?? 0}
+                    width={size.width * scale}
+                    onLayer={registerLayer}
+                    onSize={onPageSize}
+                  >
+                    {drag !== null && drag.page === number && <RegionBox region={drag.region} />}
+                    {box !== null && box.kind === "region" && <RegionBox region={box.region} settled />}
+                    {box !== null && (
+                      <AskBubble
+                        asking={asking}
+                        error={askError}
+                        place={bubblePlace(box, size.width * scale, size.height * scale)}
+                        onAsk={() => void ask()}
+                        onDismiss={() => {
+                          setPending(null);
+                          window.getSelection()?.removeAllRanges();
+                        }}
+                      />
+                    )}
+                  </PageView>
+                );
+              });
+            })()}
           </div>
         </div>
       </div>
@@ -1050,8 +1137,10 @@ const PageView = memo(function PageView({
   scale,
   dpr,
   active,
+  textActive = active,
   textOf,
   onLayer,
+  onSize,
   children,
 }: {
   pdf: PdfDocument;
@@ -1063,19 +1152,38 @@ const PageView = memo(function PageView({
   scale: number;
   dpr: number;
   active: boolean;
+  textActive?: boolean;
   textOf: (page: number) => Promise<TextContent>;
   onLayer: (page: number, spans: HTMLElement[] | null) => void;
+  onSize: (page: number, width: number, height: number) => void;
   children?: ReactNode;
 }) {
   const holderRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState(false);
 
+  // Release canvas backing stores and text DOM when the page unmounts off-screen.
+  useEffect(() => () => {
+    const holder = holderRef.current;
+    if (holder !== null) {
+      for (const old of holder.querySelectorAll("canvas")) {
+        old.width = 0;
+        old.height = 0;
+      }
+      holder.replaceChildren();
+    }
+    textRef.current?.replaceChildren();
+  }, []);
+
   // The canvas, at the screen's pixel density.
   useEffect(() => {
     const holder = holderRef.current;
     if (holder === null) return;
     if (!active) {
+      for (const old of holder.querySelectorAll("canvas")) {
+        old.width = 0;
+        old.height = 0;
+      }
       holder.replaceChildren();
       setDrawn(false);
       return;
@@ -1085,6 +1193,8 @@ const PageView = memo(function PageView({
     void (async () => {
       const page = await pdf.getPage(number);
       if (cancelled) return;
+      const base = page.getViewport({ scale: CSS_UNITS });
+      onSize(number, base.width, base.height);
       const view = page.getViewport({ scale: scale * CSS_UNITS });
       const density = Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, view.width * view.height)));
       const canvas = document.createElement("canvas");
@@ -1100,9 +1210,15 @@ const PageView = memo(function PageView({
       try {
         await render.promise;
       } catch {
+        canvas.width = 0;
+        canvas.height = 0;
         return;
       }
-      if (cancelled) return;
+      if (cancelled) {
+        canvas.width = 0;
+        canvas.height = 0;
+        return;
+      }
       // Copied onto a fresh canvas in the page: Chromium doesn't always repaint a
       // canvas pdf.js drew into before it was attached. Swapped in whole, so a zoom
       // shows the old drawing stretched until the new one is ready.
@@ -1113,6 +1229,10 @@ const PageView = memo(function PageView({
       shown.getContext("2d")?.drawImage(canvas, 0, 0);
       canvas.width = 0;
       canvas.height = 0;
+      for (const old of holder.querySelectorAll("canvas")) {
+        old.width = 0;
+        old.height = 0;
+      }
       holder.replaceChildren(shown);
       setDrawn(true);
     })();
@@ -1120,12 +1240,16 @@ const PageView = memo(function PageView({
       cancelled = true;
       task?.cancel();
     };
-  }, [pdf, number, scale, dpr, active]);
+  }, [pdf, number, scale, dpr, active, onSize]);
 
   // The text layer: invisible text over the drawing, for selecting and find.
   useEffect(() => {
     const container = textRef.current;
-    if (container === null || !active) return;
+    if (container === null) return;
+    if (!textActive) {
+      container.replaceChildren();
+      return;
+    }
     let cancelled = false;
     let layer: { cancel: () => void } | undefined;
     void (async () => {
@@ -1152,7 +1276,7 @@ const PageView = memo(function PageView({
       layer?.cancel();
       onLayer(number, null);
     };
-  }, [pdf, number, scale, active, textOf, onLayer]);
+  }, [pdf, number, scale, textActive, textOf, onLayer]);
 
   return (
     <div
@@ -1176,18 +1300,43 @@ const PageView = memo(function PageView({
 });
 
 /** The page strip down the pane's left side. */
-function Thumbnails({ doc, current, onPick }: { doc: LoadedDocument; current: number; onPick: (page: number) => void }) {
+function Thumbnails({
+  doc,
+  sizes,
+  current,
+  onPick,
+}: {
+  doc: LoadedDocument;
+  sizes: readonly { width: number; height: number }[];
+  current: number;
+  onPick: (page: number) => void;
+}) {
   const listRef = useRef<HTMLDivElement>(null);
-  const [seen, setSeen] = useState<ReadonlySet<number>>(() => new Set());
+  const [visible, setVisible] = useState<ReadonlySet<number>>(() => new Set());
   useEffect(() => {
+    setVisible(new Set());
     const list = listRef.current;
     if (list === null) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        const shown = entries.filter((entry) => entry.isIntersecting).map((entry) => Number((entry.target as HTMLElement).dataset["thumb"]));
-        if (shown.length > 0) setSeen((before) => new Set([...before, ...shown]));
+        setVisible((before) => {
+          let next: Set<number> | null = null;
+          for (const entry of entries) {
+            const page = Number((entry.target as HTMLElement).dataset["thumb"]);
+            if (entry.isIntersecting) {
+              if (!before.has(page)) {
+                next ??= new Set(before);
+                next.add(page);
+              }
+            } else if (before.has(page)) {
+              next ??= new Set(before);
+              next.delete(page);
+            }
+          }
+          return next ?? before;
+        });
       },
-      { root: list, rootMargin: "200px 0px" },
+      { root: list, rootMargin: "300px 0px" },
     );
     for (const element of list.querySelectorAll("[data-thumb]")) observer.observe(element);
     return () => observer.disconnect();
@@ -1198,7 +1347,7 @@ function Thumbnails({ doc, current, onPick }: { doc: LoadedDocument; current: nu
   }, [current]);
   return (
     <div aria-label="Pages" className="document-thumbs" ref={listRef} role="group">
-      {doc.sizes.map((size, index) => {
+      {sizes.map((size, index) => {
         const number = index + 1;
         return (
           <ItemButton
@@ -1212,7 +1361,7 @@ function Thumbnails({ doc, current, onPick }: { doc: LoadedDocument; current: nu
             tabIndex={number === current ? 0 : -1}
             onKeyDown={(event) => {
               const destination = event.key === "ArrowDown" ? number + 1 : event.key === "ArrowUp" ? number - 1
-                : event.key === "Home" ? 1 : event.key === "End" ? doc.sizes.length : undefined;
+                : event.key === "Home" ? 1 : event.key === "End" ? sizes.length : undefined;
               if (destination === undefined) return;
               event.preventDefault();
               const next = listRef.current?.querySelector<HTMLButtonElement>(`[data-thumb="${destination}"]`);
@@ -1223,7 +1372,7 @@ function Thumbnails({ doc, current, onPick }: { doc: LoadedDocument; current: nu
             }}
           >
             <span className="document-thumb-page" style={{ aspectRatio: `${size.width} / ${size.height}` }}>
-              {seen.has(number) && <Thumbnail number={number} pdf={doc.pdf} width={size.width} />}
+              {visible.has(number) && <Thumbnail number={number} pdf={doc.pdf} width={size.width} />}
             </span>
             <span className="document-thumb-number">{number}</span>
           </ItemButton>
@@ -1253,6 +1402,8 @@ function Thumbnail({ pdf, number, width }: { pdf: PdfDocument; number: number; w
     return () => {
       cancelled = true;
       task?.cancel();
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, [pdf, number, width, dpr]);
   return <canvas className="document-thumb-canvas" ref={ref} />;
@@ -1303,18 +1454,31 @@ function FindRow({
       void (async () => {
         if (texts.current.length < pages || texts.current.some((text) => text === undefined)) {
           setSearching(true);
-          const all = await Promise.all(
-            Array.from({ length: pages }, (_, index) =>
-              textOf(index + 1).then(
-                (content): PageText => {
-                  const items = content.items.filter((item): item is Extract<typeof item, { str: string }> => "str" in item);
-                  return { items: items.map((item) => item.str), eol: items.map((item) => item.hasEOL) };
-                },
-                () => undefined,
-              ),
-            ),
-          );
-          texts.current = all;
+          const all: (PageText | undefined)[] =
+            texts.current.length === pages ? texts.current.slice() : Array.from({ length: pages }, () => undefined);
+          const BATCH = 16;
+          for (let start = 0; start < pages; start += BATCH) {
+            if (!live) return;
+            const end = Math.min(pages, start + BATCH);
+            const batch = await Promise.all(
+              Array.from({ length: end - start }, (_, offset) => {
+                const idx = start + offset;
+                if (all[idx] !== undefined) return Promise.resolve(all[idx]);
+                return textOf(idx + 1).then(
+                  (content): PageText => {
+                    const items = content.items.filter((item): item is Extract<typeof item, { str: string }> => "str" in item);
+                    return { items: items.map((item) => item.str), eol: items.map((item) => item.hasEOL) };
+                  },
+                  () => undefined,
+                );
+              }),
+            );
+            for (let offset = 0; offset < batch.length; offset += 1) {
+              all[start + offset] = batch[offset];
+            }
+            texts.current = all;
+          }
+          if (!live) return;
         }
         if (!live) return;
         setSearching(false);
