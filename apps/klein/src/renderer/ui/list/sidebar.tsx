@@ -414,7 +414,6 @@ export const Sidebar = memo(function Sidebar({
         title={tab.title}
         status={tab.status}
         provider={tab.provider}
-        workflow={tab.workflow !== undefined}
         running={tab.running}
         computer={tab.chatId !== undefined && computerChats.has(tab.chatId)}
         machine={elsewhere ? (tab.connectionId === LOCAL_CONNECTION_ID ? "This computer" : serverLabel(tab.connectionId)) : undefined}
@@ -453,7 +452,7 @@ export const Sidebar = memo(function Sidebar({
         onActivate={activate}
         onClose={close}
         onMenu={openMenu}
-        onMarkUnread={!tab.unread && !tab.running && (tab.chatId || tab.workflow) ? onMarkUnread : undefined}
+        onMarkUnread={!tab.unread && !tab.running && tab.chatId ? onMarkUnread : undefined}
         onToggleSubthreads={onToggleSubthreads}
         act={act}
       />

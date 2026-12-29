@@ -102,7 +102,7 @@ export function useBranches({ tabs, hidden, activeTabId, list, tabOf }: {
   const targets = useMemo(() => {
     const targets = new Map<string, DirTarget>();
     for (const tab of tabs) {
-      if (!tab.local || tab.projectId === NO_PROJECT || tab.status === "draft" || tab.workflow !== undefined) continue;
+      if (!tab.local || tab.projectId === NO_PROJECT || tab.status === "draft") continue;
       const key = branchKey(tab);
       if (targets.has(key)) continue;
       targets.set(key, (tab.execution || tab.worktree) && tab.chatId ? { projectId: tab.projectId, chatId: tab.chatId } : { projectId: tab.projectId });

@@ -59,7 +59,7 @@ export function resolveAutoPermissionModelDir(
 /**
  * Main-process coordinator for Klein's local CPU Auto-Permission model.
  * Owns runtime lifecycle (warmup / hot-reconfigure / unload), shadow logging,
- * per-thread prior-action tracking, and chat/workflow permission interception.
+ * per-thread prior-action tracking, and chat permission interception.
  */
 export class AutoPermissionService {
   readonly #defaultModelDirs: readonly string[];
@@ -150,7 +150,7 @@ export class AutoPermissionService {
   }
 
   /**
-   * Evaluates one permission request for a chat or workflow.
+   * Evaluates one permission request for a chat.
    * - "off": returns `{}` immediately.
    * - "shadow": evaluates asynchronously for the shadow log, returns `{}` so the card shows right away.
    * - "guarded": checks bounded reads and corroborated risks locally.

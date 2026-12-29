@@ -2094,7 +2094,7 @@ export function currentActivity(item: SubagentItem): Activity | undefined {
 }
 
 /**
- * A compact timeline: what a subagent or a workflow step did, rendered
+ * A compact timeline: what a subagent did, rendered
  * inside its card. Approvals are answerable only where a responder is given.
  */
 export const StepTimeline = memo(function StepTimeline({

@@ -587,11 +587,6 @@ export function fromLegacy(items: unknown[], transcript: readonly TranscriptMess
   return { items: cut < 0 ? kept : kept.slice(0, cut), userOffset: best.offset };
 }
 
-/** A workflow step's timeline cut to what is worth keeping on disk: its newest items, each trimmed as a chat's are. */
-export function trimForDisk(items: unknown[]): unknown[] {
-  return trimItems(items.length > MAX_ITEMS ? items.slice(-MAX_ITEMS) : items);
-}
-
 /** Trim an array of timeline items with copy-on-write so settled items allocate nothing. */
 function trimItems(items: unknown[]): unknown[] {
   let out: unknown[] | undefined;

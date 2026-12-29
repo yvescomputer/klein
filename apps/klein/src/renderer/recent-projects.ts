@@ -17,11 +17,11 @@ function lastUsed(tabs: readonly Tab[], chats: readonly ChatSummary[], activeTab
   };
   const visited = new Set<string>();
   for (const tab of tabs) {
-    if (tab.chatId === undefined && tab.workflow === undefined) continue;
+    if (tab.chatId === undefined) continue;
     const at = tab.id === activeTabId ? Infinity : tab.openedAt;
     if (at === undefined) continue;
     note(tab.projectId, at);
-    if (tab.chatId !== undefined) visited.add(tab.chatId);
+    visited.add(tab.chatId);
   }
   for (const chat of chats) {
     if (visited.has(chat.id) || chat.startedBy !== undefined || chat.spawnedFrom !== undefined) continue;
