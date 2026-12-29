@@ -41,7 +41,7 @@ export function useParkedPane(ref: RefObject<HTMLElement>, active: boolean): voi
       wasParked.current ||= parked && seen.current;
     };
     park();
-    // A frame can still arrive: a turn that ends in there draws one, and so does custom UI.
+    // A frame can still arrive: a turn that ends in there draws one.
     const observer = new MutationObserver(park);
     observer.observe(pane, { childList: true, subtree: true });
     return () => observer.disconnect();

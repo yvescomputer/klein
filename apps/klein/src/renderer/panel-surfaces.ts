@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Tabs there is one of at most. */
-export const SINGLETON_KINDS = ["review", "run", "checklist", "computer", "document", "custom", "files"] as const;
+export const SINGLETON_KINDS = ["review", "run", "checklist", "computer", "document", "files"] as const;
 export type SingletonKind = (typeof SINGLETON_KINDS)[number];
 export type SurfaceKind = SingletonKind | "browser" | "file";
 
@@ -243,7 +243,8 @@ export function restorePanel(value: unknown): PanelState | undefined {
   const stacked = has(raw["stacked"]) && raw["stacked"] !== active ? raw["stacked"] : null;
   const split = typeof raw["split"] === "number" && Number.isFinite(raw["split"]) ? raw["split"] : EMPTY_PANEL.split;
   return {
-    open: raw["open"] === true,
+    // A saved launcher stays open. A tab we could not restore leaves the chat in view.
+    open: raw["open"] === true && (active !== null || typeof raw["active"] !== "string"),
     surfaces,
     active,
     stacked,

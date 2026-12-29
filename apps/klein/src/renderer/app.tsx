@@ -232,28 +232,8 @@ import { PinnedModelsContext, togglePinned, type PinnedModels } from "./pinned-m
 import { ComposerPet, PetContext, petIcon, usePetEnvironment, type PetEnvironment } from "./pets.js";
 import { HatchPetDialog, hatchPrompt } from "./pet-settings.js";
 import { applyTheme } from "./theme.js";
-import { bumpLiveUiEpoch, getLiveUiEpoch, liveUiShieldHeld, useLiveUiShieldCount } from "./live-ui-shield.js";
 import { MODE_OPTIONS, modeHolds, modeLabel, parseChatMode } from "../shared/chat-modes.js";
 import { createSettingsFlusher, mergeSettingsPatch, patchDelta, type SettingsPatch } from "./settings-patch.js";
-import { EMPTY_LIVE_UI_STATE, validateAction, type LiveUiState, type UiAction } from "../shared/live-ui.js";
-import {
-  hasSidePanelWidgets,
-  LiveUiBanners,
-  LiveUiButtons,
-  LiveUiContext,
-  LiveUiFloating,
-  LiveUiModal,
-  LiveUiPausedChip,
-  liveUiApi,
-  liveUiPaletteActions,
-  LiveUiWidgets,
-  runSteps,
-  shieldLiveUi,
-  staleLiveUi,
-  useLiveUiStyle,
-  type LiveUiRuntime,
-} from "./live-ui.js";
-import { frameAllows, type LiveUiToken, type UiActionOrigin, type UiActionRunner } from "./live-ui-frame.js";
 
 /** An opening desktop thread can replay the host's entire active turn before binding. */
 const MAX_BUFFERED_SESSION_EVENTS = 5_000;
@@ -447,21 +427,6 @@ export function App() {
   );
   const [dialog, setDialog] = useState<PendingDialog | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
-  /** Klein Live UI: custom styles and the buttons, dialogs, banners and widgets added to the chrome. */
-  const [liveUi, setLiveUi] = useState<LiveUiState>(EMPTY_LIVE_UI_STATE);
-  const liveUiRef = useRef<LiveUiState>(liveUi);
-  liveUiRef.current = liveUi;
-  /** Takes a state from main unless a newer one already arrived (IPC replies and broadcasts can cross). */
-  /** Whether the latest state from main is paused, as soon as it arrives (before any render). */
-  const liveUiSuspendedRef = useRef(false);
-  const applyLiveUi = useCallback((next: LiveUiState) => {
-    if (staleLiveUi(liveUiRef.current, next)) return;
-    // A pause moves the epoch on now, so a resume batched into the same render can't hide it.
-    if (next.suspended) bumpLiveUiEpoch();
-    liveUiSuspendedRef.current = next.suspended;
-    liveUiRef.current = next;
-    setLiveUi(next);
-  }, []);
   const [themes, setThemes] = useState<readonly ThemeInfo[]>(BUILTIN_THEMES);
   const [pets, setPets] = useState<readonly PetInfo[]>([]);
   const [hatchOpen, setHatchOpen] = useState(false);
@@ -579,7 +544,7 @@ export function App() {
   /**
    * What patchSettings and changeBackdrop changed, on its way to main: only
    * the changed fields, one save at a time. Main merges each into its latest
-   * settings, so a change an agent made meanwhile isn't written over.
+   * settings, so changes from a paired device are kept.
    */
   const [settingsFlusher] = useState(() =>
     createSettingsFlusher({
@@ -592,22 +557,14 @@ export function App() {
     }),
   );
 
-  // Live UI arrives with the bootstrap, then follows main: an agent's klein-ui
-  // tools, Settings, and the frames all change it there. Settings an agent
-  // changes (set_appearance) come back the same way.
   useEffect(() => {
-    const offUi = liveUiApi()?.onChange(applyLiveUi);
-    const offSettings = window.klein.onSettingsChanged?.((incoming) => {
+    return window.klein.onSettingsChanged?.((incoming) => {
       // Changes the user made here and Klein hasn't saved yet stay on top.
       const next = mergeSettingsPatch(incoming, settingsFlusher.unsaved());
       settingsRef.current = next;
       setSettings(next);
     });
-    return () => {
-      offUi?.();
-      offSettings?.();
-    };
-  }, [applyLiveUi, settingsFlusher]);
+  }, [settingsFlusher]);
   const [computer, setComputer] = useState<ComputerState>({ paused: false, chats: [] });
   /** Devices that have a screen open through this computer. */
   const [remote, setRemote] = useState<RemoteControlState>();
@@ -928,7 +885,6 @@ export function App() {
       setOnboarding(!info.settings.onboarded && info.projects.length <= 1 && info.chats.length === 0);
       setThemes(info.themes);
       setPets(info.pets);
-      applyLiveUi(info.liveUi ?? EMPTY_LIVE_UI_STATE);
       setChecklists(info.checklists ?? {});
       setComputer(info.computer);
       setRemote(info.remote);
@@ -5033,34 +4989,6 @@ export function App() {
     void window.klein.pendingApprovals(approvals);
   }, [approvalsKey]);
 
-  // While Klein asks the user something in the window (an open approval
-  // card in any tab, cold ones and Klein Computer's prompts included, or any
-  // ConfirmDialog anywhere), custom UI stands aside: no custom CSS that could
-  // hide or disguise Allow and Deny, no custom surface over them, no custom
-  // palette commands. It isn't paused (Settings and the toolbar say nothing),
-  // and it comes back the moment the question is answered. The style hook
-  // empties the stylesheet in a layout effect, so the question never paints styled.
-  const cardsAsking = derivedTabs.cardsAsking;
-  const dialogsAsking = useLiveUiShieldCount() > 0;
-  const liveUiShielded = cardsAsking || dialogsAsking;
-  /** Paused or shielded: custom surfaces' actions don't run, and a sequence already going stops. */
-  const liveUiBlockedRef = useRef(false);
-  const liveUiBlocked = liveUi.suspended || liveUiShielded;
-  // An approval card appearing moves the epoch on too (dialogs and pauses do so themselves, as they happen).
-  if (liveUiBlocked && !liveUiBlockedRef.current) bumpLiveUiEpoch();
-  liveUiBlockedRef.current = liveUiBlocked;
-  /**
-   * Null while custom UI is paused or shielded, as main last said and as any
-   * dialog holds it right now; otherwise the epoch, which every pause or
-   * shield moves on.
-   */
-  const liveUiToken = useCallback<LiveUiToken>(
-    () => (liveUiSuspendedRef.current || liveUiBlockedRef.current || liveUiShieldHeld() ? null : getLiveUiEpoch()),
-    [],
-  );
-  const activeLiveUi = useMemo(() => shieldLiveUi(liveUi, liveUiShielded), [liveUi, liveUiShielded]);
-  useLiveUiStyle(activeLiveUi);
-
   const saveSettings = useCallback(async (next: Settings) => {
     // This save carries the background too, and a trailing one sent after it would undo it.
     window.clearTimeout(backdropSave.current);
@@ -5240,11 +5168,6 @@ export function App() {
   useEffect(
     () =>
       window.klein.onMenuCommand((command) => {
-        // Safe mode works whatever is in front, a broken custom dialog included.
-        if (command === "toggle-live-ui") {
-          void liveUiApi()?.setSuspended(!liveUiRef.current.suspended).then(applyLiveUi, reportLaunch);
-          return;
-        }
         // A dialog in front owns the keys: nothing changes behind it, and
         // nothing stacks on it, but ⌘K still toggles the palette shut.
         if (modalOpen()) {
@@ -5321,7 +5244,7 @@ export function App() {
             break;
         }
       }),
-    [addProject, applyLiveUi, closeTab, nextNeedingYou, openPalette, reopenClosed, reportLaunch, step, togglePinTab, toggleSidebar],
+    [addProject, closeTab, nextNeedingYou, openPalette, reopenClosed, reportLaunch, step, togglePinTab, toggleSidebar],
   );
 
   // Live checklist updates from main (MCP tool calls, native plan/todo events, Cursor fenced blocks, user edits).
@@ -5364,196 +5287,6 @@ export function App() {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [activate, activeTabProjectId, handleScopedNewTab, shownTabs, step]);
-
-  // ---- Live UI actions -----------------------------------------------------------------
-
-  /**
-   * What a custom button, dialog, command or frame asked for. Read through a
-   * ref, so the runner handed to the surfaces never changes and always sees
-   * the chat on screen now.
-   */
-  const uiActionRef = useRef<(action: UiAction, origin?: UiActionOrigin) => Promise<void>>(async () => undefined);
-  uiActionRef.current = async (input: UiAction, origin?: UiActionOrigin): Promise<void> => {
-    // Checked again here, after a modal filled in its {{fields}}: an over-long
-    // command or link, or a bad scheme, throws (reported) before anything asks or runs.
-    const action = validateAction(input);
-    // A custom surface's action, while custom UI is paused or Klein is asking the user something: dropped.
-    if (origin !== undefined && liveUiBlockedRef.current) return;
-    const api = liveUiApi();
-    const settle = async (pending: Promise<LiveUiState> | undefined) => {
-      const next = await pending;
-      if (next !== undefined) applyLiveUi(next);
-    };
-    /**
-     * A frame's privileged step waits for the user's yes in an OS dialog, which
-     * custom CSS can't restyle or hide; without one to ask, it doesn't run.
-     */
-    // Klein's own chrome isn't custom UI: pausing doesn't concern it.
-    const token: LiveUiToken = origin === undefined ? () => 0 : liveUiToken;
-    const allowed = (step: UiAction, where = activeProject?.name ?? "this project") =>
-      frameAllows(step, origin, where, api?.confirmAction?.bind(api), token);
-    switch (action.type) {
-      case "open-modal":
-        await settle(api?.openModal(action.modalId));
-        return;
-      case "close-modal":
-        await settle(api?.closeModal());
-        return;
-      case "toggle-surface":
-        await settle(api?.toggle(action.surfaceId));
-        return;
-      case "set-surface-enabled":
-        await settle(api?.toggle(action.surfaceId, action.enabled));
-        return;
-      case "toggle-style":
-        await settle(api?.toggle(action.styleId));
-        return;
-      case "send-prompt": {
-        const tab = tabsRef.current.find((entry) => entry.id === activeRef.current);
-        if (tab === undefined) {
-          setLaunchError({ text: "Open a chat to send this prompt to.", at: Date.now(), tone: "warning" });
-          return;
-        }
-        // A frame's prompt only ever waits in the composer; a native custom button
-        // may send, once the user says yes (in the OS dialog) to that prompt in that chat.
-        const draft = onStartPage(tab);
-        if (action.submit === true && origin?.fromFrame !== true && (draft || tab.sessionId !== undefined)) {
-          const tabAt = tab.id;
-          const sessionAt = tab.sessionId;
-          if (!(await allowed(action, draft ? "a new chat" : `“${tab.title || "this chat"}”`))) return;
-          // Still the chat it was asked about: same tab on screen, same session.
-          const fresh = tabsRef.current.find((entry) => entry.id === tabAt);
-          if (activeRef.current !== tabAt || fresh === undefined || fresh.sessionId !== sessionAt) return;
-          const prompt = settingsRef.current.censorSwearWords ? filterSwearWords(action.prompt) : action.prompt;
-          if (onStartPage(fresh)) await sendFromDraft(fresh.id, { text: prompt, attachments: [] });
-          else await send(fresh.id, { text: prompt, attachments: [] });
-          return;
-        }
-        // Otherwise it waits in the composer for the user to send.
-        updateTab(tab.id, (current) => ({ ...current, prefill: { text: action.prompt, nonce: Date.now() } }));
-        return;
-      }
-      case "run-command": {
-        // As /run: only in a folder on this computer.
-        const tabAt = activeRef.current;
-        /** The directory it would run in: the chat's worktree, else its project's folder. */
-        const dirOf = (tabId: string | undefined) => {
-          const tab = tabsRef.current.find((entry) => entry.id === tabId);
-          return tab?.execution?.cwd ?? tab?.worktree?.path ?? tab?.scratchDir ?? projectsRef.current.find((project) => project.id === tab?.projectId)?.path;
-        };
-        const dirAt = dirOf(tabAt);
-        if (activeTarget === null || dirAt === undefined) {
-          setLaunchError({ text: "Run commands require a local project folder.", at: Date.now(), tone: "warning" });
-          return;
-        }
-        const folderAt = targetKey(activeTarget);
-        // The folder the user approves it for: the Run tab won't start it in any other.
-        const runTab = tabsRef.current.find((entry) => entry.id === tabAt);
-        const runAt = runFolder(activeTarget, runTab?.worktree, runTab?.execution?.cwd);
-        // Main resolves the directory (through symlinks) before anyone approves it,
-        // and says whether it has Live UI paused. A custom surface's command
-        // goes no further without both; Klein's own chrome falls back to the path it knows.
-        let resolved: { dir: string; identity: { dev: number; ino: number }; pauseEpoch: number | null } | undefined;
-        try {
-          resolved = await api?.resolveRunDir?.(activeTarget);
-        } catch (error) {
-          if (origin !== undefined) {
-            setLaunchError({ text: `Couldn't resolve the folder to run in: ${describeError(error)}`, at: Date.now(), tone: "warning" });
-            return;
-          }
-        }
-        if (origin !== undefined && (resolved === undefined || resolved.pauseEpoch === null)) return;
-        const dirResolved = resolved?.dir;
-        // The dialog names the true directory, the one main will insist on.
-        if (!(await allowed(action, dirResolved ?? dirAt))) return;
-        // The epoch the yes was given in: a pause or shield before the Run tab starts it voids it.
-        const approvedEpoch = token();
-        if (approvedEpoch === null) return;
-        // Still the chat, folder and directory it was asked in: the OS dialog doesn't hold the window still.
-        const folderNow = activeTargetRef.current;
-        if (activeRef.current !== tabAt || folderNow === null || targetKey(folderNow) !== folderAt || dirOf(tabAt) !== dirAt) return;
-        // As /run does: the Run tab opens with the command running. Main checks it runs in `dir`, too.
-        setRunSeed({
-          command: action.command,
-          nonce: Date.now(),
-          folder: runAt,
-          // The directory as approved, and which folder it was (device, inode): main refuses anything else.
-          ...(resolved !== undefined ? { dir: resolved.dir, identity: resolved.identity } : {}),
-          ...(resolved !== undefined && resolved.pauseEpoch !== null ? { mainPauseEpoch: resolved.pauseEpoch } : {}),
-          ...(origin !== undefined ? { epoch: approvedEpoch } : {}),
-        });
-        openReview("run");
-        return;
-      }
-      case "set-theme":
-        patchSettings({
-          ...(action.colorTheme !== undefined ? { colorTheme: action.colorTheme } : {}),
-          ...(action.mode !== undefined ? { theme: action.mode } : {}),
-        });
-        return;
-      case "klein-command":
-        switch (action.command) {
-          case "new-tab":
-            handleScopedNewTab();
-            return;
-          case "search":
-            openPalette();
-            return;
-          case "settings":
-            setSettingsOpen(true);
-            return;
-          case "review":
-            openReview("review");
-            return;
-          case "run":
-            openReview("run");
-            return;
-          case "toggle-history":
-            toggleSidebar();
-            return;
-          case "next-attention":
-            nextNeedingYou();
-            return;
-          case "find":
-            window.dispatchEvent(new Event("klein:find"));
-            return;
-        }
-        return;
-      case "open-url":
-        if (!(await allowed(action))) return;
-        // The main process opens web links in the browser.
-        window.open(action.url);
-        return;
-      case "notify":
-        setLaunchError({ text: action.message, at: Date.now(), tone: action.tone ?? "info" });
-        return;
-      case "copy":
-        await navigator.clipboard.writeText(action.text);
-        setLaunchError({ text: "Copied to clipboard", at: Date.now(), tone: "done" });
-        return;
-      case "sequence":
-        // A frame's sequence keeps its origin: each privileged step asks on its own.
-        // Pause, or a question coming up, between two steps stops the rest.
-        await runSteps(action.actions, (step) => uiActionRef.current(step, origin), token);
-        return;
-    }
-  };
-  const runUiAction = useCallback<UiActionRunner>(
-    (action, origin) => void uiActionRef.current(action, origin).catch(reportLaunch),
-    [reportLaunch],
-  );
-  const manageLiveUi = useCallback(() => {
-    setSettingsSection("appearance");
-    setSettingsOpen(true);
-    requestAnimationFrame(() => {
-      const group = document.querySelector<HTMLDetailsElement>("details.live-ui-settings");
-      if (group) {
-        group.open = true;
-        group.querySelector("summary")?.focus();
-        group.scrollIntoView({ block: "start" });
-      }
-    });
-  }, []);
 
   // ---- palette actions ----------------------------------------------------------------
 
@@ -5926,7 +5659,6 @@ export function App() {
         label: "Revoke paired devices",
         run: revokeMobile,
       },
-      ...liveUiPaletteActions(liveUi, { onAction: runUiAction, onManage: manageLiveUi, shielded: liveUiShielded }),
       { id: "cmd-reload", group: "Commands", label: "Reload window", hint: shortcutLabel("CmdOrCtrl+R"), run: () => void window.klein.reload() },
       ...(document.body.dataset["platform"] === "linux" ? [{
         id: "cmd-restart", group: "Commands", label: "Restart Klein and keep threads running", hint: shortcutLabel("CmdOrCtrl+Shift+R"), run: () => void window.klein.restart(),
@@ -6043,10 +5775,6 @@ export function App() {
     closed,
     fork,
     chatsShown,
-    liveUi,
-    liveUiShielded,
-    manageLiveUi,
-    runUiAction,
     homeDir,
     handleScopedActivate,
     handleScopedNewTab,
@@ -6338,32 +6066,9 @@ export function App() {
   });
   petEnvRef.current = petEnvironment;
 
-  // What Live UI's frames are told about where they are, and what the surfaces deep in the tree read.
-  const liveUiProject = activeProject?.name;
-  const liveUiChat = activeTab !== undefined && !activeDraft ? activeTab.title : undefined;
-  const liveUiFrameContext = useMemo(
-    () => ({
-      ...(liveUiProject !== undefined ? { projectName: liveUiProject } : {}),
-      ...(liveUiChat !== undefined ? { chatTitle: liveUiChat } : {}),
-    }),
-    [liveUiProject, liveUiChat],
-  );
-  const liveUiRuntime = useMemo<LiveUiRuntime>(
-    () => ({ state: activeLiveUi, onAction: runUiAction, context: liveUiFrameContext }),
-    [activeLiveUi, runUiAction, liveUiFrameContext],
-  );
-  const customPanel = hasSidePanelWidgets(activeLiveUi);
-
   // Streaming-stable tab list & callbacks for memo(Sidebar):
   // streaming text deltas inside tab.items never change what the sidebar paints.
   const sidebarTabs = derivedTabs.sidebarTabs;
-  const sidebarLiveUi = useMemo(
-    () => ({
-      nav: <LiveUiButtons slot="sidebar-nav" state={activeLiveUi} onAction={runUiAction} />,
-      top: <LiveUiWidgets context={liveUiFrameContext} slot="sidebar-top" state={activeLiveUi} onAction={runUiAction} />,
-    }),
-    [activeLiveUi, liveUiFrameContext, runUiAction],
-  );
 
   const manageConnections = useCallback(() => showMachines({ section: "Connections" }), []);
   const manageMobile = useCallback(() => setMobileOpen("start"), []);
@@ -6451,13 +6156,6 @@ export function App() {
       />
     ),
     [handleSidePanelResetWidth, panes.panel.max, panes.panel.min, panes.panel.width, sidePanelStoredWidth, sidePanelWidthSetter],
-  );
-  const sidePanelCustom = useMemo(
-    () =>
-      customPanel ? (
-        <LiveUiWidgets context={liveUiFrameContext} slot="side-panel" state={activeLiveUi} onAction={runUiAction} />
-      ) : null,
-    [activeLiveUi, customPanel, liveUiFrameContext, runUiAction],
   );
   const activeTabIsLocal = activeTab?.local === true;
   const sidePanelDocument = useMemo(
@@ -6814,7 +6512,6 @@ export function App() {
   return (
     <ThreadChatsContext.Provider value={threadChats}>
     <PetContext.Provider value={petEnvironment}>
-    <LiveUiContext.Provider value={liveUiRuntime}>
     <PinnedModelsContext.Provider value={pinnedModels}>
     <Shell
       settled={settled}
@@ -6856,7 +6553,6 @@ export function App() {
         onMarkUnread: markChatUnread,
         onToggleCollapse: toggleCollapse,
         onToggleSubthreads: toggleSubthreads,
-        liveUi: sidebarLiveUi,
       }}
       sidebarResizer={!compact && chatsShown && (
         <PaneResizer
@@ -6901,13 +6597,6 @@ export function App() {
           setSettingsSection("help");
           setSettingsOpen(true);
         },
-        liveUi: (
-          <>
-            {/* The real state: shielding for a question isn't a pause. */}
-            <LiveUiPausedChip state={liveUi} />
-            <LiveUiButtons slot="toolbar" state={activeLiveUi} onAction={runUiAction} />
-          </>
-        ),
         details: activeTab !== undefined && (
           <ContextButton
             key={activeTab.id}
@@ -6937,16 +6626,12 @@ export function App() {
         node: showBackdrop && <Backdrop backdrop={settings.backdrop} />,
       }}
       access={<><PairedComputerAccess chats={computer.chats} /><RemoteAccess state={remote} /></>}
-      bannersTop={<LiveUiBanners context={liveUiFrameContext} slot="top" state={activeLiveUi} onAction={runUiAction} />}
-      bannersBottom={<LiveUiBanners context={liveUiFrameContext} slot="bottom" state={activeLiveUi} onAction={runUiAction} />}
-      floating={<LiveUiFloating context={liveUiFrameContext} state={activeLiveUi} onAction={runUiAction} />}
       sidePanel={sidePanel !== null && (
         <ErrorBoundary fallback={SIDE_PANEL_CRASH}>
           <SidePanel
             checklist={sidePanelChecklist}
             computer={sidePanelComputer}
             documentPane={sidePanelDocument}
-            custom={sidePanelCustom}
             panel={activePanel}
             onPanel={panelAction}
             refreshKey={sideRefresh}
@@ -6956,7 +6641,6 @@ export function App() {
             resizer={sidePanelResizer}
             terminalCache={terminalCache}
             runSeed={runSeed}
-            liveUiToken={liveUiToken}
             onRunSeedUsed={handleSidePanelRunSeedUsed}
             target={noFolder ? null : activeTarget}
             targetLabel={
@@ -7001,9 +6685,6 @@ export function App() {
           onBrowseBackgrounds={() => setBackgroundsOpen(true)}
           onRenamePreset={(id) => setPresetDialog({ kind: "rename", id })}
           onSavePreset={() => setPresetDialog({ kind: "save" })}
-          liveUi={liveUi}
-          liveUiShielded={liveUiShielded}
-          onUiAction={runUiAction}
           onClose={closeSettings}
           projects={projects}
           machines={{
@@ -7107,9 +6788,6 @@ export function App() {
           onClose={() => setBackgroundsOpen(false)}
         />
       )}
-
-      {/* Before the confirm dialog, so a confirm a custom dialog's frame asks for stacks over it. */}
-      <LiveUiModal context={liveUiFrameContext} state={activeLiveUi} onAction={runUiAction} />
 
       {confirm !== null && (
         <ConfirmDialog
@@ -7430,7 +7108,6 @@ export function App() {
       </>}
     />
     </PinnedModelsContext.Provider>
-    </LiveUiContext.Provider>
     </PetContext.Provider>
     </ThreadChatsContext.Provider>
   );

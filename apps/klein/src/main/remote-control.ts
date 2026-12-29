@@ -3,7 +3,7 @@
 // tells the person here; the server owns the wire, ScreenHost the screen.
 //
 // The setting is its own field in the workspace file, not one of Settings:
-// nothing that writes settings (a paired phone, klein-ui, an import) reaches
+// nothing that writes settings (a paired phone, an import) reaches
 // it, only the window's own remote:set-enabled.
 //
 // Nothing here looks inside a message. Keys, text and passwords pass through
