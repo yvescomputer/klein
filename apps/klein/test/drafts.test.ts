@@ -58,3 +58,29 @@ it("keeps attached files through the orphan cleanup, and never touches files out
   await expect(stat(file!.path)).rejects.toThrow();
   expect(await readFile(source, "utf8")).toBe("hello");
 });
+
+it("does not clobber concurrent edits or resurrect deleted drafts during restoreFiles", async () => {
+  const path = join(dir, "drafts.json");
+  const store = new DraftStore(path);
+  const file = { id: "f1", name: "a.txt", path: join(dir, "a.txt"), kind: "file" as const, previewUrl: "", size: 1, mimeType: "text/plain" };
+  await store.set("edited", draft("old", { context: [{ id: "f1", kind: "attachment", attachment: file }] }));
+  await store.set("deleted", draft("gone", { context: [{ id: "f1", kind: "attachment", attachment: file }] }));
+  await store.set("only-missing", draft("", { context: [{ id: "f1", kind: "attachment", attachment: file }] }));
+
+  await store.restoreFiles(async (owner, files) => {
+    if (owner === "edited") await store.set("edited", draft("newer"));
+    if (owner === "deleted") await store.set("deleted", null);
+    return owner === "only-missing" ? [] : files;
+  });
+
+  expect(store.snapshot()).toEqual({ edited: draft("newer") });
+});
+
+it("does not fail unrelated no-op clears after a transient write error", async () => {
+  // Point path inside a regular file so mkdir/writeFile fails.
+  const blocker = join(dir, "not-a-dir");
+  await writeFile(blocker, "x");
+  const store = new DraftStore(join(blocker, "drafts.json"));
+  await expect(store.set("chat", draft("hi"))).rejects.toThrow();
+  await expect(store.set("missing", null)).resolves.toBeUndefined();
+});

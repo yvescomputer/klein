@@ -109,9 +109,14 @@ export async function releaseHeld(chat: {
       return;
     }
     chat.amend((current) => ({ ...current, queue: current.queue.filter((entry) => entry.turnId !== next.turnId) }));
+    // Only prompts already sent/held on the session occupy the queue; unsent ones are draining now.
+    const sentQueue = tab.queue.filter((entry) => !isUnsent(entry));
     try {
       // The ones after the first wait behind its turn, whether or not it has been heard of yet.
-      await chat.send(next.unsent.input, { started: first ? tab : { ...tab, running: true }, steer: next.unsent.steer === true });
+      await chat.send(next.unsent.input, {
+        started: first ? { ...tab, queue: sentQueue } : { ...tab, queue: sentQueue, running: true },
+        steer: next.unsent.steer === true,
+      });
     } catch (error) {
       chat.amend((current) => handBackHeld({ ...current, queue: [next, ...current.queue] }, nonce));
       chat.failed(error);
@@ -124,16 +129,22 @@ export async function releaseHeld(chat: {
 export function withUnsent(snapshot: PaneSnapshot | undefined, tab: Tab): PaneSnapshot | undefined {
   const queue = tab.queue.map((entry) => (entry.unsent !== undefined ? { ...entry, unsent: { input: entry.unsent.input } } : entry));
   const { prefill } = handBackHeld({ ...tab, queue }, 0);
-  if (snapshot === undefined || prefill === undefined) return snapshot;
+  if (prefill === undefined) return snapshot;
+  const base: PaneSnapshot = snapshot ?? {
+    draft: tab.reopened?.draft ?? "",
+    references: tab.reopened?.references ?? [],
+    ...(tab.reopened?.context !== undefined ? { context: tab.reopened.context } : {}),
+    ...(tab.reopened?.scroll !== undefined ? { scroll: tab.reopened.scroll } : {}),
+  };
   const references = prefill.references ?? [];
   let context: ComposerContextItem[] = [];
   for (const reference of references) context = withContextItem(context, referenceItem(reference));
   for (const attachment of prefill.attachments ?? []) context = withContextItem(context, { kind: "attachment", attachment });
-  for (const { id: _id, ...item } of snapshot.context ?? []) context = withContextItem(context, item);
+  for (const { id: _id, ...item } of base.context ?? []) context = withContextItem(context, item);
   return {
-    ...snapshot,
-    draft: [prefill.text, snapshot.draft].filter((text) => text.trim() !== "").join("\n\n"),
-    references: [...references, ...snapshot.references],
+    ...base,
+    draft: [prefill.text, base.draft].filter((text) => text.trim() !== "").join("\n\n"),
+    references: [...references, ...base.references],
     context,
   };
 }

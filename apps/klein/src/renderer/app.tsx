@@ -1352,13 +1352,11 @@ export function App() {
           if (tab.sessionId !== restored.sessionId) return tab;
           // Prompts the server never got won't run, so they go back to the composer.
           const { tab: rest, dropped } = restoreTab(tab, restored, Date.now());
+          const withDropped = dropped.length > 0 ? handBack(rest, dropped, Date.now()) : rest;
           return {
-            ...rest,
-            ...(dropped.length > 0
-              ? { prefill: { text: dropped.map((entry) => entry.text).join("\n\n"), nonce: Date.now() } }
-              : {}),
+            ...withDropped,
             items: [
-              ...rest.items,
+              ...withDropped.items,
               {
                 kind: "notice",
                 id: nextId(),
@@ -1693,10 +1691,10 @@ export function App() {
           for (const event of result.pendingApprovals ?? []) fresh = applyToTab(fresh, event, activeRef.current === tabId);
           const bound = waiting.length > 0 ? { ...fresh, items: waiting.reduce(addComputerPrompt, fresh.items) } : fresh;
           if (unsent.length === 0) return bound;
+          const withReturned = handBack(bound, unsent, Date.now());
           return {
-            ...bound,
-            prefill: { text: unsent.map((entry) => entry.text).join("\n\n"), nonce: Date.now() },
-            items: [...bound.items, unsentNotice(unsent.length)],
+            ...withReturned,
+            items: [...withReturned.items, unsentNotice(unsent.length)],
           };
         };
         // Into the ref now, not at the next render: a close in between must
@@ -2939,7 +2937,11 @@ export function App() {
               ...current,
               status: "draft",
               error: describeError(error),
-              prefill: { text: shown, nonce: Date.now() },
+              prefill: {
+                text: shown,
+                ...(references.length > 0 ? { references } : {}),
+                nonce: Date.now(),
+              },
             }));
             return false;
           }
@@ -2977,7 +2979,11 @@ export function App() {
                 ...(models !== null ? { models } : {}),
                 running: false,
                 items: [...fresh.items, ...extraNotices],
-                prefill: { text: shown, nonce: Date.now() },
+                prefill: {
+                  text: shown,
+                  ...(references.length > 0 ? { references } : {}),
+                  nonce: Date.now(),
+                },
               };
             }
             const userItem = {
@@ -4928,15 +4934,25 @@ export function App() {
       if (view === undefined) continue;
       const draft = { draft: view.draft, context: view.context ?? [], stash: [...stashOf(tab.id)] };
       const next = draft.draft === "" && draft.context.length === 0 && draft.stash.length === 0 ? undefined : JSON.stringify(draft);
-      if (savedDrafts.current.get(key) === next) continue;
+      const prev = savedDrafts.current.get(key);
+      if (prev === next) continue;
       if (next === undefined) savedDrafts.current.delete(key);
       else savedDrafts.current.set(key, next);
-      saving.push(window.klein.saveDraft(key, next === undefined ? null : draft).catch(() => undefined));
+      saving.push(window.klein.saveDraft(key, next === undefined ? null : draft).catch(() => {
+        // Restore prior record on failure so the next tick or quit retries saving.
+        if (savedDrafts.current.get(key) === next) {
+          if (prev === undefined) savedDrafts.current.delete(key);
+          else savedDrafts.current.set(key, prev);
+        }
+      }));
     }
     for (const key of [...savedDrafts.current.keys()]) {
       if (keep.has(key)) continue;
+      const prev = savedDrafts.current.get(key);
       savedDrafts.current.delete(key);
-      saving.push(window.klein.saveDraft(key, null).catch(() => undefined));
+      saving.push(window.klein.saveDraft(key, null).catch(() => {
+        if (!savedDrafts.current.has(key) && prev !== undefined) savedDrafts.current.set(key, prev);
+      }));
     }
     return Promise.all(saving);
   }, []);
