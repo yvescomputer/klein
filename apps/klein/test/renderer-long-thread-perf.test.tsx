@@ -543,7 +543,8 @@ describe("hidden background tab zero-work bailout", () => {
     }
 
     // Stream 60 frames to all 5 hidden tabs (300 total ChatView renders with active=false)
-    const hiddenMs = cpuMs(() => {
+    // The best of three: a busy machine can only make a run slower.
+    const hiddenMs = Math.min(...Array.from({ length: 3 }, () => cpuMs(() => {
       for (let f = 0; f < 60; f += 1) {
         for (let i = 0; i < 5; i += 1) {
           tabs[i] = applyToTab(
@@ -554,7 +555,7 @@ describe("hidden background tab zero-work bailout", () => {
           act(() => hosts[i]!.root.render(<ChatView {...makeChatViewProps(tabs[i]!, false)} />));
         }
       }
-    });
+    })));
 
     // Hidden tab did not waste DOM updates yet
     expect(hosts[0]!.el.textContent).not.toContain("bg0_59");

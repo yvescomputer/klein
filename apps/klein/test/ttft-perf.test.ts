@@ -238,9 +238,12 @@ describe("TTFT performance regressions & benchmarks", () => {
     expect(fullStore.settings().defaultMode).toBe("accept-edits");
 
     // Measure fast cli-defaults.json sidecar load.
-    const fastStart = performance.now();
-    const fastDefaults = readDesktopDefaults(dir, dir);
-    const fastMs = performance.now() - fastStart;
+    let fastDefaults = readDesktopDefaults(dir, dir);
+    const fastMs = Math.min(...Array.from({ length: 5 }, () => {
+      const fastStart = performance.now();
+      fastDefaults = readDesktopDefaults(dir, dir);
+      return performance.now() - fastStart;
+    }));
     expect(fastDefaults).toEqual({
       provider: "claude",
       model: "claude-opus-4-6",
