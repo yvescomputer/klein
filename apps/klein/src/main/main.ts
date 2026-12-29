@@ -2265,6 +2265,7 @@ async function deleteChatFully(
   store.deleteChat(chat.id);
   userWords.forget(chat.id);
   checklists.delete(chat.id);
+  void drafts.set(chat.id, null).catch(() => undefined);
   await timelines.delete(chat.id);
   // A fork's transcript points at its source's files; those stay.
   await attachments.discardChat(chat.id, store.attachmentPaths());

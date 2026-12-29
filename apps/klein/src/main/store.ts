@@ -1157,12 +1157,14 @@ export class WorkspaceStore {
 
   attachmentPaths(): Set<string> {
     if (!this.#saveChatsNow()) return this.#attachmentsInMemory();
-    return new Set(this.#chatDb!.attachments().flatMap(({ chatId, paths }) => (this.#chatsById.has(chatId) ? paths : [])));
+    return new Set(this.#chatDb!.attachments().flatMap(({ chatId, paths }) =>
+      (this.#chatsById.has(chatId) || this.#removedChatsById.has(chatId) ? paths : [])));
   }
 
   /** While the database can't be written to, only the records have it all. */
   #attachmentsInMemory(): Set<string> {
-    return new Set(this.#data.chats.flatMap((chat) =>
+    const all = [...this.#data.chats, ...(this.#data.removedProjects ?? []).flatMap((entry) => entry.chats)];
+    return new Set(all.flatMap((chat) =>
       chat.transcript.flatMap((message) => (message.attachments ?? []).map((attachment) => attachment.path))));
   }
 
