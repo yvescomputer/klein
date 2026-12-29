@@ -173,6 +173,21 @@ describe("media under a reply", () => {
     await store.pruned();
     expect((await readdir(join(root, "seen"))).filter((name) => name.endsWith(".media"))).toHaveLength(2);
   });
+
+  it("cleans up uncommitted seen copies if a turn stream aborts before completing", async () => {
+    const { root, work, store, read } = await setup();
+    await writeFile(join(work, "shot.png"), png(10, 10, 1));
+    async function* aborted() {
+      yield* read("shot.png");
+      throw new Error("connection lost");
+    }
+    await expect((async () => {
+      for await (const _ of store.follow(aborted(), "chat", work)) {
+        // drain
+      }
+    })()).rejects.toThrow("connection lost");
+    await vi.waitFor(async () => expect((await readdir(join(root, "seen"))).filter((name) => name.endsWith(".media"))).toHaveLength(0));
+  });
 });
 
 describe("imageSize", () => {

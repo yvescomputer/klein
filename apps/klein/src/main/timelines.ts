@@ -477,6 +477,84 @@ export class TimelineStore {
     });
   }
 
+  /**
+   * Visualization and media ids referenced anywhere in the saved timelines of
+   * surviving chats (rows, compressed bodies for cut tool/changes fields, and
+   * legacy timeline files not yet migrated into SQLite). When `wanted` is
+   * given, stops early as soon as every wanted id has been found. Returns
+   * undefined if any surviving file or body couldn't be read or decoded, so
+   * callers skip deletion rather than risk removing reachable user media.
+   */
+  mediaIds(
+    survivingChatIds: ReadonlySet<string>,
+    wanted?: ReadonlySet<string>,
+    isSurviving: (chatId: string) => boolean = (chatId) => survivingChatIds.has(chatId),
+  ): Set<string> | undefined {
+    const ids = new Set<string>();
+    const remaining = wanted !== undefined ? new Set<string>() : undefined;
+    if (wanted !== undefined) {
+      for (const id of wanted) remaining!.add(id.toLowerCase());
+      if (remaining!.size === 0) return ids;
+    }
+    let pattern: RegExp | undefined;
+    const matchPattern = (): RegExp => {
+      if (pattern !== undefined) return pattern;
+      return (pattern = remaining !== undefined
+        ? new RegExp([...remaining].map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi")
+        : /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi);
+    };
+    const scanText = (text: string): boolean => {
+      const re = matchPattern();
+      re.lastIndex = 0;
+      let hit = false;
+      for (const match of text.matchAll(re)) {
+        const lower = match[0].toLowerCase();
+        ids.add(lower);
+        if (remaining?.delete(lower)) hit = true;
+      }
+      if (hit) pattern = undefined;
+      return remaining !== undefined && remaining.size === 0;
+    };
+    const stored = new Set<string>();
+    try {
+      for (const row of this.#db.all("SELECT chat FROM timelines")) stored.add(String(row["chat"]));
+      for (const row of this.#db.all(
+        `SELECT timelines.chat, rows.item FROM rows JOIN timelines ON timelines.id = rows.timeline
+         WHERE rows.item LIKE '%klein-visualization:%' OR rows.item LIKE '%klein-media:%' OR rows.item LIKE '%klein-viz://v/%'`,
+      )) {
+        if (isSurviving(String(row["chat"])) && scanText(String(row["item"]))) return ids;
+      }
+      if (existsSync(this.#files)) {
+        for (const name of readdirSync(this.#files)) {
+          const chatId = name.endsWith(".json")
+            ? name.slice(0, -".json".length)
+            : name.endsWith(".json.bak")
+              ? name.slice(0, -".json.bak".length)
+              : undefined;
+          if (chatId === undefined || !isChatId(chatId) || !isSurviving(chatId) || stored.has(chatId)) continue;
+          const text = readFileSync(join(this.#files, name), "utf8");
+          if (
+            (text.includes("klein-visualization:") || text.includes("klein-media:") || text.includes("klein-viz://v/"))
+            && scanText(text)
+          ) {
+            return ids;
+          }
+        }
+      }
+      // Cut tool fields (title, input, output) and changes files live compressed in `bodies`,
+      // including steps inside subagents. Decode every surviving body with the existing decoder;
+      // any body that fails to decode returns undefined so nothing is deleted.
+      for (const row of this.#db.iterate("SELECT timelines.chat, bodies.body FROM bodies JOIN timelines ON timelines.id = bodies.timeline")) {
+        if (!isSurviving(String(row["chat"]))) continue;
+        const json = decodeBodyJson(row);
+        if (scanText(json)) return ids;
+      }
+    } catch {
+      return undefined;
+    }
+    return ids;
+  }
+
   /** Remove files read in long enough ago, and temp files an older version left when it died mid-save. */
   removeOldFiles(now = Date.now()): void {
     for (const row of this.#db.all("SELECT chat FROM timelines WHERE from_file < ?", now - KEEP_FILES_MS)) {
@@ -524,9 +602,21 @@ function messagesIn(items: readonly unknown[]): string[] {
     .map((item) => `${item.kind === "assistant" ? "assistant" : "user"} ${String(item.text)}`);
 }
 
-function decode(row: Row): Body {
+function bodyJson(row: Row): string {
   const body = row["body"];
-  return JSON.parse(typeof body === "string" ? body : zstdDecompressSync(body as Uint8Array).toString("utf8")) as Body;
+  if (typeof body === "string") return body;
+  if (body instanceof Uint8Array) return zstdDecompressSync(body).toString("utf8");
+  throw new Error("invalid timeline body");
+}
+
+function decodeBodyJson(row: Row): string {
+  const json = bodyJson(row);
+  JSON.parse(json);
+  return json;
+}
+
+function decode(row: Row): Body {
+  return JSON.parse(bodyJson(row)) as Body;
 }
 
 /** The file's timeline, or undefined when it is missing or doesn't parse as one. */

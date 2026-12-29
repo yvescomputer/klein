@@ -4,10 +4,12 @@
  * older Klein kept timelines in.
  */
 import { statfsSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parentPort, workerData } from "node:worker_threads";
 import { ChatDatabase, chatDatabasePath } from "./chat-database.js";
 import { TimelineStore } from "./timelines.js";
+import { discardChatVisualizations } from "./viz-cleanup.js";
 import type { StorageTask } from "./storage.js";
 
 const { userDataDir } = workerData as { userDataDir: string };
@@ -37,7 +39,36 @@ async function readFilesIn(): Promise<void> {
 async function forget(): Promise<void> {
   const chatIds = chats.forgotten();
   for (const chatId of chatIds) await timelines.delete(chatId, true);
-  if (chatIds.length > 0) timelines.fold();
+  if (chatIds.length > 0) {
+    const deleted = new Set(chatIds);
+    // Include files owned by previously-deleted chats too (`chats.deleted(owner)`):
+    // if chat A was deleted while fork B still referenced A's media, deleting B
+    // later reclaims A's now-unreferenced file without touching any non-deleted chat.
+    const isDeletedOwner = (chatId: string): boolean => deleted.has(chatId) || chats.deleted(chatId);
+    await discardChatVisualizations(join(userDataDir, "visualizations"), isDeletedOwner, (wanted) => {
+      const surviving = chats.chatIds();
+      const found = new Set<string>();
+      const remaining = new Set(wanted);
+      for (const { chatId, ids: media } of chats.mediaIds()) {
+        if (!surviving.has(chatId)) continue;
+        for (const id of media) {
+          const lower = id.toLowerCase();
+          found.add(lower);
+          remaining.delete(lower);
+        }
+      }
+      if (remaining.size === 0) return found;
+      const fromTimelines = timelines.mediaIds(
+        surviving,
+        remaining,
+        (chatId) => surviving.has(chatId) || (!deleted.has(chatId) && !chats.deleted(chatId)),
+      );
+      if (fromTimelines === undefined) return undefined;
+      for (const id of fromTimelines) found.add(id);
+      return found;
+    });
+    timelines.fold();
+  }
   if (!stopped) chats.forget(userDataDir, chatIds);
 }
 

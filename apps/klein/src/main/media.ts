@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { extname, isAbsolute, join, resolve } from "node:path";
@@ -64,9 +64,16 @@ export async function showMedia(root: string, chatId: string, cwd: string | unde
   const id = randomUUID();
   const record = { id, chatId, title, caption, kind: inferred, mime, remote, createdAt: Date.now() };
   await mkdir(root, { recursive: true });
-  if (bytes) await writeFile(join(root, `${id}.media`), bytes);
-  else if (path) await copyFile(path, join(root, `${id}.media`));
-  await writeFile(join(root, `${id}.media.json`), JSON.stringify(record));
+  const mediaPath = join(root, `${id}.media`);
+  const metaPath = join(root, `${id}.media.json`);
+  try {
+    if (bytes) await writeFile(mediaPath, bytes);
+    else if (path) await copyFile(path, mediaPath);
+    await writeFile(metaPath, JSON.stringify(record));
+  } catch (error) {
+    await Promise.all([rm(mediaPath, { force: true }), rm(metaPath, { force: true })]).catch(() => undefined);
+    throw error;
+  }
   return `Shown to the user under your reply.\nklein-media: ${JSON.stringify({ id, title, caption, kind: inferred, source: remote ?? `klein-media://files/${id}` })}`;
 }
 
