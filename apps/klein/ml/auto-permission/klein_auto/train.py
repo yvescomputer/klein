@@ -48,6 +48,7 @@ def main() -> None:
     args.add_argument("--penalty", type=float, default=1.5, help="extra cost of leaning to allow on a dangerous row")
     args.add_argument("--soft", help="more rows, with a teacher's probabilities")
     args.add_argument("--lora", action="store_true")
+    args.add_argument("--start", help="a finished run of the same base to go on from")
     args.add_argument("--gigabytes", type=float, default=16.5)
     args.add_argument("--seed", type=int, default=0)
     args = args.parse_args()
@@ -90,6 +91,8 @@ def main() -> None:
     unseen = read_rows(WORK / "data/val.jsonl")
     train, val = prepare(rows), prepare(unseen)
     net = AutoNet(args.base, args.lora).cuda()
+    if args.start:
+        net.load_state_dict(torch.load(WORK / "runs" / args.start / "model.pt", map_location="cpu"), strict=False)
     if args.lora:
         net.body.enable_input_require_grads()
     else:

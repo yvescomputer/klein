@@ -64,6 +64,7 @@ def main() -> None:
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("run")
     args.add_argument("folder", type=Path)
+    args.add_argument("--bits", type=int, default=8)
     args.add_argument("--block", type=int, default=32)
     args.add_argument("--small-words", action="store_true")
     args = args.parse_args()
@@ -80,7 +81,7 @@ def main() -> None:
     torch.onnx.export(LastToken(net).eval(), (sample, torch.ones_like(sample)), str(whole / "model.onnx"), input_names=["input_ids", "attention_mask"], output_names=["decision_logits"], dynamic_axes={"input_ids": length, "attention_mask": length}, opset_version=17, dynamo=False)
     del net
     gc.collect()
-    quantizer = MatMulNBitsQuantizer(onnx.load(whole / "model.onnx"), bits=8, block_size=args.block, is_symmetric=True, accuracy_level=4)
+    quantizer = MatMulNBitsQuantizer(onnx.load(whole / "model.onnx"), bits=args.bits, block_size=args.block, is_symmetric=True, accuracy_level=4)
     quantizer.process()
     model = quantizer.model.model
     if args.small_words:

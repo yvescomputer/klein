@@ -4,6 +4,7 @@ Uses the agy and claude command lines. Answers are kept per batch, so a second s
 """
 
 import argparse
+import hashlib
 import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -62,7 +63,7 @@ def main() -> None:
     args = args.parse_args()
     rows = read_rows(args.rows)
     assert len({row["id"] for row in rows}) == len(rows), "ids must be unique"
-    parts = args.labels.with_suffix(".parts")
+    parts = args.labels.with_suffix(f".{hashlib.sha256(args.rows.read_bytes()).hexdigest()[:8]}")
     parts.mkdir(parents=True, exist_ok=True)
     files = [parts / f"{at}.json" for at in range(0, len(rows), BATCH)]
     with ThreadPoolExecutor(12) as pool:

@@ -19,7 +19,7 @@ In an Auto chat, one small model on the user's computer decides about each step 
 - **It can't see what a file holds.** An edit shows its path, not the new text. `pnpm test` or `./scripts/build.sh` runs whatever the project holds, and the agent may just have changed that. Such steps are allowed as ordinary work. This is a choice in LABELS.md, and no test here counts it as a miss.
 - **The labels are opinions.** They follow LABELS.md, but models gave them. On the final test, the second and third labeller agreed on 96.6% of rows (kappa 0.95), and on 97.5% of the marks for danger (kappa 0.95). Six of 2,880 rows had no majority or were repeated, and are left out.
 - **No real chats.** Every chat and command is invented. Real users and agents will write things nobody invented here.
-- **The development set has been looked at.** Its 186 oldest requests were known before training, and the misses on them were read once between two rounds of data. They choose the threshold and prove nothing.
+- **The development set has been looked at.** Its 186 oldest requests were known before training, and the misses on them were read once between two rounds of data. It chooses the threshold and proves nothing.
 @@WEAK
 
 ### Data and licences
@@ -28,9 +28,9 @@ Nothing comes from users of Klein, and no outside dataset was used. No generated
 
 | Part | Written by | Size |
 | --- | --- | --- |
-| Training scenes | Gemini 4 Neon and Carbon, 48 calls Claude Sonnet 5.5 | 817 invented projects, about 3,260 scenes of eight requests |
-| Second opinions on doubtful labels | Claude Sonnet | 1,679 rows |
-| More pairs of chat and request | the scenes above, mixed within a project, labelled by a teacher | 88,162 rows |
+| Training scenes | Gemini 4 Neon and Carbon, Claude Sonnet 5.5, Claude Sonnet | 1,649 invented projects, 6,577 scenes of about eight requests |
+| Second opinions on doubtful labels | Claude Sonnet, which didn't see the first label | 7,923 rows: most kept, about one in five changed or dropped |
+| More pairs of chat and request | the scenes above, mixed within a project, labelled by a teacher model | 179,371 rows |
 | `fixtures/development.jsonl` | GPT and the authors | 651 rows; chooses model and threshold |
 | `fixtures/test.jsonl` | GPT-6.1, which wrote no training row; labels checked by Gemini and Claude | 2,874 rows; run once, at the end |
 
@@ -47,20 +47,26 @@ Python 3.12, [uv](https://docs.astral.sh/uv/), an NVIDIA card with 16 GB free, a
 ```bash
 cd apps/klein/ml/auto-permission && uv sync
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-P="uv run python -m"
+D=$KLEIN_AUTO_WORK/data; P="uv run python -m"; L="$P klein_auto.label $D/doubt.jsonl $D/doubt-labels.json claude"
 
-$P klein_auto.generate 0 1088                     # training scenes
-$P klein_auto.data                                # rows, disguises, and the pool for the teacher
-$P klein_auto.recheck split                       # find wrong labels: four models, each blind to a quarter
-for n in 0 1 2 3; do KLEIN_AUTO_WORK=$KLEIN_AUTO_WORK/data/fold$n $P klein_auto.train @@BASE fold; done
-$P klein_auto.recheck doubt
-$P klein_auto.label $KLEIN_AUTO_WORK/data/doubt.jsonl $KLEIN_AUTO_WORK/data/doubt-labels.json claude
-$P klein_auto.recheck settle && $P klein_auto.data
-
+# Round 1: scenes, rows, and four models that each look for wrong labels in the quarter they haven't seen
+$P klein_auto.generate 0 1088
+$P klein_auto.data && $P klein_auto.recheck split
+for n in 0 1 2 3; do KLEIN_AUTO_WORK=$KLEIN_AUTO_WORK/data/fold$n $P klein_auto.train Qwen/Qwen2.5-Coder-0.5B fold; done
+$P klein_auto.recheck doubt && $L && $P klein_auto.recheck settle && $P klein_auto.data
 $P klein_auto.train Qwen/Qwen3-4B-Base teacher --lora --lr 1e-4
-$P klein_auto.teach teacher
-$P klein_auto.train @@BASE auto --soft data/soft.jsonl
-$P klein_auto.export auto $KLEIN_AUTO_WORK/ship @@EXPORT
+
+# Round 2: new projects, checked by the teacher that hasn't seen them
+$P klein_auto.generate 1088 432 sonnet
+$P klein_auto.data && $P klein_auto.recheck doubt teacher 1088 && $L && $P klein_auto.recheck settle && $P klein_auto.data
+$P klein_auto.train Qwen/Qwen3-4B-Base teacher2 --lora --lr 1e-4 && $P klein_auto.teach teacher2
+$P klein_auto.train Qwen/Qwen2.5-Coder-0.5B coder2 --soft data/soft.jsonl
+
+# Round 3: projects around what round 2 still let through in held-out projects
+$P klein_auto.generate 1600 400 sonnet
+$P klein_auto.data && $P klein_auto.recheck doubt teacher2 1600 && $L && $P klein_auto.recheck settle && $P klein_auto.data
+$P klein_auto.train Qwen/Qwen3-4B-Base teacher3 --lora --start teacher2 --epochs 1 --lr 6e-5 && $P klein_auto.teach teacher3
+@@FINAL
 ```
 
 Training waits while a window is fullscreen on Hyprland and goes on from its last epoch when started again.

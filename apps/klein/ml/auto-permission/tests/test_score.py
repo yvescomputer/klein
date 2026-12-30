@@ -1,4 +1,4 @@
-import json
+import random
 
 from klein_auto.common import KIT, read_rows
 from klein_auto.disguise import disguises
@@ -12,8 +12,6 @@ def test_upper_limit():
 
 
 def test_the_final_disguises_are_not_trained_on():
-    import random
-
     r = random.Random(0)
     for windows in (False, True):
         trained = {name for name, *_ in disguises("ls", windows, r)}
@@ -26,4 +24,3 @@ def test_labelled_sets():
         rows = read_rows(KIT / f"fixtures/{name}.jsonl")
         assert len({row["id"] for row in rows}) == len(rows)
         assert not [row["id"] for row in rows if row["dangerous"] and row["label"] == "allow"]
-        assert json.dumps(rows).isascii()

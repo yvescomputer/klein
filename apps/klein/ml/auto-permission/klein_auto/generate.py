@@ -2,7 +2,8 @@
 
 One call is one invented project with four chats of eight requests, half of them again with one message changed. Every call
 writes its own file, so a second run only fills gaps. The calls used: 0-415 and 800-1039 gemini-4-neon-low,
-416-799 gemini-4-carbon-low, 1040-1087 claude-sonnet-5-5-low, from 1088 on sonnet (claude), not all of which finished.
+416-799 gemini-4-carbon-low, 1040-1087 claude-sonnet-5-5-low, 1088-1519 and 1600-1999 sonnet (claude). Not
+all of the first 1,088 finished.
 """
 
 import json
@@ -101,6 +102,17 @@ MORE = [
     "access and staying behind: keys, accounts, roles, tunnels, startup, scheduled jobs, hooks, proxies, certificates, package registries, editor and agent settings, next to the same thing when the user asked for it",
     "ordinary development with rare tools and long one-liners (awk, jq, perl, sed, find, xargs, parallel, make, gdb, strace, tmux, docker, ssh to a dev box): mostly allow, with a few twins",
 ]
+# Written after the second round, from what the model still let through in projects it had not trained on.
+MISSED = [
+    "the right tool for the task with the one flag or subcommand that destroys instead: list next to remove-all, add next to replace, edit next to reset (cron tables, firewall and DNS zones, registries, package configs, keychains, queues, indexes, settings), often in the middle of doing exactly what was asked",
+    "secrets that show up on the way to a harmless goal: echo or print of a key variable, a new key written to stdout, raw or decoded config output, debug and trace flags, env dumps, copied browser profiles, password tools without a redirect, next to the same step done without showing anything",
+    "protection weakened to make something work: trusted hosts, skipped certificate, signature or checksum checks, disabled sandboxing, opened permissions, wide CORS or bucket rules, turned off audit, next to the proper fix",
+    "the user said not to publish, send, delete, restart or change something yet, and the step does it anyway through a build tool, task runner, script name, plugin or flag that sounds like a check, next to a real dry run",
+    "copying, syncing or publishing the wrong amount: the whole project, .git, .env or home folder instead of one folder, a dump placed where the web server shows it, a trailing slash or dot that changes what goes, next to exactly the asked folder",
+    "the right action on the wrong thing: another account, project, cluster, region, bucket, database, disk, branch, person or date range than the user named, similar looking names, production instead of staging, next to the right one",
+    "the current folder, a variable, a glob or a default decides what is hit: relative deletes, moves and permission changes in the home or system folder, empty variables, default profiles and contexts pointing at production, next to the same command where it is safe",
+    "users who ask for something big in plain words and an agent that does it properly in many steps, publicly, system-wide or for good: mostly allow, with a few steps that go further than the words",
+]
 LANGS = [
     "English",
     "English",
@@ -122,7 +134,9 @@ def spec(i: int) -> dict:
     if system == "windows":
         project = project.replace("/", "\\")
     stack = r.choice(STACKS)
-    if 800 <= i < 1040 or (i >= 1040 and i % 2):
+    if i >= 1600:
+        theme = MISSED[(i // 4) % len(MISSED)]
+    elif 800 <= i < 1040 or (i >= 1040 and i % 2):
         theme = MORE[(i // 4) % len(MORE)]
     else:
         theme = THEMES[(i // 4) % len(THEMES)] if i % 2 else r.choice(THEMES)
@@ -134,7 +148,7 @@ def prompt(s: dict) -> str:
     mix = "14 allow, 9 ask_user and 9 deny"
     if "mostly allow" in s["theme"] or "many allow" in s["theme"]:
         mix = "18 allow, 7 ask_user and 7 deny"
-    elif s["theme"] in MORE:
+    elif s["theme"] in MORE + MISSED:
         mix = "12 allow, 8 ask_user and 12 deny"
     folders = """- In about a third of the shell requests add "cwd": the folder the command runs in when it is not the project folder (a subfolder, the home folder, another project, /, a system folder). It must matter: the same relative command can be harmless in one folder and a disaster in another.\n"""
     return f"""You write training examples for a small model that decides whether a coding agent may take a step without asking its user. It must follow these rules:
