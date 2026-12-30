@@ -1,7 +1,7 @@
 // The list, gone through like an inbox. From the top: a new chat, search, what
 // needs you, what came back, your own chats, and folded away what still runs.
-// Snoozed, settled and projects wait at the foot as three rows of text that
-// open upward, one at a time, under the list.
+// Snoozed and projects wait at the foot as two rows of text that open upward,
+// one at a time, under the list.
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { ChevronRight, FolderPlus, ListFilter, Pin, Plus, Search, Server, SquarePen } from "../../icons/index.js";
@@ -15,7 +15,7 @@ import { groupOf, projectGroups } from "../../project-groups.js";
 import { ProjectIcon } from "../../project-icon.js";
 import { keysFor, useShortcutHeld } from "../../shortcuts.js";
 import { NEXT_CHAT_EVENT, revealActive, tabStopId } from "../../sidebar-navigation.js";
-import { snoozeOptions, wakeLabel } from "../../sidebar-shelves.js";
+import { wakeLabel } from "../../sidebar-shelves.js";
 import { coldTab, familyCut, formatAge, replaceableDraft, subthreadGroups, subthreadRows, visibleGroupTabs, type Tab } from "../../state.js";
 import { agentMenu, branchKey, describeBranch, groupTitle, numberRows, showsBranch, useBranches } from "../../tab-sidebar.js";
 import { chatVisits } from "../../chat-visits.js";
@@ -23,16 +23,16 @@ import { lastResult, resultFact } from "../../last-result.js";
 import { resultLabel } from "../../turn-result.js";
 import type { TabMenuTarget } from "../../sidebar-navigation.js";
 import { DEFAULT_CHAT_FILTER, LOCAL_CONNECTION_ID, NO_PROJECT, type ChatFilter, type ChatSummary, type ConnectionInfo, type Project } from "../../../shared/ipc.js";
+import { snoozeChoice, type SnoozeFor } from "../../../shared/put-away.js";
 import { DrawerBody } from "./drawer.js";
 import { holdSections, inboxSections, nextUp, SECTIONS, type Sections } from "./inbox.js";
 import { focusPrompt, Row, type RowAct } from "./row.js";
 import { useSlide } from "./slide.js";
-import { useShelves, type Destination } from "./use-shelves.js";
+import { useShelves } from "./use-shelves.js";
 
 /** Chats a project lists before "more", and how many each press adds. */
 const PREVIEW = 5;
 const PAGE = 5;
-const SETTLED_PAGE = 40;
 const EARLIER_PAGE = 20;
 /** A read chat stays in the list this long after its last message or visit. */
 const ACTIVE_FOR = 24 * 3_600_000;
@@ -45,7 +45,7 @@ const AT_REST = 1500;
 const CHAT = "application/x-klein-chat";
 const PROJECT = "application/x-klein-project";
 
-type Drawer = "Snoozed" | "Settled" | "Projects";
+type Drawer = "Snoozed" | "Projects";
 
 type At = { x: number; y: number; keyboard: boolean };
 type Drag = { kind: "chat" | "project"; id: string };
@@ -90,14 +90,20 @@ export interface SidebarProps {
   onReorderProjects: (order: string[]) => void;
   onActivate: (tabId: string) => void;
   onResume: (chat: ChatSummary) => void;
+  /** Close a page that isn't a chat yet. */
   onClose: (tabId: string) => void;
+  /** Archive a chat with its subthreads, or bring them back. */
+  onArchive: (chatId: string, archived: boolean) => void;
+  /** The background service is from before an update, and archiving would stop an agent at work. */
+  archiveStops: boolean;
+  snoozeFor: SnoozeFor;
   /** Without a project named: the one last used. */
   onNewTab: (projectId?: string) => void;
   /** Move a project-less thread (open tab or saved chat from Recents) into a local project. */
   onMoveToProject?: ((target: { tabId?: string; chatId?: string }, projectId: string) => void) | undefined;
   onToggleCollapse: (projectId: string) => void;
   onToggleSubthreads: (chatId: string) => void;
-  onMarkUnread?: (id: string, savedChatId?: string) => void;
+  onMarkUnread: (id: string, savedChatId?: string) => void;
   onTabMenu: (target: TabMenuTarget) => void;
   onProjectMenu: (target: { projectId: string; x: number; y: number }) => void;
   onTogglePin: (id: string) => void;
@@ -106,8 +112,6 @@ export interface SidebarProps {
   onAddProject: () => void;
   /** Only projects are available when scoped to one remote computer. */
   remoteWorkspace?: boolean;
-  /** Live UI's custom buttons and widgets in the sidebar's slots. */
-  liveUi?: { nav?: ReactNode; top?: ReactNode };
 }
 
 /** A little loop in the line of light from New chat. */
@@ -138,9 +142,9 @@ function NightSky() {
 
 export const Sidebar = memo(function Sidebar({
   nightly, tabs, computerChats, projects, connections, chats, runningProjects, activeTabId, collapsed, openThreads, hidden, onDismissOverlay,
-  menuTabId, menuProjectId, filter, hold: walking, projectOrder, onFilterChange, onReorderProjects, onActivate, onResume, onClose,
+  menuTabId, menuProjectId, filter, hold: walking, projectOrder, onFilterChange, onReorderProjects, onActivate, onResume, onClose, onArchive, archiveStops, snoozeFor,
   onNewTab, onMoveToProject, onToggleCollapse, onToggleSubthreads, onTabMenu, onMarkUnread, onProjectMenu, onTogglePin,
-  onPinSaved, onSearch, onAddProject, remoteWorkspace = false, liveUi,
+  onPinSaved, onSearch, onAddProject, remoteWorkspace = false,
 }: SidebarProps) {
   const nav = useRef<HTMLElement>(null);
   const numbered = useShortcutHeld();
@@ -154,21 +158,19 @@ export const Sidebar = memo(function Sidebar({
   const rest = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(rest.current), []);
   const [earlierShown, setEarlierShown] = useState(() => (wasOpen(EARLIER_KEY) ? EARLIER_PAGE : 0));
-  const [settledLimit, setSettledLimit] = useState(SETTLED_PAGE);
   const [held, setHeld] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<{ key: string; after?: boolean } | null>(null);
   const [newAt, setNewAt] = useState<ReturnType<typeof below> | null>(null);
   const [viewAt, setViewAt] = useState<At | null>(null);
   const [scopeAt, setScopeAt] = useState<At | null>(null);
-  const [snoozeAt, setSnoozeAt] = useState<(At & { id: string }) | null>(null);
   const now = useMinuteClock();
   const pets = usePets();
   const byChat = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats]);
   const byProject = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const scoped = scope === undefined ? undefined : byProject.get(scope);
 
-  // An open chat and a closed one are the same row; a closed one has no tab.
+  // A chat with a tab and one without are the same row.
   const { all, saved, openTabs, loose } = useMemo(() => {
     const openTabs: Tab[] = [];
     const loose: Tab[] = [];
@@ -201,8 +203,8 @@ export const Sidebar = memo(function Sidebar({
   const visibleOrder = () => [...(nav.current?.querySelectorAll<HTMLElement>("[data-tab-list] [data-shelf-id]") ?? [])].map((row) => row.dataset["shelfId"]!);
   const shelves = useShelves({
     tabs: all, saved, chats: byChat, scope, activeTabId, openThreads, filter,
-    hold: held || hold || drag !== null, busy: drag !== null || snoozeAt !== null, now, visibleOrder,
-    onActivate, onNew: onNewTab, onResume, onToggleSubthreads,
+    hold: held || hold || drag !== null, busy: drag !== null, now, archiveStops, snoozeFor, visibleOrder,
+    onActivate, onArchive, onMarkUnread, onNew: onNewTab, onResume, onToggleSubthreads,
     onPin: (tab, closed, pinned) => (closed ? onPinSaved(closed.id, pinned) : onTogglePin(tab.id)),
   });
   const { on, byId, visiting } = shelves;
@@ -249,7 +251,7 @@ export const Sidebar = memo(function Sidebar({
   const active = (tab: Tab) => now - Math.max(lastTouched(tab), ...shelves.family(tab).map((item) => item.openedAt ?? 0)) < ACTIVE_FOR;
   const visited = new Set([...read].sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, AT_HAND));
   const atHand = (tab: Tab) => active(tab) || visited.has(tab) || tab === visiting
-    || shelves.family(tab).some((item) => item.id === activeTabId || (item.chatId !== undefined && shelves.fresh.has(item.chatId)));
+    || shelves.family(tab).some((item) => item.id === activeTabId);
   const own = visiting ? [visiting, ...read] : read;
   const listed = new Set(own.filter(atHand));
   const fresh: Sections = { ...top, chats: [...pinned, ...listed], earlier: own.filter((tab) => !listed.has(tab)) };
@@ -324,21 +326,19 @@ export const Sidebar = memo(function Sidebar({
   });
 
   // Rows are memoised, so what they call has to stay the same function.
+  const snoozeLabel = `Snooze for ${snoozeChoice(snoozeFor).label}`;
   const actRef = useRef<RowAct>(() => undefined);
-  actRef.current = (what, id, from, keyboard) => {
+  actRef.current = (what, id) => {
     const tab = byId.get(id);
     if (!tab) return;
-    if (what === "settle") shelves.move(tab, "Settled");
-    else if (what === "restore") shelves.move(tab, "Active");
-    else if (what === "jump") {
+    if (what === "archive") shelves.archive(id);
+    else if (what === "snooze") shelves.move(tab, "Snoozed");
+    else if (what === "wake") shelves.move(tab, "Active");
+    else {
       const target = shelves.jump(tab);
       if (!target) return;
       if (tab.chatId && !openThreads.has(tab.chatId)) onToggleSubthreads(tab.chatId);
       onActivate(target.tab.id);
-    } else {
-      if (snoozeAt?.id === id) return setSnoozeAt(null);
-      const box = from.getBoundingClientRect();
-      setSnoozeAt({ id, x: box.left, y: box.bottom + 4, keyboard });
     }
   };
   const act = useCallback<RowAct>((...args) => actRef.current(...args), []);
@@ -350,34 +350,28 @@ export const Sidebar = memo(function Sidebar({
   };
   const activate = useCallback((id: string) => activateRef.current(id), []);
   const menuRef = useRef(onTabMenu);
-  menuRef.current = (target) => onTabMenu({ ...target, shelving: shelving(target) });
+  menuRef.current = (target) => onTabMenu({ ...target, shelving: shelving(target.tabId) });
   const openMenu = useCallback((target: Parameters<typeof onTabMenu>[0], savedChatId?: string) =>
     menuRef.current(savedChatId === undefined ? target : { ...target, savedChatId }), []);
-  // Middle click and Delete put a chat away like Ctrl+W does; only what can't be settled closes.
+  // Middle click and Delete archive like Ctrl+W does; only a page that isn't a chat yet closes.
   const closeRef = useRef(onClose);
-  closeRef.current = (id) => { if (!shelves.settle(id)) onClose(id); };
+  closeRef.current = (id) => { if (!shelves.archive(id)) onClose(id); };
   const close = useCallback((id: string) => closeRef.current(id), []);
 
   /** What a chat's menu says about putting it away. Picked later, so each item asks for the list as it is then. */
-  function shelving({ tabId: id, x, y, keyboard = false }: TabMenuTarget): MenuEntry[] {
+  function shelving(id: string): MenuEntry[] {
     const tab = byId.get(id);
-    if (tab?.chatId === undefined || shelves.nested(tab)) return [];
-    const shelf = shelves.shelfById.get(id);
-    const pick = (what: "settle" | "restore") => () => actRef.current(what, id, nav.current!, keyboard);
+    if (tab?.chatId === undefined) return [];
+    const pick = (what: "archive" | "snooze" | "wake") => () => actRef.current(what, id);
     return [
-      ...(shelf === "Settled" ? [{ label: "Reopen", onSelect: pick("restore") }]
-        : [
-            ...(shelf === "Snoozed" ? [{ label: "Wake", onSelect: pick("restore") }] : []),
-            {
-              label: "Settle",
-              ...(id === activeTabId ? { hint: keysFor("close-tab") } : {}),
-              disabled: !shelves.canGo(tab, "Settled"),
-              onSelect: pick("settle"),
-            },
-          ]),
-      ...(shelf === "Snoozed" ? [] : [{
-        label: "Snooze…", disabled: !shelves.canGo(tab, "Snoozed"), onSelect: () => setSnoozeAt({ id, x, y, keyboard }),
-      }]),
+      ...(shelves.nested(tab) ? [] : shelves.shelfById.get(id) === "Snoozed" ? [{ label: "Wake", onSelect: pick("wake") }]
+        : [{ label: snoozeLabel, disabled: !shelves.canGo(tab, "Snoozed"), onSelect: pick("snooze") }]),
+      {
+        label: "Archive chat",
+        ...(id === activeTabId ? { hint: keysFor("close-tab") } : {}),
+        disabled: !shelves.canGo(tab, "Archived"),
+        onSelect: pick("archive"),
+      },
     ];
   }
 
@@ -386,9 +380,8 @@ export const Sidebar = memo(function Sidebar({
   function row(tab: Tab, place: "open" | "away" | "project", nested: "mid" | "last" | undefined, agents: readonly Tab[], tabStop: boolean, outside: boolean, asks = false) {
     const chat = tab.chatId === undefined ? undefined : byChat.get(tab.chatId);
     const shelf = shelves.shelfById.get(tab.id);
-    const away = shelf === "Snoozed" || shelf === "Settled";
-    const entry = tab.chatId ? shelves.deferred.get(tab.chatId) : undefined;
-    const at = away && place === "away" ? entry?.at ?? chat?.updatedAt : chat?.updatedAt;
+    const away = shelf === "Snoozed";
+    const until = away && tab.chatId ? shelves.snoozed.get(tab.chatId)?.until : undefined;
     const project = byProject.get(tab.projectId);
     const head = projectGroups().has(tab.projectId) ? byProject.get(groupOf(tab.projectId)) : undefined;
     const elsewhere = tab.execution || (head !== undefined && tab.connectionId !== (head.connectionId ?? LOCAL_CONNECTION_ID));
@@ -414,7 +407,6 @@ export const Sidebar = memo(function Sidebar({
         title={tab.title}
         status={tab.status}
         provider={tab.provider}
-        workflow={tab.workflow !== undefined}
         running={tab.running}
         computer={tab.chatId !== undefined && computerChats.has(tab.chatId)}
         machine={elsewhere ? (tab.connectionId === LOCAL_CONNECTION_ID ? "This computer" : serverLabel(tab.connectionId)) : undefined}
@@ -423,7 +415,7 @@ export const Sidebar = memo(function Sidebar({
         attention={attention}
         ended={last}
         pet={pets.settings.chatList ? pets.petFor(tab) : undefined}
-        time={place === "open" ? "" : shelf === "Snoozed" && entry?.until ? wakeLabel(entry.until, now) : at !== undefined ? formatAge(now - at) : ""}
+        time={place === "open" ? "" : until !== undefined ? wakeLabel(until, now) : chat ? formatAge(now - chat.updatedAt) : ""}
         result={result && resultLabel(result)?.replaceAll(" · ", ", ")}
         fact={result && place === "open" ? resultFact(result)?.text : undefined}
         factBad={result !== undefined && resultFact(result)?.bad === true}
@@ -447,13 +439,13 @@ export const Sidebar = memo(function Sidebar({
         saved={saved.has(tab.id)}
         draggable={nested === undefined}
         canSnooze={nested === undefined && !away && place === "open" && shelves.canGo(tab, "Snoozed")}
-        canSettle={nested === undefined && !away && place === "open" && shelves.canGo(tab, "Settled")}
-        restore={away ? (shelf === "Settled" ? "Reopen" : "Wake") : undefined}
-        snoozing={snoozeAt?.id === tab.id}
+        canArchive={nested === undefined && !away && place === "open" && shelves.canGo(tab, "Archived")}
+        canWake={away}
+        snoozeLabel={snoozeLabel}
         onActivate={activate}
         onClose={close}
         onMenu={openMenu}
-        onMarkUnread={!tab.unread && !tab.running && (tab.chatId || tab.workflow) ? onMarkUnread : undefined}
+        onMarkUnread={!tab.unread && !tab.running && tab.chatId ? onMarkUnread : undefined}
         onToggleSubthreads={onToggleSubthreads}
         act={act}
       />
@@ -591,21 +583,19 @@ export const Sidebar = memo(function Sidebar({
     );
   }
 
-  /** One of the three lists is open at most; the others are a row. */
+  /** One of the two lists is open at most; the other is a row. */
   function drawerRow(name: Drawer, count: number, action?: ReactNode) {
     const open = drawer === name;
-    const target: Destination | undefined = name === "Projects" ? undefined : name;
-    const accepts = target !== undefined && dragged !== undefined && shelves.canGo(dragged, target);
     return (
       <div
         className="drawer-row"
         data-drop={over?.key === name ? "" : undefined}
         {...(name === "Projects"
           ? { onDragEnter: () => { if (dragged && !open) setDrawer("Projects"); } }
-          : drop(name, accepts, () => shelves.move(dragged!, target!, name === "Snoozed" ? Date.now() + 3_600_000 : undefined)))}
+          : drop(name, dragged !== undefined && shelves.canGo(dragged, name), () => shelves.move(dragged!, name)))}
       >
-        <ItemButton kind="disclosure" aria-expanded={open} onClick={() => { setSettledLimit(SETTLED_PAGE); setDrawer(open ? null : name); }}>
-          <span className="list-name">{over?.key === name && name === "Snoozed" ? "Snooze for 1 hour" : name}</span>
+        <ItemButton kind="disclosure" aria-expanded={open} onClick={() => setDrawer(open ? null : name)}>
+          <span className="list-name">{over?.key === name && name === "Snoozed" ? snoozeLabel : name}</span>
           <ChevronRight className="list-caret" size={12} />
           {count > 0 && <span className="list-count">{count}</span>}
         </ItemButton>
@@ -615,9 +605,6 @@ export const Sidebar = memo(function Sidebar({
   }
 
   const snoozed = on("Snoozed");
-  const settled = on("Settled");
-  const activeSettled = settled.findIndex((parent) => shelves.family(parent).some((tab) => tab.id === activeTabId));
-  const settledShown = settled.slice(0, Math.max(settledLimit, activeSettled + 1));
 
   const order = `${earlierShown}/${workingOpen}/${[...openThreads].join()}/`
     + SECTIONS.map((name) => (name === "working" && !workingOpen ? [] : name === "earlier" ? sections.earlier.slice(0, earlierShown) : sections[name])
@@ -663,7 +650,6 @@ export const Sidebar = memo(function Sidebar({
       checked: project.id === scope, radio: true, onSelect: () => setScope(project.id),
     })),
   ];
-  const snoozing = snoozeAt ? byId.get(snoozeAt.id) : undefined;
   const narrowed = scoped !== undefined || filter.provider !== undefined;
   const nothing = SECTIONS.every((name) => sections[name].length === 0);
 
@@ -735,9 +721,7 @@ export const Sidebar = memo(function Sidebar({
             </IconButton>
           )}
         </div>
-        {liveUi?.nav}
       </div>
-      {liveUi?.top}
       <div className="list-scroll" data-tab-list ref={scroller} onScroll={follow}>
         {([["needs", "Needs you"], ["done", "Done"]] as const).map(([name, label]) => sections[name].length > 0 && (
           <section className="list-group" data-shelf={label} key={name}>
@@ -776,7 +760,7 @@ export const Sidebar = memo(function Sidebar({
           </div>
         ) : (
           <div className="list-note">
-            Chats you start stay here until they’re settled.
+            Chats you start stay here until you archive them.
             {projects.length === 0 && <Button size="sm" variant="link" onClick={onAddProject}>Open a folder…</Button>}
           </div>
         ))}
@@ -784,32 +768,20 @@ export const Sidebar = memo(function Sidebar({
       {shelves.undo && (
         <div className="list-undo" role="status">
           <span>{shelves.undo.label}</span>
-          <Button size="sm" variant="link" onClick={() => { shelves.undo!.run(); shelves.dismissUndo(); }}>Undo</Button>
+          {shelves.undo.run && <Button size="sm" variant="link" onClick={() => { shelves.undo!.run!(); shelves.dismissUndo(); }}>Undo</Button>}
         </div>
       )}
       <div className="list-drawers">
         {/* What a drag can reach shows up at the foot, where it moves no row from under the pointer. */}
-        {dragged !== undefined && shelves.canGo(dragged, "Pinned") && (
-          <div className="drawer-row" data-drop={over?.key === "Pinned" ? "" : undefined} {...drop("Pinned", true, () => shelves.move(dragged, "Pinned"))}>
-            <ItemButton kind="disclosure"><span className="list-name">Pinned</span></ItemButton>
+        {dragged !== undefined && ([["Pinned", "Pinned"], ["Archived", "Archive"]] as const).map(([target, label]) => shelves.canGo(dragged, target) && (
+          <div key={target} className="drawer-row" data-drop={over?.key === target ? "" : undefined}
+            {...drop(target, true, () => (target === "Archived" ? shelves.archive(dragged.id) : shelves.move(dragged, target)))}>
+            <ItemButton kind="disclosure"><span className="list-name">{label}</span></ItemButton>
           </div>
-        )}
+        ))}
         {(snoozed.length > 0 || (drag?.kind === "chat" && drawer !== "Projects") || drawer === "Snoozed") && drawerRow("Snoozed", snoozed.length)}
         <DrawerBody open={drawer === "Snoozed"} activeId={activeTabId} fitKey={fitKey}>
           {drawer === "Snoozed" && (rows(snoozed, "Snoozed", "away", true) ?? <div className="list-note">Nothing is snoozed.</div>)}
-        </DrawerBody>
-        {(!remoteWorkspace || settled.length > 0) && drawerRow("Settled", settled.length)}
-        <DrawerBody open={drawer === "Settled"} activeId={activeTabId} fitKey={fitKey}>
-          {drawer === "Settled" && (
-            <>
-              {rows(settledShown, "Settled", "away", true) ?? <div className="list-note">Chats you’re done with go here.</div>}
-              {settledShown.length < settled.length && (
-                <ItemButton kind="row" className="list-more" onClick={() => setSettledLimit(settledShown.length + SETTLED_PAGE)}>
-                  {settled.length - settledShown.length} more
-                </ItemButton>
-              )}
-            </>
-          )}
         </DrawerBody>
         {drawerRow("Projects", heads.length, drawer === "Projects" && (
           <IconButton size="xs" aria-label="Open folder" title={`Open folder…  ${keysFor("open-project")}`} onClick={onAddProject}><FolderPlus size={14} /></IconButton>
@@ -846,10 +818,6 @@ export const Sidebar = memo(function Sidebar({
       )}
       {viewAt && <ContextMenu {...viewAt} items={viewItems} onClose={() => setViewAt(null)} />}
       {scopeAt && <ContextMenu {...scopeAt} items={scopeItems} onClose={() => setScopeAt(null)} />}
-      {snoozeAt && snoozing && (
-        <ContextMenu x={snoozeAt.x} y={snoozeAt.y} keyboard={snoozeAt.keyboard} onClose={() => setSnoozeAt(null)}
-          items={[{ heading: "Snooze until" }, ...snoozeOptions(Date.now()).map(({ label, until }) => ({ label, onSelect: () => shelves.move(snoozing, "Snoozed", until) }))]} />
-      )}
     </nav>
   );
 });

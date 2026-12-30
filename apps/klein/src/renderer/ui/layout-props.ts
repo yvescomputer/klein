@@ -29,8 +29,6 @@ export interface ToolbarProps {
   onInstallUpdate: () => void;
   /** Open Settings where updates are. */
   onShowUpdates: () => void;
-  /** Live UI's paused chip and its toolbar buttons. */
-  liveUi: ReactNode;
   /** The chat's actions and details. */
   details: ReactNode;
   /** The side panel's toggle; null without a chat. */
@@ -57,10 +55,6 @@ export interface ShellProps {
   backdrop: { shown: boolean; blur: string | undefined; node: ReactNode };
   /** Access requests from a paired computer; above everything in the chat column. */
   access: ReactNode;
-  /** Live UI's banners and floating widgets. */
-  bannersTop: ReactNode;
-  bannersBottom: ReactNode;
-  floating: ReactNode;
   /** The side panel, or null when closed. `sheet` lies over the chat, `max` fills the window. */
   sidePanel: ReactNode;
   panelState: "open" | "sheet" | "max" | undefined;
@@ -118,7 +112,6 @@ export interface ComposerLayoutProps {
   attach: ReactNode;
   /** The Vim mode, when on; at the end of the prompt's first line. */
   vim: ReactNode;
-  liveUi: ReactNode;
   /** Agent, model, effort and fast mode. */
   model: ReactNode;
   permission: ReactNode;
@@ -137,6 +130,4 @@ export interface StartLayoutProps {
   agentHelp: ReactNode;
   /** Starting, an error, or what a worktree leaves behind. */
   status: ReactNode;
-  /** Archived chats: a row that opens into a list. */
-  archived: ReactNode;
 }

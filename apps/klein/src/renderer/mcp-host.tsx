@@ -325,7 +325,7 @@ export function KleinMcpSection({
                 />
                 <Select
                   aria-label="Highest permission mode"
-                  shield
+                  confirmSelection
                   options={WORKING_MODE_OPTIONS.filter(({ value }) => canIssue(value)).map(({ value, label }) => ({
                     value,
                     label: `Up to ${label}`,

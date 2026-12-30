@@ -36,12 +36,13 @@ function terminalHandlers(machines: Machines, dirFor: ResolveFolder): Pick<Handl
         local = machines.panelTerminals;
         cwd = await dirFor(request.target);
       } else {
-        const { connectionId, projectId } = request;
-        const project = projectId ? machines.options.store.project(projectId) : undefined;
-        if (projectId && (!project || (project.connectionId ?? LOCAL_CONNECTION_ID) !== connectionId)) {
-          throw new Error("Choose a project on this computer.");
+        const { connectionId, chatId } = request;
+        if (chatId !== undefined) {
+          const chat = machines.options.store.chat(chatId);
+          if (chat?.connectionId !== connectionId) throw new Error("That chat no longer runs on this computer.");
+          machines.assertChat(chat);
+          cwd = machines.source(chat.projectId, chatId).cwd;
         }
-        cwd = project?.path;
         if (connectionId !== LOCAL_CONNECTION_ID) {
           remote = await machines.client(connectionId);
           if (!remote.serverCapabilities.has("terminal")) {
@@ -94,20 +95,17 @@ export function machineHandlers(
     ...terminalHandlers(machines, dirFor),
     snapshot: async () => machines.snapshot(),
     refresh: () => machines.refresh(true),
-    preview: async (params) => machines.preview(params),
-    configure: (params) => machines.configure(params),
-    wake: ({ connectionId }) => machines.wake(connectionId),
-    inspect: (params) => machines.inspect(params),
+    preview: async ({ chatId }) => machines.preview(chatId),
+    configure: ({ projectId, copies }) => machines.configure({ projects: { ...machines.settings.projects, [projectId]: copies } }),
     files: (params) => machines.files(params),
     file: (params) => machines.previewFile(params),
-    run: (params) => machines.run(params),
     job: (params) => machines.job(params),
     review: ({ id }) => machines.review(id),
     apply: (params) => machines.apply(params),
     discard: ({ id, connectionId }) => machines.discard(id, connectionId),
   };
   return <K extends keyof MachineCalls>(_: unknown, action: K, params: MachineCalls[K]["params"]) => {
-    if (!Object.hasOwn(handlers, action)) throw new Error("Unknown Machines action.");
+    if (!Object.hasOwn(handlers, action)) throw new Error("Unknown computers action.");
     return handlers[action](params);
   };
 }

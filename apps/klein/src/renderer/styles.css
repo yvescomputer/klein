@@ -165,8 +165,8 @@
   /* A hairline that shows on a white screenshot and on a black one. */
   --image-edge: color-mix(in oklab, var(--foreground) 12%, transparent);
   --row-highlight: color-mix(in oklab, var(--foreground) 9%, transparent);
-  /* One reading column: the thread, the composer card, the start page and a
-     workflow all share its edges. */
+  /* One reading column: the thread, the composer card and the start page
+     all share its edges. */
   --column: 720px;
   --column-gutter: 24px;
   /* Scrollbars take layout space; overlays pinned to a scroller's edge leave
@@ -321,7 +321,7 @@ body {
 .app {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   height: 100%;
   /* For the sidebar toggle and resize handle, which sit over the grid. */
   position: relative;
@@ -379,9 +379,14 @@ body {
   grid-row: 1;
 }
 
+.app > .computer-incoming {
+  grid-column: 2;
+  min-width: 0;
+}
+
 .app .panes {
   grid-column: 2;
-  grid-row: 2;
+  grid-row: -2;
 }
 
 .app .side-panel {
@@ -796,84 +801,6 @@ body[data-resizing="w-resize"] * {
   .klein-mark-eyes rect {
     animation: none;
   }
-}
-
-.start-archive {
-  margin: 0 16px;
-}
-
-.start-archive,
-.start-recent {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.recent-row {
-  align-items: center;
-  border-radius: var(--radius-md);
-  color: var(--muted);
-  display: flex;
-  gap: 10px;
-  height: 36px;
-  padding: 0 8px;
-  text-align: left;
-}
-
-.recent-row:hover {
-  background: var(--faint);
-}
-
-.recent-title {
-  color: var(--foreground);
-  flex: 1;
-  font-size: var(--text-ui);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recent-meta {
-  flex: none;
-  font-size: var(--text-meta);
-}
-
-/* The project archive stays folded until requested. */
-.archive-chevron {
-  flex: none;
-  transition: transform var(--dur-fast) ease;
-}
-
-.archive-toggle[aria-expanded="true"] .archive-chevron {
-  transform: rotate(90deg);
-}
-
-.archived-row {
-  gap: 2px;
-  padding-left: 24px;
-}
-
-.archived-open {
-  align-items: center;
-  align-self: stretch;
-  display: flex;
-  flex: 1;
-  gap: 10px;
-  min-width: 0;
-  text-align: left;
-}
-
-.archived-action {
-  opacity: 0;
-}
-
-.archived-row:is(:hover, :focus-within) .archived-action {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .archived-action { opacity: 1; }
 }
 
 /* No agent to start with: the steps to get one going, under the composer. */
@@ -6964,7 +6891,7 @@ input[type="range"]:focus-visible,
   margin: 0;
 }
 
-.server-list > div + div, .server-host { border-top: 1px solid var(--page-line); }
+.server-list > div + div { border-top: 1px solid var(--page-line); }
 .server-list .server-row { padding-block: 12px; }
 .server-list .server-row:hover { background: transparent; }
 .server-list .server-row > svg { color: var(--muted); flex: none; }
@@ -6972,14 +6899,6 @@ input[type="range"]:focus-visible,
 .server-list .server-text { gap: 2px; }
 .server-list .server-meta { user-select: text; }
 .server-list .server-form { padding-block: 6px 14px; }
-.server-status {
-  align-items: center;
-  color: var(--muted);
-  display: flex;
-  font-size: var(--text-meta);
-  gap: 8px;
-  margin-right: 4px;
-}
 
 .server-code-form {
   display: flex;
@@ -6999,7 +6918,6 @@ input[type="range"]:focus-visible,
 @media (max-width: 620px) {
   .server-list .server-row { flex-wrap: wrap; gap: 6px; }
   .server-list .server-text { flex-basis: 40%; }
-  .server-status { flex-basis: 100%; order: 1; padding-left: 24px; }
   .server-heading { flex-wrap: wrap; }
 }
 
@@ -7468,7 +7386,6 @@ input[type="range"]:focus-visible,
 
 /* ---------- a turn's changes ---------- */
 
-.workflow-changes,
 .changes-inline .changes-files {
   background: var(--card);
   border: 1px solid var(--border);
@@ -7515,7 +7432,6 @@ button.changes-toggle:hover {
   transition: transform var(--dur-base) var(--ease-swift);
 }
 
-/* Only the chat's card folds; the workflow's summary is a static span. */
 button.changes-toggle:hover .changes-caret,
 button.changes-toggle:focus-visible .changes-caret {
   color: var(--foreground);
@@ -7536,10 +7452,6 @@ button.changes-toggle:focus-visible .changes-caret {
 .changes-actions {
   display: flex;
   gap: 2px;
-}
-
-.workflow-changes .changes-files {
-  border-top: 1px solid var(--border);
 }
 
 .changes-note {
@@ -9741,433 +9653,6 @@ body[data-easing] .side-panel {
 .dialog-list-more {
   color: var(--muted);
   font-family: var(--sans);
-}
-
-/* ---------- workflows ---------- */
-
-.workflow-inner {
-  margin: 0 auto;
-  max-width: calc(var(--column) + 2 * var(--column-gutter));
-  padding: 36px var(--column-gutter) 64px;
-}
-
-.workflow-run {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.workflow-run-head {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.workflow-run-title {
-  align-items: flex-start;
-  display: flex;
-  font-size: var(--text-heading);
-  font-weight: 600;
-  gap: 10px;
-  min-width: 0;
-}
-
-.workflow-run-title svg {
-  color: var(--muted);
-  flex: none;
-  /* Centred on the first line, however many the goal takes. */
-  margin-top: calc((1lh - 16px) / 2);
-}
-
-/* A goal is prose: two lines of it, and a path or URL breaks rather than overflows. */
-.workflow-run-title span {
-  -webkit-box-orient: vertical;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  min-width: 0;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-
-.workflow-run-meta {
-  align-items: center;
-  color: var(--muted);
-  display: flex;
-  flex-wrap: wrap;
-  font-size: var(--text-meta);
-  gap: 6px 10px;
-}
-
-.workflow-run-meta > span {
-  white-space: nowrap;
-}
-
-/* The run's buttons wrap as one, and stay at the right of whichever row they land on. */
-.workflow-run-actions {
-  display: flex;
-  flex: none;
-  gap: 8px;
-  margin-left: auto;
-}
-
-/* A long branch takes what the row has left, then ends in an ellipsis. */
-.workflow-run-branch {
-  display: inline-flex;
-  flex: 0 1 auto;
-  gap: 4px;
-  min-width: 0;
-}
-
-.workflow-run-meta code {
-  color: var(--foreground);
-  font-family: var(--mono);
-  font-size: var(--text-meta);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.workflow-run-state {
-  border-radius: 999px;
-  corner-shape: round;
-  color: var(--foreground);
-  font-weight: 550;
-}
-
-.workflow-run-state[data-status="completed"] {
-  color: var(--p-green);
-}
-
-.workflow-run-state[data-status="failed"] {
-  color: var(--p-rose);
-}
-
-.workflow-run-state[data-status="interrupted"] {
-  color: var(--p-amber);
-}
-
-.step-rail-wrap {
-  margin: 2px 0 16px;
-}
-
-.step-rail {
-  --steps: 1;
-  display: grid;
-  grid-template-columns: repeat(var(--steps), minmax(0, 1fr));
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  position: relative;
-}
-
-.step-rail-track {
-  background: var(--border);
-  height: 2px;
-  left: calc(50% / var(--steps));
-  position: absolute;
-  right: calc(50% / var(--steps));
-  top: 8px;
-}
-
-.step-rail-fill {
-  background: var(--accent);
-  height: 100%;
-  transform-origin: left center;
-  transition: transform 520ms var(--ease-out);
-}
-
-.step-rail-item {
-  align-items: center;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  position: relative;
-  z-index: var(--z-base);
-}
-
-.step-rail-node {
-  background: var(--background);
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--foreground) 28%, transparent);
-  corner-shape: round;
-  height: 10px;
-  width: 10px;
-}
-
-.step-rail-item[data-status="completed"] .step-rail-node,
-.step-rail-item[data-status="skipped"] .step-rail-node {
-  background: var(--p-green);
-  box-shadow: none;
-}
-
-.step-rail-item[data-status="running"] .step-rail-node {
-  animation: merge-pulse 1.6s ease-in-out infinite;
-  background: var(--accent);
-  box-shadow: none;
-}
-
-.step-rail-item[data-status="failed"] .step-rail-node {
-  background: var(--p-rose);
-  box-shadow: none;
-}
-
-.step-rail-item[data-conflict="true"] .step-rail-node {
-  animation: merge-pulse 1.6s ease-in-out infinite;
-  background: var(--p-amber);
-  box-shadow: none;
-}
-
-.step-rail-label {
-  color: var(--muted);
-  font-size: var(--text-micro);
-  max-width: 100%;
-  overflow: hidden;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.step-rail-item[data-status="running"] .step-rail-label,
-.step-rail-item[data-conflict="true"] .step-rail-label {
-  color: var(--foreground);
-}
-
-.step-rail-conflict {
-  color: var(--p-amber);
-  font-size: var(--text-meta);
-  margin: 8px 0 0;
-  text-align: center;
-}
-
-.workflow-steps {
-  display: flex;
-  flex-direction: column;
-}
-
-.workflow-arrow {
-  color: var(--muted);
-  display: flex;
-  justify-content: center;
-  padding: 4px 0;
-}
-
-.workflow-step {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  transition: border-color var(--dur-base) ease;
-}
-
-.workflow-step[data-status="running"] {
-  border-color: color-mix(in oklab, var(--accent) 50%, var(--border));
-}
-
-.workflow-step[data-status="failed"] {
-  border-color: color-mix(in oklab, var(--p-rose) 50%, var(--border));
-}
-
-/* Where a run Klein quit during stopped, and where a resume starts again. */
-.workflow-step[data-status="interrupted"] {
-  border-color: color-mix(in oklab, var(--p-amber) 50%, var(--border));
-}
-
-.workflow-step[data-status="pending"] {
-  opacity: 0.7;
-}
-
-.workflow-step-head {
-  align-items: center;
-  /* Inside the step's border, so its wash and focus ring follow the corners. */
-  border-radius: calc(var(--radius-lg) - 1px);
-  display: flex;
-  gap: 8px;
-  padding: 10px 12px;
-  text-align: left;
-  transition: background-color var(--dur-fast) ease;
-  width: 100%;
-}
-
-.workflow-step-head[aria-expanded="true"] {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.workflow-step-head:hover {
-  background: var(--faint);
-}
-
-.workflow-step-head:hover .workflow-step-caret,
-.workflow-step-head:focus-visible .workflow-step-caret {
-  color: var(--foreground);
-}
-
-.workflow-step-caret {
-  color: var(--muted);
-  flex: none;
-  transition: transform var(--dur-base) var(--ease-swift);
-}
-
-.workflow-step-caret[data-open="true"] {
-  transform: rotate(90deg);
-}
-
-/* A fixed box, so the pending circle's smaller icon doesn't move the labels. */
-.workflow-step-status {
-  align-items: center;
-  color: var(--muted);
-  display: inline-flex;
-  flex: none;
-  height: 13px;
-  justify-content: center;
-  width: 13px;
-}
-
-.workflow-step[data-status="completed"] .workflow-step-status {
-  color: var(--p-green);
-}
-
-.workflow-step[data-status="failed"] .workflow-step-status {
-  color: var(--p-rose);
-}
-
-.workflow-step[data-status="interrupted"] .workflow-step-status {
-  color: var(--p-amber);
-}
-
-.workflow-step-role {
-  font-size: var(--text-ui);
-  font-weight: 600;
-}
-
-.workflow-step-agent {
-  align-items: center;
-  color: var(--muted);
-  display: inline-flex;
-  font-size: var(--text-meta);
-  gap: 6px;
-}
-
-.workflow-step-command {
-  background: var(--faint);
-  border-radius: var(--radius-xs);
-  font-family: var(--mono);
-  font-size: var(--text-meta);
-  overflow: hidden;
-  padding: 1px 6px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workflow-badge {
-  background: color-mix(in oklab, var(--p-amber) 18%, transparent);
-  border-radius: 999px;
-  corner-shape: round;
-  flex: none;
-  font-size: var(--text-micro);
-  padding: 1px 8px;
-}
-
-.workflow-badge[data-tone="good"] {
-  background: color-mix(in oklab, var(--p-green) 18%, transparent);
-}
-
-.workflow-attempt {
-  color: var(--muted);
-  flex: none;
-  font-size: var(--text-micro);
-}
-
-.workflow-step-body {
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
-}
-
-/* Under the step's name: the head's padding, caret, status box and gaps. */
-.workflow-step-summary {
-  -webkit-box-orient: vertical;
-  color: var(--muted);
-  display: -webkit-box;
-  font-size: var(--text-meta);
-  -webkit-line-clamp: 2;
-  margin: 0 12px 10px calc(12px + 12px + 13px + 2 * 8px);
-  overflow: hidden;
-}
-
-.workflow-prompt summary {
-  align-items: center;
-  color: var(--muted);
-  cursor: pointer;
-  display: inline-flex;
-  font-size: var(--text-meta);
-  gap: 6px;
-  list-style: none;
-}
-
-.workflow-prompt summary::-webkit-details-marker {
-  display: none;
-}
-
-.workflow-prompt summary:hover {
-  color: var(--foreground);
-}
-
-.workflow-prompt-caret {
-  transition: transform var(--dur-base) var(--ease-swift);
-}
-
-.workflow-prompt[open] .workflow-prompt-caret {
-  transform: rotate(90deg);
-}
-
-.workflow-prompt-text {
-  background: var(--faint);
-  border-radius: var(--radius-md);
-  font-size: var(--text-meta);
-  margin-top: 6px;
-  max-height: 320px;
-  overflow: auto;
-  padding: 8px 12px;
-}
-
-.workflow-notes {
-  border-left: 2px solid var(--p-amber);
-  font-size: var(--text-ui);
-  padding-left: 10px;
-}
-
-.workflow-verify {
-  background: var(--faint);
-  border-radius: var(--radius-md);
-  font-family: var(--mono);
-  font-size: var(--text-meta);
-  max-height: 200px;
-  overflow: auto;
-  padding: 8px 10px;
-  white-space: pre-wrap;
-}
-
-.workflow-waiting {
-  color: var(--muted);
-  font-size: var(--text-meta);
-}
-
-.workflow-log {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.workflow-changes .changes-head {
-  padding-right: 6px;
-}
-
-.workflow-changes .changes-toggle {
-  cursor: default;
-  font-weight: 500;
-  padding: 8px 10px;
 }
 
 /* ---------- folder browser ---------- */

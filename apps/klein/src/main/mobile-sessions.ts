@@ -128,7 +128,6 @@ export interface DesktopSessionsOptions {
   /** What phones may do to a thread; each goes through the same code as the desktop's own menu. */
   threadActions?: NonNullable<SessionSource["threadActions"]>;
   update?(chat: ChatRecord, changes: ThreadChanges): Promise<void>;
-  delete?(chat: ChatRecord): Promise<void>;
   /** The new chat, carrying on from the whole conversation. */
   fork?(chat: ChatRecord): Promise<ChatRecord>;
 }
@@ -243,13 +242,6 @@ export class DesktopSessions implements SessionSource {
     await this.#options.update(chat, changes);
     // The store changes its record in place, unless the change replaced it.
     return this.#info(this.#findChat(id) ?? chat, project);
-  };
-
-  delete: NonNullable<SessionSource["delete"]> = async (id) => {
-    const { chat } = this.#listed(id);
-    if (this.#options.delete === undefined) throw new OpError("BAD_REQUEST", "threads can't be deleted here");
-    await this.#options.delete(chat);
-    this.forget(id);
   };
 
   /** Drop any host, cursor and media-restore bookkeeping for a deleted chat. */

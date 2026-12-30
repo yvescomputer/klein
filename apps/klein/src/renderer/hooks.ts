@@ -136,7 +136,6 @@ export function modalOpen(): boolean {
   return modals.length > 0;
 }
 
-// A frame (a Live UI dialog's HTML) is a stop too: Tab moves between it and the dialog's own controls.
 const TABBABLE = 'button, input, textarea, select, a[href], [tabindex], iframe, [contenteditable="true"], summary';
 
 function tabStops(dialog: HTMLElement): HTMLElement[] {

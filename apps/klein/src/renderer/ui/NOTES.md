@@ -45,8 +45,8 @@ browser extension use `controls.css` on its own.
 - `css/panel.css` the side panel's frame, tabs, launcher, Changes and Run;
   `surfaces.css` what opens in it (files, browser, documents, checklist, computer).
 - `css/settings.css`, `dialogs.css` (each dialog, image viewer, crash card),
-  `workflow.css`, `welcome.css` (onboarding, whose blue
-  pigment is the one thing here that isn't quiet: `pigment.tsx`), `live.css` (Live UI).
+  `welcome.css` (onboarding, whose blue
+  pigment is the one thing here that isn't quiet: `pigment.tsx`).
 - `shell.tsx` the window and toolbar, `list/` the chat list, `thread/` the
   conversation's own parts, `composer.tsx`, `start.tsx`, `context.tsx` the chat's
   context and the button that pins it.
@@ -74,6 +74,11 @@ is an overlay: a click beside it, the X and Escape close it.
 A standing problem is told once, in the chat that met it, and then stays where it is set
 right: an MCP server that needs a sign-in is an amber line under its own row, no badge.
 
+Machines is one page: this computer, then the paired ones, each a row with one plain line on how it is doing,
+Open screen, Open terminal and a small menu. What a paired computer may do is one choice (chat, work, screen),
+shown the same way in the pairing dialog. No tabs, graphs or limits to set: Klein decides those.
+What belongs to one chat on another computer (its files, changes and terminal) is in that chat's side panel.
+
 Klein joins facts with " · ". `Facts` (`src/renderer/facts.tsx`) wraps that dot, and
 the look hides it and leaves space. Its parent must not be a flex row, or the row's gap adds to the space; put it in a span there.
 
@@ -88,15 +93,17 @@ a chat that runs is never listed anywhere else, pinned or not, and comes back un
 Earlier and Working stay open or shut as they were left. There is nothing to group or sort by: it was tried
 with four groupings, five orders, and with the reply under the title, and one list was asked for.
 
-Snoozed, Settled and Projects are closed rows at the foot, one open at a time, a word and a count without an
+Snoozed and Projects are closed rows at the foot, one open at a time, a word and a count without an
 icon. An open one never replaces the list: its row rises and its chats unfold under it (`list/drawer.tsx`),
 over half the height at most, or more where the list above leaves it free. The list above keeps its place and
 only gets shorter.
 
-A chat settles by itself three quiet days after it was read. Its changed files don't keep it: that they had to
-be opened first kept chats that change files in the list for good. What must not be forgotten is uncommitted
-work in a chat's own worktree, so git is asked about that, for every chat that could go, before any goes. They
-leave together because the note's Undo only takes back the last lot.
+There are two ways to put a chat away. Snoozed, it comes back by itself, unread, after the one time set in Settings:
+a menu of times on every snooze was a question nobody wanted. Archived, it is out of the list until it is opened, or
+until its agent finishes or asks. Neither stops an agent, both have Undo, and a chat that waits for an answer can't be
+put away. Settle, Close and Delete were three more words for nearly the same thing. Nothing is archived without being
+asked, as it would land in Settings unseen: quiet chats fold under Earlier. Archived chats is a page in Settings and the
+only place that deletes; the list and a new chat say nothing about it.
 
 Rows don't move while the pointer or the focus is in the list. What finishes meanwhile joins the end of Done,
 and while the pointer is moving it waits even with that. A reply that was opened stays under Done until another
@@ -112,7 +119,7 @@ they do nothing in the first moment a chat is on screen: a double press must not
 
 Ctrl+Tab goes by when a chat was last on screen, not by the list, whose rows move: one press is the chat before,
 each further Tab one older until Ctrl is let go (`chat-walk.ts`). Chats passed on the way don't count as opened, and
-one settled or snoozed since isn't gone back to. Ctrl+PageDown and PageUp still go down and up the list.
+one snoozed since isn't gone back to. Ctrl+PageDown and PageUp still go down and up the list.
 
 Up in an empty message box walks the chat's own prompts, then what was typed in the project's other chats, newest
 first and each text once; Down walks back to the empty box. The other chats' prompts come from main, which holds the
@@ -127,11 +134,11 @@ left behind is kept with its last visit as counts, never as text, so the row kno
 
 Unread is said by weight, not by a word or a dot. What runs is as quiet as what was read. A title fades where
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
-are Snooze and Settle, nothing else, Settle always at the row's edge; both are in the menu too, with pin and
-the rest. Chats aren't tabs: Ctrl/Cmd+W, middle click and Delete settle, which stops nothing, and only what
-can't be settled (not sent yet, a workflow, a subthread, a chat that waits for an answer) closes, asking if an agent works.
-Ctrl/Cmd+Shift+T brings back the last one settled by hand or closed. An `Approval` is never covered. What a chat started is behind a count that shows on hover.
-Drop a row on Pinned, Snoozed or Settled at the foot, or on a project; projects are dragged in their drawer.
+are Snooze and Archive, nothing else, Archive always at the row's edge; both are in the menu too, with pin and
+the rest. Chats aren't tabs: Ctrl/Cmd+W, middle click and Delete archive, and only a page that isn't a chat yet
+closes. Ctrl/Cmd+Shift+T brings back the last one archived, or a closed draft. An `Approval` is never covered. What a
+chat started is behind a count that shows on hover. Drop a row on Pinned, Archive or Snoozed at the foot, where the
+first two only show during a drag, or on a project; projects are dragged in their drawer.
 The note with Undo sits between the two. `focusPrompt` (from the row) puts the cursor in the message
 box when a chat is picked with the pointer.
 
@@ -163,7 +170,7 @@ the lamp on the ground (light and colour themes only; black stays black), and th
 - Never put a mask on a scroller that has a blur strip in it: the sharp rows show through.
 - Tints over the lit ground are radial gradients that end by themselves. A masked tint
   draws rings on a dark ground, and a full-width one shows its edge.
-- Only chats rise behind the bar (`--rise`). Workflows and the start page stay below it, and so
+- Only chats rise behind the bar (`--rise`). The start page stays below it, and so
   does what grows up from the prompt, however short the window.
 - The same goes for a mask, a filter or an opacity on an ancestor: it makes a layer with no ground,
   where glass is drawn over the sharp words instead of in their place. The chat has such a mask, so
@@ -249,9 +256,9 @@ moves rows. Reduced motion turns all of it off.
   versions still fit. The resizer takes it off again.
 - `.review-spacer` in the Changes bar wraps as a zero-height row, so Discard all never
   ends up alone on a line in a narrow panel.
+- Paired access and remote control each get a row above the chat while in use. The chat runs under the toolbar only when both are absent.
 - The merge graph is grey but for the merge's own state; its branches need no colours.
 - A panel tab's X uses the gap after its name, so tabs don't change width on hover.
-- Custom floating widgets sit above the composer, never over it.
 - What asks the user is an outline without a fill. An approval (`ask-line.tsx`, Klein Computer's
   too) is one line: what it is, the start of what it would do, then Deny and Allow in words. A click
   on the line unfolds all of it in place: the whole command, the diffs, the note, the screenshot. A

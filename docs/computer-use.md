@@ -127,8 +127,8 @@ seconds. An individual read or required approval can take longer.
    version of Klein with a secure connection. A headless `klein serve`
    process does not offer app control.
 2. Enable Computer Use on both desktops. On the computer with the apps,
-   turn on **Settings → Computer use → Allow paired computers**. Turning off
-   Computer Use also clears this choice.
+   set **Settings → Machines → Paired devices may** to **Chat, work and use the
+   screen**. Turning off Computer Use keeps agents out whatever that says.
 3. Ask the agent to use that machine. The initiating desktop asks before
    granting control. The destination shows the peer's network address and the
    requested access level. Approve only requests you recognize. The agent

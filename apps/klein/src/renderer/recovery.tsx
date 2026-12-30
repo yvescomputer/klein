@@ -216,7 +216,7 @@ export function Recovery({ problem, agent, message, findId, before, title, child
           <Button size="sm" onClick={() => window.dispatchEvent(new Event(CHOOSE_MODEL_EVENT))}>Choose a model</Button>
         )}
         {shown === "server" && (
-          <Button size="sm" onClick={() => showMachines({ section: "Connections" })}>Open connections</Button>
+          <Button size="sm" onClick={() => showMachines()}>Open Machines</Button>
         )}
         {guided && (
           <Button size="sm" onClick={() => window.dispatchEvent(new Event(SETUP_EVENT))}>Open setup</Button>

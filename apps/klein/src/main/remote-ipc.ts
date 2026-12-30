@@ -8,6 +8,7 @@ import { createScreenHost } from "@klein-kit/computer";
 import type { ScreenHost, ScreenHostOptions } from "@klein-kit/computer";
 import type { RemoteChannel } from "@klein-kit/server";
 import { decodeFrame, type RemoteClientMessage, type RemoteEvent, type RemoteFrame, type RemoteLogEntry, type RemoteOpenRequest } from "../shared/remote.js";
+import type { AccessLevel, PairedAccess } from "../shared/machines.js";
 import type { RemoteControls } from "./remote-control.js";
 import { writeAtomicAsync } from "./store.js";
 
@@ -97,11 +98,17 @@ interface Handlers {
   on(channel: string, listener: (event: unknown, data: any) => void): unknown;
 }
 
-export function registerRemoteIpc(ipc: Handlers, controls: () => RemoteControls, viewers: RemoteViewers): void {
-  const overview = () => controls().overview();
+/** What paired devices may do here (paired-access.ts). */
+interface AccessControl {
+  get: () => PairedAccess;
+  set: (level: AccessLevel) => Promise<void>;
+}
+
+export function registerRemoteIpc(ipc: Handlers, controls: () => RemoteControls, viewers: RemoteViewers, access: AccessControl): void {
+  const overview = async () => ({ ...await controls().overview(), access: access.get() });
   ipc.handle("remote:overview", overview);
-  ipc.handle("remote:set-enabled", (_event, { enabled }: { enabled: unknown }) => {
-    controls().setEnabled(enabled === true);
+  ipc.handle("remote:set-access", async (_event, { level }: { level: AccessLevel }) => {
+    await access.set(level);
     return overview();
   });
   ipc.handle("remote:permissions", async () => {

@@ -67,15 +67,13 @@ import { computerCommand, computerSettings, KleinComputer, unpackedPath, validCo
 import { Machines } from "./machines.js";
 import { machineHandlers } from "./machines-ipc.js";
 import { machineTool } from "./machine-tools.js";
-import type { MachineMove, WorkspaceLink as SyncedCheckout } from "../shared/machines.js";
+import type { MachineMove, PairedAccess, WorkspaceLink as SyncedCheckout } from "../shared/machines.js";
+import { setPairedAccess } from "./paired-access.js";
 import { ThreadHost } from "./threads.js";
 import { handleVizProtocol, setVizState, VizHost, vizState, VIZ_SCHEME_PRIVILEGES } from "./visualizations.js";
 import type { SitesHost } from "./sites.js";
 import { startSites } from "./sites-ipc.js";
 import { SITES_SERVER_NAME } from "../shared/sites.js";
-import { executeVerifiedRun, handleUiProtocol, type LiveUiHost, UI_SCHEME_PRIVILEGES, writeCustomThemeFile } from "./live-ui.js";
-import { startLiveUi } from "./live-ui-ipc.js";
-import { UI_SERVER_NAME } from "../shared/live-ui.js";
 import { ChecklistHost } from "./checklists.js";
 import {
   CHECKLIST_SERVER_NAME,
@@ -109,7 +107,6 @@ import { adoptLoginShellEnv, ensureLoginShellEnv, miseEnv } from "./environment.
 import {
   createCoalescedBroadcaster,
   createSessionEventBatcher,
-  createWorkflowUpdateBatcher,
   sanitizeForIpc,
 } from "./event-batcher.js";
 import { handoffText, providerHandoffText } from "./handoff.js";
@@ -117,6 +114,7 @@ import * as gitOps from "./git.js";
 import { Checkpoints, outsideGaps, parseUnifiedDiff, reportedFiles } from "./git.js";
 import { cliArgs, folderArgs } from "./launch.js";
 import { releaseChannel } from "../shared/releases.js";
+import { archivedUnder, isSnoozeFor, withSubthreadsOf } from "../shared/put-away.js";
 import { promptTitle } from "../shared/title.js";
 import { DEEP_LINK_SCHEME, findLinkedChat, findLinkedServer, historyTranscript, inputText, linksInArgv, parseDeepLink } from "./deep-links.js";
 import type { HostedSessionInfo } from "./connections.js";
@@ -143,7 +141,6 @@ import * as tools from "./tools.js";
 import { Updates } from "./updates.js";
 import { SideQuestions, type SideSource } from "./side.js";
 import { restoreBounds } from "./window-bounds.js";
-import { Workflows } from "./workflows.js";
 import { AutoPermissionService } from "./auto-permission/index.js";
 import {
   combineMcpServers,
@@ -299,7 +296,6 @@ protocol.registerSchemesAsPrivileged([
   ATTACHMENT_SCHEME_PRIVILEGES,
   VIZ_SCHEME_PRIVILEGES,
   MEDIA_SCHEME_PRIVILEGES,
-  UI_SCHEME_PRIVILEGES,
 ]);
 
 // Chromium only talks to Wayland input methods when asked to: without these,
@@ -422,7 +418,6 @@ let analytics: Analytics;
 let waitingForOnboarding = true;
 let timelines: TimelineStore;
 let storage: StorageUpkeep | undefined;
-let workflows: Workflows;
 let mcpProblems: McpProblems;
 let autoPermission: AutoPermissionService;
 /** What the user themselves said in each chat, which is what can allow a step without asking them again. */
@@ -458,8 +453,6 @@ let visualizations: VizHost;
 let replyMedia: ReplyMediaStore;
 /** Klein Sites: publish_site, and the sites it published. */
 let sites: SitesHost;
-/** Klein Live UI: runtime styles, buttons, modals, banners, widgets, and commands. */
-let liveUi: LiveUiHost;
 /** Klein Checklists: per-chat live checklists across every provider. */
 let checklists: ChecklistHost;
 /** Thread tools' requests waiting on the window, by id. */
@@ -517,7 +510,6 @@ function deliver(channel: string, payload: unknown): void {
 
 /** Frame-paced IPC batchers: coalesce per-token deltas so many concurrent agents can't flood IPC. */
 const sessionEvents = createSessionEventBatcher((batch) => send("klein:events", batch));
-const workflowUpdates = createWorkflowUpdateBatcher((batch) => send("klein:workflows", batch));
 /** Coalesces full workspace snapshots (`projects` + `chats`) on a frame window, skipping unchanged revisions. */
 const workspaceBroadcast = createCoalescedBroadcaster(
   () => store?.workspaceRevision ?? 0,
@@ -673,10 +665,6 @@ async function startNewSession(
     const link = placement?.link;
     const result = await openSession(link ? { ...request, connectionId: link.connectionId, worktree: false } : request, initialPrompt, link);
     if (link) machines.bind(link, result.chatId);
-    if (request.execution?.machine) {
-      machines.settings.chats[result.chatId] = machines.resolveName(request.execution.machine);
-      void machines.state.save().catch(() => {});
-    }
     return result;
   } finally { placement?.release(); }
 }
@@ -792,10 +780,6 @@ async function openSession(
             (output) => send("klein:run", output),
             project.id,
             env,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
             reservedId,
           );
           send("klein:run-started", reservedId);
@@ -891,7 +875,6 @@ function userMcpServersFor(provider: ProviderId, local: boolean, settings: Setti
       server.name.trim() !== THREADS_SERVER_NAME &&
       server.name.trim() !== VIZ_SERVER_NAME &&
       server.name.trim() !== SITES_SERVER_NAME &&
-      server.name.trim() !== UI_SERVER_NAME &&
       server.name.trim() !== CHECKLIST_SERVER_NAME,
   );
 }
@@ -904,12 +887,11 @@ async function attachBuiltInMcps(
 ): Promise<BuiltInMcpSet> {
   const mcpCapable = provider === "claude" || provider === "codex" || provider === "antigravity";
   const threadCapable = mcpCapable || provider === "opencode" || provider === "pi";
-  const [computerServer, threadServer, vizServer, sitesServer, uiServer, checklistServer] = await Promise.all([
+  const [computerServer, threadServer, vizServer, sitesServer, checklistServer] = await Promise.all([
     threadCapable ? computer.attach(chatId, permissionMode).catch(() => undefined) : Promise.resolve(undefined),
     threadCapable ? threads.attach(chatId, permissionMode).catch(() => undefined) : Promise.resolve(undefined),
     mcpCapable ? visualizations.attach(chatId, targetDir).catch(() => undefined) : Promise.resolve(undefined),
     mcpCapable ? sites.attach(chatId, targetDir).catch(() => undefined) : Promise.resolve(undefined),
-    threadCapable ? liveUi.attach(chatId, permissionMode, targetDir).catch(() => undefined) : Promise.resolve(undefined),
     threadCapable ? checklists.attach(chatId).catch(() => undefined) : Promise.resolve(undefined),
   ]);
   return {
@@ -917,7 +899,6 @@ async function attachBuiltInMcps(
     ...(threadServer ? { threadServer } : {}),
     ...(vizServer ? { vizServer } : {}),
     ...(sitesServer ? { sitesServer } : {}),
-    ...(uiServer ? { uiServer } : {}),
     ...(checklistServer ? { checklistServer } : {}),
   };
 }
@@ -927,7 +908,6 @@ function agentStartedBuiltIns(builtIns: BuiltInMcpSet, pid: number): void {
   if (builtIns.threadServer) threads.agentStarted(builtIns.threadServer.token, pid);
   if (builtIns.vizServer) visualizations.agentStarted(builtIns.vizServer.token, pid);
   if (builtIns.sitesServer) sites.agentStarted(builtIns.sitesServer.token, pid);
-  if (builtIns.uiServer) liveUi.agentStarted(builtIns.uiServer.token, pid);
   if (builtIns.checklistServer) checklists.agentStarted(builtIns.checklistServer.token, pid);
 }
 
@@ -936,7 +916,6 @@ function revokeBuiltIns(builtIns: BuiltInMcpSet): void {
   if (builtIns.threadServer) threads.revoke(builtIns.threadServer.token);
   if (builtIns.vizServer) visualizations.revoke(builtIns.vizServer.token);
   if (builtIns.sitesServer) sites.revoke(builtIns.sitesServer.token);
-  if (builtIns.uiServer) liveUi.revoke(builtIns.uiServer.token);
   if (builtIns.checklistServer) checklists.revoke(builtIns.checklistServer.token);
 }
 
@@ -1091,7 +1070,7 @@ async function startIn(
     mcpServers = combineMcpServers(userMcpServersFor(provider, local, settings), builtIns);
     additionalDirectories = [...extraProjectFolders, ...extraPetFolders];
   }
-  const { computerServer, threadServer, vizServer, sitesServer, uiServer, checklistServer } = builtIns;
+  const { computerServer, threadServer, vizServer, sitesServer, checklistServer } = builtIns;
   // Codex's own computer-use plugin (turned on by the ChatGPT app in the
   // shared ~/.codex) would be picked over Klein's tools, and sees nothing on
   // Linux; its visualize plugin writes references only the ChatGPT app
@@ -1116,14 +1095,13 @@ async function startIn(
       : {}),
     ...(!local && initialPrompt !== undefined ? { initialPrompt: initialPrompt.payload } : {}),
     // On a Mac, only this agent's process (and what it runs) may use its Klein Computer and thread tokens.
-    ...(computerServer || threadServer || vizServer || sitesServer || uiServer || checklistServer
+    ...(computerServer || threadServer || vizServer || sitesServer || checklistServer
       ? {
           onSpawn: (pid: number) => {
             if (computerServer) computer.agentStarted(computerServer.token, pid);
             if (threadServer) threads.agentStarted(threadServer.token, pid);
             if (vizServer) visualizations.agentStarted(vizServer.token, pid);
             if (sitesServer) sites.agentStarted(sitesServer.token, pid);
-            if (uiServer) liveUi.agentStarted(uiServer.token, pid);
             if (checklistServer) checklists.agentStarted(checklistServer.token, pid);
           },
         }
@@ -1177,7 +1155,6 @@ async function startIn(
     if (threadServer) threads.revoke(threadServer.token);
     if (vizServer) visualizations.revoke(vizServer.token);
     if (sitesServer) sites.revoke(sitesServer.token);
-    if (uiServer) liveUi.revoke(uiServer.token);
     if (checklistServer) checklists.revoke(checklistServer.token);
     // The agent cleaned the session up: the next start begins a new one, told what was said.
     if (!relocation && !source && existing !== undefined && sessionGone(error instanceof Error ? error.message : String(error))) {
@@ -1190,7 +1167,6 @@ async function startIn(
   if (threadServer) threads.bindSession(session.id, threadServer.token);
   if (vizServer) visualizations.bindSession(session.id, vizServer.token);
   if (sitesServer) sites.bindSession(session.id, sitesServer.token);
-  if (uiServer) liveUi.bindSession(session.id, uiServer.token);
   if (checklistServer) checklists.bindSession(session.id, checklistServer.token);
   // An attached session, or one a server's resume handed back because it was
   // still running, keeps the mode it had; the chat shows the one asked for.
@@ -1553,7 +1529,6 @@ function pump(owner: Live, resumed = true): void {
         if ((event.type === "session.started" || event.type === "mode.changed") && event.mode !== undefined) {
           computer.setMode(session.id, event.mode);
           threads.setMode(session.id, event.mode);
-          liveUi.setMode(session.id, event.mode);
         }
         // Claude Code says so only once it is running, so its tab offers the new session.
         if (event.type === "session.error" && sessionGone(event.error.message)) {
@@ -1649,6 +1624,11 @@ function pump(owner: Live, resumed = true): void {
         }
         // After the transcript has the reply: a thread waiting on this one reads it.
         threads.event(chatId, event);
+        // A subthread's result goes to the chat that started it, which comes back once it has read that.
+        if (event.type === "permission.requested"
+          || (event.type === "session.ended" && working(owner))
+          || ((event.type === "turn.completed" || (event.type === "turn.failed" && event.error.code !== "QUEUE_CANCELED"))
+            && !working(owner) && store.chat(chatId)?.startedBy === undefined)) bringBack(chatId);
         if (event.type === "message.delta" || event.type === "reasoning.delta" || event.type === "turn.completed") {
           flushPendingTitle(chatId);
         }
@@ -1694,7 +1674,6 @@ function pump(owner: Live, resumed = true): void {
       threads.detach(session.id);
       visualizations.detach(session.id);
       sites.detach(session.id);
-      liveUi.detach(session.id);
       checklists.detach(session.id);
       // A thread reporting back to another stops with its session.
       if (!live.has(session.id) && ![...live.values()].some((other) => other.chatId === chatId)) threads.chatClosed(chatId);
@@ -1927,6 +1906,7 @@ function sessionLost(sessionId: string, entry: Live, reason: string): void {
   };
   sessionEvents.flush();
   send("klein:session-lost", lost);
+  if (working(entry)) bringBack(entry.chatId);
   if (reattaching && connection.info.status === "connected") void reattach(entry.connectionId);
 }
 
@@ -2165,16 +2145,32 @@ async function forkWholeChat(source: ChatRecord): Promise<ChatRecord> {
 }
 
 /**
- * Archive a chat or bring it back. Archiving stops its agent the way closing
- * its tab does and forgets nothing; unarchiving starts nothing.
+ * Archive a chat with its subthreads, or bring them back. It stops nothing:
+ * an agent at work goes on, and an idle one ends like any other off screen.
  */
-async function archiveChat(id: string, archived: boolean): Promise<void> {
-  if (store.chat(id) === undefined) throw new Error("That chat no longer exists.");
-  store.archiveChat(id, archived);
-  if (!archived) return;
-  const sessions = [...live, ...detached].flatMap(([sessionId, entry]) => (entry.chatId === id ? [sessionId] : []));
-  for (const sessionId of sessions) await closeSession(sessionId);
-  await sides.closeChat(id);
+function archiveChat(id: string, archived: boolean): void {
+  const chat = store.chat(id);
+  if (chat === undefined) throw new Error("That chat no longer exists.");
+  const all = store.chatRecords();
+  const family = withSubthreadsOf(all, archived ? id : archivedUnder(all, chat).id);
+  if (archived) {
+    const waiting = new Set([
+      ...[...live.values()].flatMap((entry) => (entry.approvals.size > 0 ? [entry.chatId] : [])),
+      ...computer.pendingPrompts().map((prompt) => prompt.chatId),
+    ]);
+    // It would only come straight back, or keep its question out of sight.
+    if (family.some((member) => waiting.has(member.id))) throw new Error("This chat is waiting for your answer. Answer it first.");
+  }
+  for (const member of family) store.archiveChat(member.id, archived);
+}
+
+/** An archived chat has something for the user: it is back in the list. */
+function bringBack(chatId: string): void {
+  if (store.chat(chatId)?.archived !== true) return;
+  archiveChat(chatId, false);
+  send("klein:chat-changed", { chatId, archived: false });
+  sendWorkspace();
+  mobile?.notifySessionsChanged(true);
 }
 
 /** A rename from the chat's menu, a phone or anywhere else. */
@@ -2223,7 +2219,6 @@ async function endSession({ session }: Live): Promise<void> {
   threads.detach(sessionId);
   visualizations.detach(sessionId);
   sites.detach(sessionId);
-  liveUi.detach(sessionId);
   checklists.detach(sessionId);
 }
 
@@ -2397,14 +2392,6 @@ async function moveChatToProject(id: string, projectId: string): Promise<MoveCha
   return { movedChatIds, promoted: promote, notes };
 }
 
-/** The MCP servers a workflow's steps get: the same as a chat's; steps whose agent can't take them go without. */
-function enabledMcpServers(): McpServerConfig[] {
-  return store
-    .settings()
-    .mcpServers.filter((server) => server.enabled && server.name.trim())
-    .map(({ enabled: _enabled, ...server }) => server);
-}
-
 /** Whether a chat has a session here, whether its agent has work it hasn't finished (prompts up next included), and how it takes a steer. */
 function chatActivity(chatId: string): { live: boolean; running: boolean; steering?: "native" | "emulated" } {
   for (const entry of live.values()) {
@@ -2550,8 +2537,6 @@ function attachmentDraft(owner: AttachmentOwner): string {
 function bootstrap(): Bootstrap {
   const layout = store.layout();
   const warmTabs = handoff.bootstrap();
-  const runIds = layout.tabs.flatMap((tab) => (tab.workflowRunId !== undefined ? [tab.workflowRunId] : []));
-  workflows.prune(new Set(runIds), new Set(store.projects().map((project) => project.id)));
   const defaultTerminal = tools.defaultTerminalName();
   const openProjectIds = launchProjectIds;
   launchProjectIds = [];
@@ -2575,7 +2560,6 @@ function bootstrap(): Bootstrap {
     connections: connections.list(),
     ...(store.writeError !== undefined ? { storeError: store.writeError } : {}),
     layout,
-    workflowRuns: workflows.load(runIds),
     mobile: mobile.status(),
     update: updates?.ready ?? null,
     ...(warmTabs ? { warmTabs } : {}),
@@ -2587,9 +2571,9 @@ function bootstrap(): Bootstrap {
     ...(computerAccent !== undefined ? { computerAccent } : {}),
     themes: themes.themes(),
     pets: pets.pets(),
-    liveUi: liveUi.snapshot(),
     checklists: checklists.snapshot(),
     drafts: drafts.snapshot(),
+    archiveKeepsWorking: true,
     ...(defaultTerminal !== undefined ? { defaultTerminal } : {}),
     ...(openProjectIds.length > 0 ? { openProjectIds } : {}),
     ...(defaultEditor !== undefined ? { defaultEditor } : {}),
@@ -2843,11 +2827,10 @@ function otherKleins(): string[] {
     .filter((profile) => resolve(profile) !== self && existsSync(profile));
 }
 
-/** Worktrees Klein made that no chat, workflow run or project works in any more. */
+/** Worktrees Klein made that no chat or project works in any more. */
 function listOrphans(): Promise<OrphanWorktree[]> {
   const inUse = [
     ...store.chatWorktrees(),
-    ...workflows.folders(),
     ...creatingWorktrees,
     // A project opened inside one of Klein's worktrees (`klein <folder>` from there), and so its chats.
     ...store
@@ -2869,19 +2852,6 @@ async function dirFor(target: DirTarget): Promise<string> {
     ? store.chatProject(chat)
     : store.project(target.projectId);
   if (!project) throw new Error("That project no longer exists.");
-  if (typeof target.workflowId === "string") {
-    const dir = workflows.dir(target.workflowId, project.id);
-    if (dir === undefined) throw new Error("That workflow run is gone.");
-    // Its worktree goes when a closed tab left nothing in it; a resume cuts it again.
-    if (!(await tools.isDirectory(dir))) {
-      throw new Error(
-        workflows.worktree(target.workflowId, project.id) !== undefined
-          ? "This run's worktree was removed; resume it to check it out again."
-          : `${dir} no longer exists.`,
-      );
-    }
-    return dir;
-  }
   if (project.connectionId !== undefined || (chat !== undefined && connections.get(chat.connectionId).info.kind !== "local")) {
     throw new Error("This chat runs on another machine; its files aren't reachable from here.");
   }
@@ -2958,6 +2928,7 @@ function validSettings(input: unknown): Settings {
     notifyFinished: pick("notifyFinished", isBoolean),
     autoSummaries: pick("autoSummaries", isBoolean),
     notificationStyle: pick("notificationStyle", (candidate) => candidate === "island" || candidate === "system"),
+    snoozeFor: pick("snoozeFor", isSnoozeFor),
     composerVimMode: pick("composerVimMode", isBoolean),
     censorSwearWords: pick("censorSwearWords", isBoolean),
     defaultMode: defaultChatMode(value.defaultMode),
@@ -3024,7 +2995,7 @@ function withdrawApprovals(owner: string, requestId?: string): void {
 
 /**
  * Closes the approval notifications nothing waits on any more. Stopping a
- * turn, closing a chat or cancelling a workflow drops its approvals without
+ * turn or closing a chat drops its approvals without
  * an answer, and a critical notification would otherwise stay up for good.
  */
 function keepApprovals(pending: readonly PendingApproval[]): void {
@@ -3078,7 +3049,7 @@ async function showIsland(request: NotifyRequest): Promise<boolean> {
   const key = approval !== undefined ? approvalKey(approval) : `tab:${request.tabId}`;
   const kind = notifyKind(request);
   // Plain allow/deny on a running chat can be answered from the island; a
-  // question, or a workflow's step, opens Klein instead.
+  // question opens Klein instead.
   const answerable =
     approval !== undefined
     && kind === "approval"
@@ -3527,9 +3498,9 @@ async function promptSession(
   // `null` is Auto: the agent puts back its own default if a level was set before.
   const effort = typeof extra.effort === "string" || extra.effort === null ? extra.effort : undefined;
   const chat = store.chat(chatId);
-  // Talking to an archived chat (from its tab, or a phone) brings it back.
-  if (chat?.archived === true) {
-    store.archiveChat(chatId, false);
+  // The user talking to an archived chat (from a phone, say) brings it back. An agent's message doesn't.
+  if (chat?.archived === true && extra.from === undefined) {
+    archiveChat(chatId, false);
     sendWorkspace();
   }
   const speed = chatSpeed(chat, extra.fastMode);
@@ -3715,7 +3686,6 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
   if (connectionId === current.connectionId) throw new Error("Choose another computer.");
   if (!recover) machines.assertChat(current);
   machines.assertIdentity(connectionId, queuedIdentity);
-  machines.assertSharing(current.projectId, current.connectionId, connectionId);
   const identity = machines.identity(connectionId);
   if (action === "after" && !movable(chatId)) {
     remove();
@@ -3724,7 +3694,7 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
     machines.emit();
     return { chatId };
   }
-  if (!recover && !movable(chatId)) throw new Error("Finish this turn and its subthreads first, or choose Move after turn.");
+  if (!recover && !movable(chatId)) throw new Error("Finish this turn and its subthreads first, or choose to move it after the turn.");
   if (!recover && ([...detached.values()].some((item) => item.chatId === chatId) ||
     (current.hostedSessionId && !live.has(current.hostedSessionId)))) {
     throw new Error("Reconnect and open the original chat before transferring so Klein can check its latest turn.");
@@ -3737,7 +3707,6 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
   const pid = current.projectId;
   const check = () => {
     machines.assertIdentity(connectionId, identity);
-    machines.assertSharing(pid, previous, connectionId);
     if (!recover) machines.assertChat(current);
     const latest = store.chat(chatId);
     if (latest !== current || latest.archived || latest.connectionId !== previous || latest.provider !== provider ||
@@ -3749,7 +3718,7 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
   movingMachines.add(chatId);
   let release: (() => void) | undefined;
   try {
-    const placement = await machines.place({ machine: dest.id, provider, mode, projectId: pid, origin: recover ? LOCAL_CONNECTION_ID : previous, compute: true, background: false });
+    const placement = await machines.place({ machine: dest.id, provider, mode, origin: recover ? LOCAL_CONNECTION_ID : previous, compute: true, background: false });
     release = placement.release;
     await original?.chain;
     check();
@@ -3810,7 +3779,7 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
     if (resume) {
       await promptSession(result.sessionId, {
         text: "Continue the remaining work from the last checkpoint. Verify what is already done and avoid repeating external actions.",
-        attachments: [], turnId: randomUUID(), from: { title: "Klein Machines", report: true },
+        attachments: [], turnId: randomUUID(), from: { title: "Klein", report: true },
       });
     }
     return { chatId: newId, result };
@@ -3835,10 +3804,17 @@ async function chooseArtifact(name: string): Promise<string | undefined> {
   return canceled ? undefined : filePath;
 }
 
-function pressureAlert(reasons: string, connectionId: string) {
-  const label = connections.get(connectionId).info.label;
-  notify({ tabId: "machines:pressure:" + connectionId, title: label + " is under load", body: reasons });
+/** Asked by the system, where nothing on the page can answer or cover it. */
+async function askHere(message: string, detail: string, action: string): Promise<boolean> {
+  const options = { type: "warning" as const, message, detail, buttons: ["Cancel", action], defaultId: 0, cancelId: 0 };
+  const answer = hosting ? await requireClient().call<{ response: number }>("confirm", options)
+    : window && !window.isDestroyed() ? await dialog.showMessageBox(window, options) : undefined;
+  return answer?.response === 1;
 }
+
+const pairedAccess = (): PairedAccess => ({
+  work: machines.settings.hostCompute, screen: store.remoteControl(), agents: store.pairedAgents(),
+});
 
 function registerIpc(): void {
   const ipcMain = hosting ? handlers : windowIpc;
@@ -4388,11 +4364,6 @@ function registerIpc(): void {
   const worktreeFor = (target: DirTarget): { projectPath: string; worktree: WorktreeInfo } => {
     const project = store.project(target.projectId);
     if (!project) throw new Error("That project no longer exists.");
-    if (typeof target.workflowId === "string") {
-      const worktree = workflows.worktree(target.workflowId, project.id);
-      if (!worktree) throw new Error("This workflow didn't run in a worktree.");
-      return { projectPath: project.path, worktree };
-    }
     const chat = target.chatId !== undefined ? store.chat(target.chatId) : undefined;
     if (!chat?.worktree || chat.projectId !== project.id) throw new Error("This chat doesn't run in a worktree.");
     return { projectPath: project.path, worktree: chat.worktree };
@@ -4537,47 +4508,11 @@ function registerIpc(): void {
   ipcMain.handle("open:terminal", async (_event, { target }: { target: DirTarget }) =>
     tools.openTerminal(await dirFor(target), store.settings().terminalCommand),
   );
-  ipcMain.handle(
-    "run:start",
-    async (
-      _event,
-      {
-        target,
-        command,
-        expectedDir,
-        liveUiPauseEpoch,
-        expectedIdentity,
-      }: {
-        target: DirTarget;
-        command: string;
-        expectedDir?: string;
-        liveUiPauseEpoch?: number;
-        expectedIdentity?: { dev: number; ino: number };
-      },
-    ) => {
-      if (typeof command !== "string" || !command.trim()) throw new Error("Enter a command to run.");
-      return executeVerifiedRun({
-        resolveDir: () => dirFor(target),
-        ...(expectedDir !== undefined ? { expectedDir } : {}),
-        ...(expectedIdentity !== undefined ? { expectedIdentity } : {}),
-        ...(liveUiPauseEpoch !== undefined ? { liveUiPauseEpoch } : {}),
-        getPauseEpoch: () => liveUi.pauseEpoch(),
-        getEnv: (dir, verified) => miseEnv(dir, verified),
-        start: (dir, env, boundIdentity, pinnedFd) =>
-          tools.runCommand(
-            dir,
-            command,
-            (output) => send("klein:run", output),
-            target.projectId,
-            env,
-            typeof expectedDir === "string" && expectedDir.trim() !== "" ? expectedDir : undefined,
-            boundIdentity,
-            undefined,
-            pinnedFd,
-          ),
-      });
-    },
-  );
+  ipcMain.handle("run:start", async (_event, { target, command }: { target: DirTarget; command: string }) => {
+    if (typeof command !== "string" || !command.trim()) throw new Error("Enter a command to run.");
+    const dir = await dirFor(target);
+    return tools.runCommand(dir, command, (output) => send("klein:run", output), target.projectId, await miseEnv(dir));
+  });
   ipcMain.handle("run:kill", (_event, { runId }: { runId: string }) => tools.killRun(runId));
   ipcMain.handle("run:current", async (_event, { target }: { target: DirTarget }) => {
     const dir = await dirFor(target).catch(() => undefined);
@@ -4585,51 +4520,6 @@ function registerIpc(): void {
   });
   ipcMain.handle("run:clear", (_event, { runId }: { runId: string }) => tools.clearRun(runId));
   ipcMain.handle("run:live", () => tools.liveRunProjects());
-
-  ipcMain.handle("workflow:cancel", (_event, { runId }: { runId: string }) => {
-    withdrawApprovals(runId);
-    return workflows.cancel(runId);
-  });
-  ipcMain.handle(
-    "workflow:respond",
-    (
-      _event,
-      { runId, stepId, requestId, response }: {
-        runId: string;
-        stepId: string;
-        requestId: string;
-        response: PermissionResponse;
-      },
-    ) => {
-      withdrawApprovals(runId, requestId);
-      return workflows.respond(runId, stepId, requestId, response);
-    },
-  );
-  ipcMain.handle("workflow:save", (_event, { runId, state }: { runId: string; state: unknown }) =>
-    workflows.save(runId, state),
-  );
-  ipcMain.handle("workflow:list", () => {
-    // A run in a folder that's gone from the projects has nowhere to show.
-    const known = new Set(store.projects().map((project) => project.id));
-    return workflows.list().filter((run) => known.has(run.projectId));
-  });
-  ipcMain.handle("workflow:open", (_event, { runId }: { runId: string }) => workflows.load([String(runId)])[runId] ?? null);
-  ipcMain.handle("workflow:resume", (_event, { runId }: { runId: string }) => {
-    const run = workflows.load([String(runId)])[runId]?.summary;
-    if (run === undefined) throw new Error("That workflow run is gone.");
-    const project = store.project(run.projectId);
-    if (!project) throw new Error("That project no longer exists.");
-    return workflows.resume(run.runId, {
-      projectPath: project.path,
-      projectName: project.name,
-      mcpServers: enabledMcpServers(),
-    });
-  });
-  ipcMain.handle("workflow:close", (_event, { runId }: { runId: string }) => {
-    withdrawApprovals(runId);
-    return workflows.close(runId);
-  });
-  ipcMain.handle("workflow:forget", (_event, { runId }: { runId: string }) => workflows.forget(runId));
 
   ipcMain.handle(
     "servers:add",
@@ -5080,7 +4970,6 @@ function registerIpc(): void {
       // Klein Computer's tools are pre-approved for the agent, so Klein keeps read-only itself.
       computer.setMode(sessionId, mode);
       threads.setMode(sessionId, mode);
-      liveUi.setMode(sessionId, mode);
       // Kept with the chat, so it wakes up the way it was left.
       store.updateChat(chatId, { mode });
     },
@@ -5138,7 +5027,19 @@ function registerIpc(): void {
     },
   );
 
-  registerRemoteIpc(ipcMain, () => remote, remoteViewers);
+  registerRemoteIpc(ipcMain, () => remote, remoteViewers, {
+    get: pairedAccess,
+    set: (level) => setPairedAccess({
+      get: pairedAccess,
+      setWork: (allowed) => machines.allowWork(allowed),
+      setScreen: (allowed) => remote.setEnabled(allowed),
+      setAgents: (allowed) => {
+        store.setPairedAgents(allowed);
+        computer.settingsChanged();
+      },
+      confirm: askHere,
+    }, level),
+  });
 
   ipcMain.handle("computer:overview", () => computer.overview());
   ipcMain.handle("computer:respond", (_event, { promptId, answer }: { promptId: string; answer: PromptAnswer }) => {
@@ -5282,8 +5183,8 @@ function buildMenu(): void {
       label: "File",
       submenu: [
         tabItem("New Chat", "new-tab"),
-        tabItem("Settle or Close Chat", "close-tab"),
-        tabItem("Reopen Last Chat", "reopen-tab"),
+        tabItem("Archive Chat", "close-tab"),
+        tabItem("Bring Back Last Chat", "reopen-tab"),
         { type: "separator" },
         tabItem("Search Chats…", "search"),
         tabItem("Open Folder…", "open-project"),
@@ -5342,16 +5243,6 @@ function buildMenu(): void {
         tabItem("Checklist", "checklist"),
         tabItem("Choose Model", "choose-model"),
         tabItem("Pin or Unpin Chat", "pin-chat"),
-        tabItem("Settle Chat", "settle-chat"),
-        ...(state.customUi
-          ? [
-              {
-                label: state.suspended ? "Resume Custom UI" : "Pause Custom UI",
-                accelerator: SHORTCUTS["toggle-live-ui"],
-                click: () => workspace ? workspace.send("toggleUi") : void liveUi.setSuspended(!state.suspended),
-              },
-            ]
-          : []),
         ...(state.settings.computer.enabled
           ? [
               { type: "separator" as const },
@@ -5483,7 +5374,7 @@ function createWindow(): void {
   let unresponsiveAt = 0;
   window.on("unresponsive", () => {
     unresponsiveAt = Date.now();
-    console.warn(`[klein] renderer became unresponsive (live sessions: ${live.size}, active workflows: ${workflows?.activeCount ?? 0})`);
+    console.warn(`[klein] renderer became unresponsive (live sessions: ${live.size})`);
   });
   window.on("responsive", () => {
     if (unresponsiveAt > 0) {
@@ -5503,7 +5394,7 @@ function createWindow(): void {
     if (workspace) workspace.send("pause");
     else pauseWindow();
     console.error(
-      `[klein] render-process-gone: reason=${details.reason} exitCode=${details.exitCode} (live sessions: ${live.size}, active workflows: ${workflows?.activeCount ?? 0})`,
+      `[klein] render-process-gone: reason=${details.reason} exitCode=${details.exitCode} (live sessions: ${live.size})`,
     );
     const crashed = window;
     const now = Date.now();
@@ -5582,18 +5473,9 @@ function createWindow(): void {
     event.preventDefault();
     if (url.startsWith("https://") || url.startsWith("http://")) void shell.openExternal(url);
   });
-  // Keep sandboxed visualization and Live UI frames confined to their own schemes,
-  // and forbid a sandboxed klein-ui:// frame from navigating itself to another document.
+  // Keep sandboxed frames confined to the visualization protocol.
   window.webContents.on("will-frame-navigate", (details) => {
-    if (details.isMainFrame) return;
-    if (!details.url.startsWith("klein-ui://") && !details.url.startsWith("klein-viz://")) {
-      details.preventDefault();
-      return;
-    }
-    const currentUrl = details.frame?.url ?? "";
-    if (currentUrl.startsWith("klein-ui://") && (details.initiator === details.frame || details.initiator?.origin === "null")) {
-      details.preventDefault();
-    }
+    if (!details.isMainFrame && !details.url.startsWith("klein-viz://")) details.preventDefault();
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://") || url.startsWith("http://")) void shell.openExternal(url);
@@ -5763,7 +5645,7 @@ void app.whenReady().then(startUp).catch((error: unknown) => {
 async function startUp(): Promise<void> {
   if (!primaryInstance || stopOnly) return;
   if (desktop) return startDesktop();
-  // Before anything can spawn an agent: chats, workflows and phones all do.
+  // Before anything can spawn an agent: chats and phones do.
   const reaper = new GroupReaper();
   onProcessGroup((pgid) => reaper.track(pgid));
   lockDownWebContents();
@@ -5877,12 +5759,11 @@ async function startUp(): Promise<void> {
       if (live.get(session.id)?.session !== session) return;
       computer.setMode(session.id, mode);
       threads.setMode(session.id, mode);
-      liveUi.setMode(session.id, mode);
       store.updateChat(host.id, { mode });
     },
     answerComputerPrompt: (chatId, promptId, answer) => computer.respond(promptId, answer, chatId),
     // Phones get the menu the desktop has, down to the same code; the window follows each change.
-    threadActions: ["rename", "pin", "archive", "delete", "fork", "handoff"],
+    threadActions: ["rename", "pin", "archive", "fork", "handoff"],
     update: async (chat, changes) => {
       if (changes.title !== undefined) {
         renameChat(chat.id, changes.title);
@@ -5893,19 +5774,10 @@ async function startUp(): Promise<void> {
         send("klein:chat-changed", { chatId: chat.id, pinned: changes.pinned });
       }
       if (changes.archived !== undefined) {
-        // The window lets go of its tab before the agent is stopped under it.
+        archiveChat(chat.id, changes.archived);
         if (changes.archived) send("klein:chat-changed", { chatId: chat.id, archived: true });
-        await archiveChat(chat.id, changes.archived);
       }
       sendWorkspace();
-    },
-    delete: async (chat) => {
-      // The chat is gone: its Stop goes with it.
-      await computer.service.closeChat(chat.id, { forget: true });
-      const kept = await deleteChatFully(chat, store.chatProject(chat));
-      send("klein:chat-changed", { chatId: chat.id, deleted: true });
-      sendWorkspace();
-      reportKept(kept);
     },
     fork: async (chat) => {
       const fork = await forkWholeChat(chat);
@@ -5936,27 +5808,6 @@ async function startUp(): Promise<void> {
     },
   });
   mcpProblems = new McpProblems(join(userDataDir, "mcp-problems.json"), () => store.settings().mcpServers);
-  workflows = new Workflows(
-    worktreeRoot(),
-    join(userDataDir, "workflows"),
-    (update) => {
-      if (update.finished !== undefined) withdrawApprovals(update.runId);
-      workflowUpdates.push(update);
-    },
-    userDataDir,
-    async (projectId) => {
-      const project = store.project(projectId);
-      return project === undefined ? [] : projectFolders(project, true);
-    },
-    {
-      evaluate: (request, input) => autoPermission.evaluate(request, input),
-      recordUserResponse: (threadId, requestId, response) => autoPermission.recordUserResponse(threadId, requestId, response),
-      resetThread: (threadId) => autoPermission.resetThread(threadId),
-      computerAllowed: () => currentSettings().computer.enabled,
-    },
-    () => machines,
-    (event, servers) => mcpProblems.tells(event, servers),
-  );
   attachments = new AttachmentStore(userDataDir);
   drafts = new DraftStore(join(userDataDir, "drafts.json"));
   imports = new ChatImports({
@@ -6009,6 +5860,7 @@ async function startUp(): Promise<void> {
     notifyTurn: (chatId, title, body) => notify({ tabId: store.layout().tabs.find((tab) => tab.chatId === chatId)?.id ?? chatId, title, body }),
     pairing: {
       connections: () => connections,
+      allowed: () => store.pairedAgents(),
       confirm: async (message, detail, accept) => {
         const options: Electron.MessageBoxOptions = {
           type: "question", title: "Klein Computer", message, detail,
@@ -6033,6 +5885,7 @@ async function startUp(): Promise<void> {
     send: (event: ComputerEvent) => {
       send("klein:computer", event);
       mobileSessions.computerEvent(event);
+      if (event.type === "prompt") bringBack(event.prompt.chatId);
     },
     sendFrame: (frame) => send("klein:computer-frame", frame),
     onPausedChange: () => buildMenu(),
@@ -6115,75 +5968,18 @@ async function startUp(): Promise<void> {
     onChange: (list) => send("klein:pets", list),
     trash: (path) => shell.trashItem(path),
   });
-  let lastLiveUiMenuKey = "";
   // Independent disk loads & watcher setups run in parallel before creating the window.
-  const [, , startedLiveUi] = await Promise.all([
-    Promise.all([checklists.load(), drafts.load().then(() => drafts.restoreFiles((owner, files) => attachments.restore(owner, files)))]),
+  await Promise.all([
+    checklists.load(),
+    drafts.load().then(() => drafts.restoreFiles((owner, files) => attachments.restore(owner, files))),
     themes.start().then(() => applyTheme(store.settings())),
-    startLiveUi({
-      ipc: hosting ? handlers : windowIpc,
-      ...(hosting ? {
-        confirm: (options) => requireClient().call<{ response: number }>("confirm", options),
-      } : {}),
-      root: join(userDataDir, "ui"),
-      mcpScript: unpackedPath(join(here, "ui-mcp.mjs")),
-      version: app.getVersion(),
-      resolveTargetDir: dirFor,
-      send,
-      onStateChange: (state) => {
-        const key = `${state.suspended}:${state.surfaces.length > 0}`;
-        if (key !== lastLiveUiMenuKey) {
-          lastLiveUiMenuKey = key;
-          buildMenu();
-        }
-      },
-      appearance: {
-        getSettings: () => currentSettings(),
-        updateSettings: (patch) => {
-          const current = currentSettings();
-          const merged = {
-            ...current,
-            ...patch,
-            ...(patch.backdrop !== undefined ? { backdrop: { ...current.backdrop, ...patch.backdrop } } : {}),
-          };
-          const next = validSettings(merged);
-          const saved = store.saveSettings(next);
-          applyTheme(saved);
-          buildMenu();
-          send("klein:settings", saved);
-          return saved;
-        },
-        listThemes: () => themes.themes(),
-        createTheme: async (input, assertAllowed) => {
-          assertAllowed?.();
-          const fileName = `${input.id}.json`;
-          const body: Record<string, unknown> = { name: input.name };
-          if (input.light !== undefined) body["light"] = input.light;
-          if (input.dark !== undefined) body["dark"] = input.dark;
-          await writeCustomThemeFile(themes.dir, fileName, JSON.stringify(body, null, 2), assertAllowed);
-          assertAllowed?.();
-          const refreshed = await themes.refresh();
-          assertAllowed?.();
-          send("klein:themes", refreshed);
-          const id = `custom:${fileName}`;
-          const found = refreshed.find((entry) => entry.id === id);
-          if (!found || found.error !== undefined) {
-            throw new Error(found?.error ?? "Could not load created theme.");
-          }
-          return found;
-        },
-      },
-    }),
     pets.start(),
   ]);
-  liveUi = startedLiveUi;
-  lastLiveUiMenuKey = `${liveUi.snapshot().suspended}:${liveUi.snapshot().surfaces.length > 0}`;
   // With the theme on "system", the OS can flip light/dark under us.
   nativeTheme.on("updated", () => applyTheme(store.settings()));
   handleAttachmentProtocol(join(userDataDir, "attachments"));
   handleMediaProtocol(join(userDataDir, "visualizations"));
   handleVizProtocol({ root: join(userDataDir, "visualizations"), fonts: join(here, "fonts") });
-  handleUiProtocol({ fonts: join(here, "fonts"), getHtml: (id) => liveUi.surfaceHtml(id) });
   if (!hosting && launchFolders.length > 0) {
     openFolders(launchFolders.splice(0));
   }
@@ -6222,15 +6018,8 @@ async function startUp(): Promise<void> {
   machines = new Machines({
     profile, directory: join(dataDir ?? profile, "compute"), registry: connections, store,
     incoming: () => mobile?.machine,
-    workflows: () => workflows.localCount,
-    workflowUses: (id) => workflows.usesWorkspace(id),
     counterpart,
-    active: () => [...live.values()].flatMap((entry) => {
-      if (entry.connectionId !== LOCAL_CONNECTION_ID || !chatActivity(entry.chatId).running) return [];
-      const chat = store.chat(entry.chatId);
-      return [{ id: entry.session.id, chatId: entry.chatId, title: chat?.title || "Agent",
-        provider: entry.session.provider, approvals: entry.approvals.size }];
-    }),
+    active: () => [...live.values()].filter((entry) => entry.connectionId === LOCAL_CONNECTION_ID && chatActivity(entry.chatId).running).length,
     power: () => ({
       idleSeconds: powerMonitor.getSystemIdleTime(),
       ...(process.platform !== "linux" && { onBattery: powerMonitor.isOnBatteryPower() }),
@@ -6240,13 +6029,7 @@ async function startUp(): Promise<void> {
       send("klein:machines", snapshot);
       if (snapshot.pending.some((item) => !item.error)) setImmediate(checkPendingTransfers);
     },
-    alert: pressureAlert,
-    confirm: async (message, detail, action) => {
-      const options = { type: "warning" as const, message, detail, buttons: ["Cancel", action], defaultId: 0, cancelId: 0 };
-      const answer = hosting ? await requireClient().call<{ response: number }>("confirm", options)
-        : window && !window.isDestroyed() ? await dialog.showMessageBox(window, options) : undefined;
-      return answer?.response === 1;
-    },
+    confirm: askHere,
     finished: (id, title, success) => notify({ tabId: "machines:job:" + id, title, body: success ? "Command completed" : "Command stopped or failed" }),
   });
   remote = new RemoteControls({
@@ -6410,9 +6193,7 @@ async function startUp(): Promise<void> {
     deferredStarted = true;
     if (!hosting) updates.start();
     if (store.writable) storage?.run({ kind: "start" });
-    void claimWorktrees([...store.chatWorktrees(), ...workflows.folders()], userDataDir, worktreeRoot()).catch(
-      () => undefined,
-    );
+    void claimWorktrees(store.chatWorktrees(), userDataDir, worktreeRoot()).catch(() => undefined);
     if (store.loadState === "loaded") void projectImages.sweep(store.projectImageFiles());
     void backdrops.pruneCache().catch(() => undefined);
     void computer
@@ -6420,14 +6201,13 @@ async function startUp(): Promise<void> {
       .catch(() => console.warn("klein computer: sweep failed."))
       .then(() => computer.syncPlugin());
     void computer.startBrowser();
-    // Eagerly warm all 6 loopback HTTP MCP servers and Linux computer support
+    // Eagerly warm the loopback HTTP MCP servers and Linux computer support
     // probes in the background so the first session start attaches in <1ms.
     void Promise.allSettled([
       computer.warm(),
       threads.warm(),
       visualizations.warm(),
       sites.warm(),
-      liveUi.warm(),
       checklists.warm(),
     ]);
     void refreshRepos(LOCAL_CONNECTION_ID);
@@ -6636,7 +6416,6 @@ function activeWork(): string {
   const counts = (
     [
       [agents, "agent"],
-      [workflows?.activeCount ?? 0, "workflow"],
       [tools.activeRunCount() + (agentSetup.installing ? 1 : 0) + (machines?.local.activeCommands ?? 0) + (mobile?.machine?.activeCommands ?? 0), "command"],
     ] as const
   ).filter(([count]) => count > 0);
@@ -6658,7 +6437,7 @@ async function confirmStop(work: string, verb: "Quit" | "Restart" = "Quit"): Pro
     const options = {
       type: "warning" as const,
       message: `${verb === "Quit" ? "Quit" : "Restart to update"} while ${work}?`,
-      detail: `${verb === "Quit" ? "Quitting" : "Restarting"} stops agents mid-turn, cancels workflows, ends running commands and drops queued messages.`,
+      detail: `${verb === "Quit" ? "Quitting" : "Restarting"} stops agents mid-turn, ends running commands and drops queued messages.`,
       buttons: [verb, "Cancel"],
       defaultId: 1,
       cancelId: 1,
@@ -6674,21 +6453,18 @@ async function confirmStop(work: string, verb: "Quit" | "Restart" = "Quit"): Pro
 }
 
 /**
- * Stop what the renderer's tabs ran: commands, workflows and sessions (local
+ * Stop what the renderer's tabs ran: commands and sessions (local
  * ones close, remote ones detach and carry on on their server). Connections
  * and the mobile gateway stay up.
  */
 async function releaseRenderer(): Promise<void> {
   sessionEvents.clear();
-  workflowUpdates.clear();
   // Side questions belong to the page that asked them.
   const sidesClosed = sides?.closeAll();
   // Notifications for what the page could answer go with it.
   for (const sessionId of live.keys()) withdrawApprovals(sessionId);
   // Commands get a grace period to stop, waited out with the sessions.
   const runsStopped = tools.killAllRuns();
-  // Workflow agents close asynchronously after the abort; wait for them like chats.
-  const workflowsStopped = workflows?.cancelAll();
   const sessions = [...live.values()];
   live.clear();
   detached.clear();
@@ -6699,7 +6475,6 @@ async function releaseRenderer(): Promise<void> {
     }),
     ...ending.values(),
     runsStopped,
-    workflowsStopped,
     sidesClosed,
   ]);
 }
@@ -6737,12 +6512,11 @@ async function shutdown(): Promise<void> {
         threads?.close(),
         visualizations?.close(),
         sites?.close(),
-        liveUi?.close(),
         checklists?.close(),
         autoPermission?.dispose(),
         (core as unknown as { disposeWarmPools?: () => Promise<void> }).disposeWarmPools?.(),
       ]);
-      await Promise.allSettled([timelines?.settled(), workflows?.settled(), store?.settled(), storage?.stop()]);
+      await Promise.allSettled([timelines?.settled(), store?.settled(), storage?.stop()]);
     })(),
   );
   store?.flush();
@@ -6787,8 +6561,6 @@ interface ChromeState {
   settings: Settings;
   themes: Bootstrap["themes"];
   paused: boolean;
-  customUi: boolean;
-  suspended: boolean;
 }
 
 function windowState(): ChromeState {
@@ -6797,8 +6569,6 @@ function windowState(): ChromeState {
     settings: currentSettings(),
     themes: themes.themes(),
     paused: computer.service.paused,
-    customUi: !!liveUi?.snapshot().surfaces.length,
-    suspended: liveUi?.snapshot().suspended ?? false,
   };
 }
 
@@ -6817,7 +6587,6 @@ function requireClient(): WorkspaceLink {
 
 function pauseWindow(): void {
   sessionEvents.flush();
-  workflowUpdates.flush();
   handoff.pause();
   // What was being edited went with the page: those prompts take their turn as they were.
   for (const [sessionId, entry] of live) {
@@ -6851,8 +6620,6 @@ function hostMessage(method: string, data: any): unknown {
       return;
     case "visible": return computer.setVisible(data);
     case "watching": return computer.watching;
-    case "html": return liveUi.surfaceHtml(data);
-    case "toggleUi": return liveUi.setSuspended(!liveUi.snapshot().suspended);
     case "resumeComputer": return computer.resume();
     case "stopComputer": return computer.stop();
     case "rendererCrash": return analytics.crash();
@@ -7018,7 +6785,6 @@ async function startDesktop(): Promise<void> {
   handleAttachmentProtocol(join(profile, "attachments"));
   handleMediaProtocol(join(profile, "visualizations"));
   handleVizProtocol({ root: join(profile, "visualizations"), fonts: join(here, "fonts") });
-  handleUiProtocol({ fonts: join(here, "fonts"), getHtml: (id) => workspace!.call<string | null>("html", id) });
   applyTheme(info.chrome.settings);
   nativeTheme.on("updated", () => applyTheme(chromeState!.settings));
   startWindow();

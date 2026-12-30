@@ -19,8 +19,6 @@ import {
 } from "../src/main/worktree-setup.js";
 import { copiedList, failureReason, orphanLosses, setupMessage } from "../src/shared/worktree-setup.js";
 import { restoreTimeline, settleSetup, setupNotice, startedSetup, type TimelineItem } from "../src/renderer/timeline.js";
-import { workflowRun } from "./workflow-fixture.js";
-import { applyWorkflowUpdate } from "../src/renderer/workflow-state.js";
 
 describe("compilePattern", () => {
   const matches = (pattern: string, path: string, directory = false) => compilePattern(pattern)!(path, directory);
@@ -223,17 +221,6 @@ describe("setup notices", () => {
     const restored = notice(restoreTimeline(JSON.parse(JSON.stringify(saved))));
     expect(restored.setup?.running).toBe(false);
     expect(restored.message).toBe("Ran \u201cmake\u201d to set up the worktree; its output is in the Terminal panel.");
-  });
-});
-
-describe("a workflow's setup notes", () => {
-  it("logs a failed setup as a warning, and the rest as info", () => {
-    const state = { ...workflowRun(), worktree: true, phase: "running" as const };
-    const warned = applyWorkflowUpdate(state, { runId: "r", note: "The setup command make exited with 2.", noteLevel: "warning" });
-    expect(warned.log.at(-1)).toMatchObject({ level: "warning", text: "The setup command make exited with 2." });
-    expect(applyWorkflowUpdate(state, { runId: "r", note: "Copied .env into the worktree." }).log.at(-1)).toMatchObject({
-      level: "info",
-    });
   });
 });
 

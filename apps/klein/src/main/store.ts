@@ -129,8 +129,9 @@ export interface ChatRecord {
    */
   lastRestore?: { snapshot: string; paths: string[]; turnId?: string; result?: string };
   pinned?: boolean;
-  /** Put away: out of the sidebar and tabs, its agent stopped, until unarchived or prompted again. */
+  /** Put away: out of the list, until it is opened, prompted again, or its agent has something to show. */
   archived?: boolean;
+  archivedAt?: number;
 }
 
 /** A removed project and the chats that went with it, kept until the next launch deletes them. */
@@ -192,6 +193,8 @@ interface Persisted {
   mobileEnabled?: boolean;
   /** The owner's devices may control this computer's screen. Not one of `settings`: only the window's own switch writes it. */
   remoteControl?: boolean;
+  /** Agents on paired computers may ask to use this one. Kept beside it for the same reason; before, a computer setting. */
+  pairedAgents?: boolean;
   /** Self-signed TLS identity for the mobile server; the key is safeStorage-encrypted. */
   mobileTls?: { cert: string; key: string; encrypted: boolean };
   /** Permission modes paired phones may use; omitted means all four. */
@@ -339,6 +342,9 @@ export class WorkspaceStore {
     this.#journalFile = join(userDataDir, "workspace.journal");
     this.#legacyFile = join(userDataDir, "sessions.json");
     this.#data = this.#load();
+    // From here on only the owner's choice counts, not what a later settings patch says.
+    const computer = this.#data.settings?.computer;
+    this.#data.pairedAgents ??= computer?.enabled === true && computer.allowPaired === true;
     this.#openChats();
     let migrated = this.#adoptLegacyFolders();
     const settings = this.#data.settings;
@@ -1051,20 +1057,18 @@ export class WorkspaceStore {
     this.save(chat);
   }
 
-  /** Archiving also closes its tabs: an archived chat is opened from the archive, never restored as a tab. */
   archiveChat(id: string, archived: boolean): void {
     const chat = this.#writableChat(id);
-    if (!chat) return;
-    if ((chat.archived === true) === archived && (!archived || !this.#data.layout.tabs.some((tab) => tab.chatId === id))) {
-      return;
-    }
+    if (!chat || (chat.archived === true) === archived) return;
     if (archived) {
       chat.archived = true;
-      this.#data.layout.tabs = this.#data.layout.tabs.filter((tab) => tab.chatId !== id);
-    } else delete chat.archived;
+      chat.archivedAt = Date.now();
+    } else {
+      delete chat.archived;
+      delete chat.archivedAt;
+    }
     this.#invalidateChats();
     this.save(chat);
-    this.save();
   }
 
   summary(id: string): ChatSummary | undefined {
@@ -1631,6 +1635,20 @@ export class WorkspaceStore {
 
   setRemoteControl(enabled: boolean): void {
     this.#data.remoteControl = enabled;
+    this.flush();
+  }
+
+  pairedAgents(): boolean {
+    return this.#data.pairedAgents === true;
+  }
+
+  setPairedAgents(allowed: boolean): void {
+    this.#data.pairedAgents = allowed;
+    // An older Klein opening this profile reads it there: taking access away holds for it too.
+    if (!allowed && this.#data.settings?.computer?.allowPaired) {
+      const { allowPaired: _old, ...computer } = this.#data.settings.computer;
+      this.saveSettings({ ...this.settings(), computer });
+    }
     this.flush();
   }
 
@@ -2202,6 +2220,7 @@ const SUMMARY_KEYS = new Set([
   "forkContext",
   "pinned",
   "archived",
+  "archivedAt",
 ]);
 
 function sameStringList(a: readonly string[], b: readonly string[]): boolean {
@@ -2245,6 +2264,7 @@ function summarize(chat: ChatRecord): ChatSummary {
     ...(chat.spawnedFrom !== undefined ? { spawnedFrom: chat.spawnedFrom } : {}),
     ...(chat.pinned === true ? { pinned: true } : {}),
     ...(chat.archived === true ? { archived: true } : {}),
+    ...(chat.archived === true && chat.archivedAt !== undefined ? { archivedAt: chat.archivedAt } : {}),
   };
 }
 
@@ -2292,7 +2312,7 @@ function validProject(project: Project): boolean {
 function checkedLayout(layout: Layout): Layout {
   const tabs = layout.tabs.map((tab) => {
     const { unread, unreadEnd, ...rest } = tab;
-    if (unread !== true || (!tab.chatId && !tab.workflowRunId)) return rest;
+    if (unread !== true || !tab.chatId) return rest;
     return {
       ...rest, unread: true,
       ...(unreadEnd === "failed" || unreadEnd === "stopped" ? { unreadEnd } : {}),

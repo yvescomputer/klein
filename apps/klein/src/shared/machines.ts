@@ -1,65 +1,62 @@
-import type { CommandResult, CommandSummary, IsolatedWorkspace, MachineBudget, MachineHealth, MachineLimit, TerminalOps, TerminalSize, WorkspaceReview, WorkingCopyInfo } from "@klein-kit/server";
+import type { CommandResult, CommandSummary, IsolatedWorkspace, MachineHealth, TerminalOps, TerminalSize, WorkspaceReview } from "@klein-kit/server";
 import type { ProviderId, ProviderStatus } from "@klein-kit/core";
 import type { ConnectionInfo, DirTarget, StartSessionResult } from "./ipc.js";
 
-export function taskSlotLabel(slots: number) {
-  if (slots === Number.MAX_SAFE_INTEGER) return "No task limit";
-  return slots + (slots === 1 ? " task slot free" : " task slots free");
-}
-
 /** "local" or a saved connection id. Work without one stays on the computer it started on. */
 export type ExecutionTarget = string;
-/** Klein once placed work by load under these names. Saved ones now mean no pick. */
+/** Klein once placed work by load under these names. An agent that still uses them names no computer. */
 export const pickedMachine = (name: string | undefined): ExecutionTarget | undefined =>
   name === "auto" || name === "prefer-remote" ? undefined : name || undefined;
 export interface ExecutionHint {
   machine?: ExecutionTarget;
   platform?: string;
   tools?: string[];
-  specialty?: string;
   gpuMB?: number;
 }
-export interface ProjectRouting {
-  target?: ExecutionTarget;
-  /** Explicit per-project consent to send files and task prompts to these computers. */
-  shareWith: string[];
+
+/**
+ * What devices paired with this computer may do here. They share one token,
+ * so it holds for all of them. Chatting is always possible while Remote
+ * Access is on.
+ */
+export interface PairedAccess {
+  /** Terminals, commands and project files. */
+  work: boolean;
+  /** This computer's own screen. */
+  screen: boolean;
+  /** Their agents may ask to use apps here. Each one is still approved at this computer. */
+  agents: boolean;
+}
+export type AccessLevel = "chat" | "work" | "screen";
+export const ACCESS_LEVELS: Record<AccessLevel, PairedAccess> = {
+  chat: { work: false, screen: false, agents: false },
+  work: { work: true, screen: false, agents: false },
+  screen: { work: true, screen: true, agents: true },
+};
+/** Undefined for a mix from before there was one choice, which stays as it was. */
+export const accessLevel = (access: PairedAccess) => (Object.keys(ACCESS_LEVELS) as AccessLevel[]).find((level) => {
+  const { work, screen, agents } = ACCESS_LEVELS[level];
+  return work === access.work && screen === access.screen && agents === access.agents;
+});
+
+/** How this project's copies on other computers are prepared. */
+export interface ProjectCopies {
+  /** Ignored files that go along, by path. */
   extras: string[];
-  /** Per-project setup command typed by the owner. Never read from an incoming checkout. */
+  /** Runs in each new copy. Typed by the owner, never read from an incoming checkout. */
   setup?: string;
 }
-export interface WakeSettings { mac: string; automatic: boolean }
 export interface MachineSettings {
-  target?: ExecutionTarget;
   hostCompute: boolean;
-  budget: MachineBudget;
-  specialties: string[];
-  notifyPressure: boolean;
-  projects: Record<string, ProjectRouting>;
-  chats: Record<string, ExecutionTarget>;
-  wake: Record<string, WakeSettings>;
+  projects: Record<string, ProjectCopies>;
 }
-export const DEFAULT_MACHINE_SETTINGS: MachineSettings = {
-  hostCompute: false, budget: {}, specialties: [],
-  notifyPressure: true, projects: {}, chats: {}, wake: {},
-};
-export interface MachineActivity {
-  id: string;
-  title: string;
-  provider: ProviderId;
-  chatId?: string;
-  approvals?: number;
-}
+export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { hostCompute: false, projects: {} };
 export interface MachineView {
   connection: ConnectionInfo;
   health?: MachineHealth;
   sampledAt?: number;
-  latencyMs?: number;
-  throughputMBs?: number;
   providers?: Pick<ProviderStatus, "provider" | "authenticated" | "version">[];
-  limits?: MachineLimit[];
-  history: { at: number; cpu?: number; ram: number }[];
-  agents: MachineActivity[];
-  commands: CommandSummary[];
+  latencyMs?: number;
   error?: string;
 }
 
@@ -92,10 +89,6 @@ export interface MachineJob {
   chatId?: string;
   workspaceId?: string;
   startedAt: number;
-  /** Hash only. Never persist the command line as a scheduling key. */
-  timingKey: string;
-  setupMs?: number;
-  estimatedMs?: number;
   summary?: CommandSummary;
   error?: string;
 }
@@ -116,7 +109,6 @@ export interface MachineRun extends ExecutionHint {
   artifacts?: string[];
   timeoutMs?: number;
   requestId?: string;
-  isolate?: boolean;
 }
 export interface MachineResult { job: MachineJob; result: CommandResult }
 export interface MachineMove {
@@ -125,9 +117,10 @@ export interface MachineMove {
   action: "move" | "fork" | "after" | "cancel" | "recover";
   resume?: boolean;
 }
-export interface BrowseLocation { connectionId: string; cwd: string; path: string }
-/** Chat folders are resolved by the desktop. Other machines receive only their own project paths. */
-export type TerminalDestination = { connectionId: string; projectId?: string } | { target: DirTarget };
+/** A path in the folder a chat works in. */
+export interface BrowseLocation { chatId: string; path: string }
+/** Chat folders are resolved by the desktop. Other computers receive only their own project or chat folder. */
+export type TerminalDestination = { connectionId: string; chatId?: string } | { target: DirTarget };
 
 export interface MachineCalls extends Omit<TerminalOps, "terminal.open"> {
   "terminal.open": {
@@ -139,11 +132,10 @@ export interface MachineCalls extends Omit<TerminalOps, "terminal.open"> {
   download: { params: BrowseLocation; result: string | undefined };
   snapshot: { params: {}; result: MachineSnapshot };
   refresh: { params: {}; result: MachineSnapshot };
-  preview: { params: Omit<MachineRun, "command"> & { command?: string; provider?: ProviderId; anywhere?: boolean }; result: { id: string; reason: string; blocked?: string; estimateMs?: number }[] };
-  configure: { params: Partial<MachineSettings>; result: MachineSnapshot };
-  wake: { params: { connectionId: string }; result: void };
-  inspect: { params: { connectionId: string; projectId?: string; limits?: boolean }; result: { projects: { name: string; path: string; state?: WorkingCopyInfo }[]; workspaces: IsolatedWorkspace[]; limits?: MachineLimit[] } };
-  run: { params: MachineRun; result: MachineResult };
+  /** Where a chat's work could go, and why it couldn't. */
+  preview: { params: { chatId: string }; result: { id: string; blocked?: string }[] };
+  /** How this project's copies are prepared. */
+  configure: { params: { projectId: string; copies: ProjectCopies }; result: MachineSnapshot };
   job: { params: { connectionId: string; id: string; cancel?: boolean; waitMs?: number }; result: CommandResult };
   artifact: { params: { connectionId: string; id: string; name: string }; result: string | undefined };
   review: { params: { id: string }; result: WorkspaceReview };

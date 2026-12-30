@@ -3,8 +3,6 @@ import { NO_PROJECT, type ChatSummary, type Project } from "../src/shared/ipc.js
 import {
   batchLabel,
   closedTab,
-  CLOSED_WHILE_RUNNING,
-  foldClosedWorkflow,
   forgetChats,
   groupIndexOf,
   oneAtATime,
@@ -22,7 +20,6 @@ import {
   type ClosedTab,
 } from "../src/renderer/closed-tabs.js";
 import { draftTab, type Tab } from "../src/renderer/state.js";
-import { workflowRun } from "./workflow-fixture.js";
 
 function chatTab(id: string, projectId = "p1", extra: Partial<Tab> = {}): Tab {
   return { ...draftTab(projectId, "local"), id, title: `Chat ${id}`, status: "live", chatId: `chat-${id}`, provider: "codex", ...extra };
@@ -70,30 +67,22 @@ describe("closedTab", () => {
     expect(typed?.chatId).toBeUndefined();
     expect(typed?.title).toBe("fix the build");
   });
-
-  it("keeps a running workflow as stopped", () => {
-    const running = workflowRun({ runId: "run-1", cwd: "/work/p1", go: 1, steps: [{ id: "s1", role: "implement" }] });
-    const closed = closedTab({ ...draftTab("p1", "local"), workflow: running }, false);
-    expect(closed?.workflow?.phase).toBe("done");
-    expect(closed?.workflow?.finished).toEqual({ status: "canceled", error: CLOSED_WHILE_RUNNING });
-  });
 });
 
 describe("pushClosed", () => {
   it("drops the oldest closes past the limit, but never a removed project's", () => {
     let stack: ClosedBatch[] = [];
     const removed = batch("removed", [entry("x", "gone")], { removedProject: project("gone") });
-    stack = pushClosed(stack, removed, 2).stack;
-    stack = pushClosed(stack, batch("1", [entry("a")]), 2).stack;
-    stack = pushClosed(stack, batch("2", [entry("b")]), 2).stack;
-    const { stack: next, dropped } = pushClosed(stack, batch("3", [entry("c")]), 2);
+    stack = pushClosed(stack, removed, 2);
+    stack = pushClosed(stack, batch("1", [entry("a")]), 2);
+    stack = pushClosed(stack, batch("2", [entry("b")]), 2);
+    const next = pushClosed(stack, batch("3", [entry("c")]), 2);
     expect(next.map((entry) => entry.id)).toEqual(["removed", "2", "3"]);
-    expect(dropped.map((entry) => entry.id)).toEqual(["1"]);
   });
 
   it("remembers nothing for a close with nothing worth bringing back", () => {
-    expect(pushClosed([], batch("empty", [])).stack).toEqual([]);
-    expect(pushClosed([], batch("project", [], { removedProject: project("p") })).stack).toHaveLength(1);
+    expect(pushClosed([], batch("empty", []))).toEqual([]);
+    expect(pushClosed([], batch("project", [], { removedProject: project("p") }))).toHaveLength(1);
   });
 });
 
@@ -101,18 +90,16 @@ describe("takeLatest", () => {
   it("brings back the newest close whole, passing over ones with nothing left", () => {
     const stack = [batch("older", [entry("a"), entry("b")]), batch("newer", [entry("c")])];
     const open = new Set(["c"]);
-    const { batch: taken, stack: rest, dropped } = takeLatest(stack, (tab) => !open.has(tab.chatId ?? ""));
+    const { batch: taken, stack: rest } = takeLatest(stack, (tab) => !open.has(tab.chatId ?? ""));
     expect(taken?.id).toBe("older");
     expect(taken?.tabs.map((tab) => tab.chatId)).toEqual(["a", "b"]);
     expect(rest).toEqual([]);
-    expect(dropped.map((entry) => entry.id)).toEqual(["newer"]);
   });
 
   it("cuts a batch to the tabs that can come back", () => {
     const stack = [batch("one", [entry("a"), entry("b")])];
-    const { batch: taken, dropped } = takeLatest(stack, (tab) => tab.chatId === "b");
+    const { batch: taken } = takeLatest(stack, (tab) => tab.chatId === "b");
     expect(taken?.tabs.map((tab) => tab.chatId)).toEqual(["b"]);
-    expect(dropped[0]?.tabs.map((tab) => tab.chatId)).toEqual(["a"]);
   });
 
   it("brings back a removed project even when it had no tabs open", () => {
@@ -121,7 +108,7 @@ describe("takeLatest", () => {
   });
 
   it("has nothing to give from an empty stack", () => {
-    expect(takeLatest([], () => true)).toEqual({ stack: [], dropped: [] });
+    expect(takeLatest([], () => true)).toEqual({ stack: [] });
   });
 });
 
@@ -185,13 +172,6 @@ describe("reopenedTab", () => {
     );
     expect(tab).toMatchObject({ status: "draft", model: "gpt-5", effort: "low", fastMode: true, draftMode: "read-only", provider: "codex" });
     expect(tab.prefill).toEqual({ text: "write tests", references: ["the plan"], nonce: 7 });
-  });
-
-  it("brings a workflow back as it was left", () => {
-    const workflow = workflowRun();
-    const tab = reopenedTab({ key: "k", projectId: "p1", connectionId: "local", title: "Ship it", active: false, workflow });
-    expect(tab.workflow).toBe(workflow);
-    expect(tab.status).toBe("live");
   });
 });
 
@@ -276,23 +256,6 @@ describe("planReopen", () => {
     ]);
     const lost = planReopen(entries, { open: [], chats, removed: { id: "gone", back: undefined } });
     expect(lost.map((pair) => pair.tab.chatId)).toEqual(["b"]);
-  });
-});
-
-describe("foldClosedWorkflow", () => {
-  it("keeps what a run stopped by its close changed, for when it reopens", () => {
-    const running = workflowRun({ runId: "run-1", cwd: "/work/p1", go: 1, steps: [{ id: "s1", role: "implement" }] });
-    const closed = closedTab({ ...draftTab("p1", "local"), workflow: running }, false)!;
-    const stack = [batch("1", [entry("a"), closed]), batch("2", [entry("b")])];
-    const changes = [{ path: "src/a.ts", status: "modified" as const, additions: 1, deletions: 0, patch: "" }];
-
-    const next = foldClosedWorkflow(stack, { runId: "run-1", changes });
-    expect(next[0]?.tabs[1]?.workflow?.changes).toEqual(changes);
-    // Still shown stopped, as its close left it.
-    expect(next[0]?.tabs[1]?.workflow?.finished).toEqual({ status: "canceled", error: CLOSED_WHILE_RUNNING });
-    expect(next[1]).toBe(stack[1]);
-    expect(reopenedTab(next[0]!.tabs[1]!).workflow?.changes).toEqual(changes);
-    expect(foldClosedWorkflow(stack, { runId: "other", changes })).toEqual(stack);
   });
 });
 

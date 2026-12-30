@@ -45,7 +45,7 @@ function connectTerminal(host: HTMLElement, destination: TerminalDestination) {
   const element = document.createElement("div");
   element.className = "terminal-screen";
   host.append(element);
-  const panel = "target" in destination;
+  const panel = "target" in destination || destination.chatId !== undefined;
   const state: Status = {};
   const view: { update?: (state: Status) => void; focusControls?: () => void } = {};
   const term = new Terminal({
@@ -185,7 +185,7 @@ export function useTerminal(
   const [attempt, restart] = useState(0);
   const [focused, setFocused] = useState(false);
   const { sessions, sessionKey } = cache ?? {};
-  const key = "connectionId" in destination ? destination.connectionId : sessionKey;
+  const key = sessionKey ?? ("connectionId" in destination ? destination.connectionId : undefined);
 
   useLayoutEffect(() => {
     const host = viewport.current!;

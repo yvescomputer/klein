@@ -38,7 +38,7 @@ A new chat works without a folder. Type a message and send it, and Klein makes a
 
 To work on a project, choose **Add folder** above the message box. Pinned projects come first, then the ones you used last. Type to filter the list, or choose **Open folder…** for one that isn't in it. The folder's name then stands above the message box. Select it to change folders, or the **×** beside it to go on without one. What you typed stays. With the keyboard, press **Ctrl+T** or **⌘T** on a new chat's page to step through your projects and a chat without a folder.
 
-Klein shows a computer above the message box only once you have connected another one. Select **This computer** to choose the other one. Its name then shows there in bold, so you can see where the chat will run before you send. A chat on another computer needs a folder there. To connect your first one, open the folder list and choose **Use another computer…**, or go to **Settings → Machines → Connections**.
+Klein shows a computer above the message box only once you have connected another one. Select **This computer** to choose the other one. Its name then shows there in bold, so you can see where the chat will run before you send. A chat on another computer needs a folder there. To connect your first one, open the folder list and choose **Use another computer…**, or go to **Settings → Machines**.
 
 In the message box, type `@` to mention a file, a model or a computer, and `/` for commands.
 
@@ -132,12 +132,15 @@ Klein transcribes audio on this computer with Whisper small.en and cleans up the
 
 ## Use a local or paired computer
 
-Open **Settings → Machines**. Pick a computer in **Overview**, then choose
-**Terminal** for a live shell or **Files** to browse. **Connections** lets
-you add a computer, open its terminal or pair a device. Shell commands
-change files directly on the selected computer. **More → Background jobs**
-can run work in a separate checkout. See the [compute guide](remote-compute.md#open-a-terminal)
-for permissions and keyboard shortcuts.
+Open **Settings → Machines**. This computer comes first, then each paired one
+with **Open screen** and **Open terminal**. **Pair a device…** adds a phone or
+another computer, and **Paired devices may** decides what they can do here:
+chat, also work, or also use the screen. Shell commands change files directly
+on the selected computer.
+
+A chat on another computer has its terminal, files and changes in its side
+panel. **Move to another computer…** in a chat's menu continues it elsewhere.
+See [Running work on other computers](remote-compute.md).
 
 ## Keyboard reference
 
@@ -154,8 +157,8 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Next chat that needs you | Ctrl+Shift+A | ⇧⌘A |
 | Open a chat by its number in the list. Hold Ctrl or ⌘ to see the numbers; 9 is the last chat | Ctrl+1 to 9 | ⌘1 to 9 |
 | Find in the chat or document | Ctrl+F | ⌘F |
-| Settle this chat | Ctrl+W | ⌘W |
-| Reopen the last settled or closed chat | Ctrl+Shift+T | ⇧⌘T |
+| Archive this chat | Ctrl+W | ⌘W |
+| Bring back the last archived chat or closed draft | Ctrl+Shift+T | ⇧⌘T |
 | Stash or restore a draft | Ctrl+S | ⌘S |
 | Bring back an earlier message, from an empty message box | ↑ | ↑ |
 | Queue a message for after the turn | Alt+Enter | ⌥Enter |
@@ -163,7 +166,9 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
 | Start or stop dictating | Ctrl+Shift+H | ⇧⌘H |
 
-Settling puts a chat under **Settled** at the foot of the list and stops nothing: an agent at work goes on, and the chat comes back when it finishes or has a question. With nothing else open, Klein shows a new chat. Ctrl+W or ⌘W closes what can’t be settled, such as a chat you haven’t sent, and asks first if that would stop an agent.
+Archiving takes a chat and its subthreads out of the list and stops nothing: an agent at work goes on, and the chat comes back when it finishes or has a question. A chat that waits for your answer stays until you have answered. With nothing else open, Klein shows a new chat. A draft you haven’t sent closes instead, and **Undo** or Ctrl+Shift+T brings it back.
+
+**Snooze** takes a chat out of the list for a while. Its button, S on a focused chat, and dropping it on **Snoozed** all use the time under **Settings → Chats → Snooze for**. It comes back unread when the time is up, or sooner with a question, a new turn or an error. **Wake** brings it back at once.
 
 Press ↑ again to go further back: first through what you sent in this chat, then through what you typed in the project's other chats, newest first. ↓ comes forward again. Messages from other threads or from Klein are left out. In a new chat ↑ starts with the project's other chats, and a chat without a project goes through the others without one. In Vim mode, use the arrows in Insert mode.
 
@@ -207,19 +212,19 @@ Yes. You can type as soon as a chat opens, while its agent is still starting. A 
 
 ### What happens to queued messages when I press Stop?
 
-They wait above the message box, under **Queued for after your next message**. Select that heading to see them. Send another message and they follow it in order, or use **Send now** on one of them to start it and let the others follow. You can also edit or remove them. A chat on a server that runs an older Klein goes on with the next queued message instead. Klein asks before closing a chat with messages still waiting, because closing it drops them.
+They wait above the message box, under **Queued for after your next message**. Select that heading to see them. Send another message and they follow it in order, or use **Send now** on one of them to start it and let the others follow. You can also edit or remove them. A chat on a server that runs an older Klein goes on with the next queued message instead. Archiving a chat keeps them.
 
 ### Where did my chat go?
 
-Closing a chat keeps its history. Search by title or by words from its messages in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
+Look under **Settings → Archived chats**. You can search there, restore a chat, or delete it for good. The search in the chat list (Ctrl+K or ⌘K) also finds archived chats by title or by words from their messages, and opening one brings it back to the list. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
 
 ### Can I back up conversations?
 
-Use **Settings → General → Chat history → Export…**. Store the unencrypted file privately. **Restore…** adds text copies to Archived. Keep separate backups of project files and attachments. A restored conversation is a record of the messages. It cannot resume the original provider session. See [Recovering Klein desktop data](1.0/recovery.md) to back up a full workspace.
+Use **Settings → General → Chat history → Export…**. Store the unencrypted file privately. **Restore…** adds text copies to **Settings → Archived chats**. Keep separate backups of project files and attachments. A restored conversation is a record of the messages. It cannot resume the original provider session. See [Recovering Klein desktop data](1.0/recovery.md) to back up a full workspace.
 
 ### What does usage sharing include?
 
-Klein’s product analytics include random installation and session IDs, the operating system’s country or region, app version, platform, prompt submissions, feature use, crash counts, agent outcomes, token counts and reported costs. Prompts and replies are excluded. Turn off **Share usage data and check feature flags** under **Settings → General → Privacy and data** to stop both reporting and feature flag requests. To count your computers together, open **Link analytics across computers**, choose **Create and copy code** on one computer, then paste it and choose **Link** on your other computers. Use only your own code. Pairing a device for remote access does not link analytics. Choose **Unlink this computer** to stop sharing that identifier. Opting out clears the local analytics identity and pending retries and leaves local chat history and your provider’s own data practices unchanged. Features like generated titles and composer suggestions can use a separately configured text model. Review these in **Settings → New chats**.
+Klein’s product analytics include random installation and session IDs, the operating system’s country or region, app version, platform, prompt submissions, feature use, crash counts, agent outcomes, token counts and reported costs. Prompts and replies are excluded. Turn off **Share usage data and check feature flags** under **Settings → General → Privacy and data** to stop both reporting and feature flag requests. To count your computers together, open **Link analytics across computers**, choose **Create and copy code** on one computer, then paste it and choose **Link** on your other computers. Use only your own code. Pairing a device for remote access does not link analytics. Choose **Unlink this computer** to stop sharing that identifier. Opting out clears the local analytics identity and pending retries and leaves local chat history and your provider’s own data practices unchanged. Features like generated titles and composer suggestions can use a separately configured text model. Review these in **Settings → Chats**.
 
 ### How do I check for updates?
 

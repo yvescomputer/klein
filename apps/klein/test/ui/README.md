@@ -28,7 +28,7 @@ and whether the telemetry opt-out survives until the first chat. Add
 
 - `seed.mjs` reads the projects, chats, layout and appearance from one JSON
   snapshot. Chat text and paths are private. Server configuration, mobile
-  pairing, workflows, provider homes and browser storage are excluded.
+  pairing, provider homes and browser storage are excluded.
 - `run.sh` builds in a fresh directory and launches Electron with a private
   home, display and network namespace. The checkout is mounted read-only.
   The temporary profile, build and screenshots are removed on exit.
@@ -101,10 +101,12 @@ To exercise a rolling upgrade, set `KLEIN_TEST_OLD_HOST` to a previous build's `
 Run `pnpm build && bash test/ui/machines.sh` from the app directory. This
 starts a disposable Electron profile with a fake Pi adapter, a real Git
 project and a loopback Klein server in a private network namespace. The test
-opens Settings → Machines and checks all nine views at normal size and
-200% zoom. It covers keyboard navigation, search, pasting a pairing link,
-command targets and history, sharing, review, apply, undo, file browsing,
-queued moves, a remote turn, a local fork and the overload suggestion.
+starts from a profile saved by an older Klein, opens Settings → Machines at
+normal size, in a narrow window and at 200% zoom, and pairs a second local
+server through the page. It covers search, pasting a pairing link, what the
+paired computer may do, a refused screen, queued moves, a remote turn, a
+local fork, the moved chat's Files, Changes (apply and undo) and Terminal in
+the side panel, and moving it back through the dialog.
 The terminal checks run Bash with a throwaway home, exercise a paired
 and a local PTY, verify working directories, paste, Ctrl+C, keyboard
 focus, exit and restart, and compare the shell's grid before and after

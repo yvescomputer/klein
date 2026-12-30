@@ -22,7 +22,7 @@ describe("streaming a reply", () => {
   // Each word a reply gains adds nodes. Blink then restyles below every element around them that some
   // `:has()` hangs on: with one on `.app`, each row and button in the window, for every word.
   it("sits in nothing that :has() hangs on", () => {
-    const around = /(^|[\s>+~(,])(html|body|:root|#root|main|#workspace|\.(app|live-ui-stage|panes|chat|thread|thread-inner|message-group|msg-assistant|markdown))(?![\w-])[^\s>+~]*:has\(/;
+    const around = /(^|[\s>+~(,])(html|body|:root|#root|main|#workspace|\.(app|panes|chat|thread|thread-inner|message-group|msg-assistant|markdown))(?![\w-])[^\s>+~]*:has\(/;
     const found = [...sheets(""), ...sheets("ui/css/")].flatMap((file) => {
       const css = readFileSync(new URL(file, root), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
       return [...css.matchAll(/([^{};]+)\{/g)].flatMap((rule) => anchors(rule[1]!)).filter((part) => around.test(part)).map((part) => `${file}: ${part}`);

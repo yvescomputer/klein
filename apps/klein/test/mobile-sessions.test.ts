@@ -565,9 +565,6 @@ describe("thread actions from a phone", () => {
       if (changes.pinned !== undefined) chat.pinned = changes.pinned;
       if (changes.archived !== undefined) chat.archived = changes.archived;
     });
-    const remove = vi.fn(async (chat: ChatRecord) => {
-      state.chats.splice(state.chats.indexOf(chat), 1);
-    });
     const fork = vi.fn(async (chat: ChatRecord) => {
       const copy: ChatRecord = { ...chat, id: "forked-chat", title: `${chat.title} (fork)`, transcript: [...chat.transcript], forkedFrom: chat.id };
       state.chats.push(copy);
@@ -578,10 +575,10 @@ describe("thread actions from a phone", () => {
       create: async () => { throw new Error("unused"); },
       prompt: async () => { throw new Error("unused"); },
       setModel: async () => undefined, setPermissionMode: async () => undefined,
-      threadActions: ["rename", "pin", "archive", "delete", "fork"],
-      update, delete: remove, fork,
+      threadActions: ["rename", "pin", "archive", "fork"],
+      update, fork,
     });
-    return { ...state, source, update, remove, fork };
+    return { ...state, source, update, fork };
   }
 
   it("advertises the actions and routes rename, pin and archive to the workspace", async () => {
@@ -589,7 +586,7 @@ describe("thread actions from a phone", () => {
     const server = await startServer({ port: 0, sessionSource: state.source });
     cleanups.push(() => server.close());
     const client = await phone(server);
-    expect(state.source.threadActions).toEqual(["rename", "pin", "archive", "delete", "fork"]);
+    expect(state.source.threadActions).toEqual(["rename", "pin", "archive", "fork"]);
     const { session } = await client.request("session.update", { sessionId: "saved-chat", title: "  Renamed  ", pinned: true, archived: true });
     expect(state.update).toHaveBeenCalledWith(state.chats[0], { title: "Renamed", pinned: true, archived: true });
     expect(session).toMatchObject({ sessionId: "saved-chat", title: "Renamed", pinned: true, archived: true });
@@ -599,7 +596,7 @@ describe("thread actions from a phone", () => {
     expect(opened.snapshot.settledTurns).toMatchObject([{ input: "Before restart" }]);
   });
 
-  it("deletes and forks threads, and rejects ones it doesn't have", async () => {
+  it("forks threads, never deletes one, and rejects those it doesn't have", async () => {
     const state = withActions();
     const server = await startServer({ port: 0, sessionSource: state.source });
     cleanups.push(() => server.close());
@@ -607,10 +604,9 @@ describe("thread actions from a phone", () => {
     const { session } = await client.request("session.fork", { sessionId: "saved-chat" });
     expect(session).toMatchObject({ sessionId: "forked-chat", title: "Saved desktop thread (fork)", cwd: "/tmp" });
     expect(state.fork).toHaveBeenCalledWith(state.chats[0]);
-    await client.request("session.delete", { sessionId: "saved-chat" });
-    expect(state.remove).toHaveBeenCalledTimes(1);
-    expect((await client.listSessions()).map((entry) => entry.sessionId)).toEqual(["forked-chat"]);
-    await expect(client.request("session.delete", { sessionId: "saved-chat" })).rejects.toThrow("unknown session");
+    // Only Settings on the desktop deletes: an older phone app is refused.
+    await expect(client.request("session.delete", { sessionId: "saved-chat" })).rejects.toThrow();
+    expect((await client.listSessions()).map((entry) => entry.sessionId).sort()).toEqual(["forked-chat", "saved-chat"]);
     await expect(client.request("session.update", { sessionId: "nope", pinned: true })).rejects.toThrow("unknown session");
     await expect(client.request("session.fork", { sessionId: "nope" })).rejects.toThrow("unknown session");
     expect(state.update).not.toHaveBeenCalled();

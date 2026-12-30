@@ -87,7 +87,7 @@ module.exports = async ({ js, ready, click, key, type, menu, wait, shot, web }) 
   }
   if (part === "settings") {
     await menu("settings"); await ready("[role=dialog]");
-    for (const name of ["General", "Appearance", "New chats", "Models", "Tools and MCP", "Machines", "Computer use", "Usage", "Help and about"]) {
+    for (const name of ["General", "Appearance", "Chats", "Archived chats", "Models", "Tools and MCP", "Machines", "Computer use", "Usage", "Help and about"]) {
       await step("settings: " + name, async () => {
         const ok = await press(new RegExp("^" + name), "[role=dialog]"); await wait(350);
         await js(`document.querySelectorAll("[role=dialog] details").forEach(d => d.open = true)`);
@@ -98,7 +98,7 @@ module.exports = async ({ js, ready, click, key, type, menu, wait, shot, web }) 
     await step("settings search", async () => { await js(`document.querySelector("[role=dialog] input[type=search], [role=dialog] input")?.focus()`); await type("theme"); }, { esc: 0 });
   }
   if (part === "dialogs") {
-    for (const row of ["Import chats", "background", "Clean up worktrees", "Connect a phone", "Project settings", "Set up a workflow", "Keyboard shortcuts"]) await step("command: " + row, async () => { await menu("search"); await wait(200); await type(row); await wait(400); await key("Enter"); await wait(500); }, { esc: 2 });
+    for (const row of ["Import chats", "background", "Clean up worktrees", "Connect a phone", "Project settings", "Keyboard shortcuts"]) await step("command: " + row, async () => { await menu("search"); await wait(200); await type(row); await wait(400); await key("Enter"); await wait(500); }, { esc: 2 });
   }
   if (part === "surfaces") {
     await wait(900);

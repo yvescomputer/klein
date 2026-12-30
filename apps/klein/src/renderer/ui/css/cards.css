@@ -305,7 +305,7 @@
 }
 
 /* Files are plain rows in the turn, as its steps are; only a diff is a surface. */
-:is(.changes-inline, .workflow-changes) .changes-files {
+.changes-inline .changes-files {
   background: none;
   border: 0;
   border-radius: 0;
@@ -313,33 +313,33 @@
   overflow: visible;
 }
 
-:is(.changes-inline, .workflow-changes) .file-diff + .file-diff {
+.changes-inline .file-diff + .file-diff {
   border-top: 0;
 }
 
-:is(.changes-inline, .workflow-changes) .file-diff-head {
+.changes-inline .file-diff-head {
   border-radius: var(--control-radius);
 }
 
-:is(.changes-inline, .workflow-changes) .file-diff-head:has(.file-diff-toggle:not(:disabled)):hover {
+.changes-inline .file-diff-head:has(.file-diff-toggle:not(:disabled)):hover {
   background: var(--hover);
 }
 
-:is(.changes-inline, .workflow-changes) .file-diff-toggle,
-:is(.changes-inline, .workflow-changes) .file-diff-toggle:hover {
+.changes-inline .file-diff-toggle,
+.changes-inline .file-diff-toggle:hover {
   background: none;
   min-height: 30px;
   padding: 4px 8px;
 }
 
-:is(.changes-inline, .workflow-changes) .file-diff-body {
+.changes-inline .file-diff-body {
   background: var(--card);
   border: 0;
   border-radius: var(--card-radius);
   margin: 2px 8px 10px;
 }
 
-:is(.changes-inline, .workflow-changes) .changes-note {
+.changes-inline .changes-note {
   border-top: 0;
   padding: 4px 8px;
 }
@@ -537,36 +537,4 @@ button.changes-tests:hover {
 .computer-incoming {
   background: var(--card);
   border-bottom-color: var(--hairline);
-}
-
-/* A run's steps */
-
-.step-rail-track {
-  background: var(--border);
-  height: 1px;
-  top: 5px;
-}
-
-.step-rail-fill {
-  background: var(--foreground);
-  transition-duration: var(--dur-slow);
-}
-
-.step-rail-node {
-  border-radius: 50%;
-  height: 9px;
-  width: 9px;
-}
-
-.step-rail-item[data-status="completed"] .step-rail-node,
-.step-rail-item[data-status="skipped"] .step-rail-node {
-  background: var(--foreground);
-}
-
-.step-rail-item[data-status="running"] .step-rail-node {
-  background: var(--foreground);
-}
-
-.step-rail-label {
-  font-size: var(--text-meta);
 }

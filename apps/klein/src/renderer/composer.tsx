@@ -96,10 +96,9 @@ import {
   type Prefill,
   type QueuedPrompt,
 } from "./state.js";
-import { LiveUiComposerButtons } from "./live-ui.js";
 import { censorSwearWords as filterSwearWords } from "../shared/profanity.js";
 
-import { machineBrief, useMachines } from "./machine-status.js";
+import { machineLine, useMachines } from "./machine-status.js";
 import { Network as MachinesIcon } from "./icons/index.js";
 import { Button, IconButton, ItemButton, SendButton, TextField } from "./controls.js";
 import { keysFor, shortcutLabel } from "./shortcuts.js";
@@ -482,7 +481,7 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
       {elsewhere && <TrayPicker
         purpose="Computer"
         footers={[{
-          label: "Manage connections…",
+          label: "Manage computers…",
           icon: <Server className="mode-option-icon" size={16} />,
           onSelect: setup.onManageServers,
         }]}
@@ -494,7 +493,7 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
           id: entry.id,
           label: entry.kind === "local" ? "This computer" : entry.label,
           sub: data?.machines.find((m) => m.connection.id === entry.id)?.health
-            ? machineBrief(data.machines.find((m) => m.connection.id === entry.id)!) : connectionSub(entry),
+            ? machineLine(data.machines.find((m) => m.connection.id === entry.id)!) : connectionSub(entry),
           status: entry.status,
           failed: entry.error !== undefined,
         }))}
@@ -2144,7 +2143,6 @@ export const Composer = memo(function Composer({
                   : <Plus size={16} />}
               </ItemButton>}
       vim={vimMode && <VimMode name={vimLabel ?? "Normal"} />}
-      liveUi={<LiveUiComposerButtons />}
       model={(agents !== undefined || modelChangeSupported || effortSupported || provider === "codex") && (
                 <ModelMenu
                   compact={compact}

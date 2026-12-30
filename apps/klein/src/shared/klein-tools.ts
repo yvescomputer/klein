@@ -7,7 +7,6 @@ const SERVERS = {
   "klein-computer": "the Computer",
   "klein-threads": "Threads",
   "klein-sites": "Sites",
-  "klein-ui": "Klein's UI",
   "klein-visualize": "Visuals",
   "klein-checklist": "the Checklist",
 } as const;
@@ -31,7 +30,7 @@ export interface KleinTool {
  * codex: klein-computer/browser_open · antigravity: mcp_klein-computer_browser_open
  * opencode: klein-computer_browser_open
  */
-const NAME = /^(?:mcp__?)?(klein[-_](?:computer|threads|sites|ui|visualize|checklist))(?:__?|\/)([a-z][a-z_]*)$/;
+const NAME = /^(?:mcp__?)?(klein[-_](?:computer|threads|sites|visualize|checklist))(?:__?|\/)([a-z][a-z_]*)$/;
 /** What Antigravity titles a call it makes through call_mcp_tool. */
 const TITLE = /^(klein-[a-z]+) · ([a-z][a-z_]*)$/;
 

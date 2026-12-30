@@ -72,14 +72,14 @@ describe("what @ offers", () => {
     expect(matchModels(mentions, "src/as")).toEqual([]);
   });
 
-  it("offers paired computers, saying which can't take this project's work", () => {
+  it("offers paired computers, saying how each is doing", () => {
     const machine = (id: string, label: string, status: string, kind = "remote") =>
-      ({ connection: { id, label, status, kind }, history: [], agents: [], commands: [] }) as unknown as MachineView;
+      ({ connection: { id, label, status, kind } }) as unknown as MachineView;
+    const attic = { ...machine("m-2", "Attic", "connected"), health: { pressure: "available", reasons: [], agents: 0, compute: false } } as unknown as MachineView;
     const options = machineOptions(
-      [machine("local", "desk", "connected", "local"), machine("m-1", "Mac mini", "connected"), machine("m-2", "Attic", "connected"), machine("m-3", "Old", "disconnected")],
-      ["m-1"],
+      [machine("local", "desk", "connected", "local"), machine("m-1", "Mac mini", "connected"), attic, machine("m-3", "Old", "disconnected")],
     );
-    expect(options.map((option) => [option.mention.label, option.hint])).toEqual([["Mac mini", "Checking…"], ["Attic", "Not shared with this project"], ["Old", "Offline"]]);
+    expect(options.map((option) => [option.mention.label, option.hint])).toEqual([["Mac mini", "Checking…"], ["Attic", "Ready, allows chats only"], ["Old", "Offline"]]);
     expect(matchMachines(options, "min").map((option) => option.mention.machine)).toEqual(["m-1"]);
   });
 

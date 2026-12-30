@@ -345,7 +345,7 @@ export class KleinComputer {
       platform: this.#platform ?? "browser",
       service: this.service,
       enabled: () => options.settings().enabled,
-      sharing: () => options.settings().enabled && options.settings().allowPaired === true,
+      sharing: () => options.settings().enabled && options.pairing!.allowed(),
       changed: () => this.#state(this.service.state()),
       action: (action) => this.#action(action),
       showDesktop: (id) => this.popOut(id, undefined, true),
@@ -777,7 +777,7 @@ export class KleinComputer {
 
   /** The user saved their settings. */
   settingsChanged(): void {
-    if (!this.#options.settings().allowPaired) this.paired?.endIncoming();
+    if (this.#options.pairing?.allowed() !== true) this.paired?.endIncoming();
     if (!this.#options.settings().enabled) this.paired?.endOutgoing();
     this.service.settingsChanged();
     this.syncPlugin();

@@ -58,32 +58,6 @@
   line-height: 20px;
 }
 
-.start-archive {
-  margin: 0;
-}
-
-.recent-row {
-  border-radius: var(--radius-md);
-  gap: 10px;
-  height: 32px;
-}
-
-.recent-row:hover {
-  background: var(--hover);
-}
-
-.recent-title {
-  color: var(--secondary);
-}
-
-.recent-row:hover .recent-title {
-  color: var(--foreground);
-}
-
-.recent-meta {
-  font-variant-numeric: tabular-nums;
-}
-
 /* A curve of light crosses the ground behind a new chat, list and all. */
 .start-line {
   animation: fade-in 600ms var(--ease-out);

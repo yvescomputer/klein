@@ -302,13 +302,13 @@ describe("a chat whose server is out of reach", () => {
     expect(bar.querySelector(".recovery-message")!.textContent).toBe("connect ECONNREFUSED 10.0.0.2:4600");
   });
 
-  it("keeps saying so once the session let go, and sends a refused token to Connections", () => {
+  it("keeps saying so once the session let go, and sends a refused token to Machines", () => {
     const opens = heard("klein:machines-open");
     show({ ...working, running: false, ended: true, lost: { reason: "", reattaching: true } }, { connection: { ...server, status: "blocked" }, onReconnect: noop });
     const bar = host.querySelector(".ended-bar")!;
     expect(bar.querySelector(".ended-text")!.textContent).toBe("No access to workshop. Last seen: Running pnpm sync");
-    act(() => button("Open connections", bar)!.click());
-    expect((opens.mock.calls[0]![0] as CustomEvent).detail).toEqual({ section: "Connections" });
+    act(() => button("Open Machines", bar)!.click());
+    expect((opens.mock.calls[0]![0] as CustomEvent).detail).toEqual({});
   });
 
   it("claims nothing about a turn that had finished", () => {

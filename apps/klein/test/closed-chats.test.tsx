@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/renderer/app.js";
-import { SETTLE_CHAT_EVENT } from "../src/renderer/sidebar-navigation.js";
+import { SHELF_KEY } from "../src/renderer/sidebar-shelves.js";
 import { DEFAULT_SETTINGS, type ChatSummary, type Project } from "../src/shared/ipc.js";
 
 // The React people run: the development one keeps more of old renders.
@@ -40,10 +40,22 @@ const answers: Record<string, (...args: never[]) => unknown> = {
       { id: "local", kind: "local", label: "Desktop", status: "connected" },
       { id: "server", kind: "remote", label: "Server", status: "connected" },
     ],
-    workflowRuns: {}, mobile: { running: false }, update: null, settings: { ...DEFAULT_SETTINGS, onboarded: true },
-    computer: { paused: false, chats: [] }, computerPrompts: [], themes: [], pets: [],
+    mobile: { running: false }, update: null, settings: { ...DEFAULT_SETTINGS, onboarded: true },
+    computer: { paused: false, chats: [] }, computerPrompts: [], themes: [], pets: [], archiveKeepsWorking: true,
   }),
   listChats: () => chats,
+  archiveChat: (id: string, archived: boolean) => {
+    chats = chats.map((entry) => {
+      if (entry.id !== id) return entry;
+      const { archived: _was, archivedAt: _at, ...rest } = entry;
+      return archived ? { ...rest, archived, archivedAt: Date.now() } : rest;
+    });
+  },
+  deleteChat: (id: string) => {
+    chats = chats.filter((entry) => entry.id !== id);
+    return [];
+  },
+  releaseSession: () => true,
   detectProviders: () => [{ provider: "claude", installed: true, authenticated: true }],
   probeModels: () => ({ models: [], modelChangeSupported: true, effortSupported: true }),
   gitStatus: () => ({ isRepo: false, files: [] }),
@@ -100,6 +112,7 @@ beforeEach(async () => {
   await until(() => expect(mount.querySelector("#workspace")).not.toBeNull());
 });
 afterEach(() => {
+  localStorage.clear();
   root.unmount();
   mount.remove();
   vi.unstubAllGlobals();
@@ -111,12 +124,13 @@ async function open(id: string): Promise<void> {
   await emit("onOpenChat", { chat: entry, project: projects.find((project) => project.id === entry.projectId) });
   await until(() => expect(paneOf(id)?.getAttribute("data-active")).toBe("true"));
 }
-/** Ctrl+W settles what it can and leaves it open; this one can't be settled, so it closes. */
-async function closeTab(): Promise<void> {
-  const unhandled = (event: Event) => event.stopImmediatePropagation();
-  window.addEventListener(SETTLE_CHAT_EVENT, unhandled, { capture: true });
+const idle = (id: string) => emit("onAgentIdle", { sessionId: `session-${id}`, messages: 0, unseenSince: Number.MAX_SAFE_INTEGER });
+/** Ctrl+W on the chat in front, whose agent ends later for being idle. */
+async function archive(id: string): Promise<void> {
   await emit("onMenuCommand", "close-tab");
-  window.removeEventListener(SETTLE_CHAT_EVENT, unhandled, { capture: true });
+  await until(() => expect(chats.find((entry) => entry.id === id)?.archived).toBe(true));
+  await until(() => expect(paneOf(id)?.getAttribute("data-active")).not.toBe("true"));
+  await idle(id);
 }
 let changes = 0;
 /** What changes while Klein is used, one thing per render: each renews other callbacks of App's. */
@@ -146,6 +160,8 @@ async function workABit(): Promise<void> {
 async function expectReleased(ids: string[]): Promise<void> {
   // React holds on to the render before; anything after it lets that go.
   await open("later");
+  // So does the note, while Undo can still bring the last ones back.
+  await vi.waitFor(() => expect(mount.querySelector(".list-undo")).toBeNull(), { timeout: 10_000 });
   await workABit();
   await until(async () => {
     collect();
@@ -156,7 +172,7 @@ async function expectReleased(ids: string[]): Promise<void> {
   expect(timelines.get("kept")!.deref()).toBeDefined();
 }
 
-it("lets go of a chat's timeline once its tab is closed, and brings the chat back from the store", async () => {
+it("lets go of a chat's timeline once it is archived and its agent ended, and brings the chat back from the store", async () => {
   await open("kept");
   for (const id of CLOSING) {
     await open(id);
@@ -165,12 +181,16 @@ it("lets go of a chat's timeline once its tab is closed, and brings the chat bac
   for (const id of CLOSING) {
     await open(id);
     await workABit();
-    await closeTab();
+    await archive(id);
     await until(() => expect(paneOf(id)).toBeUndefined());
   }
   await expectReleased(CLOSING);
+  // Ctrl+Shift+T brings them back, the last one first.
   await emit("onMenuCommand", "reopen-tab");
   await until(() => expect(paneOf("five")?.getAttribute("data-active")).toBe("true"));
+  await until(() => expect(chats.find((entry) => entry.id === "five")).not.toHaveProperty("archived"));
+  await emit("onMenuCommand", "reopen-tab");
+  await until(() => expect(paneOf("four")?.getAttribute("data-active")).toBe("true"));
 }, 60_000);
 
 it("lets go of archived, deleted and moved chats' timelines", async () => {
@@ -180,9 +200,24 @@ it("lets go of archived, deleted and moved chats' timelines", async () => {
     await workABit();
   }
   const [archived, deleted, moved, ...closed] = CLOSING as [string, string, string, ...string[]];
+  // On a phone, whose workspace update follows.
+  answers["archiveChat"]!(...[archived, true] as never[]);
   await emit("onChatChanged", { chatId: archived, archived: true });
+  await idle(archived);
   await workABit();
-  await emit("onChatChanged", { chatId: deleted, deleted: true });
+  await open(deleted);
+  await emit("onMenuCommand", "close-tab");
+  await emit("onMenuCommand", "settings");
+  const button = (find: (entry: HTMLElement) => boolean) => until(() => {
+    const found = [...document.querySelectorAll<HTMLElement>("button")].find(find);
+    expect(found).toBeDefined();
+    return found!;
+  });
+  (await button((entry) => entry.textContent === "Archived chats")).click();
+  (await button((entry) => entry.ariaLabel === `Delete “${deleted}” permanently`)).click();
+  (await button((entry) => entry.textContent === "Delete permanently")).click();
+  await until(() => expect(chats.some((entry) => entry.id === deleted)).toBe(false));
+  (await button((entry) => entry.ariaLabel === "Close settings")).click();
   await workABit();
   const before = timelines.get(moved)!;
   await emit("onChatChanged", { chatId: moved, relocation: { label: "Server", result: session(moved, "server") } });
@@ -190,14 +225,14 @@ it("lets go of archived, deleted and moved chats' timelines", async () => {
   await open(moved);
   for (const id of [moved, ...closed]) {
     await open(id);
-    await closeTab();
+    await archive(id);
     await workABit();
   }
   timelines.set("moved, before", before);
   await expectReleased([...CLOSING, "moved, before"]);
 }, 60_000);
 
-it("lets go of a server's chats closed in its workspace", async () => {
+it("lets go of a server's chats archived in its workspace", async () => {
   const pick = async (label: string) => {
     mount.querySelector<HTMLButtonElement>(".toolbar-switcher")!.click();
     await until(() => expect(mount.querySelector(".menu-item")).not.toBeNull());
@@ -213,26 +248,25 @@ it("lets go of a server's chats closed in its workspace", async () => {
   }
   for (const id of CLOSING) {
     await open(id);
-    await closeTab();
+    await archive(id);
     await workABit();
   }
   await pick("This computer");
   await expectReleased(CLOSING);
 }, 60_000);
 
-it("still acts on the chat in front once others have closed", async () => {
+it("still acts on the chat in front once others are archived", async () => {
   const prompt = vi.fn(() => ({}));
   answers["prompt"] = prompt;
-  answers["releaseSession"] = () => true;
   await open("kept");
   for (const id of ["one", "two", "three"]) await open(id);
-  // "one" and "two" are asleep, their agents ended for being idle, when "two" closes.
-  await emit("onAgentIdle", { sessionId: "session-two", messages: 0, unseenSince: Number.MAX_SAFE_INTEGER });
+  // "one" and "two" are asleep, their agents ended for being idle, when "two" is archived.
+  await idle("two");
   await open("two");
-  await emit("onAgentIdle", { sessionId: "session-one", messages: 0, unseenSince: Number.MAX_SAFE_INTEGER });
-  await closeTab();
+  await idle("one");
+  await archive("two");
   await open("three");
-  await closeTab();
+  await archive("three");
   await emit("onEvents", [{ sessionId: "session-three", event: { type: "text.delta", turnId: "turn", text: "Too late" } }]);
   expect(paneOf("three")).toBeUndefined();
 
@@ -279,3 +313,122 @@ it("still acts on the chat in front once others have closed", async () => {
   (await next()).click();
   await until(() => expect(prompt).toHaveBeenCalledWith("session-one", expect.objectContaining({ text: expect.stringContaining("Step of one") })));
 }, 60_000);
+
+const listed = () => [...mount.querySelectorAll<HTMLElement>(".row")].map((row) => row.querySelector(".row-title")?.textContent);
+const note = () => mount.querySelector(".list-undo span")?.textContent;
+async function restart(): Promise<void> {
+  root.unmount();
+  listeners.clear();
+  root = createRoot(mount);
+  root.render(<App />);
+  await until(() => expect(mount.querySelector("#workspace")).not.toBeNull());
+}
+
+it("leaves an archived chat's agent at work, and lists the chat again once main brings it back", async () => {
+  const closeSession = vi.fn();
+  answers["closeSession"] = closeSession;
+  chats = chats.map((entry) => ({ ...entry, updatedAt: Date.now() }));
+  await restart();
+  await open("one");
+  await emit("onEvents", [{ sessionId: "session-one", event: { type: "turn.started", turnId: "turn" } }]);
+  await emit("onMenuCommand", "close-tab");
+  await until(() => expect(note()).toBe("Archived, still working"));
+  expect(listed()).not.toContain("one");
+  expect(closeSession).not.toHaveBeenCalled();
+  await emit("onEvents", [{ sessionId: "session-one", event: { type: "turn.completed", turnId: "turn", result: { stopReason: "end_turn", text: "Done" } } }]);
+  answers["archiveChat"]!(...["one", false] as never[]);
+  await emit("onChatChanged", { chatId: "one", archived: false });
+  await until(() => expect(listed()).toContain("one"));
+  await open("one");
+  // One this window never had open comes back too, unread.
+  answers["archiveChat"]!(...["later", true] as never[]);
+  await emit("onChatChanged", { chatId: "later", archived: true });
+  await until(() => expect(listed()).not.toContain("later"));
+  answers["archiveChat"]!(...["later", false] as never[]);
+  await emit("onChatChanged", { chatId: "later", archived: false });
+  await until(() => expect(mount.querySelector('.row[data-unread="true"] .row-title')?.textContent).toBe("later"));
+  delete answers["closeSession"];
+}, 30_000);
+
+it("opens on another chat when the one in front was archived meanwhile, and keeps a tab only for an agent at work or a draft", async () => {
+  const before = answers["bootstrap"]!;
+  chats = chats.map((entry) => (["one", "two", "three"].includes(entry.id) ? { ...entry, archived: true, archivedAt: 5 } : entry));
+  const start = vi.fn(answers["startSession"]);
+  answers["bootstrap"] = () => ({
+    ...(before as () => object)(), liveChats: ["two"], drafts: { three: { draft: "Half a thought", context: [], stash: [] } },
+    layout: { chatsHidden: false, collapsed: [], activeTabId: "t-one", tabs: ["one", "two", "three"].map((id) => ({ id: `t-${id}`, projectId: "here", connectionId: "local", chatId: id, provider: "claude" })) },
+  });
+  const saveLayout = vi.fn();
+  answers["saveLayout"] = saveLayout;
+  try {
+    await restart();
+    await until(() => expect(saveLayout).toHaveBeenCalled());
+    const saved = saveLayout.mock.lastCall![0] as { tabs: { chatId?: string }[] };
+    expect(saved.tabs.map((tab) => tab.chatId)).toEqual(["two", "three", undefined]);
+    // None of them was opened, which would bring it back.
+    expect(chats.filter((entry) => entry.archived)).toHaveLength(3);
+    expect(listed().filter((title) => ["one", "two", "three"].includes(title!))).toEqual([]);
+  } finally {
+    answers["bootstrap"] = before;
+    delete answers["saveLayout"];
+  }
+}, 30_000);
+
+it("archives what the version before kept under Settled, once, and leaves the rest and every snooze", async () => {
+  const later = { at: 5, until: Date.now() + 9_000_000, messages: 2, running: false, unread: false };
+  localStorage.clear();
+  localStorage.setItem(SHELF_KEY, JSON.stringify({ one: { at: 5, messages: 2, running: false, unread: false }, two: later }));
+  const layout = (answers["bootstrap"] as () => { layout: { tabs: unknown[] } })().layout;
+  const before = answers["bootstrap"]!;
+  const boot = (keeps: boolean) => {
+    answers["bootstrap"] = () => ({
+      ...(before as () => object)(), archiveKeepsWorking: keeps,
+      layout: { ...layout, activeTabId: "t-kept", tabs: ["kept", "one", "two"].map((id) => ({ id: `t-${id}`, projectId: "here", connectionId: "local", chatId: id, provider: "claude" })) },
+    });
+  };
+  try {
+    expect(chats.filter((entry) => entry.archived)).toEqual([]);
+    // A window on the background service from before the update leaves them for later.
+    boot(false);
+    await restart();
+    await pause(30);
+    expect(chats.filter((entry) => entry.archived)).toEqual([]);
+    boot(true);
+    await restart();
+    // "one" by hand, the others for being closed.
+    await until(() => expect(chats.filter((entry) => entry.archived).map((entry) => entry.id).sort()).toEqual(["five", "four", "later", "one", "three"]));
+    expect(Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!))).toEqual(["two"]);
+    await until(() => expect(listed()).toEqual(["kept"]));
+  } finally {
+    answers["bootstrap"] = before;
+    localStorage.clear();
+  }
+}, 30_000);
+
+it("says what deleting takes along: subthreads, an agent at work and uncommitted changes", async () => {
+  const worktree = { path: "/trees/one", branch: "klein/one", base: "main" };
+  answers["gitUncommitted"] = () => true;
+  chats = chats.map((entry) => (entry.id === "one" ? { ...entry, worktree, archived: true, archivedAt: 5 }
+    : entry.id === "two" ? { ...entry, startedBy: "one", archived: true, archivedAt: 5 } : entry));
+  await restart();
+  await emit("onMenuCommand", "settings");
+  const find = (test: (entry: HTMLElement) => boolean) => until(() => {
+    const found = [...document.querySelectorAll<HTMLElement>("button")].find(test);
+    expect(found).toBeDefined();
+    return found!;
+  });
+  (await find((entry) => entry.textContent === "Archived chats")).click();
+  (await find((entry) => entry.ariaLabel === "Delete “one” permanently")).click();
+  const confirm = await until(() => {
+    const dialog = document.querySelector("[role=alertdialog]");
+    expect(dialog).not.toBeNull();
+    return dialog!;
+  });
+  expect(confirm.textContent).toContain("Delete “one”?");
+  expect(confirm.textContent).toContain("1 subthread");
+  expect(confirm.textContent).toContain("uncommitted work (klein/one)");
+  (await find((entry) => entry.textContent === "Delete permanently")).click();
+  await until(() => expect(chats.map((entry) => entry.id)).not.toContain("two"));
+  expect(chats.map((entry) => entry.id)).not.toContain("one");
+  delete answers["gitUncommitted"];
+});

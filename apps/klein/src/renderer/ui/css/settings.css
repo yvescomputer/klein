@@ -573,65 +573,6 @@
   font-weight: var(--medium);
 }
 
-.mc-state {
-  font-weight: 400;
-}
-
-.mc-state::before {
-  height: 6px;
-  width: 6px;
-}
-
-.mc-card,
-.mc-notice {
-  background: none;
-  border: 0;
-  border-radius: 0;
-  border-top: 1px solid var(--hairline);
-  padding: 12px 0;
-}
-
-/* A row that can be ticked keeps its wash past the text, as every row does. */
-.mc-card:has(input:checked) {
-  background: none;
-  border-color: var(--hairline);
-}
-
-.mc-notice {
-  border: 0;
-  padding: 0;
-}
-
-.mc-notice > :is(strong, h3):first-child {
-  color: var(--p-amber);
-}
-
-.mc-stats {
-  border: 0;
-  border-radius: 0;
-  padding: 4px 0 8px;
-}
-
-.mc-stat,
-.mc-stat + .mc-stat {
-  border: 0;
-  padding: 0 32px 0 0;
-}
-
-.mc-stat dt {
-  font-weight: 400;
-}
-
-.mc-stat dd strong {
-  font-size: var(--text-display);
-  letter-spacing: -0.02em;
-}
-
-.mc-graph,
-.mc-graph[data-series="ram"] {
-  color: var(--secondary);
-}
-
 .mc-expand {
   border-radius: var(--radius-md);
   font-weight: 400;
@@ -644,12 +585,6 @@
   background: var(--well);
   border: 0;
   font-size: var(--text-code);
-}
-
-.mc-message {
-  background: var(--popover);
-  border: 0;
-  box-shadow: var(--popover-shadow);
 }
 
 .mc-console {
@@ -670,8 +605,7 @@
   font-weight: 400;
 }
 
-.server-list > div + div,
-.server-host {
+.server-list > div + div {
   border-color: var(--hairline);
 }
 
@@ -855,10 +789,6 @@
   margin-top: 0;
 }
 
-.mc-toolbar > strong + .mc-filter-label {
-  margin-left: 12px;
-}
-
 /* Labels in one column, so the fields start on one line. */
 .usage-account-form label:not(:has(> [type="checkbox"], > textarea)) {
   align-items: center;
@@ -880,4 +810,72 @@
   font-weight: var(--medium);
   letter-spacing: -0.005em;
   line-height: 20px;
+}
+
+/* Archived chats */
+
+.archived-chats {
+  gap: 12px;
+}
+
+.archived-bar {
+  align-items: center;
+  color: var(--secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-ui);
+  gap: 4px 8px;
+  min-height: 28px;
+}
+
+.archived-bar label {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  margin-right: auto;
+}
+
+/* The wash reaches 8px past the text, as everywhere. */
+.archived-list {
+  margin: 0 -8px;
+}
+
+.archived-row {
+  align-items: center;
+  border-radius: var(--item-radius);
+  display: flex;
+  gap: 4px;
+  min-height: 48px;
+  padding: 4px 4px 4px 8px;
+}
+
+.archived-row:hover {
+  background: var(--hover);
+}
+
+.archived-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 2px 8px;
+  text-align: left;
+}
+
+.archived-title,
+.archived-meta {
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.archived-meta {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 18px;
+}
+
+.archived-chats > .btn.link {
+  align-self: flex-start;
 }

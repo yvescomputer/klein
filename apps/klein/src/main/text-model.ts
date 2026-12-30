@@ -6,7 +6,7 @@ import type { Connection } from "./connections.js";
 import { withDeadline } from "./deadline.js";
 
 /*
- * The text model: a small model on any agent here (Settings › New chats ›
+ * The text model: a small model on any agent here (Settings › Chats ›
  * Text model) for titles, suggested follow-ups, TL;DRs and filing chats by work.
  * Each ask is a throwaway session: read-only, in an empty folder,
  * with none of the user's MCP servers, and, where the agent can, kept out of

@@ -148,10 +148,12 @@ async function run(win) {
       await key("Tab");
       assert.ok(await js('!!document.activeElement.closest(".row")'), "Tab reaches a chat's actions from its row");
     }
+    // One step, with the time it comes back and a way to take it back.
     await key("Space");
-    await ready("#chats-sidebar .menu, body > .menu");
-    await key("Escape");
-    assert.equal(await js("document.activeElement.ariaLabel"), "Snooze chat");
+    await ready(".list-undo button");
+    assert.match(await js('document.querySelector(".list-undo").textContent'), /^Snoozed until /);
+    await js('document.querySelector(".list-undo button").click()');
+    await ready(current);
   }
   await js(`${visible(".cm-content[contenteditable=true]")}.focus()`);
   await key("i");
@@ -190,6 +192,23 @@ async function run(win) {
   }
   win.setSize(760, 650);
   await checkCaret("compact");
+  // Both ways of controlling this computer must stay visible and independently stoppable.
+  const access = (on) => {
+    const chats = on ? [{ chatId: "00000000-0000-4000-8000-000000000099", pairedFrom: "Test laptop" }] : [];
+    const controllers = on ? [{ id: "test", device: "Test phone", since: 1, viewOnly: false }] : [];
+    web.send("klein:computer", { type: "state", state: { paused: false, chats } });
+    web.send("klein:remote", { type: "state", state: { enabled: true, controllers } });
+  };
+  access(true);
+  await ready(".computer-incoming + .computer-incoming");
+  assert.ok(await js(`[...document.querySelectorAll(".computer-incoming button")].every(button => {
+    const box = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  })`), "Both stop buttons must be reachable");
+  access(false);
+  await ready(".toolbar + #workspace");
+  assert.ok(await js('document.querySelector("#workspace").getBoundingClientRect().top === document.querySelector(".toolbar").getBoundingClientRect().bottom'),
+    "The chat fills the space below the toolbar again");
   await key("Escape");
   await capture("normal", ".cm-focused .cm-fat-cursor");
   await key(":");
@@ -532,10 +551,10 @@ async function run(win) {
     const overflow = await js('document.querySelector(".workspace-scroll").scrollWidth - document.querySelector(".workspace-scroll").clientWidth');
     assert.ok(overflow <= 1, id + " settings overflow at 200% zoom");
   }
-  // Pairing is a focused task inside Settings → Machines → Connections.
+  // Pairing is a focused task inside Settings → Machines.
   await key("f", ["control"]);
   await web.insertText("phone");
-  const manageAccess = ".settings-servers .settings-row .btn";
+  const manageAccess = ".mc-panel .settings-group .settings-row .btn";
   await ready(manageAccess);
   assert.equal(await js(`${visible(manageAccess)}.textContent`), "Manage access…");
   await js(`${visible(manageAccess)}.focus()`);
@@ -559,7 +578,7 @@ async function run(win) {
   await js('document.querySelector(".mobile-dialog summary").click()');
   await ready('.mobile-meta [aria-label="Show token"]');
   await key("Escape");
-  assert.ok(await js(`document.activeElement.matches("${manageAccess}")`), "Pairing returns focus to Connections");
+  assert.ok(await js(`document.activeElement.matches("${manageAccess}")`), "Pairing returns focus to Machines");
   await key("f", ["control"]);
   await key("Escape");
   web.setZoomFactor(1);
@@ -675,7 +694,7 @@ async function run(win) {
   })()`), "Active chat is obscured after restoring the sidebar");
   await js(`${visible(current)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`);
   await capture("chat-menu", ".menu");
-  assert.ok(await js('Array.from(document.querySelectorAll(".menu-item")).some(e => e.textContent.includes("Snooze…"))'));
+  assert.ok(await js('Array.from(document.querySelectorAll(".menu-item")).some(e => e.textContent.startsWith("Snooze for "))'));
   await key("Escape");
   if (await js('!!document.querySelector(".list-scroll [data-shelf] .list-more[aria-expanded]")')) {
     const count = () => js('document.querySelectorAll("#chats-sidebar .row").length');
@@ -739,7 +758,7 @@ async function run(win) {
   await wait(300);
   assert.ok(await js(`(() => {
     const start = ${visible(".composer-tray")}.closest(".start");
-    return !start.querySelector(".start-label, .import-row-start, button.recent-row:not(.archive-toggle)")
+    return !start.querySelector(".start-label, .import-row-start, .archived-row")
       && !start.textContent.includes("Import chats");
   })()`), "New chats should not list recent threads or an import button");
   assert.ok(await js(`(() => {
