@@ -14,8 +14,8 @@
 
 import { MAX_HTML_BYTES } from "./documents.js";
 import { showMedia } from "./media.js";
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { BridgeServer, bridgeSocketPath, McpHttpServer, textResult } from "@klein-kit/computer";
 import { mcpHttpPeer } from "./mcp-peer.js";
@@ -35,6 +35,7 @@ import {
   vizToolOf,
 } from "../shared/visualizations.js";
 import { VIZ_ACCESS_ENDED, vizInstructions, VIZ_SERVER_NAME, VIZ_SOCKET_ENV, VIZ_TOKEN_ENV, VIZ_TOOLS } from "../visualize-mcp/tools.js";
+import { vizStatePath } from "./viz-cleanup.js";
 import { VIZ_FRAME_CSP, VIZ_MISSING_PAGE, vizDocument } from "./viz-frame.js";
 
 const TOOL_TIMEOUT_SEC = 60;
@@ -305,9 +306,21 @@ export class VizHost {
       ...(path !== undefined ? { source: path } : {}),
     };
     await mkdir(this.#options.root, { recursive: true });
-    await writeFile(join(this.#options.root, `${record.id}.html`), content);
-    await writeFile(join(this.#options.root, `${record.id}.json`), JSON.stringify(record));
+    const htmlPath = join(this.#options.root, `${record.id}.html`);
+    const metaPath = join(this.#options.root, `${record.id}.json`);
+    try {
+      await writeFile(htmlPath, content);
+      await writeFile(metaPath, JSON.stringify(record));
+    } catch (error) {
+      await Promise.all([rm(htmlPath, { force: true }), rm(metaPath, { force: true })]).catch(() => undefined);
+      throw error;
+    }
     return record;
+  }
+
+  /** Drop cached shown-call entries for a deleted chat. */
+  forgetChat(chatId: string): void {
+    this.#shown.delete(chatId);
   }
 
   #listen(): Promise<BridgeServer<Binding>> {
@@ -366,14 +379,9 @@ function tooLarge(bytes: number): string {
 
 // ---- saved state ------------------------------------------------------------------------------
 
-/** A frame's saved state, by its URL. */
-function statePath(root: string, key: string): string {
-  return join(root, "state", `${createHash("sha256").update(key).digest("hex").slice(0, 32)}.json`);
-}
-
 export async function vizState(root: string, key: string): Promise<unknown> {
   try {
-    return JSON.parse(await readFile(statePath(root, key), "utf8")) as unknown;
+    return JSON.parse(await readFile(vizStatePath(root, key), "utf8")) as unknown;
   } catch {
     return null;
   }
@@ -383,7 +391,7 @@ export async function setVizState(root: string, key: string, state: unknown): Pr
   const text = JSON.stringify(state ?? null);
   if (Buffer.byteLength(text) > MAX_STATE_BYTES) return;
   await mkdir(join(root, "state"), { recursive: true });
-  await writeFile(statePath(root, key), text);
+  await writeFile(vizStatePath(root, key), text);
 }
 
 // ---- the klein-viz: scheme --------------------------------------------------------------------

@@ -115,12 +115,27 @@ export class ChatDatabase {
     });
   }
 
+  /** Every chat id currently in the database (including chats in removed projects kept aside). */
+  chatIds(): Set<string> {
+    return new Set(this.db.all("SELECT chat FROM chats").map((row) => String(row["chat"])));
+  }
+
   /** Files attached to any message, by chat. */
   attachments(): Array<{ chatId: string; paths: string[] }> {
     return this.db.all("SELECT chats.chat, more FROM messages JOIN chats ON chats.id = messages.chat WHERE files = 1").map((row) => ({
       chatId: String(row["chat"]),
       paths: ((JSON.parse(String(row["more"])) as TranscriptMessage).attachments ?? []).map((file) => file.path),
     }));
+  }
+
+  /** Visualization and media ids referenced by any message's reply media, by chat. */
+  mediaIds(): Array<{ chatId: string; ids: string[] }> {
+    return this.db.all("SELECT chats.chat, more FROM messages JOIN chats ON chats.id = messages.chat WHERE more IS NOT NULL AND more LIKE '%\"media\"%'").flatMap((row) => {
+      const media = (JSON.parse(String(row["more"])) as TranscriptMessage).media;
+      if (!Array.isArray(media) || media.length === 0) return [];
+      const ids = media.map((entry) => entry.id).filter((id): id is string => typeof id === "string" && id !== "");
+      return ids.length > 0 ? [{ chatId: String(row["chat"]), ids }] : [];
+    });
   }
 
   /**

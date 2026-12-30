@@ -62,63 +62,67 @@ export class ReplyMediaStore {
       seen.delete(path);
       void old?.then((media) => media && this.#remove(media.id));
     };
-    for await (const event of events) {
-      if (event.type === "tool.started") {
-        const { id, name, kind, input } = event.tool;
-        const tool = vizToolOf(name);
-        const path = cwd !== undefined && kind === "file_read" ? imageInputPath(input) : undefined;
-        if (tool !== undefined || path !== undefined) {
-          calls.set(id, { tool, image: path !== undefined ? resolve(cwd!, path) : undefined, input, output: "" });
-        }
-        if (tool !== undefined) shown.set(id, Promise.resolve(undefined));
-      } else if (event.type === "tool.output") {
-        const call = calls.get(event.toolId);
-        if (call?.tool !== undefined) call.output += event.chunk;
-      } else if (event.type === "tool.completed") {
-        const call = calls.get(event.toolId);
-        calls.delete(event.toolId);
-        if (call !== undefined && event.outcome === "success") {
-          if (call.image !== undefined && !sources.has(call.image)) {
-            // Copied now: the next screenshot often overwrites this one.
-            const next = this.#look(call.image, chatId);
-            const before = seen.get(call.image);
-            seen.set(call.image, next.then((media) => {
-              if (media === undefined) return before;
-              void before?.then((old) => old && this.#remove(old.id));
-              return media;
-            }));
-            if (seen.size > MAX_SEEN) drop(seen.keys().next().value!);
-          } else if (call.tool !== undefined) {
-            const text = hasVizResult(call.output) ? undefined : this.#options.takeShown(chatId, call.tool, call.input);
-            shown.set(event.toolId, this.#describe(call.input, text ?? call.output));
-            const source = vizArguments(call.input)["source"];
-            if (cwd !== undefined && typeof source === "string") {
-              const path = resolve(cwd, source);
-              sources.add(path);
-              drop(path);
-            }
-            if (text !== undefined) {
-              const { type: _type, outcome: _outcome, result: _result, ...base } = event;
-              yield { ...base, type: "tool.output", chunk: call.output ? `\n${text}` : text };
+    try {
+      for await (const event of events) {
+        if (event.type === "tool.started") {
+          const { id, name, kind, input } = event.tool;
+          const tool = vizToolOf(name);
+          const path = cwd !== undefined && kind === "file_read" ? imageInputPath(input) : undefined;
+          if (tool !== undefined || path !== undefined) {
+            calls.set(id, { tool, image: path !== undefined ? resolve(cwd!, path) : undefined, input, output: "" });
+          }
+          if (tool !== undefined) shown.set(id, Promise.resolve(undefined));
+        } else if (event.type === "tool.output") {
+          const call = calls.get(event.toolId);
+          if (call?.tool !== undefined) call.output += event.chunk;
+        } else if (event.type === "tool.completed") {
+          const call = calls.get(event.toolId);
+          calls.delete(event.toolId);
+          if (call !== undefined && event.outcome === "success") {
+            if (call.image !== undefined && !sources.has(call.image)) {
+              // Copied now: the next screenshot often overwrites this one.
+              const next = this.#look(call.image, chatId);
+              const before = seen.get(call.image);
+              seen.set(call.image, next.then((media) => {
+                if (media === undefined) return before;
+                void before?.then((old) => old && this.#remove(old.id));
+                return media;
+              }));
+              if (seen.size > MAX_SEEN) drop(seen.keys().next().value!);
+            } else if (call.tool !== undefined) {
+              const text = hasVizResult(call.output) ? undefined : this.#options.takeShown(chatId, call.tool, call.input);
+              shown.set(event.toolId, this.#describe(call.input, text ?? call.output));
+              const source = vizArguments(call.input)["source"];
+              if (cwd !== undefined && typeof source === "string") {
+                const path = resolve(cwd, source);
+                sources.add(path);
+                drop(path);
+              }
+              if (text !== undefined) {
+                const { type: _type, outcome: _outcome, result: _result, ...base } = event;
+                yield { ...base, type: "tool.output", chunk: call.output ? `\n${text}` : text };
+              }
             }
           }
+        } else if (event.type === "turn.completed") {
+          const media = unique(await Promise.all([...shown.values(), ...seen.values()]));
+          if (seen.size > 0) this.#prune();
+          shown.clear();
+          seen.clear();
+          sources.clear();
+          if (media.length > 0) {
+            yield { ...event, result: { ...event.result, media } };
+            continue;
+          }
+        } else if (event.type === "turn.failed" && event.error.code !== "QUEUE_CANCELED") {
+          shown.clear();
+          sources.clear();
+          for (const path of [...seen.keys()]) drop(path);
         }
-      } else if (event.type === "turn.completed") {
-        const media = unique(await Promise.all([...shown.values(), ...seen.values()]));
-        if (seen.size > 0) this.#prune();
-        shown.clear();
-        seen.clear();
-        sources.clear();
-        if (media.length > 0) {
-          yield { ...event, result: { ...event.result, media } };
-          continue;
-        }
-      } else if (event.type === "turn.failed" && event.error.code !== "QUEUE_CANCELED") {
-        shown.clear();
-        sources.clear();
-        for (const path of [...seen.keys()]) drop(path);
+        yield event;
       }
-      yield event;
+    } finally {
+      for (const path of [...seen.keys()]) drop(path);
     }
   }
 

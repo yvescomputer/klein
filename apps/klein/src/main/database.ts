@@ -96,6 +96,10 @@ export class Database {
     return this.#prepare(sql).all(...values);
   }
 
+  iterate(sql: string, ...values: SQLInputValue[]): IterableIterator<Row> {
+    return this.#prepare(sql).iterate(...values);
+  }
+
   exec(sql: string): void {
     this.#db.exec(sql);
   }

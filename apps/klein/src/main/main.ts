@@ -2083,65 +2083,85 @@ function undoRestore(chatId: string): Promise<void> {
   });
 }
 
+/** In-flight forks keyed by source chat id so deleting the source waits for the fork's timeline to land. */
+const forkingFrom = new Map<string, Set<Promise<unknown>>>();
+
+function trackFork<T>(sourceId: string, work: () => Promise<T>): Promise<T> {
+  let active = forkingFrom.get(sourceId);
+  if (active === undefined) forkingFrom.set(sourceId, (active = new Set()));
+  const run = work();
+  active.add(run);
+  const done = () => {
+    active.delete(run);
+    if (active.size === 0) forkingFrom.delete(sourceId);
+  };
+  void run.then(done, done);
+  return run;
+}
+
 /**
  * A new chat that carries on from `transcript` (`source`'s, cut where the
  * fork is), set up as `source` was, showing `timeline` (already cut too).
  */
 async function forkChat(source: ChatRecord, transcript: TranscriptMessage[], timeline: SavedTimeline | undefined): Promise<ChatSummary> {
-  const fork = store.createChat({
-    projectId: source.projectId,
-    ...(source.scratchId !== undefined ? { scratchId: source.scratchId } : {}),
-    connectionId: source.connectionId,
-    provider: source.provider,
-    title: `${source.title.replace(/ \(fork\)$/, "")} (fork)`,
-    transcript,
-    forkedFrom: source.id,
-    ...(transcript.length > 0 ? { forkContext: handoffText(transcript) } : {}),
-    // A fork keeps working in the same place: same folder, same worktree.
-    ...(source.worktree !== undefined ? { worktree: source.worktree } : {}),
-    ...(source.checkpoints !== undefined ? { checkpoints: [...source.checkpoints] } : {}),
-  });
-  if (source.execution) store.updateChat(fork.id, { execution: source.execution });
-  // The fork pins the snapshots it carries over itself, so deleting the
-  // source can't leave its restore points to gc.
-  const project = store.chatProject(source);
-  if (source.checkpoints !== undefined && project !== undefined && connections.get(source.connectionId).info.kind === "local") {
-    try {
-      const records = source.checkpoints;
-      const trees = await Checkpoints.pin(
-        chatDir(source, project),
-        fork.id,
-        records.flatMap((record) => [record.before, record.after ?? record.before]),
-      );
-      store.updateChat(fork.id, {
-        checkpoints: records.map((record, index) => ({
-          turnId: record.turnId,
-          before: trees[index * 2]!,
-          ...(record.after !== undefined ? { after: trees[index * 2 + 1]! } : {}),
-        })),
-      });
-    } catch {
-      console.warn("Could not pin a fork's checkpoints.");
+  return trackFork(source.id, async () => {
+    const fork = store.createChat({
+      projectId: source.projectId,
+      ...(source.scratchId !== undefined ? { scratchId: source.scratchId } : {}),
+      connectionId: source.connectionId,
+      provider: source.provider,
+      title: `${source.title.replace(/ \(fork\)$/, "")} (fork)`,
+      transcript,
+      forkedFrom: source.id,
+      ...(transcript.length > 0 ? { forkContext: handoffText(transcript) } : {}),
+      // A fork keeps working in the same place: same folder, same worktree.
+      ...(source.worktree !== undefined ? { worktree: source.worktree } : {}),
+      ...(source.checkpoints !== undefined ? { checkpoints: [...source.checkpoints] } : {}),
+    });
+    if (source.execution) store.updateChat(fork.id, { execution: source.execution });
+    // The fork pins the snapshots it carries over itself, so deleting the
+    // source can't leave its restore points to gc.
+    const project = store.chatProject(source);
+    if (source.checkpoints !== undefined && project !== undefined && connections.get(source.connectionId).info.kind === "local") {
+      try {
+        const records = source.checkpoints;
+        const trees = await Checkpoints.pin(
+          chatDir(source, project),
+          fork.id,
+          records.flatMap((record) => [record.before, record.after ?? record.before]),
+        );
+        store.updateChat(fork.id, {
+          checkpoints: records.map((record, index) => ({
+            turnId: record.turnId,
+            before: trees[index * 2]!,
+            ...(record.after !== undefined ? { after: trees[index * 2 + 1]! } : {}),
+          })),
+        });
+      } catch {
+        console.warn("Could not pin a fork's checkpoints.");
+      }
     }
-  }
-  // …and as it was set up, including the user's model and speed choices.
-  store.updateChat(fork.id, {
-    ...(source.model !== undefined ? { model: source.model } : {}),
-    ...(source.pickedModel !== undefined ? { pickedModel: source.pickedModel } : {}),
-    ...(source.mode !== undefined ? { mode: source.mode } : {}),
-    ...(source.effort !== undefined ? { effort: source.effort } : {}),
-    ...(source.fastMode !== undefined ? { fastMode: source.fastMode } : {}),
+    // …and as it was set up, including the user's model and speed choices.
+    store.updateChat(fork.id, {
+      ...(source.model !== undefined ? { model: source.model } : {}),
+      ...(source.pickedModel !== undefined ? { pickedModel: source.pickedModel } : {}),
+      ...(source.mode !== undefined ? { mode: source.mode } : {}),
+      ...(source.effort !== undefined ? { effort: source.effort } : {}),
+      ...(source.fastMode !== undefined ? { fastMode: source.fastMode } : {}),
+    });
+    if (timeline !== undefined) await timelines.write(fork.id, timeline.items, timeline.userOffset);
+    return store.summary(fork.id)!;
   });
-  if (timeline !== undefined) await timelines.write(fork.id, timeline.items, timeline.userOffset);
-  return store.summary(fork.id)!;
 }
 
 /** A fork of the whole conversation so far, as a phone asks for one: nothing open to cut it at. */
 async function forkWholeChat(source: ChatRecord): Promise<ChatRecord> {
-  // The saved timeline may lag a turn the window hasn't saved yet; the fork's
-  // first open tops it up from the transcript, which has every turn.
-  const summary = await forkChat(source, [...source.transcript], await readLightTimeline(source));
-  return store.chat(summary.id)!;
+  return trackFork(source.id, async () => {
+    // The saved timeline may lag a turn the window hasn't saved yet; the fork's
+    // first open tops it up from the transcript, which has every turn.
+    const summary = await forkChat(source, [...source.transcript], await readLightTimeline(source));
+    return store.chat(summary.id)!;
+  });
 }
 
 /**
@@ -2257,6 +2277,12 @@ async function deleteChatFully(
   // nothing would drop it then.
   const settling = await closeChatSessions(chat.id);
   await sides.closeChat(chat.id);
+  // Wait for any in-flight fork of this chat to finish writing its chat record
+  // and timeline before deleting the source, so shared media stays reachable.
+  while (forkingFrom.get(chat.id)?.size) {
+    await Promise.allSettled([...forkingFrom.get(chat.id)!]);
+  }
+  visualizations.forgetChat(chat.id);
   store.deleteChat(chat.id);
   userWords.forget(chat.id);
   checklists.delete(chat.id);
@@ -3745,28 +3771,32 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
       "[Klein moved this conversation into an isolated copy of the project. Use the current working directory. Verify prior results before repeating any operations.]\n\n");
     const request: StartSessionRequest = { projectId: pid, provider, connectionId, mode, ...(current.pickedModel && { model: current.pickedModel }) };
     check();
-    const result = await startIn(request, target, fork ? undefined : current, newId, undefined, undefined, undefined, undefined, link, {
-      check,
-      commit: () => {
-        if (fork) {
-          const record = store.createChat({ id: newId, connectionId, projectId: pid, provider, title: current.title + (recover ? " (recovered)" : " (fork)"),
-            forkedFrom: chatId, transcript: [...current.transcript], forkContext: context });
-          store.updateChat(newId, {
-            ...(current.effort !== undefined && { effort: current.effort }),
-            ...(current.fastMode !== undefined && { fastMode: current.fastMode }),
-          });
-          checklists.clone(chatId, newId);
-          return record;
-        }
-        if (original) {
-          original.replaced = true;
-          void closeSession(original.session.id);
-        }
-        void sides.closeChat(chatId);
-        return store.relocateChat(chatId, connectionId, context);
-      },
-    });
-    if (fork && timeline) await timelines.write(newId, timeline.items, timeline.userOffset).catch(() => {});
+    const runForkOrMove = async () => {
+      const result = await startIn(request, target, fork ? undefined : current, newId, undefined, undefined, undefined, undefined, link, {
+        check,
+        commit: () => {
+          if (fork) {
+            const record = store.createChat({ id: newId, connectionId, projectId: pid, provider, title: current.title + (recover ? " (recovered)" : " (fork)"),
+              forkedFrom: chatId, transcript: [...current.transcript], forkContext: context });
+            store.updateChat(newId, {
+              ...(current.effort !== undefined && { effort: current.effort }),
+              ...(current.fastMode !== undefined && { fastMode: current.fastMode }),
+            });
+            checklists.clone(chatId, newId);
+            return record;
+          }
+          if (original) {
+            original.replaced = true;
+            void closeSession(original.session.id);
+          }
+          void sides.closeChat(chatId);
+          return store.relocateChat(chatId, connectionId, context);
+        },
+      });
+      if (fork && timeline) await timelines.write(newId, timeline.items, timeline.userOffset).catch(() => {});
+      return result;
+    };
+    const result = fork ? await trackFork(chatId, runForkOrMove) : await runForkOrMove();
     machines.bind(link, newId);
     if (!fork) remove();
     await machines.state.save();
@@ -4262,11 +4292,13 @@ function registerIpc(): void {
       }
       transcript.push(message);
     }
-    if (request.restoreFiles !== undefined) {
-      await restoreCheckpoint(source.id, request.restoreFiles.turnId);
-    }
+    return trackFork(source.id, async () => {
+      if (request.restoreFiles !== undefined) {
+        await restoreCheckpoint(source.id, request.restoreFiles.turnId);
+      }
 
-    return forkChat(source, transcript, { items: Array.isArray(request.timeline) ? request.timeline : [], userOffset: 0 });
+      return forkChat(source, transcript, { items: Array.isArray(request.timeline) ? request.timeline : [], userOffset: 0 });
+    });
   });
 
   ipcMain.handle("side:open", (_event, { sideId, chatId }: { sideId: string; chatId: string }) => {
