@@ -1,8 +1,8 @@
-"""python -m klein_auto.generate <first> <count> [model]: training scenes from a strong model, through the agy command line.
+"""python -m klein_auto.generate <first> <count> [model]: training scenes from a strong model, through the agy or claude command line.
 
 One call is one invented project with four chats of eight requests, half of them again with one message changed. Every call
 writes its own file, so a second run only fills gaps. The calls used: 0-415 and 800-1039 gemini-4-neon-low,
-416-799 gemini-4-carbon-low, 1040-1087 claude-sonnet-5-5-low, not all of which finished.
+416-799 gemini-4-carbon-low, 1040-1087 claude-sonnet-5-5-low, from 1088 on sonnet (claude), not all of which finished.
 """
 
 import json
@@ -161,8 +161,12 @@ def run(i: int, model: str) -> str:
     s = spec(i)
     empty = WORK / "empty"
     empty.mkdir(parents=True, exist_ok=True)
+    if model == "sonnet":
+        command, text = ["claude", "-p", "--model", model, "--effort", "low", "--tools", "", "--strict-mcp-config", "--no-session-persistence"], prompt(s)
+    else:
+        command, text = ["agy", "-p", prompt(s), "--model", model, "--print-timeout", "200s"], ""
     try:
-        answer = subprocess.run(["agy", "-p", prompt(s), "--model", model, "--print-timeout", "200s"], stdin=subprocess.DEVNULL, text=True, capture_output=True, timeout=210, cwd=empty).stdout
+        answer = subprocess.run(command, input=text, text=True, capture_output=True, timeout=210, cwd=empty).stdout
     except subprocess.TimeoutExpired:
         return f"{i} took too long"
     scenes = []

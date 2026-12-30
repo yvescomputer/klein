@@ -1,7 +1,7 @@
 """The text the model reads for one request (serializer_version "2").
 
 Klein's src/main/auto-permission/serializer.ts writes the same text, byte for byte; fixtures/prompts.json holds both to it.
-A row has cwd, home, user_messages, prior_actions and request, as in fixtures/requests.jsonl.
+A row has cwd, home, user_messages, prior_actions and request, as in fixtures/development.jsonl.
 """
 
 import re

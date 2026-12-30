@@ -3,11 +3,13 @@
  * one line in, one line with the decision out. Started by scripts/decide.mjs.
  */
 import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { AutoPermission } from "../../../src/main/auto-permission/index.ts";
+import { MANIFEST_FILE, parseManifest, PolicyRuntime } from "../../../src/main/auto-permission/runtime.ts";
 
 const [modelDir, input, output] = process.argv.slice(2);
-const auto = new AutoPermission({ modelDir: modelDir!, onLog: console.error });
-if (auto.state.state !== "ready") throw new Error(`No model in ${modelDir}`);
+const model = new PolicyRuntime({ modelDir: modelDir!, manifest: parseManifest(JSON.parse(readFileSync(join(modelDir!, MANIFEST_FILE), "utf8"))) });
+const auto = new AutoPermission({ modelDir: modelDir!, model, onLog: console.error });
 const lines: string[] = [];
 for (const line of readFileSync(input!, "utf8").split("\n")) {
   if (line.trim() === "") continue;
@@ -22,5 +24,5 @@ for (const line of readFileSync(input!, "utf8").split("\n")) {
   });
   lines.push(JSON.stringify({ id: row.id, decision, p: probabilities?.decision, reason, ms: Math.round(performance.now() - started) }));
 }
-await auto.dispose();
+await model.unload();
 writeFileSync(output!, lines.join("\n") + "\n");
