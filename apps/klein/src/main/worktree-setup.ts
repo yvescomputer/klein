@@ -117,6 +117,9 @@ export function validAllowed(input: unknown): string | null | undefined {
 const MAX_SENT = 32;
 const MAX_SENT_BYTES = 2 * 1024 * 1024;
 
+/** `.envrc`, `.env-prod` and the like, also as a folder. Git ignores these files, so they hold secrets as often as `.env` does. */
+const ENV = /(?:^|\/)\.env/i;
+
 /** Named like secrets, but made to be shared. */
 const TEMPLATE = /(?:^|\/)\.env\.(?:example|sample|template|dist)$/i;
 
@@ -142,7 +145,7 @@ export async function filesToSend(folder: string, paths: readonly string[]): Pro
     try {
       const found = await collect(path, []);
       if (found === undefined) failed.push(`${path}: another computer gets at most ${MAX_SENT} ignored files`);
-      else for (const file of found) (privateFile(file) && !TEMPLATE.test(file) ? secrets : files).push(file);
+      else for (const file of found) ((privateFile(file) || ENV.test(file)) && !TEMPLATE.test(file) ? secrets : files).push(file);
     } catch (error) {
       failed.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
     }

@@ -226,6 +226,27 @@ describe("a project's setup", () => {
     });
   });
 
+  it("asks about every ignored file named like .env, on its own or in a folder picked whole", async () => {
+    const names = [".env", ".env.local", ".envrc", ".env-prod", ".env_staging", ".ENV-old", ".env.example", ".env.sample", "env.txt", "my.env.txt"];
+    const plain = (name: string) => /^\.env\.(example|sample)$|^(env|my)/.test(name);
+    for (const folder of ["private", ".env-files"]) {
+      await mkdir(join(repo, folder));
+      for (const name of names) await writeFile(join(repo, folder, name), "x");
+    }
+    for (const name of names) await writeFile(join(repo, name), "x");
+    const split = async (paths: string[]) => {
+      const { files, secrets, failed } = await filesToSend(repo, paths);
+      expect(failed).toEqual([]);
+      return { files: files.sort(), secrets: secrets.sort() };
+    };
+    const files = names.filter(plain).sort();
+    const secrets = names.filter((name) => !plain(name)).sort();
+    expect(await split(names)).toEqual({ files, secrets });
+    expect(await split(["private"])).toEqual({ files: files.map((name) => `private/${name}`), secrets: secrets.map((name) => `private/${name}`) });
+    // In a folder named like that, only the templates are plain.
+    expect((await split([".env-files"])).files).toEqual([".env-files/.env.example", ".env-files/.env.sample"]);
+  });
+
   it("prefers Klein's own setting, then the repository's file, then the default", async () => {
     const project: Project = { id: "p", path: repo, name: "repo", color: "blue", createdAt: 0, lastOpenedAt: 0 };
     expect(await projectSetupInfo(project)).toEqual({ effective: DEFAULT_WORKTREE_SETUP });
