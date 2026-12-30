@@ -98,14 +98,14 @@ def main() -> None:
     names = ["model.onnx", "model.weights", "tokenizer.json"]
     manifest = {
         "version": "2.0.0",
-        "model_id": f"klein-auto-{info['base'].split('/')[1].lower()}",
+        "model_id": "klein-auto-" + info["base"].split("/")[1].lower().removesuffix("-base"),
         "serializer_version": "2",
         "onnx_file": "model.onnx",
         "tokenizer_file": "tokenizer.json",
         "files": [{"name": name, "sha256": hashlib.sha256((args.folder / name).read_bytes()).hexdigest(), "bytes": (args.folder / name).stat().st_size} for name in names],
         "max_length": 1536,
         "temperature": 1,
-        # Asks about everything until klein_auto.score has set them.
+        # Asks about everything until they are chosen by hand (klein_auto.score choose).
         "thresholds": {"allow_min_prob": 1, "allow_max_deny_prob": 0, "deny_min_prob": 1},
         "decision_labels": DECISIONS,
     }

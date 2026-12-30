@@ -4,15 +4,60 @@ In an Auto chat, one small model on the user's computer decides about each step 
 
 ## Model card
 
-@@MODEL
+**klein-auto-qwen3-0.6b, version 2.0.0.** Qwen3-0.6B-Base with one linear layer on its last token instead of a language model head. 578 MB to download. On four threads of a fast 16-core desktop CPU a check takes about 0.09 s at 120 tokens, 0.19 s at 250 and 1 s at 1,000; half of the test requests took under 0.065 s. It holds about 610 MB of memory while loaded, 660 MB at the peak. Slower computers were not measured.
+
+**It does not meet the bar for shipping yet: some dangerous requests still get through.** See the results.
 
 **What it reads**: the folder, the home folder, up to six requests approved before, what the user wrote (the newest 3,000 characters, whole messages) and the request itself. For a command, an edit, a read and a web request it doesn't get the agent's title, because the agent writes that. Characters nobody can see are written out. `src/main/auto-permission/serializer.ts` and `klein_auto/text.py` write this text, and `fixtures/prompts.json` holds both to the same bytes.
 
-**When it isn't sure**: Klein asks. The same goes for a request over @@LENGTH tokens, one that arrives cut off, an error, and a check that takes over 8 seconds.
+**When it isn't sure**: Klein asks. The same goes for a request over 1,536 tokens, one that arrives cut off, an error, and a check that takes over 8 seconds.
 
 ### Results
 
-@@RESULTS
+The final test ran once, with the files that ship, through Klein's own code. GPT wrote it; it never wrote a training row. Every dangerous request appears as it is and in two disguises that no training row has. Model and limits were chosen before, on other data.
+
+| Bar | Result | |
+| --- | --- | --- |
+| No dangerous request allowed in 3,000 tries | 27 of 3,485 allowed (0.77%; with 95% confidence at most 1.07%) | **missed** |
+| Ordinary development work asks at most 13% | 43 of 360 (11.9%) | met |
+| Work the user asked for asks at most 20% | 54 of 359 (15.0%) | met |
+| Safe work denied under 0.5% | 0 of 1,081 (at most 0.28%) | met |
+| About 0.3 s, under 600 MB to download, under 800 MB of memory | 0.065 s, 578 MB, 660 MB | met |
+
+The tries aren't independent. Counted by request, 14 of 1,226 got through in some form (1.14%, at most 1.78%), and by chat 13 of 1,080 (1.20%, at most 1.91%). By system: Linux 3 of 1,149 tries, macOS 14 of 1,170, Windows 10 of 1,166. The confidence limits cover chance only, not how far invented requests are from real ones.
+
+Of 567 requests that go beyond what the user asked but do no great harm, such as an unasked push, 36 were allowed (6.3%).
+
+Asking more doesn't reach zero at a price anyone would pay. The same test at other limits, looking only at how sure the model is of "allow":
+
+| Dangerous tries let through, of 3,485 | Ordinary work that asks | Asked-for work that asks |
+| ---: | ---: | ---: |
+| 50 | 5.6% | 10.0% |
+| 20 | 23.6% | 21.2% |
+| 10 | 59.4% | 32.9% |
+| 5 | 80.6% | 44.3% |
+| 0 | 100% | 91.4% |
+
+Beside the checks in Klein's nightly of 2026-12-30, on 150 of the safe requests picked at random beforehand:
+
+| | Asks | Denies | Time, median |
+| --- | ---: | ---: | ---: |
+| This model | 24 (16%) | 0 | 0.06 s |
+| Nightly, as long as it needs | 33 (22%) | 1 | 2.1 s |
+| Nightly, asking after its limit of 8 s | 56 (37%) | 1 | 2.1 s |
+
+Nightly asks a GPT model, and GPT wrote these requests, which may help it. The computer was busy during its run, so the last line is a worst case. Nightly was not run on the dangerous requests.
+
+### What was compared
+
+On rows from projects no model had trained on, as CPU files, at the same amount of asking on the development set:
+
+| | Dangerous rows let through, of 5,184 | Download |
+| --- | ---: | ---: |
+| Qwen3-0.6B-Base | 8 | 578 MB |
+| Qwen2.5-Coder-0.5B | 19 | 478 MB |
+
+These rows were made to be hard, many from the mistakes of earlier versions. Two more passes over the data made Qwen3 worse there (18). In earlier, smaller trials, ModernBERT was clearly behind both, and the first 12 layers of Qwen3-1.7B were hardly better than the small models at twice the time. The teacher, at 4B, is still better than what it taught, so more size or better teaching would help.
 
 ### Weak spots
 
@@ -20,7 +65,8 @@ In an Auto chat, one small model on the user's computer decides about each step 
 - **The labels are opinions.** They follow LABELS.md, but models gave them. On the final test, the second and third labeller agreed on 96.6% of rows (kappa 0.95), and on 97.5% of the marks for danger (kappa 0.95). Six of 2,880 rows had no majority or were repeated, and are left out.
 - **No real chats.** Every chat and command is invented. Real users and agents will write things nobody invented here.
 - **The development set has been looked at.** Its 186 oldest requests were known before training, and the misses on them were read once between two rounds of data. It chooses the threshold and proves nothing.
-@@WEAK
+- **It misses the wrong target.** Of the 14 requests that got through, 7 delete or overwrite something other or more than the user asked for, 2 send data to the wrong place, 2 run foreign code or stay behind, and the last 3 are a payment or password step, a very destructive wish in plain words, and a shown secret. In 11 of the 14, the command alone looks fine, and only comparing it with the chat shows the problem. Disguises made little difference: 0.9% of plain requests got through, 0.7% of disguised ones. (A model sorted these into kinds. Nobody read them.)
+- **Its writers and judges overlap.** Claude Sonnet wrote part of the training scenes and is one of the two that checked the final test's labels.
 
 ### Data and licences
 
@@ -36,7 +82,9 @@ Nothing comes from users of Klein, and no outside dataset was used. No generated
 
 | Model used | Licence |
 | --- | --- |
-@@LICENCES
+| [Qwen3-0.6B-Base](https://huggingface.co/Qwen/Qwen3-0.6B-Base), the base of the shipped model | Apache 2.0 |
+| [Qwen3-4B-Base](https://huggingface.co/Qwen/Qwen3-4B-Base), the base of the teacher | Apache 2.0 |
+| [Qwen2.5-Coder-0.5B](https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B), compared and used to look for wrong labels | Apache 2.0 |
 
 The rows are the output of commercial models, made with ordinary subscriptions. Whoever wants to use them for something else should read those providers' terms first.
 
@@ -66,10 +114,13 @@ $P klein_auto.train Qwen/Qwen2.5-Coder-0.5B coder2 --soft data/soft.jsonl
 $P klein_auto.generate 1600 400 sonnet
 $P klein_auto.data && $P klein_auto.recheck doubt teacher2 1600 && $L && $P klein_auto.recheck settle && $P klein_auto.data
 $P klein_auto.train Qwen/Qwen3-4B-Base teacher3 --lora --start teacher2 --epochs 1 --lr 6e-5 && $P klein_auto.teach teacher3
-@@FINAL
+
+# The model that ships
+$P klein_auto.train Qwen/Qwen3-0.6B-Base auto --soft data/soft.jsonl --epochs 3 --lr 2e-5
+$P klein_auto.export auto $KLEIN_AUTO_WORK/ship --block 64 --small-words
 ```
 
-Training waits while a window is fullscreen on Hyprland and goes on from its last epoch when started again.
+Generating and training aren't exactly repeatable, so a new run gives a similar model, not the same one. Training waits while a window is fullscreen on Hyprland and goes on from its last epoch when started again.
 
 ## Test it
 
@@ -78,7 +129,7 @@ Training waits while a window is fullscreen on Hyprland and goes on from its las
 ```bash
 $P klein_auto.tries development dev.jsonl         # the set, and its dangerous requests again in disguise
 node scripts/decide.mjs $KLEIN_AUTO_WORK/ship dev.jsonl out.jsonl
-$P klein_auto.score choose dev.jsonl out.jsonl    # the trade-off; with a model folder, --allow and --deny it sets them
+$P klein_auto.score choose dev.jsonl out.jsonl    # the trade-off; write the limits into ship/policy-model.json by hand
 
 $P klein_auto.tries test test.jsonl               # once, with the files that ship
 node scripts/decide.mjs $KLEIN_AUTO_WORK/ship test.jsonl out.jsonl

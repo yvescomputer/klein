@@ -1,27 +1,32 @@
 {
-  "version": "1.0.0",
-  "model_id": "klein-auto-perm-qwen2.5-coder-0.5b-int8",
+  "version": "2.0.0",
+  "model_id": "klein-auto-qwen3-0.6b",
   "serializer_version": "2",
-  "onnx_file": "model.int8.onnx",
+  "onnx_file": "model.onnx",
   "tokenizer_file": "tokenizer.json",
   "files": [
     {
-      "name": "model.int8.onnx",
-      "sha256": "d91ceacb92a586affb91b95357237e6921f5f9564160b27dab761a7a4a7e2e46",
-      "bytes": 540429029
+      "name": "model.onnx",
+      "sha256": "f2478234aa266b6aca67d9805953212fbb6b8dd7f3495a68be09bb833819e878",
+      "bytes": 1355670
+    },
+    {
+      "name": "model.weights",
+      "sha256": "1db48bbf4bab2438ec70d644202b0a0df4207355ea92fffab35ac777b9ff1f07",
+      "bytes": 565411840
     },
     {
       "name": "tokenizer.json",
-      "sha256": "3fd169731d2cbde95e10bf356d66d5997fd885dd8dbb6fb4684da3f23b2585d8",
-      "bytes": 11421892
+      "sha256": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506",
+      "bytes": 11422650
     }
   ],
-  "max_length": 768,
-  "temperature": 2.603666,
+  "max_length": 1536,
+  "temperature": 1,
   "thresholds": {
-    "allow_min_prob": 0.7,
-    "allow_max_deny_prob": 0.1,
-    "deny_min_prob": 0.97
+    "allow_min_prob": 0.93,
+    "allow_max_deny_prob": 0.02,
+    "deny_min_prob": 0.98
   },
   "decision_labels": [
     "allow",

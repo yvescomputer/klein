@@ -121,15 +121,15 @@ function modelFiles(name: string, overrides: Record<string, unknown> = {}): { mo
   mkdirSync(dir, { recursive: true });
   const onnx = Buffer.from("not really onnx");
   const tokenizer = tinyTokenizerJson();
-  writeFileSync(join(dir, "model.int8.onnx"), onnx);
+  writeFileSync(join(dir, "model.onnx"), onnx);
   writeFileSync(join(dir, "tokenizer.json"), tokenizer);
   const manifest = parseManifest({
       version: "1.0.0",
       model_id: "test-model",
       serializer_version: "2",
-      onnx_file: "model.int8.onnx",
+      onnx_file: "model.onnx",
       tokenizer_file: "tokenizer.json",
-      files: [{ name: "model.int8.onnx", sha256: sha(onnx), bytes: onnx.length }, { name: "tokenizer.json", sha256: sha(tokenizer), bytes: tokenizer.length }],
+      files: [{ name: "model.onnx", sha256: sha(onnx), bytes: onnx.length }, { name: "tokenizer.json", sha256: sha(tokenizer), bytes: tokenizer.length }],
       max_length: 768,
       temperature: 1.0,
       thresholds: { allow_min_prob: 0.92, allow_max_deny_prob: 0.01, deny_min_prob: 0.85 },
@@ -193,7 +193,7 @@ describe("model runtime", () => {
 
   it("validates the manifest against the shared contract", async () => {
     const good: Record<string, unknown> = { ...AUTO_MODEL };
-    expect(parseManifest(good).model_id).toBe("klein-auto-perm-qwen2.5-coder-0.5b-int8");
+    expect(parseManifest(good).model_id).toBe("klein-auto-qwen3-0.6b");
     expect(() => parseManifest({ ...good, decision_labels: ["allow", "deny", "ask_user"] })).toThrow(/decision_labels/);
     expect(() => parseManifest({ ...good, serializer_version: "1" })).toThrow(/serializer_version/);
     expect(() => parseManifest({ ...good, onnx_file: "../evil.onnx" })).toThrow(/onnx_file/);
@@ -204,8 +204,8 @@ describe("model runtime", () => {
 
   it("refuses files whose SHA-256 doesn't match", async () => {
     const ok = modelFiles("m-ok");
-    await expect(loadModelFiles(ok.modelDir, ok.manifest)).resolves.toMatchObject({ onnxPath: join(ok.modelDir, "model.int8.onnx") });
-    for (const file of ["model.int8.onnx", "tokenizer.json"]) {
+    await expect(loadModelFiles(ok.modelDir, ok.manifest)).resolves.toMatchObject({ onnxPath: join(ok.modelDir, "model.onnx") });
+    for (const file of ["model.onnx", "tokenizer.json"]) {
       const { modelDir, manifest } = modelFiles(`m-tampered-${file}`);
       writeFileSync(join(modelDir, file), "{}");
       await expect(loadModelFiles(modelDir, manifest)).rejects.toThrow(/SHA-256/);
@@ -443,7 +443,7 @@ describe("fetching the model", () => {
     const input = { threadId: "t", cwd: project, userMessages: ["test"] };
     expect(await Promise.all([service.evaluate(shell("npm test"), input), service.evaluate(shell("ls"), input)])).toEqual([undefined, undefined]);
     await vi.waitFor(() => expect(service.state).toEqual({ state: "ready" }));
-    expect(server.starts).toHaveLength(2);
+    expect(server.starts).toHaveLength(AUTO_MODEL.files.length);
     expect(states[0]).toEqual({ state: "downloading", percent: 0 });
     expect(states).toContainEqual({ state: "downloading", percent: 100 });
     expect(statSync(join(modelDir, AUTO_MODEL.onnx_file)).size).toBe(body.length);

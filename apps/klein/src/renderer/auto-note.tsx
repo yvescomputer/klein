@@ -3,7 +3,7 @@ import type { AutoModelState } from "../shared/ipc.js";
 
 /** What to say on a request while the model that decides in Auto chats isn't here. */
 export function autoModelNote(model: AutoModelState): string | undefined {
-  if (model.state === "downloading") return `Auto asks about everything until its model is downloaded: ${model.percent}% of 552 MB.`;
+  if (model.state === "downloading") return `Auto asks about everything until its model is downloaded: ${model.percent}% of 578 MB.`;
   if (model.state === "failed") return "Auto asks about everything: its model couldn’t be downloaded. Klein tries again with a later request.";
   return undefined;
 }
