@@ -561,6 +561,8 @@ describe("cleaning deleted chats' visualizations and copied media off the main t
     expect(existsSync(join(root, `${picRacing}.media`))).toBe(true);
 
     // Corrupt a surviving body in timelines.db: mediaIds MUST return undefined and delete nothing.
+    // The worker may still be folding the log in, which locks the database.
+    await upkeep.stop();
     const sqlite = process.getBuiltinModule("node:sqlite");
     const rawDb = new sqlite.DatabaseSync(join(profile, "timelines.db"));
     try {
