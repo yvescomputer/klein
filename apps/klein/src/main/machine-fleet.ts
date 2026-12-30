@@ -14,7 +14,7 @@ export interface FleetOptions {
   profile: string;
   directory: string;
   registry: Pick<ConnectionRegistry, "list" | "get" | "require">;
-  store: Pick<WorkspaceStore, "chat" | "project" | "chatProject" | "projects" | "activeChats" | "chatExecutions">;
+  store: Pick<WorkspaceStore, "chat" | "project" | "chatProject" | "projects" | "projectFolders" | "activeChats" | "chatExecutions">;
   /** Agents at work on this computer. */
   active: () => number;
   incoming: () => MachineHost | undefined;

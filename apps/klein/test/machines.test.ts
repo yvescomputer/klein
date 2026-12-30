@@ -350,7 +350,20 @@ it("lists a worktree no chat uses, with whether its changes were applied, and ne
   expect(await fleet.unused()).toMatchObject([clean]);
   store.updateChat(chat.id, { execution: { id: link.id, cwd: link.workspace.cwd }, archived: true });
   expect(await fleet.unused()).toEqual([]);
+  // Removing the project archives its chats, which keep their worktree.
+  store.removeProject(project.id);
+  expect(await fleet.unused()).toEqual([]);
+  store.restoreProject(project.id);
   delete store.chat(chat.id)!.execution;
+  // A project opened inside the worktree works there too, also once it is removed, as long as it has chats.
+  const inside = store.ensureProject(join(link.workspace.cwd, "sub"), "peer");
+  expect(await fleet.unused()).toEqual([]);
+  await expect(fleet.discard(link.id)).rejects.toThrow("still works in this worktree");
+  store.createChat({ projectId: inside.id, connectionId: "peer", provider: "codex" });
+  store.removeProject(inside.id);
+  expect(await fleet.unused()).toEqual([]);
+  for (const id of store.chatIdsForProject(inside.id)) store.deleteChat(id);
+  expect(await fleet.unused()).toMatchObject([clean]);
   conn.status = "closed";
   expect(await fleet.unused()).toEqual([]);
 }, 15_000);

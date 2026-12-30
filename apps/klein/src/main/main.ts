@@ -2846,10 +2846,7 @@ function listOrphans(): Promise<OrphanWorktree[]> {
     ...store.chatWorktrees(),
     ...creatingWorktrees,
     // A project opened inside one of Klein's worktrees (`klein <folder>` from there), and so its chats.
-    ...store
-      .projects()
-      .filter((project) => project.connectionId === undefined)
-      .map((project) => project.path),
+    ...store.projectFolders(),
   ];
   return findOrphans(worktreeRoot(), store.projects(), inUse, profile, otherKleins());
 }

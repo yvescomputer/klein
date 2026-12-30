@@ -363,11 +363,18 @@ export class Machines extends MachineFleet {
     } finally { this.#applying.delete(id); }
   }
 
+  /** Whether a chat works in this worktree, or a project was opened inside it. */
+  #inUse({ id, connectionId, workspace }: WorkspaceLink): boolean {
+    const { store } = this.options;
+    return store.chatExecutions().has(id) ||
+      store.projectFolders(connectionId === LOCAL ? undefined : connectionId)
+        .some((path) => path === workspace.cwd || path.startsWith(workspace.cwd + "/") || path.startsWith(workspace.cwd + "\\"));
+  }
+
   /** The worktrees outside a project's own repository that no chat uses any more, on the computers that answer now. */
   async unused(): Promise<OrphanWorktree[]> {
     const { workspaces, jobs } = this.state.data;
-    const used = this.options.store.chatExecutions();
-    const idle = workspaces.filter((link) => !used.has(link.id) &&
+    const idle = workspaces.filter((link) => !this.#inUse(link) &&
       !jobs.some((job) => job.workspaceId === link.id && !job.error && (!job.summary || job.summary.status === "running")) &&
       !workspaces.some((other) => other.origin === link.connectionId && other.originCwd === link.workspace.cwd) &&
       this.options.registry.get(link.connectionId).info.status === "connected");
@@ -396,7 +403,7 @@ export class Machines extends MachineFleet {
     const host = link?.connectionId ?? connectionId;
     if (!host) throw new Error("Choose the computer this worktree is on.");
     this.assertIdentity(host, link?.identity);
-    if (this.options.store.chatExecutions().has(id)) throw new Error("A chat still works in this worktree.");
+    if (link ? this.#inUse(link) : this.options.store.chatExecutions().has(id)) throw new Error("A chat or project still works in this worktree.");
     if (link && this.state.data.workspaces.some((w) => w.origin === host && w.originCwd === link.workspace.cwd)) throw new Error("Another worktree still builds on this one.");
     const src = await this.channel(host);
     await src.request("workspace.discard", { id });

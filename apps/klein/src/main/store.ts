@@ -1000,6 +1000,14 @@ export class WorkspaceStore {
       .sort((a, b) => a.removedAt - b.removedAt);
   }
 
+  /** The folders of one computer's projects that are in use. A removed project's still is while it has chats. */
+  projectFolders(connectionId?: string): string[] {
+    return this.#data.projects
+      .filter((project) => project.connectionId === connectionId &&
+        (project.removedAt === undefined || this.#data.chats.some((chat) => chat.projectId === project.id)))
+      .map((project) => project.path);
+  }
+
   // ---- chats ----------------------------------------------------------------
 
   /** Stored chats, pinned then newest first; one nothing was ever said in isn't one to go back to. */
