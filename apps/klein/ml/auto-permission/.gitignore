@@ -9,3 +9,4 @@ artifacts/
 *.onnx
 *.onnx.data
 .cache/
+.decide-*/
