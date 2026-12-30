@@ -445,11 +445,16 @@ async function pointer(tab, x, y, button = "left", count = 1) {
   await attach(tab.id);
   await inPage(tab.id, "hideMark", { hidden: true }).catch(() => {});
   try {
-    await cdp(tab.id, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    // Sent together, in order. The page answers a lone move only with its next
+    // frame, and a covered window or one on another workspace may draw one a
+    // second; a press right behind the move makes it answer at once.
+    const mouse = (type, extra) => cdp(tab.id, "Input.dispatchMouseEvent", { type, x, y, ...extra });
+    const sent = [mouse("mouseMoved")];
     for (let click = 1; click <= count; click++) {
-      await cdp(tab.id, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: BUTTON[button], clickCount: click });
-      await cdp(tab.id, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: BUTTON[button], clickCount: click });
+      sent.push(mouse("mousePressed", { button: BUTTON[button], clickCount: click }));
+      sent.push(mouse("mouseReleased", { button: BUTTON[button], clickCount: click }));
     }
+    await Promise.all(sent);
   } finally {
     await inPage(tab.id, "hideMark", { hidden: false }).catch(() => {});
   }

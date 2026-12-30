@@ -91,4 +91,38 @@ describe("Klein's browser worker", () => {
     await expect(move(input, controller.signal)).rejects.toBeDefined();
     expect(messages).toEqual(["mouseMoved", "mouseMoved", "mousePressed", "mouseReleased"]);
   });
+
+  it("clicks without waiting for a frame of a page that isn't being drawn, and sends the steps in order", async () => {
+    const listener = { addListener: vi.fn() };
+    const sent: string[] = [];
+    let release: (() => void) | undefined;
+    const chrome = {
+      runtime: {
+        onStartup: listener, onInstalled: listener, onMessage: listener,
+        getManifest: () => ({ version: "test" }),
+        connectNative: () => ({ onMessage: listener, onDisconnect: listener, postMessage: vi.fn() }),
+      },
+      alarms: { onAlarm: listener },
+      storage: { session: { get: async () => ({ groups: { chat: 12 } }) } },
+      tabGroups: { get: async () => ({ id: 12 }) },
+      tabs: { onUpdated: listener, get: async (id: number) => ({ id, width: 1200, height: 800, groupId: 12, url: "https://example.org/" }) },
+      scripting: { executeScript: async () => [{ result: { ok: true } }] },
+      debugger: {
+        onDetach: listener, attach: vi.fn(),
+        // Chromium holds a lone move until the next frame. A press behind it lets it go.
+        sendCommand: (_: unknown, method: string, params: { type: string; clickCount?: number }) => {
+          if (method !== "Input.dispatchMouseEvent") return Promise.resolve();
+          sent.push(params.type + (params.clickCount ?? ""));
+          if (params.type === "mouseMoved") return new Promise<void>((resolve) => { release = resolve; });
+          release?.();
+          return Promise.resolve();
+        },
+      },
+    };
+    const click = runInNewContext(script("background.js") + '\nHANDLERS["page.click"]', {
+      chrome, navigator: {}, AbortController, clearTimeout, setTimeout: () => undefined,
+    }) as (params: Record<string, unknown>) => Promise<unknown>;
+    await expect(click({ chat: { id: "chat" }, tab: 5, x: 12, y: 32, count: 2 })).resolves.toEqual({ ok: true });
+    expect(sent).toEqual(["mouseMoved", "mousePressed1", "mouseReleased1", "mousePressed2", "mouseReleased2"]);
+  });
 });
