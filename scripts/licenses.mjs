@@ -110,7 +110,7 @@ export function inventory(app = desktop, assets = extraAssets) {
       text: terms("S1-mini-NOTICE") + "\n\n" + terms("S1-mini-LICENSE"),
     });
     const auto = (file) => read(join(desktop, "resources", "auto-model", file));
-    entries.set("Klein's Auto permission model (Qwen2.5-Coder-0.5B)", { license: "Apache-2.0", text: auto("NOTICE") + "\n\n" + auto("Qwen2.5-Coder-LICENSE") });
+    entries.set("Klein's Auto permission model (Qwen3-0.6B)", { license: "Apache-2.0", text: auto("NOTICE") + "\n\n" + auto("Qwen3-LICENSE") });
     entries.set("OpenAI Whisper small.en (whisper.cpp Q5_1)", { license: "MIT", text: terms("Whisper-LICENSE") });
   }
   return entries;

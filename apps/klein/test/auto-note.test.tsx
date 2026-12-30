@@ -15,7 +15,7 @@ it("says why Auto asks only while its model is missing", async () => {
   } as unknown as typeof window.klein;
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () => root.render(<AutoNote />));
-  expect(document.body.textContent).toBe("Auto asks about everything until its model is downloaded: 12% of 552 MB.");
+  expect(document.body.textContent).toBe("Auto asks about everything until its model is downloaded: 12% of 578 MB.");
   act(() => tell({ state: "failed" }));
   expect(document.body.textContent).toContain("couldn’t be downloaded");
   act(() => tell({ state: "ready" }));

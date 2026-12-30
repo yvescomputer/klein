@@ -6,8 +6,7 @@ import type { AutoModelState } from "../../shared/ipc.js";
 import { downloadVerified, type PinnedFile } from "../verified-download.js";
 import pinned from "./model.json";
 import { AutoPermissionTimeoutError, AutoPermissionTooLongError, parseManifest, PolicyRuntime, type PolicyModel } from "./runtime.js";
-import { DETAIL_MAX_CHARS, normalizeRequest, serializePrompt, summarizeAction } from "./serializer.js";
-import { analyzeRequest } from "./signals.js";
+import { serializePrompt, summarizeAction } from "./serializer.js";
 import type { AutoPermissionContext, AutoPermissionVerdict, PriorAction } from "./types.js";
 
 /**
@@ -19,8 +18,6 @@ export const AUTO_MODEL_URL: string = "";
 
 /** The one model Klein trusts: its files' checksums, its thresholds and its labels. */
 export const AUTO_MODEL = parseManifest(pinned);
-const ONNX_BYTES = 540_429_029;
-const TOKENIZER_BYTES = 11_421_892;
 
 const MAX_PRIOR_ACTIONS = 16;
 /** Denials in a row in one chat after which its next requests go to the user. */
@@ -33,8 +30,6 @@ export interface AutoPermissionInput {
   cwd: string;
   /** What the user wrote, oldest first. */
   userMessages: readonly string[];
-  networkAllowed: boolean;
-  computerAllowed: boolean;
 }
 
 export interface AutoPermissionOptions {
@@ -74,10 +69,8 @@ export class AutoPermission {
 
   constructor(options: AutoPermissionOptions) {
     this.#options = options;
-    this.#files = options.files ?? (AUTO_MODEL_URL === "" ? [] : [
-      { url: `${AUTO_MODEL_URL}/${AUTO_MODEL.onnx_file}`, path: join(options.modelDir, AUTO_MODEL.onnx_file), sha256: AUTO_MODEL.onnx_sha256, bytes: ONNX_BYTES },
-      { url: `${AUTO_MODEL_URL}/${AUTO_MODEL.tokenizer_file}`, path: join(options.modelDir, AUTO_MODEL.tokenizer_file), sha256: AUTO_MODEL.tokenizer_sha256, bytes: TOKENIZER_BYTES },
-    ]);
+    this.#files = options.files ?? (AUTO_MODEL_URL === "" ? [] : AUTO_MODEL.files.map(({ name, sha256, bytes }) =>
+      ({ url: `${AUTO_MODEL_URL}/${name}`, path: join(options.modelDir, name), sha256, bytes })));
     this.#runtime = options.model ? undefined : new PolicyRuntime({ modelDir: options.modelDir, manifest: AUTO_MODEL });
     this.#model = options.model ?? this.#runtime!;
     this.#state = { state: options.model || this.#present() ? "ready" : "missing" };
@@ -114,16 +107,14 @@ export class AutoPermission {
     if (request.kind === "question" || request.questions?.length || request.requiresUserInteraction === true) {
       return ask("The agent needs an answer from you.");
     }
-    // The prompt has room for so much detail, and an agent may cut it before that: the rest would go unseen.
-    if ([...(request.detail ?? "")].length > DETAIL_MAX_CHARS || request.detail?.endsWith("…")) return ask("Too long to check.");
+    // An agent may cut a long detail short: the rest would go unseen.
+    if (request.detail?.endsWith("…")) return ask("Too long to check.");
     if (this.#state.state !== "ready") {
       this.#fetchModel();
       return ask("The model that decides isn't on this computer yet.");
     }
     try {
-      const normalized = normalizeRequest(request);
-      const { signals, requestPaths } = analyzeRequest(normalized, context, request.cwd);
-      return await this.#model.evaluate(serializePrompt(context, { ...normalized, paths: requestPaths }, signals));
+      return await this.#model.evaluate(serializePrompt(request, context));
     } catch (error) {
       if (error instanceof AutoPermissionTooLongError) return ask("Too long to check.");
       this.#options.onLog?.(`klein auto-permission: ${error instanceof Error ? error.message : String(error)}`);
@@ -158,9 +149,9 @@ export class AutoPermission {
     return thread;
   }
 
-  /** Whether both files are in place; what's in them is checked every time the model loads. */
+  /** Whether every file is in place; what's in them is checked every time the model loads. */
   #present(): boolean {
-    return [AUTO_MODEL.onnx_file, AUTO_MODEL.tokenizer_file].every((file) => existsSync(join(this.#options.modelDir, file)));
+    return AUTO_MODEL.files.every(({ name }) => existsSync(join(this.#options.modelDir, name)));
   }
 
   #set(state: AutoModelState): void {

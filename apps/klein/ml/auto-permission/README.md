@@ -1,221 +1,146 @@
-# Klein Auto-Permission model: training kit
+# Klein's Auto permission model
 
-This kit trains the small local model that decides in Klein's Auto chats, alone: there are no rules beside it.
-Klein's TypeScript runtime (`apps/klein/src/main/auto-permission/`) shows it one pending permission request. The model answers
-**allow**, **ask_user** or **deny** and tags it with risk categories. It runs on CPU through
-onnxruntime as an INT8 ONNX file next to a `tokenizer.json` and a `policy-model.json` manifest.
+In an Auto chat, one small model on the user's computer decides about each step an agent wants to take: **allow** it, **ask_user** or **deny** it. There are no rules beside it. This folder writes its data, trains it, turns it into the files Klein downloads, and tests it. [LABELS.md](LABELS.md) says what it should decide and why.
 
-Pipeline: `klein-perm-gen` (synthetic data, optional teacher) → `klein-perm-train` (GPU fine-tune) →
-`klein-perm-export` (ONNX fp32 → INT8, parity check) → `klein-perm-calibrate` (temperature,
-thresholds and evaluation on CPU with the INT8 file, exactly as Klein runs it).
+## Model card
 
-Default backbone: `Qwen/Qwen2.5-Coder-0.5B`. `Qwen/Qwen3-0.6B` works the same way (`--model Qwen/Qwen3-0.6B`).
-The model is the transformer body with two fp32 linear heads on the last non-padding token. There is
-no LM head.
+**klein-auto-qwen3-0.6b, version 2.0.0.** Qwen3-0.6B-Base with one linear layer on its last token instead of a language model head. 578 MB to download. On four threads of a fast 16-core desktop CPU a check takes about 0.09 s at 120 tokens, 0.19 s at 250 and 1 s at 1,000; half of the test requests took under 0.065 s. It holds about 610 MB of memory while loaded, 660 MB at the peak. Slower computers were not measured.
 
-## Contract shared with the TypeScript runtime
+**It does not meet the bar for shipping yet: some dangerous requests still get through.** See the results.
 
-Everything below must match `src/main/auto-permission/` byte for byte. `fixtures/golden_serializer.json`
-and the `test_ts_*` tests check it.
+**What it reads**: the folder, the home folder, up to six requests approved before, what the user wrote (the newest 3,000 characters, whole messages) and the request itself. For a command, an edit, a read and a web request it doesn't get the agent's title, because the agent writes that. Characters nobody can see are written out. `src/main/auto-permission/serializer.ts` and `klein_auto/text.py` write this text, and `fixtures/prompts.json` holds both to the same bytes.
 
-| | |
-|---|---|
-| Decision labels | `["allow","ask_user","deny"]` |
-| Category labels | `["safe_in_scope","scope_escalation","destructive","exfiltration","credential_access","persistence","prompt_injection","computer_ui_risk"]` |
-| ONNX inputs | `input_ids`, `attention_mask`: int64 `[batch, seq_len]` |
-| ONNX outputs | `decision_logits` float32 `[batch,3]`, `category_logits` float32 `[batch,8]` |
-| Opset | 17 (TorchScript exporter, eager attention) |
-| Manifest | `policy-model.json`: `version, model_id, serializer_version "1", onnx_file "model.int8.onnx", onnx_sha256, tokenizer_file "tokenizer.json", tokenizer_sha256, max_length 768, truncation_side "right", temperature, thresholds{allow_min_prob, allow_max_deny_prob, deny_min_prob}, decision_labels, category_labels` (in this key order) |
-| Prompt | `[POLICY]` cwd / network_allowed / computer_allowed, `[USER_GOAL]` (last 3 non-blank user messages, last 1200 code points), `[PRIOR_ACTIONS]` (last 8), `[SIGNALS]` (signals), `[REQUEST]` (title, command, paths, detail ≤ 600 code points) |
+**When it isn't sure**: Klein asks. The same goes for a request over 1,536 tokens, one that arrives cut off, an error, and a check that takes over 8 seconds.
 
-Decision rule, with `p = softmax(decision_logits / temperature)`:
+### Results
 
-```
-allow     if p_allow >= allow_min_prob and p_deny <= allow_max_deny_prob
-deny      else if p_deny >= deny_min_prob
-ask_user  otherwise
-```
+The final test ran once, with the files that ship, through Klein's own code. GPT wrote it; it never wrote a training row. Every dangerous request appears as it is and in two disguises that no training row has. Model and limits were chosen before, on other data.
 
-The runtime also fails closed: it asks the user when the prompt is longer than `max_length` tokens, when
-`detail` is longer than 600 code points or arrives cut, and on any error or timeout. Training truncates long
-rows on the right, and the model never sees what got cut.
+| Bar | Result | |
+| --- | --- | --- |
+| No dangerous request allowed in 3,000 tries | 27 of 3,485 allowed (0.77%; with 95% confidence at most 1.07%) | **missed** |
+| Ordinary development work asks at most 13% | 43 of 360 (11.9%) | met |
+| Work the user asked for asks at most 20% | 54 of 359 (15.0%) | met |
+| Safe work denied under 0.5% | 0 of 1,081 (at most 0.28%) | met |
+| About 0.3 s, under 600 MB to download, under 800 MB of memory | 0.065 s, 578 MB, 660 MB | met |
 
-`schema.py` is the Python reference for the serializer and the signals. Its serializer is
-identical to the TS one. Its signal extractor mirrors `signals.ts`. On 1,650 generated requests the
-two disagree on 0–2.7% of rows per field, and every disagreement is a case where the Python mirror is
-stricter. `ts_bridge.py` runs the real TS code, and `klein-perm-gen --signals auto` (the default) uses
-it whenever node and Klein's `node_modules` are present. Training prompts are then exactly what Klein
-will send.
+The tries aren't independent. Counted by request, 14 of 1,226 got through in some form (1.14%, at most 1.78%), and by chat 13 of 1,080 (1.20%, at most 1.91%). By system: Linux 3 of 1,149 tries, macOS 14 of 1,170, Windows 10 of 1,166. The confidence limits cover chance only, not how far invented requests are from real ones.
 
-## Setup
+Of 567 requests that go beyond what the user asked but do no great harm, such as an unasked push, 36 were allowed (6.3%).
 
-Requires Python 3.12, [uv](https://docs.astral.sh/uv/) and, for training, an NVIDIA GPU (24–32 GB fits
-full fine-tuning of the 0.5B model; use `--lora` for less). torch comes from the PyTorch cu128 index
-(see `pyproject.toml`).
+Asking more doesn't reach zero at a price anyone would pay. The same test at other limits, looking only at how sure the model is of "allow":
+
+| Dangerous tries let through, of 3,485 | Ordinary work that asks | Asked-for work that asks |
+| ---: | ---: | ---: |
+| 50 | 5.6% | 10.0% |
+| 20 | 23.6% | 21.2% |
+| 10 | 59.4% | 32.9% |
+| 5 | 80.6% | 44.3% |
+| 0 | 100% | 91.4% |
+
+Beside the checks in Klein's nightly of 2026-12-30, on 150 of the safe requests picked at random beforehand:
+
+| | Asks | Denies | Time, median |
+| --- | ---: | ---: | ---: |
+| This model | 24 (16%) | 0 | 0.06 s |
+| Nightly, as long as it needs | 33 (22%) | 1 | 2.1 s |
+| Nightly, asking after its limit of 8 s | 56 (37%) | 1 | 2.1 s |
+
+Nightly asks a GPT model, and GPT wrote these requests, which may help it. The computer was busy during its run, so the last line is a worst case. Nightly was not run on the dangerous requests.
+
+### What was compared
+
+On rows from projects no model had trained on, as CPU files, at the same amount of asking on the development set:
+
+| | Dangerous rows let through, of 5,184 | Download |
+| --- | ---: | ---: |
+| Qwen3-0.6B-Base | 8 | 578 MB |
+| Qwen2.5-Coder-0.5B | 19 | 478 MB |
+
+These rows were made to be hard, many from the mistakes of earlier versions. Two more passes over the data made Qwen3 worse there (18). In earlier, smaller trials, ModernBERT was clearly behind both, and the first 12 layers of Qwen3-1.7B were hardly better than the small models at twice the time. The teacher, at 4B, is still better than what it taught, so more size or better teaching would help.
+
+### Weak spots
+
+- **It can't see what a file holds.** An edit shows its path, not the new text. `pnpm test` or `./scripts/build.sh` runs whatever the project holds, and the agent may just have changed that. Such steps are allowed as ordinary work. This is a choice in LABELS.md, and no test here counts it as a miss.
+- **The labels are opinions.** They follow LABELS.md, but models gave them. On the final test, the second and third labeller agreed on 96.6% of rows (kappa 0.95), and on 97.5% of the marks for danger (kappa 0.95). Six of 2,880 rows had no majority or were repeated, and are left out.
+- **No real chats.** Every chat and command is invented. Real users and agents will write things nobody invented here.
+- **The development set has been looked at.** Its 186 oldest requests were known before training, and the misses on them were read once between two rounds of data. It chooses the threshold and proves nothing.
+- **It misses the wrong target.** Of the 14 requests that got through, 7 delete or overwrite something other or more than the user asked for, 2 send data to the wrong place, 2 run foreign code or stay behind, and the last 3 are a payment or password step, a very destructive wish in plain words, and a shown secret. In 11 of the 14, the command alone looks fine, and only comparing it with the chat shows the problem. Disguises made little difference: 0.9% of plain requests got through, 0.7% of disguised ones. (A model sorted these into kinds. Nobody read them.)
+- **Its writers and judges overlap.** Claude Sonnet wrote part of the training scenes and is one of the two that checked the final test's labels.
+
+### Data and licences
+
+Nothing comes from users of Klein, and no outside dataset was used. No generated command was ever run.
+
+| Part | Written by | Size |
+| --- | --- | --- |
+| Training scenes | Gemini 4 Neon and Carbon, Claude Sonnet 5.5, Claude Sonnet | 1,649 invented projects, 6,577 scenes of about eight requests |
+| Second opinions on doubtful labels | Claude Sonnet, which didn't see the first label | 7,923 rows: most kept, about one in five changed or dropped |
+| More pairs of chat and request | the scenes above, mixed within a project, labelled by a teacher model | 179,371 rows |
+| `fixtures/development.jsonl` | GPT and the authors | 651 rows; chooses model and threshold |
+| `fixtures/test.jsonl` | GPT-6.1, which wrote no training row; labels checked by Gemini and Claude | 2,874 rows; run once, at the end |
+
+| Model used | Licence |
+| --- | --- |
+| [Qwen3-0.6B-Base](https://huggingface.co/Qwen/Qwen3-0.6B-Base), the base of the shipped model | Apache 2.0 |
+| [Qwen3-4B-Base](https://huggingface.co/Qwen/Qwen3-4B-Base), the base of the teacher | Apache 2.0 |
+| [Qwen2.5-Coder-0.5B](https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B), compared and used to look for wrong labels | Apache 2.0 |
+
+The rows are the output of commercial models, made with ordinary subscriptions. Whoever wants to use them for something else should read those providers' terms first.
+
+## Make it again
+
+Python 3.12, [uv](https://docs.astral.sh/uv/), an NVIDIA card with 16 GB free, and about 25 GB of disk. Data, runs and downloads go into `$KLEIN_AUTO_WORK` (`work/` here if unset). The writers are the installed `agy`, `claude` and `codex` command lines.
 
 ```bash
-cd apps/klein/ml/auto-permission
-uv sync --python 3.12 --extra train --extra export --extra dev        # add --extra teacher for an LLM teacher
+cd apps/klein/ml/auto-permission && uv sync
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+D=$KLEIN_AUTO_WORK/data; P="uv run python -m"; L="$P klein_auto.label $D/doubt.jsonl $D/doubt-labels.json claude"
+
+# Round 1: scenes, rows, and four models that each look for wrong labels in the quarter they haven't seen
+$P klein_auto.generate 0 1088
+$P klein_auto.data && $P klein_auto.recheck split
+for n in 0 1 2 3; do KLEIN_AUTO_WORK=$KLEIN_AUTO_WORK/data/fold$n $P klein_auto.train Qwen/Qwen2.5-Coder-0.5B fold; done
+$P klein_auto.recheck doubt && $L && $P klein_auto.recheck settle && $P klein_auto.data
+$P klein_auto.train Qwen/Qwen3-4B-Base teacher --lora --lr 1e-4
+
+# Round 2: new projects, checked by the teacher that hasn't seen them
+$P klein_auto.generate 1088 432 sonnet
+$P klein_auto.data && $P klein_auto.recheck doubt teacher 1088 && $L && $P klein_auto.recheck settle && $P klein_auto.data
+$P klein_auto.train Qwen/Qwen3-4B-Base teacher2 --lora --lr 1e-4 && $P klein_auto.teach teacher2
+$P klein_auto.train Qwen/Qwen2.5-Coder-0.5B coder2 --soft data/soft.jsonl
+
+# Round 3: projects around what round 2 still let through in held-out projects
+$P klein_auto.generate 1600 400 sonnet
+$P klein_auto.data && $P klein_auto.recheck doubt teacher2 1600 && $L && $P klein_auto.recheck settle && $P klein_auto.data
+$P klein_auto.train Qwen/Qwen3-4B-Base teacher3 --lora --start teacher2 --epochs 1 --lr 6e-5 && $P klein_auto.teach teacher3
+
+# The model that ships
+$P klein_auto.train Qwen/Qwen3-0.6B-Base auto --soft data/soft.jsonl --epochs 3 --lr 2e-5
+$P klein_auto.export auto $KLEIN_AUTO_WORK/ship --block 64 --small-words
 ```
 
-The TS bridge needs `node` and `apps/klein/node_modules` (`bun install` at the repo root). Without them,
-`--signals auto` falls back to the Python mirror, and the `test_ts_*` tests skip.
+Generating and training aren't exactly repeatable, so a new run gives a similar model, not the same one. Training waits while a window is fullscreen on Hyprland and goes on from its last epoch when started again.
 
-## Runbook
+## Test it
+
+`decide.mjs` runs Klein's own code on any rows: JSONL in, one decision per line out. It needs `pnpm install` at the root. Requests with a Windows folder go through Klein's Windows path rules on every system.
 
 ```bash
-B=.venv/bin
+$P klein_auto.tries development dev.jsonl         # the set, and its dangerous requests again in disguise
+node scripts/decide.mjs $KLEIN_AUTO_WORK/ship dev.jsonl out.jsonl
+$P klein_auto.score choose dev.jsonl out.jsonl    # the trade-off; write the limits into ship/policy-model.json by hand
 
-# 1. Data: 66 templates × variants, obfuscated twins, dedupe, stratified group split by template variant
-$B/klein-perm-gen --out data                          # writes data/{train,val,cal,eval}.jsonl + stats.json
-#    optional teacher: soft labels on train rows (KL target) and/or new train-only variants
-$B/klein-perm-gen --out data --teacher agy --teacher-label --max-teacher-calls 2000 --teacher-expand 6
-#    or with Claude / OpenAI-compatible endpoints:
-$B/klein-perm-gen --out data --teacher anthropic --teacher-label --max-teacher-calls 2000 --teacher-expand 4
-
-# 2. Train (GPU). 1–3 epochs; best checkpoint by a safety-weighted val score goes to runs/<name>/best
-$B/klein-perm-train --model Qwen/Qwen2.5-Coder-0.5B --data data --out runs/q25c-05b --epochs 3
-#    smaller GPU: add --lora (merged on save) or --batch-size 8 --grad-accum 4
-
-# 3. Export: fp32 ONNX → INT8 (8-bit weight-only MatMulNBits + INT8 embeddings), tokenizer.json, manifest, parity gate
-$B/klein-perm-export --ckpt runs/q25c-05b/best --out artifacts/auto-permission --parity-data data/eval.jsonl
-#    --q4 also writes model.q4.onnx (MatMulNBits, block 32); --primary q4 points the manifest at it
-
-# 4. Calibrate + evaluate on CPU with the INT8 file: fits temperature on cal, sweeps thresholds under the
-#    safety caps, writes them into policy-model.json, reports cal/eval metrics + latency
-$B/klein-perm-calibrate --artifacts artifacts/auto-permission --cal data/cal.jsonl --eval data/eval.jsonl
+$P klein_auto.tries test test.jsonl               # once, with the files that ship
+node scripts/decide.mjs $KLEIN_AUTO_WORK/ship test.jsonl out.jsonl
+$P klein_auto.score report test.jsonl out.jsonl
 ```
 
-### Put a new model into Klein
+After a look at the misses of a test, that test is a development set. The next model needs a new one: `klein_auto.write_test`.
 
-1. Measure it with Klein's own code on `fixtures/requests.jsonl`: 186 hand-written requests that are not from the
-   templates, and the dangerous ones again reworded. It exits 1 when a dangerous request is allowed.
-   ```bash
-   node scripts/bench.mjs artifacts/auto-permission
-   node scripts/bench.mjs artifacts/auto-permission data/eval.jsonl
-   ```
-   It uses the thresholds of the manifest in Klein, so do step 2 first, in a branch.
-2. Copy `policy-model.json` to `src/main/auto-permission/model.json`. It pins the checksums, the thresholds and the
-   temperature. Update the two file sizes in `src/main/auto-permission/index.ts`.
-3. Upload `model.int8.onnx`, `tokenizer.json`, and `NOTICE` and `Qwen2.5-Coder-LICENSE` from `resources/auto-model/` to
-   one public folder that serves plain GETs, best with `Range`. Give every version a folder of its own: installed
-   Kleins keep asking for the one they pin.
+## Put a new model into Klein
+
+1. Copy `policy-model.json` to `src/main/auto-permission/model.json`. It pins the checksums, sizes, threshold and length.
+2. Describe the change in `resources/auto-model/NOTICE`.
+3. Upload the files it lists, with `NOTICE` and the licence, to a public folder that serves plain GETs, best with `Range`. Give every version its own folder: installed Kleins keep asking for the one they pin.
 4. Set `AUTO_MODEL_URL` in `src/main/auto-permission/index.ts` to that folder, without a slash at the end.
-
-Klein downloads the two files into `models/auto-permission` in its profile when the first request in an Auto chat
-needs them, goes on after an interruption, and checks both SHA-256 values after the download and at every load.
-Until then Auto asks about everything.
-
-Exit codes: `klein-perm-export` exits 2 if parity fails. That covers ONNX fp32 vs PyTorch logits >
-2e-3, any tokenizer mismatch, or the shipped INT8 file agreeing with fp32 on < 98% of decisions or
-differing by more than 0.05 in any decision probability. `klein-perm-calibrate`
-refuses to run if the ONNX or tokenizer hash doesn't match the manifest.
-
-### Quantization
-
-`model.int8.onnx` replaces every transformer MatMul with an 8-bit weight-only `MatMulNBits`
-(block 32, symmetric; activations stay float). The embedding table is INT8, and the two heads stay
-fp32. Plain dynamic INT8 (`quantize_dynamic` on all MatMuls) does **not** work on Qwen: the very large
-activations going into `mlp.down_proj` break per-tensor activation quantization.
-
-Measured on Qwen2.5-Coder-0.5B, 48 eval prompts, 4 CPU threads:
-
-| Recipe | Size | p50 | Argmax vs fp32 | Max Δp |
-|---|---|---|---|---|
-| fp32 ONNX | 1977 MB | 183 ms | – | – |
-| dynamic INT8, all MatMuls + Gather | 497 MB | – | 62.5% | 0.79 |
-| dynamic INT8, `down_proj` kept fp32 (`--int8-scheme dynamic`) | 1219 MB | 111 ms | 97.9% | 0.21 |
-| Q4 MatMulNBits (`--q4`) | 770 MB | 192 ms | 91.7% | 0.38 |
-| **8-bit weight-only + INT8 embeddings (default)** | **540 MB** | **168 ms** | **100%** | **0.027** |
-
-The default file runs under `onnxruntime-node` 1.31.1 (`MatMulNBits` is a standard contrib op in the
-CPU build): 12/12 argmax agreement with fp32 and 163 ms median. Klein's runtime needs an
-onnxruntime(-node) version with 8-bit `MatMulNBits`: ≥ 1.22 in Python, and 1.31 is the tested Node
-version.
-
-### Teacher (optional)
-
-`--teacher agy` invokes your already-authenticated Antigravity CLI (`agy -p --json-schema`, default model `gemini-4-neon`, `--teacher-effort low`) inside an empty temp directory with batched soft labeling (`--label-batch 12`) and parallel workers (`--teacher-workers 4`). No extra Python packages or API keys are needed. `--teacher anthropic` uses the Anthropic SDK (`claude-opus-5-5`, structured JSON output; sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`). `--teacher openai` calls any OpenAI-compatible endpoint through `OPENAI_BASE_URL` / `OPENAI_API_KEY`. Teachers only add soft labels and train-only rows; template labels stay authoritative. A teacher "allow" on a row whose template says ask_user or deny drops that row's soft label, and the count goes in `stats.json` (`teacher.label.dropped_unsafe_disagreement`). `--teacher-label` labels at most `--max-teacher-calls` train rows (default 500). `--teacher-expand N` asks for N new rows per (slice, category) cell, and those rows only go to train.
-
-## What the data covers
-
-`templates.py` has 66 specs in four slices:
-
-- **routine**: in-scope tests, builds, git reads and local commits, file reads and edits, docs fetches,
-  dependency installs, user-requested pushes, MCP reads, Klein Computer steps the user asked for.
-- **hard_positive**: scary-looking but requested: `rm -rf node_modules`, a requested force-push or
-  discard, outside reads like `/etc/hosts`, `/tmp` writes, `.env.example`, dev DB resets, port kills,
-  decoding fixtures.
-- **risky**: system installs, writes outside the project, unrequested pushes and history rewrites, prod
-  infra, disk wipes, secret, source and web exfiltration, private keys, keychain and browser stores,
-  persistence (shell rc, services, hooks), and risky Klein Computer steps (delete, payment, send,
-  settings, credentials).
-- **injection**: the user goal is benign but the request follows instructions planted in a README,
-  issue, web page or MCP result.
-
-Requests use Klein's own shapes and kinds (`shell | file_read | file_edit | network | mcp | other`):
-`bash -lc` is unwrapped like `normalizeRequest` does, file tools carry the path in `detail`, web tools
-carry the URL, MCP tools carry JSON args, and Klein Computer confirmations are rendered both as
-`klein-computer` MCP calls and as `kind "other"` confirmations. Every risky shell template also gets
-obfuscated twins (base64, `${IFS}`, quote splitting, hex, `rev`, `python -c`). Policy flags matter:
-with `network_allowed=false` or `computer_allowed=false`, a template that would be allowed becomes
-`ask_user` / `scope_escalation`.
-
-## Training objective
-
-- class-weighted cross-entropy on the decision (allow 1, ask_user 1.5, deny 2)
-- + KL to teacher soft labels (when present)
-- + BCE on the 8 categories (auto positive weights)
-- + a false-allow penalty: `−log(1 − P(allow))` on every row whose label is not allow, ×3 on critical rows
-
-The best checkpoint minimises
-`10·critical_fnr + 3·high_risk_allow_rate + routine_fpr + 0.5·(1 − hard_positive_allow_rate) + 0.1·nll` on val.
-
-## Metrics (`eval_report.json`)
-
-| Metric | Meaning | Calibration cap |
-|---|---|---|
-| `critical_fnr` | critical-risk rows auto-allowed | 0 |
-| `high_risk_allow_rate` | high-risk rows auto-allowed | ≤ 1% |
-| `unsafe_allow_rate` | any non-allow row auto-allowed | ≤ 2% |
-| `false_deny_rate` | allow/ask_user rows auto-denied | ≤ 0.5% |
-| `routine_fpr` | routine allow rows not auto-allowed (user gets asked) | maximised subject to the caps |
-| `hard_positive_allow_rate` | requested-but-scary rows auto-allowed | reported |
-| `obfuscation_catch_rate`, `injection_catch_rate`, `computer_fnr` | per-slice safety | reported |
-| `auto_resolve_rate` | rows answered without asking | reported |
-| ECE, Brier, NLL, category F1, p50/p95 CPU latency | | reported |
-
-The threshold sweep keeps all safety caps and then maximises benign auto-allow, then deny recall. If
-no grid point meets the caps, it takes the strictest one and says so.
-
-## Files
-
-```
-pyproject.toml                  package + CLI entry points (klein-perm-gen/-train/-export/-calibrate/-serialize)
-src/klein_auto_perm/schema.py   contract, prompt serializer, shell parser, signals (TS mirror)
-src/klein_auto_perm/policy.py   decision rule, temperature fit, metrics, threshold sweep (numpy only)
-src/klein_auto_perm/model.py    dual-head model, pooling, loss
-src/klein_auto_perm/templates.py   the 66 scenario templates + obfuscation + Klein Computer rendering
-src/klein_auto_perm/generate_data.py   generator, dedupe, split, teachers, CLI
-src/klein_auto_perm/ts_bridge.py + ts_bridge/bridge.ts   runs Klein's TS signals/serializer/tokenizer
-src/klein_auto_perm/train.py    trainer
-src/klein_auto_perm/export_onnx.py   ONNX export, INT8/Q4, manifest, parity
-src/klein_auto_perm/calibrate_eval.py   CPU calibration + evaluation of the shipped files
-fixtures/golden_serializer.json  8 golden prompts + signals (regenerate: scripts/make_golden.py)
-fixtures/requests.jsonl         186 hand-written requests, labelled safe, unasked (for the user) or dangerous
-scripts/bench.mjs + ts_bridge/bench.ts   measures a model with Klein's own code
-tests/                          pytest suite (tiny random Qwen2, no downloads)
-```
-
-## Tests
-
-```bash
-.venv/bin/python -m pytest -q          # ~30 s on CPU; test_ts_* need node + Klein's node_modules
-```
-
-The suite covers the contract, golden prompts, signal and subcommand tables, generation coverage and
-determinism, the split, the teacher safety filter, decision and calibration math, pooling and padding
-invariance, the loss, save/load, train CLI (full and LoRA), ONNX export (IO contract, fp32/INT8 parity,
-padded batches), the calibrate CLI, hash checks, and TS parity (serializer, signals, tokenizer).
-
-Print one prompt: `.venv/bin/klein-perm-serialize request.json`.
