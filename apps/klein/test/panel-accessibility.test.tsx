@@ -7,9 +7,21 @@ import { ComputerPane } from "../src/renderer/computer-pane.js";
 import { FilesSurface } from "../src/renderer/panel-files.js";
 import { PanelLauncher } from "../src/renderer/panel-launcher.js";
 import { PanelShell } from "../src/renderer/panel-shell.js";
-import { EMPTY_PANEL } from "../src/renderer/panel-surfaces.js";
+import { EMPTY_PANEL, restorePanel } from "../src/renderer/panel-surfaces.js";
 import { radioKeys } from "../src/renderer/radio-keys.js";
 import { SiteCard, SitesSection } from "../src/renderer/sites.js";
+
+it("ignores an obsolete panel tab without losing its neighbours or opening a blank panel", () => {
+  const old = { id: "custom", kind: "custom" };
+  const files = { id: "files", kind: "files" };
+  const saved = { ...EMPTY_PANEL, open: true, active: old.id, surfaces: [old] };
+  expect(restorePanel(saved)).toEqual(EMPTY_PANEL);
+  expect(restorePanel({ ...saved, surfaces: [old, files], stacked: files.id })).toEqual({
+    ...EMPTY_PANEL, open: true, active: files.id, surfaces: [files],
+  });
+  expect(restorePanel({ ...saved, surfaces: [files, old], active: files.id, stacked: old.id })?.stacked).toBeNull();
+  expect(restorePanel({ ...EMPTY_PANEL, open: true })?.open).toBe(true);
+});
 
 let host: HTMLDivElement;
 let root: Root;
@@ -274,19 +286,15 @@ it("lists exact daily totals and never echoes a malformed credential in a valida
   expect(host.querySelector("form")).toBeNull();
 });
 
-it("can skip a long machine file list and return to the same file after previewing it", async () => {
-  const { MachineFiles } = await import("../src/renderer/machine-files.js");
-  const { DEFAULT_MACHINE_SETTINGS } = await import("../src/shared/machines.js");
+it("can skip a long list of files on another computer and return to the same file after previewing it", async () => {
+  const { RemoteFiles } = await import("../src/renderer/remote-files.js");
   const entries = Array.from({ length: 40 }, (_, n) => ({ name: "File " + n, folder: false }));
   vi.stubGlobal("klein", { machines: { call: async (action: string) => {
-    if (action === "inspect") return { projects: [{ name: "Example", path: "/example" }], workspaces: [] };
     if (action === "files") return { entries, truncated: false };
     return { size: 10, text: "Example", truncated: false };
   } } });
   await act(async () => root.render(
-    <MachineFiles view={{ connection: { id: "local", kind: "local", label: "Test", status: "connected" },
-      history: [], agents: [], commands: [] }} data={{ machines: [], settings: DEFAULT_MACHINE_SETTINGS,
-      jobs: [], workspaces: [], pending: [] }} workspace={undefined} run={vi.fn()} />,
+    <RemoteFiles chatId="chat" refreshKey={0} />,
   ));
   const tabbable = '.mc-file[tabindex="0"]';
   expect(host.querySelectorAll(tabbable)).toHaveLength(1);

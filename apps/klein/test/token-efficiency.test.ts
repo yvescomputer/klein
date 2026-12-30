@@ -17,13 +17,11 @@ import {
 import { CHECKLIST_INSTRUCTIONS, CHECKLIST_TOOLS } from "../src/checklist-mcp/tools.js";
 import { ChecklistHost } from "../src/main/checklists.js";
 import { conversationBlock } from "../src/main/handoff.js";
-import { LiveUiHost } from "../src/main/live-ui.js";
 import { PAIRED_INSTRUCTIONS, PAIRED_TOOLS } from "../src/main/paired-computer.js";
 import { SCREEN_INSTRUCTIONS, SCREEN_TOOL } from "../src/main/screen-handoff.js";
 import { textSessionOptions } from "../src/main/text-model.js";
 import { SITES_INSTRUCTIONS, SITES_TOOLS } from "../src/sites-mcp/tools.js";
 import { THREAD_TOOLS, THREADS_INSTRUCTIONS } from "../src/threads-mcp/tools.js";
-import { UI_INSTRUCTIONS, UI_TOOLS } from "../src/ui-mcp/tools.js";
 import { VIZ_INSTRUCTIONS, VIZ_TOOLS } from "../src/visualize-mcp/tools.js";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -63,7 +61,7 @@ function estimateTokens(result: { content: Array<{ type: string; text?: string; 
 }
 
 describe("Token efficiency guarantees", () => {
-  it("compresses all 6 built-in MCP server wire payloads with zero tool loss and clean wire schemas", async () => {
+  it("compresses all built-in MCP server wire payloads with zero tool loss and clean wire schemas", async () => {
     const linuxComputer = await measureMcpServer(
       "klein-computer",
       instructionsFor("linux"),
@@ -76,17 +74,14 @@ describe("Token efficiency guarantees", () => {
     );
     const pairedExtra = await measureMcpServer("klein-computer-paired", PAIRED_INSTRUCTIONS, PAIRED_TOOLS);
     const screenExtra = await measureMcpServer("klein-computer-screen", SCREEN_INSTRUCTIONS, [SCREEN_TOOL]);
-    const ui = await measureMcpServer("klein-ui", UI_INSTRUCTIONS, UI_TOOLS);
     const threads = await measureMcpServer("klein-threads", THREADS_INSTRUCTIONS, THREAD_TOOLS);
     const checklist = await measureMcpServer("klein-checklist", CHECKLIST_INSTRUCTIONS, CHECKLIST_TOOLS);
     const visualize = await measureMcpServer("klein-visualize", VIZ_INSTRUCTIONS, VIZ_TOOLS);
     const sites = await measureMcpServer("klein-sites", SITES_INSTRUCTIONS, SITES_TOOLS);
 
-    // Zero tools removed: exact feature parity.
     expect(linuxComputer.tools).toHaveLength(35);
     expect(macComputer.tools).toHaveLength(36);
     expect(pairedExtra.tools).toHaveLength(3);
-    expect(ui.tools).toHaveLength(10);
     expect(threads.tools).toHaveLength(14);
     expect(checklist.tools).toHaveLength(4);
     expect(visualize.tools).toHaveLength(2);
@@ -95,7 +90,6 @@ describe("Token efficiency guarantees", () => {
     // Wire hygiene: no false boolean hints, no duplicate top-level title, no additionalProperties: false.
     const allTools = [
       ...linuxComputer.tools,
-      ...ui.tools,
       ...threads.tools,
       ...checklist.tools,
       ...visualize.tools,
@@ -111,17 +105,13 @@ describe("Token efficiency guarantees", () => {
       expect(JSON.stringify(tool["inputSchema"])).not.toContain('"additionalProperties":false');
     }
 
-    // Verified baseline wire bytes before optimization:
-    // Linux: ~81,600 B (computer 31,981 + ui 26,394 + threads ~9,800 + checklist 5,216 + viz 4,882 + sites 2,642)
-    // macOS: ~86,600 B
     const linuxTotal =
-      linuxComputer.totalBytes + ui.totalBytes + threads.totalBytes + checklist.totalBytes + visualize.totalBytes + sites.totalBytes;
+      linuxComputer.totalBytes + threads.totalBytes + checklist.totalBytes + visualize.totalBytes + sites.totalBytes;
     const macTotal =
-      macComputer.totalBytes + ui.totalBytes + threads.totalBytes + checklist.totalBytes + visualize.totalBytes + sites.totalBytes;
+      macComputer.totalBytes + threads.totalBytes + checklist.totalBytes + visualize.totalBytes + sites.totalBytes;
 
-    expect(ui.totalBytes).toBeLessThan(3_600); // > 7.3x reduction vs 26,394 B baseline
-    expect(linuxTotal).toBeLessThan(27_200); // 3.0x raw wire reduction even before provider deferral
-    expect(macTotal).toBeLessThan(29_000);
+    expect(linuxTotal).toBeLessThan(24_200);
+    expect(macTotal).toBeLessThan(26_000);
     expect(pairedExtra.totalBytes).toBeLessThan(1_140); // > 2x vs 2,280 B baseline
     expect(screenExtra.tools).toHaveLength(1);
     expect(screenExtra.totalBytes).toBeLessThan(620);
@@ -284,31 +274,6 @@ describe("Token efficiency guarantees", () => {
     const parsed = JSON.parse((finalGet.content[0] as { text: string }).text) as { items: Array<{ status: string }> };
     expect(parsed.items.filter((i) => i.status === "completed")).toHaveLength(15);
     expect(baselineChars / actualChars).toBeGreaterThanOrEqual(10);
-  });
-
-  it("deduplicates KLEIN_UI_REFERENCE across repeat inspect_ui calls and uses compact JSON", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "klein-bench-ui-"));
-    cleanups.push(() => rm(dir, { recursive: true, force: true }));
-    const host = new LiveUiHost({ root: dir, mcpScript: "/unused", onChange: () => {} });
-    cleanups.push(() => host.close());
-
-    const first = await host.call("chat-1", "inspect_ui", {}, dir, "ask");
-    const second = await host.call("chat-1", "inspect_ui", {}, dir, "ask");
-    const forced = await host.call("chat-1", "inspect_ui", { includeReference: true }, dir, "ask");
-
-    const t1 = (first.content[0] as { text: string }).text;
-    const t2 = (second.content[0] as { text: string }).text;
-    const t3 = (forced.content[0] as { text: string }).text;
-
-    expect(JSON.parse(t1)).toHaveProperty("reference.surfaceFields");
-    expect(JSON.parse(t1)).toHaveProperty("reference.actions");
-    expect(JSON.parse(t2)).not.toHaveProperty("reference");
-    expect(JSON.parse(t3)).toHaveProperty("reference");
-    // Compact JSON (no pretty-print newlines)
-    expect(t1).not.toContain("\n  ");
-    // 5 repeat inspect_ui calls vs sending pretty-printed reference every time -> > 4x smaller
-    const prettyFirstBytes = JSON.stringify(JSON.parse(t1), null, 2).length;
-    expect((prettyFirstBytes * 5) / (t1.length + t2.length * 4)).toBeGreaterThanOrEqual(4);
   });
 
   it("strips stale injected <thread> and <klein-checklist-update> wrappers during conversation handoff", () => {

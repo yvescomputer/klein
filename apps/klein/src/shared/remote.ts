@@ -2,6 +2,7 @@
 // controlled, who is controlling it, and the viewer for a paired computer's
 // screen. The wire itself is @klein-kit/protocol's remote.ts.
 import type { RemoteControlHost, RemoteChannel, RemoteSink } from "@klein-kit/server";
+import type { AccessLevel, PairedAccess } from "./machines.js";
 
 export type RemoteList = Awaited<ReturnType<RemoteControlHost["list"]>>;
 export type RemoteComputer = RemoteList["computers"][number];
@@ -45,9 +46,9 @@ export interface RemoteLogEntry {
   viewOnly?: boolean;
 }
 
-/** Settings → Machines → Screen, for this computer. */
+/** What paired devices may do here, and what they did with the screen. */
 export interface RemoteControlOverview {
-  enabled: boolean;
+  access: PairedAccess;
   /** Whether this computer's own screen can be shown, whatever the setting says. */
   screen: RemoteComputer;
   /** Devices can reach this computer at all (Remote Access). */
@@ -81,8 +82,8 @@ export interface RemoteOpenRequest {
 /** window.klein.remote */
 export interface RemoteApi {
   overview(): Promise<RemoteControlOverview>;
-  /** Only this window can: nothing remote and no agent tool reaches it. */
-  setEnabled(enabled: boolean): Promise<RemoteControlOverview>;
+  /** Only this window can, and more access is asked for first: nothing remote and no agent tool reaches it. */
+  setAccess(level: AccessLevel): Promise<RemoteControlOverview>;
   /** macOS: shows the system's prompts for the permissions that are missing. */
   requestPermissions(): Promise<RemoteControlOverview>;
   /** Ends one device's session, or all of them. */

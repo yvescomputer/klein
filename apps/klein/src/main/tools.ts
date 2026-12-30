@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, opendirSync, openSync, readFileSync, realpathSync, type Dir } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -410,293 +410,50 @@ function signalRun(run: Run, signal: "SIGTERM" | "SIGKILL"): void {
   }
 }
 
-/**
- * Run a shell command in `dir`, streaming its output; returns an id to stop it
- * with. `projectEnv` is the folder's own environment (its mise tools and [env]).
- */
 /** Canonical directory key so symlinked and real paths share one run slot, lookup, and stop target. */
 function canonicalRunDir(dir: string): string {
   try {
-    // Match fs.promises.realpath used by approvals, including Windows 8.3 aliases.
     return process.platform === "win32" ? realpathSync.native(dir) : realpathSync(dir);
   } catch {
     return resolve(dir);
   }
 }
 
-export const WINDOWS_VERIFIED_RUN_SCRIPT = [
-  'const fs = require("node:fs");',
-  'const cp = require("node:child_process");',
-  "const [dev, ino, command] = process.argv.slice(1);",
-  'const st = fs.statSync(".");',
-  "if (!st.isDirectory() || String(st.dev) !== dev || String(st.ino) !== ino) {",
-  '  process.stderr.write("That command was approved for a different directory, so it did not run.\\n");',
-  "  process.exit(126);",
-  "}",
-  "const env = { ...process.env };",
-  "delete env.ELECTRON_RUN_AS_NODE;",
-  'const root = (env.SystemRoot || env.WINDIR || "C:\\\\Windows").replace(/[\\\\/]+$/, "");',
-  'const cmdExe = `${root}\\\\System32\\\\cmd.exe`;',
-  'const r = cp.spawnSync(cmdExe, ["/d", "/s", "/c", command], { stdio: "inherit", windowsHide: true, env });',
-  "process.exit(r.status ?? 1);",
-].join("\n");
-
 function windowsSystemCmd(env: NodeJS.ProcessEnv): string {
   const root = (env["SystemRoot"] || env["WINDIR"] || "C:\\Windows").replace(/[\\/]+$/, "");
   return `${root}\\System32\\cmd.exe`;
 }
 
-export interface VerifiedSpawnSpec {
-  file: string;
-  args: string[];
-  cwd: string;
-  detached: boolean;
-  windowsHide?: boolean;
-  env: NodeJS.ProcessEnv;
-}
-
-/** Builds the platform-specific spawn invocation that enforces the verified directory identity at execution time. */
-export function buildVerifiedChildSpec(
-  platform: NodeJS.Platform,
-  params: {
-    command: string;
-    cwd: string;
-    shell: string;
-    nodeExecPath: string;
-    baseEnv: NodeJS.ProcessEnv;
-    projectEnv: Record<string, string>;
-    verifiedIdentity?: { dev: number; ino: number };
-    pinnedFd?: number;
-  },
-): VerifiedSpawnSpec {
-  const { command, cwd, shell, nodeExecPath, baseEnv, projectEnv, verifiedIdentity, pinnedFd } = params;
-  if (platform === "win32") {
-    if (verifiedIdentity !== undefined) {
-      return {
-        file: nodeExecPath,
-        args: ["-e", WINDOWS_VERIFIED_RUN_SCRIPT, "--", String(verifiedIdentity.dev), String(verifiedIdentity.ino), command],
-        cwd,
-        detached: false,
-        windowsHide: true,
-        env: { ...baseEnv, ...projectEnv, ELECTRON_RUN_AS_NODE: "1" },
-      };
-    }
-    return {
-      file: windowsSystemCmd(baseEnv),
-      args: ["/d", "/s", "/c", command],
-      cwd,
-      detached: false,
-      windowsHide: true,
-      env: { ...baseEnv, ...projectEnv },
-    };
-  }
-  const posixEnv: NodeJS.ProcessEnv = { ...baseEnv, ...projectEnv, FORCE_COLOR: "0", TERM: "dumb" };
-  if (platform === "linux" && pinnedFd !== undefined) {
-    return {
-      file: shell,
-      args: ["-lc", command],
-      cwd: `/proc/self/fd/${pinnedFd}`,
-      detached: true,
-      env: posixEnv,
-    };
-  }
-  if (verifiedIdentity !== undefined) {
-    // Non-Linux POSIX (macOS/BSD): verify the child's already-entered kernel cwd vnode `(dev, ino)`
-    // before exec'ing the login shell, eliminating any TOCTOU swap window between parent check and chdir.
-    const statCmd = platform === "darwin" ? '/usr/bin/stat -f "%d:%i" .' : 'stat -c "%d:%i" .';
-    return {
-      file: "/bin/sh",
-      args: [
-        "-c",
-        `test "$(${statCmd})" = "$1" || { printf "%s\\n" "That command was approved for a different directory, so it did not run." >&2; exit 126; }; exec "$2" -lc "$3"`,
-        "_",
-        `${verifiedIdentity.dev}:${verifiedIdentity.ino}`,
-        shell,
-        command,
-      ],
-      cwd,
-      detached: true,
-      env: posixEnv,
-    };
-  }
-  return {
-    file: shell,
-    args: ["-lc", command],
-    cwd,
-    detached: true,
-    env: posixEnv,
-  };
-}
-
+/** Run in the folder’s mise environment and return an id to stop the command. */
 export function runCommand(
   dir: string,
   command: string,
   emit: (output: RunOutput) => void,
   projectId?: string,
   projectEnv: Record<string, string> = {},
-  expectedRealDir?: string,
-  expectedIdentity?: { dev: number; ino: number },
-  beforeSpawn?: () => void,
-  pinnedFd?: number,
   presetRunId?: string,
 ): string {
-  let keyDir: string;
-  let ownedFd: number | undefined;
-  let activeFd: number | undefined = pinnedFd;
-  let ownedWinDir: Dir | undefined;
-  let verifiedIdentity: { dev: number; ino: number } | undefined = expectedIdentity;
-  if (expectedRealDir !== undefined) {
-    if (process.platform !== "win32") {
-      if (activeFd !== undefined) {
-        // Caller already pinned and verified the directory descriptor (e.g. executeVerifiedRun).
-        let st;
-        try {
-          st = fstatSync(activeFd);
-        } catch {
-          throw new Error("That command was approved for a different directory, so it did not run.");
-        }
-        if (!st.isDirectory()) {
-          throw new Error("That command was approved for a different directory, so it did not run.");
-        }
-        if (expectedIdentity !== undefined && (st.dev !== expectedIdentity.dev || st.ino !== expectedIdentity.ino)) {
-          throw new Error("That command was approved for a different directory, so it did not run.");
-        }
-        verifiedIdentity = { dev: st.dev, ino: st.ino };
-        keyDir = expectedRealDir;
-      } else {
-        // Strict canonical verification with NO lexical fallback: fails if path is missing, unreadable, or retargeted.
-        let resolved: string;
-        try {
-          resolved = realpathSync(dir);
-        } catch {
-          throw new Error("That command was approved for a different directory, so it did not run.");
-        }
-        if (resolved !== expectedRealDir) {
-          throw new Error("That command was approved for a different directory, so it did not run.");
-        }
-        // Pin the approved directory inode via an open directory fd (O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        // and verify fstatSync(fd) before spawning so a concurrent directory swap cannot retarget `cwd`.
-        const openFlags =
-          fsConstants.O_RDONLY
-          | (fsConstants.O_DIRECTORY ?? 0)
-          | (fsConstants.O_NOFOLLOW ?? 0)
-          | ((fsConstants as Record<string, number>)["O_CLOEXEC"] ?? 0);
-        try {
-          ownedFd = openSync(resolved, openFlags);
-        } catch {
-          throw new Error("That command was approved for a different directory, so it did not run.");
-        }
-        try {
-          const st = fstatSync(ownedFd);
-          if (!st.isDirectory()) {
-            throw new Error("That command was approved for a different directory, so it did not run.");
-          }
-          if (expectedIdentity !== undefined && (st.dev !== expectedIdentity.dev || st.ino !== expectedIdentity.ino)) {
-            throw new Error("That command was approved for a different directory, so it did not run.");
-          }
-          if (process.platform === "linux" && expectedIdentity === undefined) {
-            let fdReal: string;
-            try {
-              fdReal = realpathSync(`/proc/self/fd/${ownedFd}`);
-            } catch {
-              throw new Error("That command was approved for a different directory, so it did not run.");
-            }
-            if (fdReal !== expectedRealDir) {
-              throw new Error("That command was approved for a different directory, so it did not run.");
-            }
-          }
-          verifiedIdentity = { dev: st.dev, ino: st.ino };
-          activeFd = ownedFd;
-        } catch (err) {
-          closeSync(ownedFd);
-          throw err;
-        }
-        keyDir = resolved;
-      }
-    } else {
-      // Windows: open a directory handle (`opendirSync`) first to lock the directory and its ancestors
-      // against rename/delete across verification and spawn, then verify canonical path + (dev, ino) while locked,
-      // AND verify `statSync(".")` in the child before launching `cmd.exe`.
-      let resolved: string;
-      try {
-        resolved = realpathSync.native(dir);
-      } catch {
-        throw new Error("That command was approved for a different directory, so it did not run.");
-      }
-      if (resolved !== expectedRealDir) {
-        throw new Error("That command was approved for a different directory, so it did not run.");
-      }
-      try {
-        ownedWinDir = opendirSync(resolved);
-      } catch {
-        throw new Error("That command was approved for a different directory, so it did not run.");
-      }
-      try {
-        if (realpathSync.native(dir) !== expectedRealDir) {
-          throw new Error("That command was approved for a different directory, so it did not run.");
-        }
-        const st = lstatSync(resolved);
-        if (!st.isDirectory()) {
-          throw new Error("That command was approved for a different directory, so it did not run.");
-        }
-        if (expectedIdentity !== undefined && (st.dev !== expectedIdentity.dev || st.ino !== expectedIdentity.ino)) {
-          throw new Error("That command was approved for a different directory, so it did not run.");
-        }
-        verifiedIdentity = { dev: st.dev, ino: st.ino };
-      } catch (err) {
-        try {
-          ownedWinDir.closeSync();
-        } catch {
-          // Ignore close errors during rejection.
-        }
-        throw err;
-      }
-      keyDir = resolved;
-    }
-  } else {
-    keyDir = canonicalRunDir(dir);
+  const keyDir = canonicalRunDir(dir);
+  const previous = [...runs.values()].find((run) => run.dir === keyDir && !run.forget);
+  if (previous !== undefined && previous.end === undefined) {
+    throw new Error("A command is already running here. Stop it first.");
   }
-  const spawnChild = () => {
-    const previous = [...runs.values()].find((run) => run.dir === keyDir && !run.forget);
-    if (previous !== undefined && previous.end === undefined) {
-      throw new Error("A command is already running here. Stop it first.");
-    }
-    if (previous !== undefined) runs.delete(previous.runId);
-    beforeSpawn?.();
-    // No stdin: a prompt (npm init, a password) reads end-of-file and fails
-    // instead of waiting on input nothing can type.
-    const stdio: ["ignore", "pipe", "pipe"] = ["ignore", "pipe", "pipe"];
-    const spec = buildVerifiedChildSpec(process.platform, {
-      command,
+  if (previous !== undefined) runs.delete(previous.runId);
+  // No stdin: a prompt (npm init, a password) reads end-of-file and fails
+  // instead of waiting on input nothing can type.
+  const stdio: ["ignore", "pipe", "pipe"] = ["ignore", "pipe", "pipe"];
+  const windows = process.platform === "win32";
+  const child = spawn(
+    windows ? windowsSystemCmd(process.env) : (process.env["SHELL"] ?? "/bin/sh"),
+    windows ? ["/d", "/s", "/c", command] : ["-lc", command],
+    {
       cwd: keyDir,
-      shell: process.env["SHELL"] ?? "/bin/sh",
-      nodeExecPath: process.execPath,
-      baseEnv: process.env,
-      projectEnv,
-      ...(verifiedIdentity !== undefined ? { verifiedIdentity } : {}),
-      ...(activeFd !== undefined ? { pinnedFd: activeFd } : {}),
-    });
-    return spawn(spec.file, spec.args, {
-      cwd: spec.cwd,
-      detached: spec.detached,
-      ...(spec.windowsHide !== undefined ? { windowsHide: spec.windowsHide } : {}),
-      env: spec.env,
+      detached: !windows,
+      windowsHide: true,
+      env: { ...process.env, ...projectEnv, ...(windows ? {} : { FORCE_COLOR: "0", TERM: "dumb" }) },
       stdio,
-    });
-  };
-  let child: ReturnType<typeof spawnChild>;
-  try {
-    child = spawnChild();
-  } finally {
-    if (ownedFd !== undefined) closeSync(ownedFd);
-    if (ownedWinDir !== undefined) {
-      try {
-        ownedWinDir.closeSync();
-      } catch {
-        // Ignore close errors.
-      }
-    }
-  }
+    },
+  );
   const runId = presetRunId ?? randomUUID();
   let settle = () => {};
   const ended = new Promise<void>((resolve) => (settle = resolve));

@@ -38,6 +38,15 @@ if (!host) {
     version: 2, projects: [project], chats: [], servers: [],
     layout: { tabs: [{ id: "tab-1", projectId: "alpha", connectionId: "local" }], activeTabId: "tab-1" },
     settings: { theme: process.env.UI_THEME === "light" ? "light" : "dark", onboarded: true, checkpoints: false, generatedTitles: false, notifications: false },
+    remoteControl: true,
+  }));
+  // Records from when Machines had eleven pages.
+  writeFileSync("/work/profile/machines.json", JSON.stringify({
+    settings: {
+      hostCompute: false, notifications: true, target: "auto", budget: { maxTasks: 1, maxCpu: 1, idleOnly: true, specialties: ["builds"] },
+      projects: { alpha: { shareWith: [], trusted: {}, extras: [] } }, chats: {}, wake: {},
+    },
+    jobs: [], workspaces: [], pending: [], history: {},
   }));
 }
 
@@ -57,40 +66,31 @@ async function run(win) {
   const { startServer } = await import("@klein-kit/server");
   let hosting = true;
   const server = await startServer({ port: 0, machine: {
-    allowCompute: () => hosting, directory: "/work/host", specialties: () => ["Builds", "Testing"],
+    allowCompute: () => hosting, directory: "/work/host", specialties: () => [],
   } });
+  const url = server.url;
   const web = win.webContents;
   const js = (code) => web.executeJavaScript(code);
   let accessibility;
   const query = (selector) => "document.querySelector(" + JSON.stringify(selector) + ")";
   const click = (selector) => js(query(selector) + ".click()");
-  const primary = ["Overview", "Terminal", "Screen", "Files", "Connections"];
-  const pages = [...primary, "Background jobs", "Changes", "Compute", "Sharing", "Transfer", "Sites"];
-  const page = async (name) => {
-    const selector = primary.includes(name) ? ".mc-pages button" : ".menu [role=menuitemradio]";
-    if (!primary.includes(name)) {
-      await click(".mc-pages [aria-haspopup=menu]");
-      await until(query(selector) + " != null");
-    }
-    await js(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(b => b.textContent === ${JSON.stringify(name)}).click()`);
-    await until(query(".mc-pages [aria-current=page]") + "?.textContent === " + JSON.stringify(name));
-  };
-  const chooseMachine = async (index) => {
-    await click(".mc-machine");
-    await until(query(".select-menu") + " != null");
-    await js(`document.querySelectorAll(".select-menu [role=option]")[${index}].click()`);
-    await until(query(".select-menu") + " == null");
+  const labeled = (name) => '[aria-label="' + name + '"]';
+  const button = (name, scope = "body") => `Array.from(${query(scope)}?.querySelectorAll("button") ?? []).find(b => b.textContent.trim() === ${JSON.stringify(name)})`;
+  const press = async (name, scope) => {
+    await until(button(name, scope) + "?.disabled === false");
+    await js(button(name, scope) + ".click()");
   };
   const fill = (selector, value) => js(`(() => {
     const el = ${query(selector)};
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, ${JSON.stringify(value)});
     el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles:true }));
   })()`);
-  const capture = async (name) => {
+  const capture = async (name, place = "machines") => {
     await wait(200);
     const img = await web.capturePage();
     writeFileSync("/work/shots/" + name + ".png", img.toPNG());
     if (name !== "failure") {
+      if (place !== "machines") return accessibility.checkAccessibility(name, place);
       await accessibility.checkAccessibility(name, ".settings-page");
       assert.equal(await js('document.querySelectorAll("[role=dialog]").length'), 1, "Settings is the only dialog");
       assert.equal(await js('document.querySelector(".settings-content").dataset.section'), "machines");
@@ -110,50 +110,48 @@ async function run(win) {
     await capture("failure");
     throw new Error("Timed out waiting for " + condition + "\n" + summary);
   }
-  // One control in the toolbar, there once a second computer is.
   const openMachines = async () => {
-    await click(".toolbar-switcher");
-    await js('Array.from(document.querySelectorAll(".toolbar .menu-item")).find(item => item.textContent.startsWith("Machine details")).click()');
+    await js('dispatchEvent(new CustomEvent("klein:machines-open", { detail: {} }))');
+    await until(query(".server-list .server-meta") + '?.textContent.startsWith("Ready")');
+  };
+  const closeSettings = async () => {
+    await click('.settings-page [aria-label="Close settings"]');
+    await until(query(".settings-page") + " == null");
   };
   try {
     win.setSize(1280, 850);
     await until(query(".toolbar") + " != null");
     accessibility = await require("./axe.cjs")(js);
     assert.equal(await js(query(".toolbar-switcher")), null, "One computer needs no computer control");
-    await js('dispatchEvent(new CustomEvent("klein:machines-open", { detail: {} }))');
-    await until(query(".mc-stat") + " != null");
-    await until(query(".mc-activity") + '?.textContent.includes("No task limit")');
-    await page("Connections");
-    await until(query(".server-code-input") + " != null");
-    await capture("connections-empty");
-    await click('.settings-page [aria-label="Close settings"]');
-    await until(query(".settings-page") + " == null");
-    const connected = await js("window.klein.addServer(" + JSON.stringify({ label: "Build desktop", url: server.url, token: server.token }) + ")");
-    // The fixture registered a server directly. Bootstrap the renderer again
-    // so the connection list and machine snapshot describe the same hosts.
-    const loaded = new Promise((resolve) => web.once("did-finish-load", resolve));
-    web.reload();
-    await loaded;
-    accessibility = await require("./axe.cjs")(js);
-    await until(query(".toolbar-switcher") + " != null");
-    await until('window.klein.machines.call("refresh", {}).then((data) => data.machines[1]?.health?.compute === true)');
     await openMachines();
-    await until(query(".mc-stat") + " != null");
-    assert.equal(await js('document.querySelector(".section-link[aria-current]").textContent'), "Machines");
-    assert.deepEqual(await js('Array.from(document.querySelectorAll(".mc-pages button"), el => el.textContent)'), [...primary, "More"]);
-    await capture("overview");
-    await click(".mc-content .disclosure summary");
-    await capture("capabilities");
-    await chooseMachine(1);
-    assert.equal(await js(query(".mc-machine") + ".textContent"), "Build desktop");
-    await chooseMachine(0);
-    await js('document.querySelector(".mc-pages [aria-current=page]").focus()');
-    for (const keyCode of ["Right", "Right", "Right", "Right", "Space"]) {
-      for (const type of ["keyDown", "keyUp"]) web.sendInputEvent({ type, keyCode });
-    }
-    await until('document.activeElement.textContent === "Connections" && document.querySelector(".server-list")');
-    await until(query(".server-list") + '.innerText.includes("Build desktop")');
-    assert.equal(await js(query(".server-code-input") + " == null"), true);
+    // The profile is from an older Klein: only the screen was allowed, which none of the three choices is.
+    await until(query('.mc-panel [aria-haspopup="listbox"]') + '?.textContent === "As set before"');
+    assert.match(await js(query(".mc-panel") + ".innerText"), /Set before: chat, see and control the screen/);
+    await capture("alone");
+    await click('.mc-panel [aria-haspopup="listbox"]');
+    await until(query(".select-menu") + " != null");
+    await js('Array.from(document.querySelectorAll(".select-menu [role=option]")).find(o => o.textContent === "Chat").click()');
+    await until(query('.mc-panel [aria-haspopup="listbox"]') + '?.textContent === "Chat"');
+    assert.deepEqual(await js("klein.remote.overview().then(o => o.access)"), { work: false, screen: false, agents: false });
+
+    // Pair with a second Klein server on this computer, the way a person does.
+    await click(".settings-servers summary");
+    await until(query(".settings-servers details") + ".open");
+    await fill(".server-form label:nth-of-type(1) input", "Build desktop");
+    await js('document.querySelectorAll(".server-form input")[1].focus()');
+    await js(`(() => {
+      const [, address, token] = document.querySelectorAll(".server-form input");
+      const set = (el, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); };
+      set(address, ${JSON.stringify(url)});
+      set(token, ${JSON.stringify(server.token)});
+    })()`);
+    await click(".server-form [type=submit]");
+    await until(query(labeled("Open terminal on Build desktop")) + " != null");
+    await until('[...document.querySelectorAll(".server-meta")].filter(e => e.textContent.startsWith("Ready")).length === 2');
+    const connected = await js('klein.machines.call("snapshot", {}).then(v => v.machines[1].connection)');
+    assert.deepEqual(await js('Array.from(document.querySelectorAll(".server-list .server-label"), e => e.textContent)'), ["This computer", "Build desktop"]);
+    assert.equal(await js(query(".toolbar-switcher") + " != null"), true);
+    await capture("paired");
     const key = (keyCode, modifiers = []) => {
       for (const type of ["keyDown", "keyUp"]) web.sendInputEvent({ type, keyCode, modifiers });
     };
@@ -179,12 +177,12 @@ async function run(win) {
       for (let i = 0; i < 60 && server.machine.terminals.active !== count; i++) await wait(60);
       assert.equal(server.machine.terminals.active, count);
     };
-    await fill(".settings-search-input", "interactive terminal");
-    await until(query(".mc-pages [aria-current=page]") + '?.textContent === "Terminal"');
+    await fill(".settings-search-input", "terminal");
+    await until(query('.section-link[aria-current="page"]') + "?.textContent != null");
     assert.equal(await js(query(".xterm") + " == null"), true, "Search cannot start a terminal");
     await fill(".settings-search-input", "");
-    await page("Connections");
-    await click('[aria-label="Open terminal on Build desktop"]');
+    await openMachines();
+    await click(labeled("Open terminal on Build desktop"));
     await until(shell + '?.getAttribute("aria-label") === "Terminal on Build desktop"');
     await active(1);
     await expectOutput("build");
@@ -238,63 +236,44 @@ async function run(win) {
     key("C", ["control"]);
     key("Escape", ["shift"]);
     await until('document.activeElement.getAttribute("aria-label") === "Clear terminal"');
-    await page("Files");
-    await active(1);
-    await page("Overview");
-    await until(query(".mc-activity button") + '?.textContent.includes("Return to terminal")');
-    await click(".mc-activity button");
-    await enter("echo resumed-$PWD");
-    await expectOutput("resumed-/home/test/klein");
-    await chooseMachine(0);
+    await click(labeled("Close terminal"));
+    await active(0);
+    await until(query(".server-list") + " != null");
+    await press("Open terminal");
     await until(shell + '?.getAttribute("aria-label") === "Terminal on This computer"');
     await until("document.activeElement === " + shell);
     typeKeys("erase");
     key("W", ["control"]);
     typeKeys("pwd");
     key("Enter");
-    await expectOutput("/work/fixture");
-    await active(1);
+    await expectOutput("/home/test");
     await enter("exit 7");
-    await until(query(".mc-terminal:not([hidden])") + '?.innerText.includes("Shell exited with code 7")');
-    await page("Overview");
-    assert.equal(await js(query(".mc-activity") + '.textContent.includes("Return to terminal")'), false);
-    await page("Terminal");
-    await click(".mc-terminal:not([hidden]) .primary");
+    await until(query(".mc-terminal") + '?.innerText.includes("Shell exited with code 7")');
+    await click(".mc-terminal .primary");
     await until("document.activeElement === " + shell);
     await enter("echo restart-$PWD");
-    await expectOutput("restart-/work/fixture");
-    await click('.mc-terminal:not([hidden]) [aria-label="Close terminal"]');
+    await expectOutput("restart-/home/test");
+    await click(labeled("Close terminal"));
     await until(shell + " == null");
-    await chooseMachine(1);
-    await expectOutput("resumed-/home/test/klein");
-    await click('.mc-terminal:not([hidden]) [aria-label="Close terminal"]');
-    await active(0);
-    await chooseMachine(0);
-    assert.equal(await js(query(".xterm") + " == null"), true, "A closed shell stays closed");
-    await page("Connections");
-    console.log("Local and paired terminals, resize, shell input, Ctrl+C, Escape, close, restart and tab switching passed.");
+    console.log("Local and paired terminals, resize, shell input, Ctrl+C, Escape, close and restart passed.");
+    // What the other computer allows is decided there, and its row says so.
     hosting = false;
-    await click('[aria-label="Open terminal on Build desktop"]');
-    await until(query(".mc-terminal [role=alert]") + '?.textContent.includes("full-auto")');
+    await until('klein.machines.call("refresh", {}).then(v => v.machines[1].health?.compute === false)');
+    await until('document.querySelectorAll(".server-meta")[1]?.textContent.includes("allows chats only")');
+    await click(labeled("Open terminal on Build desktop"));
+    await until(query(".server-row [role=alert]") + '?.textContent.includes("allows chats only")');
     await active(0);
-    await capture("terminal-disabled");
+    await capture("chats-only");
     hosting = true;
-    await click(".mc-terminal .primary");
+    await until('klein.machines.call("refresh", {}).then(v => v.machines[1].health?.compute === true)');
+    await click(labeled("Open terminal on Build desktop"));
     await active(1);
     await expectOutput("build");
-    await page("Connections");
-    await click('.settings-page [aria-label="Close settings"]');
-    await until(query(".settings-page") + " == null");
+    await closeSettings();
     await active(0);
     await openMachines();
-    await until(query(".mc-stat") + " != null");
-    await page("Connections");
-    await capture("connections");
-    await click(".mc-pages [aria-haspopup=menu]");
-    await until(query(".menu [role=menuitemradio]") + " != null");
-    await capture("more");
-    key("Escape");
-    await until(query(".menu") + " == null");
+    await click(labeled("Open screen of Build desktop"));
+    await until(query(".server-row [role=alert]") + '?.textContent.includes("doesn’t offer its screen")');
     await click('[aria-label="Actions for Build desktop"]');
     await until(query(".menu [role=menuitem]") + " != null");
     await capture("connection-actions");
@@ -303,7 +282,7 @@ async function run(win) {
     await capture("connection-edit");
     key("Escape");
     await until(query(".server-form") + " == null");
-    console.log("Compute disabled, retry, Settings close and connection menus passed.");
+    console.log("Chats only, screen refusal, Settings close and row menus passed.");
     await click(".server-heading button");
     await until(query(".server-code-input") + " != null");
     await capture("add");
@@ -321,96 +300,27 @@ async function run(win) {
     assert.equal(await js(query(".server-code-input") + ".value"), "");
     assert.equal(await js("document.activeElement.value"), "wss://100.64.0.8:12199");
     await js('document.querySelector(".settings-search-input").focus()');
-    await fill(".settings-search-input", "project sharing");
-    await until(query(".mc-pages [aria-current=page]") + '?.textContent === "Sharing"');
     await fill(".settings-search-input", "pair code");
     await until(query(".server-code-input") + " != null");
     await fill(".settings-search-input", "manual setup");
     await until(query(".settings-servers details") + ".open");
     assert.ok(await js("document.activeElement === " + query(".settings-search-input")));
     await fill(".settings-search-input", "");
-    await page("Sharing");
-    await until(query(".mc-card input[type=checkbox]") + " != null");
-    await click(".mc-card input[type=checkbox]");
-    await until(query(".mc-card input[type=checkbox]") + "?.checked && !" + query(".mc-panel fieldset") + ".disabled");
-    await capture("sharing");
-    await click(".mc-content .disclosure summary");
-    await capture("prepare");
-    await page("Background jobs");
-    await fill(".mc-panel form textarea", "cat test.txt && printf changed > test.txt");
-    await fill(".mc-panel form select", connected.id);
-    await until(query(".mc-preview") + '?.innerText.includes("Build desktop")');
-    await chooseMachine(1);
-    await chooseMachine(0);
-    assert.equal(await js(query(".mc-panel form select") + ".value"), connected.id, "History cannot redirect a command");
-    await capture("command");
-    await click(".mc-content .disclosure summary");
-    await capture("requirements");
-    await click(".mc-content .disclosure summary");
-    await click(".mc-panel button[type=submit]");
-    await until(query(".mc-log") + '?.innerText === "original"');
-    await capture("output");
-    const job = await js('klein.machines.call("snapshot",{}).then(state => state.jobs[0].id)');
-    await fill(".settings-search-input", "pair code");
-    await until(query(".server-code-input") + " != null");
-    web.send("klein:focus-tab", "machines:job:" + job);
-    await until(query(".mc-log") + '?.innerText === "original"');
-    assert.equal(await js(query(".settings-search-input") + ".value"), "");
-    assert.equal(await js(query(".mc-panel form select") + ".value"), connected.id);
-    await page("Changes");
-    await until(query(".mc-card .mc-expand") + " != null");
-    await click(".mc-card .mc-expand");
-    await until(query(".mc-diff") + '?.innerText.includes("+changed")');
-    await capture("review");
-    assert.equal(readFileSync(dir + "/test.txt", "utf8"), "original");
-    await click(".mc-panel .primary");
-    const undo = 'Array.from(document.querySelectorAll(".mc-panel button:enabled")).find(b => b.textContent.includes("Undo last patch"))';
-    await until(undo + ' && document.querySelector(".mc-card").innerText.includes("No changes to bring back")');
-    assert.equal(readFileSync(dir + "/test.txt", "utf8"), "changed");
-    await js(undo + ".click()");
-    await until(query(".mc-diff") + '?.innerText.includes("+changed")');
-    assert.equal(readFileSync(dir + "/test.txt", "utf8"), "original");
-    await js('Array.from(document.querySelectorAll(".mc-panel button")).find(b => b.textContent.includes("Browse files")).click()');
-    await until(query(".mc-file") + '?.textContent.includes("test.txt")');
-    await click(".mc-file");
-    await until(query(".mc-log") + '?.innerText === "changed"');
-    await capture("files");
-    await chooseMachine(0);
-    await page("Compute");
-    await until(query(".mc-content") + '?.getAttribute("aria-label") === "Compute"');
-    await click(".mc-content .settings-row .btn.link");
-    await until(query(".server-list") + " != null");
-    assert.equal(await js('document.querySelectorAll("[role=dialog]").length'), 1);
-    await page("Compute");
+    await openMachines();
     win.setSize(790, 620);
-    await capture("settings");
-    assert.ok(await js('Array.from(document.querySelectorAll(".workspace-scroll,.settings-page .workspace-main,.workspace-nav")).every(n => n.scrollWidth <= n.clientWidth + 1)'));
-    await click(".mc-content .disclosure summary");
-    await js('document.querySelector(".mc-panel form").scrollIntoView({ block: "start" })');
-    assert.equal(await js(query('.mc-panel form input[type="number"]') + ".placeholder"), "Unlimited");
-    await capture("limits");
+    await capture("narrow");
     web.setZoomFactor(2);
     await until(query(".section-picker") + " != null");
-    for (const name of pages) {
-      await click(".mc-pages");
-      await until(query(".select-menu") + " != null");
-      assert.equal(await js('document.querySelectorAll(".select-menu [role=option]").length'), pages.length);
-      await js(`Array.from(document.querySelectorAll(".select-menu [role=option]")).find(b => b.textContent === ${JSON.stringify(name)}).click()`);
-      await until(`document.querySelector('.mc-pages')?.textContent === ${JSON.stringify(name)}`);
-      if (["Compute", "Sharing"].includes(name)) await click(".mc-content .disclosure summary");
-      if (name === "Terminal") {
-        await until("document.activeElement === " + shell);
-        await enter("uname -sm");
-        await expectOutput("Linux");
-        await click('[aria-label="Expand terminal"]');
-        await capture("zoom-expanded");
-        await click('[aria-label="Restore terminal size"]');
-      }
-      await capture("zoom-" + name);
-    }
+    await capture("zoom");
+    await click(labeled("Open terminal on Build desktop"));
+    await until("document.activeElement === " + shell);
+    await enter("uname -sm");
+    await expectOutput("Linux");
+    await click(labeled("Expand terminal"));
+    await capture("zoom-expanded");
     web.setZoomFactor(1);
-    await click('.settings-page [aria-label="Close settings"]');
-    await until(query(".settings-page") + " == null");
+    win.setSize(1280, 850);
+    await closeSettings();
     const session = await js('klein.startSession({ projectId:"alpha", connectionId:"local", provider:"pi", mode:"ask" })');
     assert.equal(session.connectionId, "local");
     const chatId = JSON.stringify(session.chatId);
@@ -433,31 +343,59 @@ async function run(win) {
     const original = await js(`klein.listChats().then(chats => chats.find(c => c.id === ${chatId}))`);
     assert.equal(original.connectionId, connected.id);
     console.log("Queued move, remote prompt and local fork passed.");
-    // Keep the worker, transport and filesystem real. Simulate only the CPU
-    // reading, without heating up the developer's computer during this test.
-    const status = server.machine.status.bind(server.machine);
-    server.machine.status = async () => ({ ...await status(), pressure: "overloaded", cpuPercent: 99, reasons: ["CPU 99%"] });
-    await until('klein.machines.call("refresh",{}).then(s => s.machines[1]?.health?.cpuPercent === 99)');
-    win.setSize(1280, 850);
-    await js(`window.dispatchEvent(new CustomEvent("klein:machines-open", { detail: {
-      id: ${rid}, projectId: "alpha", chatId: ${chatId}, section: "Overview"
-    }}))`);
-    await until(query(".mc-notice .primary") + '?.textContent.includes("Move chat after this turn")');
-    const suggestion = await js(query(".mc-notice") + ".textContent");
-    assert.match(suggestion, /Continue on this computer/);
-    assert.doesNotMatch(suggestion, /CPU 99%/);
-    await capture("load");
-    await page("Transfer");
-    await until(query(".workspace-scroll") + '?.textContent.includes("Move after turn")');
-    await capture("transfer");
-    await page("Overview");
-    await until(query(".mc-notice .primary") + " != null");
-    await click(".mc-notice .primary");
+
+    // The moved chat's side panel works on the other computer.
+    writeFileSync(moved.cwd + "/test.txt", "changed there");
+    const listed = await js(`Promise.all([klein.listChats(), klein.bootstrap()]).then(([chats, { projects }]) => ({
+      chat: chats.find(c => c.id === ${chatId}), project: projects.find(p => p.id === "alpha"),
+    }))`);
+    win.webContents.send("klein:open-chat", listed);
+    await until('document.body.innerText.includes("continue here")');
+    const panel = async (kind) => {
+      const option = `Array.from(document.querySelectorAll(".launcher-row")).find(b => b.textContent.startsWith(${JSON.stringify(kind)}))`;
+      if (await js(option + " == null")) await click('.side-panel [aria-label="Open in panel"]');
+      await until(option + " != null");
+      await js(option + ".click()");
+    };
+    await js(`document.querySelector('[aria-label="Show side panel"]').click()`);
+    await panel("Files");
+    await until(query(".remote-pane .mc-file") + '?.textContent.includes("test.txt")');
+    await click(".remote-pane .mc-file");
+    await until(query(".remote-pane .mc-log") + '?.innerText === "changed there"');
+    await capture("panel-files", ".side-panel");
+    await panel("Changes");
+    await until(query(".remote-pane .mc-diff") + '?.innerText.includes("+changed there")');
+    await capture("panel-changes", ".side-panel");
+    assert.equal(readFileSync(dir + "/test.txt", "utf8"), "original");
+    await press("Apply here", ".remote-pane");
+    await until(button("Undo", ".remote-pane") + "?.disabled === false");
+    assert.equal(readFileSync(dir + "/test.txt", "utf8"), "changed there");
+    await press("Undo", ".remote-pane");
+    await until(query(".remote-pane .mc-diff") + '?.innerText.includes("+changed there")');
+    assert.equal(readFileSync(dir + "/test.txt", "utf8"), "original");
+    await panel("Terminal");
+    await until(query(".side-panel .xterm-helper-textarea") + " != null");
+    await active(1);
+    await js(query(".side-panel .xterm-helper-textarea") + ".focus()");
+    assert.ok(await js(query(".side-panel .panel-terminal") + ".clientHeight > 500"));
+    typeKeys("echo there-$((40+2))");
+    key("Enter");
+    await until(query(".side-panel .xterm-rows") + '?.textContent.includes("there-42")');
+    await until(query(".side-panel .xterm-rows") + "?.textContent.replace(/\\s/g, \"\").includes(" + JSON.stringify(moved.cwd.split("/").at(-1)) + ")");
+    await capture("panel-terminal", ".side-panel");
+    console.log("Files, changes with apply and undo, and a terminal in the chat's side panel passed.");
+
+    // Moving it back is a small dialog, and nothing moves before a click.
+    await js(`dispatchEvent(new CustomEvent("klein:move-chat", { detail: ${chatId} }))`);
+    await until(query(labeled("Move to This computer")) + "?.disabled === false");
+    await capture("move", "[role=dialog]");
+    await click(labeled("Move to This computer"));
     await until(`klein.listChats().then(chats => chats.find(c => c.id === ${chatId})?.connectionId === "local")`);
+    await until(query(".move-chat") + " == null");
     const returned = await js(`klein.listChats().then(chats => chats.find(c => c.id === ${chatId}))`);
     assert.ok(returned.execution && returned.execution.cwd !== dir && returned.execution.cwd !== fork.result.cwd);
-    assert.equal(readFileSync(returned.execution.cwd + "/test.txt", "utf8"), "original");
-    console.log("Overload suggestion moved the original chat into a separate local copy.");
+    assert.equal(readFileSync(returned.execution.cwd + "/test.txt", "utf8"), "changed there");
+    console.log("Moved back through the dialog, with its files.");
     assert.deepEqual(accessibility.failures, [], "Accessibility issues were detected");
     console.log("Machines UI passed on Electron with a loopback server.");
   } finally { await server.close(); }

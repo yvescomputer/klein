@@ -15,6 +15,7 @@ import type {
 } from "../shared/ipc.js";
 import { orphanLosses, quoted } from "../shared/worktree-setup.js";
 import { FolderBrowser } from "./folder-browser.js";
+import { useMachines } from "./machine-status.js";
 import { ConfirmDialog } from "./menu.js";
 import { ProjectIcon, SYMBOL_ICONS } from "./project-icon.js";
 import { formatAge, shortenPath } from "./state.js";
@@ -102,6 +103,14 @@ export function ProjectSettingsDialog({
   const [command, setCommand] = useState("");
   /** The repository's setup command may run here. */
   const [allow, setAllow] = useState(false);
+  const machines = useMachines(!remote);
+  const saved = machines?.settings.projects[project.id];
+  /** How its copies on other computers are made; undefined until edited. */
+  const [extras, setExtras] = useState<string>();
+  const [remoteSetup, setRemoteSetup] = useState<string>();
+  const copies = { extras: extras === undefined ? saved?.extras ?? [] : parsePatterns(extras), setup: (remoteSetup ?? saved?.setup ?? "").trim() };
+  const copiesEdited = !sameList(copies.extras, saved?.extras ?? []) || copies.setup !== (saved?.setup ?? "");
+  const showCopies = !remote && (saved !== undefined || machines?.machines.some((machine) => machine.connection.kind === "remote") === true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -162,7 +171,7 @@ export function ProjectSettingsDialog({
     ...(!sameList(commands, project.allowedCommands ?? []) ? { allowedCommands: commands } : {}),
     ...(pet !== project.pet ? { pet: pet ?? null } : {}),
   };
-  const edited = setupEdited || Object.keys(changes).length > 0;
+  const edited = setupEdited || copiesEdited || Object.keys(changes).length > 0;
   const dismiss = () => (edited ? setDiscarding(true) : onClose());
 
   const save = async () => {
@@ -174,6 +183,11 @@ export function ProjectSettingsDialog({
     setError(null);
     try {
       if (Object.keys(changes).length > 0) onUpdated(await window.klein.updateProject(project.id, changes));
+      if (copiesEdited) {
+        await window.klein.machines.call("configure", {
+          projectId: project.id, copies: { extras: copies.extras, ...(copies.setup && { setup: copies.setup }) },
+        });
+      }
       if (setupEdited) {
         await window.klein.saveProjectSetup(project.id, wanted, allowChanged ? (allow ? repoCommand : null) : undefined);
         onSaved?.();
@@ -440,6 +454,38 @@ export function ProjectSettingsDialog({
               )}
             </section>
 
+            {showCopies && (
+              <section className="settings-section">
+                <h3>Copies on other computers</h3>
+                <p className="settings-note">Ignored files stay here unless you list them.</p>
+                <StackedRow hint="One path per line." title="Also send these ignored files">
+                  {(label) => (
+                    <TextArea
+                      mono
+                      {...label}
+                      placeholder="Nothing else is sent"
+                      rows={2}
+                      spellCheck={false}
+                      value={extras ?? copies.extras.join("\n")}
+                      onChange={(event) => setExtras(event.target.value)}
+                    />
+                  )}
+                </StackedRow>
+                <StackedRow hint="Runs in each new copy." title="Setup command there">
+                  {(label) => (
+                    <TextField
+                      mono
+                      {...label}
+                      placeholder="Nothing runs, e.g. pnpm install"
+                      spellCheck={false}
+                      value={remoteSetup ?? copies.setup}
+                      onChange={(event) => setRemoteSetup(event.target.value)}
+                    />
+                  )}
+                </StackedRow>
+              </section>
+            )}
+
             <section className="settings-section">
               <Row
                 hint={orphans === null ? "Checking…" : unused === 0 ? "None" : `${unused} found`}
@@ -660,7 +706,7 @@ function orphanMeta(
 
 /**
  * The worktrees Klein made that nothing uses any more (left by deleted
- * chats, closed workflow tabs, or a crash), each removable with its
+ * chats or a crash), each removable with its
  * branch. One holding work asks first. With `projectId`, only that
  * project's.
  */

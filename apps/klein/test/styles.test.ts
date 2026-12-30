@@ -236,7 +236,7 @@ describe("backdrop", () => {
     );
     expect(backdropBlock).not.toMatch(/mask-image:/);
     expect(backdropCss).toMatch(
-      /\.panes\[data-backdrop="true"\]\[data-backdrop-blur="full"\] :is\(\[data-scrim\], \.thread-scrim, \.workflow-inner:has\(> \.workflow-run\)\)::before\s*\{\s*content:\s*none;/,
+      /\.panes\[data-backdrop="true"\]\[data-backdrop-blur="full"\] :is\(\[data-scrim\], \.thread-scrim\)::before\s*\{\s*content:\s*none;/,
     );
   });
 });

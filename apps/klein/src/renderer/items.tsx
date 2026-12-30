@@ -1347,7 +1347,7 @@ function MentionedText({ text, references }: { text: string; references: readonl
       const open = !("mention" in reference)
         ? () => threadSource()?.open(reference.thread)
         : reference.mention === "machine"
-          ? () => showMachines({ id: reference.machine, section: "Overview" })
+          ? () => showMachines()
           : reference.mention === "file" && openFile !== undefined
             ? isPdfPath(reference.path) ? () => openDocument({ path: reference.path }) : () => openFile(reference.path)
             : undefined;
@@ -2094,7 +2094,7 @@ export function currentActivity(item: SubagentItem): Activity | undefined {
 }
 
 /**
- * A compact timeline: what a subagent or a workflow step did, rendered
+ * A compact timeline: what a subagent did, rendered
  * inside its card. Approvals are answerable only where a responder is given.
  */
 export const StepTimeline = memo(function StepTimeline({

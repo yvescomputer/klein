@@ -43,7 +43,7 @@
   z-index: calc(var(--z-sheet) - 2);
 }
 
-.live-ui-stage > .panes:first-child > .chat[data-has-history="true"] {
+.toolbar + .panes > .chat[data-has-history="true"] {
   --rise: var(--bar);
   top: calc(-1 * var(--bar));
 }
@@ -381,7 +381,6 @@
 .cl-handoff-menu,
 .usage-chart-tip,
 .computer-view-badge,
-.live-ui-widget[data-slot="floating"],
 .aside[data-place="over"],
 .aside:is(:hover, :focus-within) {
   backdrop-filter: var(--frost);

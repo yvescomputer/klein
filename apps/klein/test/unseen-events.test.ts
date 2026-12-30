@@ -1,11 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentEvent } from "@klein-kit/core";
-import type { EventEnvelope, WorkflowUpdate } from "../src/shared/ipc.js";
-import { createSessionEventBatcher, createWorkflowUpdateBatcher } from "../src/main/event-batcher.js";
+import type { EventEnvelope } from "../src/shared/ipc.js";
+import { createSessionEventBatcher } from "../src/main/event-batcher.js";
 import { createSessionStreamScheduler } from "../src/renderer/stream-scheduler.js";
-import { applySessionEventBatch, applyToTab, applyWorkflowBatch, draftTab, type Tab } from "../src/renderer/state.js";
-import { applyWorkflowUpdate } from "../src/renderer/workflow-state.js";
-import { workflowRun } from "./workflow-fixture.js";
+import { applySessionEventBatch, applyToTab, draftTab, type Tab } from "../src/renderer/state.js";
 
 type Loose = { type: AgentEvent["type"] } & Record<string, unknown>;
 const event = (fields: Loose): AgentEvent => ({ provider: "claude", sessionId: "s", turnId: "t1", timestamp: 5, ...fields }) as unknown as AgentEvent;
@@ -56,20 +54,6 @@ describe("what main sends the window", () => {
     batcher.flush();
     vi.useRealTimers();
     expect(flushed).not.toHaveBeenCalled();
-  });
-
-  it("does the same for a workflow's steps, but never drops an update that says more", () => {
-    const sent: WorkflowUpdate[] = [];
-    const batcher = createWorkflowUpdateBatcher((batch) => sent.push(...batch));
-    const step = (fields: Loose) => ({ type: "agent", stepId: "s1", event: event(fields) });
-    batcher.push({ runId: "r", event: step(toolInput) });
-    batcher.push({ runId: "r", event: step({ type: "tool.started", tool: { id: "1", name: "Bash", kind: "shell", input: {} } }) });
-    batcher.push({ runId: "r", event: step(toolInput), note: "Heads up" });
-    batcher.push({ runId: "r", event: { type: "step.completed", stepId: "s1" } });
-    batcher.push({ runId: "r", approval: { title: "Run it", requestId: "1" } });
-    batcher.flush();
-    expect(sent).toHaveLength(4);
-    expect(sent[1]?.note).toBe("Heads up");
   });
 });
 
@@ -163,25 +147,5 @@ describe("a tab an event changes nothing in", () => {
     const before = { ...tab(), completedTurnId: "t0" };
     const after = applyToTab(before, event({ type: "turn.started" }), true);
     expect(after).not.toHaveProperty("completedTurnId");
-  });
-});
-
-describe("a workflow an update changes nothing in", () => {
-  const run = workflowRun({ runId: "r", cwd: "/w", go: 1, steps: [{ id: "s1", role: "implement" }] });
-  const update = (fields: Loose, stepId = "s1"): WorkflowUpdate => ({ runId: "r", event: { type: "agent", stepId, event: event(fields) } });
-  const tabs = [{ ...tab(), workflow: run }, { ...tab(), id: "chat", sessionId: "other" }];
-
-  it("stays the same run, tab and list", () => {
-    expect(applyWorkflowUpdate(run, update(toolInput))).toBe(run);
-    expect(applyWorkflowUpdate(run, update({ type: "message.delta", text: "x" }, "gone"))).toBe(run);
-    expect(applyWorkflowBatch(tabs, new Map([["r", [update(toolInput), update(wholeDiff)]]]), "chat")).toBe(tabs);
-  });
-
-  it("still shows what its agent says, and marks a run that ended behind another chat", () => {
-    const next = applyWorkflowBatch(tabs, new Map([["r", [update(toolInput), update({ type: "message.delta", text: "Hello" })]]]), "chat");
-    expect(next[0]?.workflow?.steps[0]?.items).toMatchObject([{ kind: "assistant", text: "Hello" }]);
-    expect(next[1]).toBe(tabs[1]);
-    const ended = applyWorkflowBatch(tabs, new Map([["r", [{ runId: "r", finished: { status: "completed" } }]]]), "chat");
-    expect(ended[0]).toMatchObject({ unread: true, running: false });
   });
 });

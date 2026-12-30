@@ -8,8 +8,6 @@ import {
   restoreTimeline,
   type TimelineItem,
 } from "../src/renderer/timeline.js";
-import { workflowRun } from "./workflow-fixture.js";
-import { applyWorkflowUpdate } from "../src/renderer/workflow-state.js";
 
 const base = { provider: "codex" as const, sessionId: "s", timestamp: 0 };
 const asked = (request: PermissionRequest): AgentEvent => ({ ...base, type: "permission.requested", request });
@@ -115,42 +113,5 @@ describe("approval cards", () => {
     // An older server's native names have no place in the picker.
     const native = { ...base, type: "mode.changed", mode: "acceptEdits" } as unknown as AgentEvent;
     expect(applyToTab(tab, native, true).mode).toBe("read-only");
-  });
-
-  it("closes a workflow step's open cards when the step restarts", () => {
-    let state = workflowRun({
-      runId: "r",
-      cwd: "/tmp",
-      go: 1,
-      steps: [{ id: "implement-1", role: "implement" }],
-    });
-    state = applyWorkflowUpdate(state, {
-      runId: "r",
-      event: { type: "agent", stepId: "implement-1", event: asked(shell("0")) },
-    });
-    expect(state.steps[0]?.items[0]).toMatchObject({ kind: "permission" });
-    state = applyWorkflowUpdate(state, {
-      runId: "r",
-      event: { type: "step.started", stepId: "implement-1", provider: "codex", attempt: 2 },
-    });
-    expect(state.steps[0]?.items[0]).toMatchObject({ kind: "permission", resolved: "deny" });
-  });
-
-  it("closes a workflow step's open cards when the step ends", () => {
-    let state = workflowRun({
-      runId: "r",
-      cwd: "/tmp",
-      go: 1,
-      steps: [{ id: "implement-1", role: "implement" }],
-    });
-    state = applyWorkflowUpdate(state, {
-      runId: "r",
-      event: { type: "agent", stepId: "implement-1", event: asked(shell("0")) },
-    });
-    state = applyWorkflowUpdate(state, {
-      runId: "r",
-      event: { type: "step.failed", stepId: "implement-1", error: "boom", willRetry: false },
-    });
-    expect(state.steps[0]?.items[0]).toMatchObject({ kind: "permission", resolved: "deny", expired: true });
   });
 });

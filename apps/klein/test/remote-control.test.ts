@@ -95,7 +95,7 @@ describe("the owner's consent", () => {
     cleanups.push(() => removeProfile(dir));
     const store = new WorkspaceStore(dir);
     expect(store.remoteControl()).toBe(false);
-    // What klein-ui, a paired phone's settings.update and imports all end in.
+    // What a paired phone's settings.update and imports all end in.
     store.saveSettings({ ...store.settings(), remoteControl: true, computer: { ...store.settings().computer, remoteControl: true } } as never);
     expect(store.remoteControl()).toBe(false);
     expect(new WorkspaceStore(dir).remoteControl()).toBe(false);
@@ -109,9 +109,9 @@ describe("the owner's consent", () => {
     const users = (pattern: RegExp) => files.filter((name) => pattern.test(readFileSync(join(root, name), "utf8"))).map((name) => name.replaceAll("\\", "/")).sort();
     expect(users(/setRemoteControl\(/)).toEqual(["main/main.ts", "main/store.ts"]);
     expect(readFileSync(join(root, "main/main.ts"), "utf8").match(/setRemoteControl\(/g)).toHaveLength(1);
-    expect(users(/"remote:set-enabled"/)).toEqual(["main/remote-ipc.ts", "preload.ts"]);
-    expect(users(/remote\.setEnabled\(/)).toEqual(["renderer/remote-settings.tsx"]);
-    expect(users(/controls\(\)\.setEnabled\(/)).toEqual(["main/remote-ipc.ts"]);
+    expect(users(/(handle|call|invoke)\("remote:set-access"/)).toEqual(["main/remote-ipc.ts", "preload.ts"]);
+    expect(users(/remote\.setAccess\(/)).toEqual(["renderer/remote-settings.tsx"]);
+    expect(users(/setPairedAccess\(/)).toEqual(["main/main.ts", "main/paired-access.ts"]);
   });
 
   it("explains why the screen can't be shown", async () => {
@@ -476,7 +476,9 @@ describe("a paired computer's screen", () => {
     const viewers = new RemoteViewers(() => near.remote, (event) => events.push(event), (frame) => frames.push(frame));
     const handlers = new Map<string, (event: unknown, data: any) => unknown>();
     const register = (channel: string, listener: (event: unknown, data: any) => unknown) => { handlers.set(channel, listener); };
-    registerRemoteIpc({ handle: register, on: register }, () => near.remote, viewers);
+    registerRemoteIpc({ handle: register, on: register }, () => near.remote, viewers, {
+      get: () => ({ work: false, screen: false, agents: false }), set: async () => {},
+    });
     const call = (channel: string, data?: unknown) => handlers.get(channel)!(undefined, data);
     expect(await call("remote:computers")).toEqual([expect.objectContaining({ id: "studio", available: true })]);
     await call("remote:open", { viewer: "v1", computer: "studio" });
@@ -499,7 +501,7 @@ describe("a paired computer's screen", () => {
     expect(await near.remote.destination("studio")).toEqual({ computer: "studio", name: "studio" });
     expect(await near.remote.destination("nope")).toEqual({ reason: expect.stringContaining("list_computers") });
     far.remote.setEnabled(false);
-    expect(await near.remote.destination("studio")).toEqual({ reason: expect.stringContaining("Settings → Machines → Screen") });
+    expect(await near.remote.destination("studio")).toEqual({ reason: expect.stringContaining("Settings → Machines") });
     near.remote.setEnabled(false);
     expect(await near.remote.destination(undefined)).toEqual({ reason: expect.stringContaining("off") });
   });

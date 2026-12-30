@@ -1,8 +1,8 @@
-// A paired computer's screen, in Settings → Machines → Screen and opened from
+// A paired computer's screen, in Settings → Machines and opened from
 // a hand_off_screen card. What is typed goes straight to that computer:
 // nothing here keeps it, and the password field is emptied as it is sent.
 import { Lock, Maximize2, Minimize2, RotateCcw, Square } from "./icons/index.js";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { RemoteClientMessage, RemoteEndReason, RemoteHostMessage } from "../shared/remote.js";
 import { Button, Checkbox, IconButton, TextArea, TextField } from "./controls.js";
 import { cleanMessage, type MachineLocation } from "./machine-status.js";
@@ -41,11 +41,9 @@ export function cursorStyle({ png, width, hotX, hotY }: CursorImage): string {
   return `image-set(url("data:image/png;base64,${png}") ${Math.round(scale * 100) / 100}x) ${Math.round(hotX)} ${Math.round(hotY)}, default`;
 }
 
-export default function RemoteScreen({ computer, label, picker, visible, handoff, close }: {
+export default function RemoteScreen({ computer, label, handoff, close }: {
   computer: string;
   label: string;
-  picker?: ReactNode;
-  visible: boolean;
   /** The step an agent handed over here. */
   handoff?: MachineLocation["handoff"];
   close: () => void;
@@ -230,7 +228,7 @@ export default function RemoteScreen({ computer, label, picker, visible, handoff
   useEffect(() => {
     if (!live) return;
     const update = () => {
-      const hide = !visible || document.hidden;
+      const hide = document.hidden;
       if (hide === (paused.current === hello.session)) return;
       paused.current = hide ? hello.session : undefined;
       if (hide) letGo();
@@ -239,7 +237,7 @@ export default function RemoteScreen({ computer, label, picker, visible, handoff
     update();
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
-  }, [live, hello?.session, visible, send, letGo]);
+  }, [live, hello?.session, send, letGo]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -252,7 +250,7 @@ export default function RemoteScreen({ computer, label, picker, visible, handoff
     };
   }, [send, letGo]);
 
-  const typing = focused && visible && interactive;
+  const typing = focused && interactive;
   useEffect(() => {
     if (!typing) return;
     // Klein's own menu shortcuts go there too.
@@ -261,8 +259,8 @@ export default function RemoteScreen({ computer, label, picker, visible, handoff
   }, [typing]);
 
   useEffect(() => {
-    if (interactive && visible && !document.activeElement?.matches("input:not(:placeholder-shown)")) catcher.current?.focus();
-  }, [interactive, visible]);
+    if (interactive && !document.activeElement?.matches("input:not(:placeholder-shown)")) catcher.current?.focus();
+  }, [interactive]);
 
   useEffect(() => {
     if (!note || note.error) return;
@@ -337,7 +335,7 @@ export default function RemoteScreen({ computer, label, picker, visible, handoff
   };
 
   return (
-    <div className="mc-terminal mc-screen" hidden={!visible} data-expanded={expanded || undefined}>
+    <div className="mc-terminal mc-screen" data-expanded={expanded || undefined}>
       {handoff && (
         <div className="mc-row">
           <span className="mc-grow">Your turn: {handoff.reason}</span>
@@ -346,7 +344,7 @@ export default function RemoteScreen({ computer, label, picker, visible, handoff
         </div>
       )}
       <div className="mc-toolbar">
-        {picker ?? <strong>{label}</strong>}
+        <strong>{label}</strong>
         {live && hello.displays.length > 1 && (
           <Select
             aria-label="Display"

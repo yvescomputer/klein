@@ -38,7 +38,7 @@ A new chat works without a folder. Type a message and send it, and Klein makes a
 
 To work on a project, choose **Add folder** above the message box. Pinned projects come first, then the ones you used last. Type to filter the list, or choose **Open folder…** for one that isn't in it. The folder's name then stands above the message box. Select it to change folders, or the **×** beside it to go on without one. What you typed stays. With the keyboard, press **Ctrl+T** or **⌘T** on a new chat's page to step through your projects and a chat without a folder.
 
-Klein shows a computer above the message box only once you have connected another one. Select **This computer** to choose the other one. Its name then shows there in bold, so you can see where the chat will run before you send. A chat on another computer needs a folder there. To connect your first one, open the folder list and choose **Use another computer…**, or go to **Settings → Machines → Connections**.
+Klein shows a computer above the message box only once you have connected another one. Select **This computer** to choose the other one. Its name then shows there in bold, so you can see where the chat will run before you send. A chat on another computer needs a folder there. To connect your first one, open the folder list and choose **Use another computer…**, or go to **Settings → Machines**.
 
 In the message box, type `@` to mention a file, a model or a computer, and `/` for commands.
 
@@ -132,12 +132,15 @@ Klein transcribes audio on this computer with Whisper small.en and cleans up the
 
 ## Use a local or paired computer
 
-Open **Settings → Machines**. Pick a computer in **Overview**, then choose
-**Terminal** for a live shell or **Files** to browse. **Connections** lets
-you add a computer, open its terminal or pair a device. Shell commands
-change files directly on the selected computer. **More → Background jobs**
-can run work in a separate checkout. See the [compute guide](remote-compute.md#open-a-terminal)
-for permissions and keyboard shortcuts.
+Open **Settings → Machines**. This computer comes first, then each paired one
+with **Open screen** and **Open terminal**. **Pair a device…** adds a phone or
+another computer, and **Paired devices may** decides what they can do here:
+chat, also work, or also use the screen. Shell commands change files directly
+on the selected computer.
+
+A chat on another computer has its terminal, files and changes in its side
+panel. **Move to another computer…** in a chat's menu continues it elsewhere.
+See [Running work on other computers](remote-compute.md).
 
 ## Keyboard reference
 

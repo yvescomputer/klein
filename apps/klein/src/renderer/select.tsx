@@ -2,7 +2,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "./icons/index.js";
 import { ItemButton } from "./controls.js";
-import { useLiveUiShield } from "./live-ui-shield.js";
 
 export interface SelectOption<T> {
   value: T;
@@ -19,7 +18,7 @@ export function Select<T extends string | number>({
   options,
   onChange,
   className,
-  shield = false,
+  confirmSelection = false,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
   "aria-describedby": ariaDescribedBy,
@@ -28,17 +27,13 @@ export function Select<T extends string | number>({
   options: readonly SelectOption<T>[];
   onChange: (value: T) => void;
   className?: string;
-  /**
-   * A choice that raises what agents may do (a permission mode): while the list
-   * is open, custom UI stands aside, so its labels are Klein's own.
-   */
-  shield?: boolean;
+  /** For permissions, typing only highlights a choice. Enter confirms it. */
+  confirmSelection?: boolean;
   "aria-label"?: string;
   "aria-labelledby"?: string;
   "aria-describedby"?: string;
 }) {
   const [open, setOpen] = useState(false);
-  useLiveUiShield(shield && open);
   const [active, setActive] = useState(0);
   const [position, setPosition] = useState<{ left: number; top: number; minWidth: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -67,9 +62,7 @@ export function Select<T extends string | number>({
     if (option !== undefined && option.value !== value) onChange(option.value);
   };
 
-  // Drop below the trigger, or flip above it when the window runs out. The
-  // shield (taken above, first) has already cleared custom CSS; once App has
-  // also taken custom banners and widgets away, the next frame measures again.
+  // Drop below the trigger, or flip above it when the window runs out.
   useLayoutEffect(() => {
     if (!open) {
       measured.current = null;
@@ -81,24 +74,18 @@ export function Select<T extends string | number>({
       return undefined;
     }
     if (active >= options.length) setActive(selectedIndex);
-    const measure = () => {
-      const anchor = trigger.current?.getBoundingClientRect();
-      const popup = list.current;
-      if (!anchor || !popup) return;
-      measured.current = anchor;
-      const height = popup.offsetHeight;
-      const below = anchor.bottom + 4;
-      const top = below + height > window.innerHeight - 8 ? Math.max(8, anchor.top - 4 - height) : below;
-      const minWidth = Math.min(anchor.width, window.innerWidth - 16);
-      const width = Math.max(popup.offsetWidth, minWidth);
-      const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
-      setPosition({ left, top, minWidth });
-    };
-    measure();
-    if (!shield) return undefined;
-    const frame = requestAnimationFrame(measure);
-    return () => cancelAnimationFrame(frame);
-  }, [open, shield, options, selectedIndex]);
+    const anchor = trigger.current?.getBoundingClientRect();
+    const popup = list.current;
+    if (!anchor || !popup) return undefined;
+    measured.current = anchor;
+    const height = popup.offsetHeight;
+    const below = anchor.bottom + 4;
+    const top = below + height > window.innerHeight - 8 ? Math.max(8, anchor.top - 4 - height) : below;
+    const minWidth = Math.min(anchor.width, window.innerWidth - 16);
+    const width = Math.max(popup.offsetWidth, minWidth);
+    const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
+    setPosition({ left, top, minWidth });
+  }, [open, options, selectedIndex]);
 
   useEffect(() => {
     if (!open) return;
@@ -149,9 +136,7 @@ export function Select<T extends string | number>({
     );
     if (match === undefined) return true;
     if (open) setActive(match);
-    // A shielded choice never changes from the closed trigger, which custom CSS
-    // may still be dressing: typing opens the unstyled list on the match instead.
-    else if (shield) {
+    else if (confirmSelection) {
       setOpen(true);
       setActive(match);
     } else if (options[match]?.value !== value) onChange(options[match]!.value);

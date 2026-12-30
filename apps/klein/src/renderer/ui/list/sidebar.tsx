@@ -106,8 +106,6 @@ export interface SidebarProps {
   onAddProject: () => void;
   /** Only projects are available when scoped to one remote computer. */
   remoteWorkspace?: boolean;
-  /** Live UI's custom buttons and widgets in the sidebar's slots. */
-  liveUi?: { nav?: ReactNode; top?: ReactNode };
 }
 
 /** A little loop in the line of light from New chat. */
@@ -140,7 +138,7 @@ export const Sidebar = memo(function Sidebar({
   nightly, tabs, computerChats, projects, connections, chats, runningProjects, activeTabId, collapsed, openThreads, hidden, onDismissOverlay,
   menuTabId, menuProjectId, filter, hold: walking, projectOrder, onFilterChange, onReorderProjects, onActivate, onResume, onClose,
   onNewTab, onMoveToProject, onToggleCollapse, onToggleSubthreads, onTabMenu, onMarkUnread, onProjectMenu, onTogglePin,
-  onPinSaved, onSearch, onAddProject, remoteWorkspace = false, liveUi,
+  onPinSaved, onSearch, onAddProject, remoteWorkspace = false,
 }: SidebarProps) {
   const nav = useRef<HTMLElement>(null);
   const numbered = useShortcutHeld();
@@ -414,7 +412,6 @@ export const Sidebar = memo(function Sidebar({
         title={tab.title}
         status={tab.status}
         provider={tab.provider}
-        workflow={tab.workflow !== undefined}
         running={tab.running}
         computer={tab.chatId !== undefined && computerChats.has(tab.chatId)}
         machine={elsewhere ? (tab.connectionId === LOCAL_CONNECTION_ID ? "This computer" : serverLabel(tab.connectionId)) : undefined}
@@ -453,7 +450,7 @@ export const Sidebar = memo(function Sidebar({
         onActivate={activate}
         onClose={close}
         onMenu={openMenu}
-        onMarkUnread={!tab.unread && !tab.running && (tab.chatId || tab.workflow) ? onMarkUnread : undefined}
+        onMarkUnread={!tab.unread && !tab.running && tab.chatId ? onMarkUnread : undefined}
         onToggleSubthreads={onToggleSubthreads}
         act={act}
       />
@@ -735,9 +732,7 @@ export const Sidebar = memo(function Sidebar({
             </IconButton>
           )}
         </div>
-        {liveUi?.nav}
       </div>
-      {liveUi?.top}
       <div className="list-scroll" data-tab-list ref={scroller} onScroll={follow}>
         {([["needs", "Needs you"], ["done", "Done"]] as const).map(([name, label]) => sections[name].length > 0 && (
           <section className="list-group" data-shelf={label} key={name}>

@@ -97,9 +97,9 @@ export async function claimWorktrees(paths: readonly string[], owner: string, ro
 }
 
 /**
- * The folders another Klein's chats and workflow runs work in, from its data
- * folder: its workspace's chat worktrees and its runs' folders. Read so a
- * worktree it made before owners were noted isn't taken for an orphan here.
+ * The folders another Klein's chats work in, from its data folder, and those
+ * of its workflow runs, which older Kleins have. Read so a worktree it made
+ * before owners were noted isn't taken for an orphan here.
  */
 export async function foldersUsedBy(profile: string): Promise<string[]> {
   const folders: string[] = [];
@@ -189,13 +189,13 @@ async function unmergedCount(repo: string, branch: string | undefined): Promise<
 }
 
 /**
- * The worktrees Klein made that no chat or workflow uses: every folder in
+ * The worktrees Klein made that no chat uses: every folder in
  * `root` (where Klein cuts them), and every `klein/…` worktree the local
  * projects' repositories list wherever it lives, less those `inUse` (the
- * folders chats and workflow runs work in, which may be a subfolder of one)
+ * folders chats work in, which may be a subfolder of one)
  * and those another Klein made (one whose data isn't in `self`). `others`
- * are the other Kleins' data folders on this computer: what their chats and
- * runs use is left out too, and a worktree that doesn't say who made it is
+ * are the other Kleins' data folders on this computer: what their chats use
+ * is left out too, and a worktree that doesn't say who made it is
  * listed as maybe theirs (`unowned`), so it is only removed when asked.
  */
 export async function findOrphans(

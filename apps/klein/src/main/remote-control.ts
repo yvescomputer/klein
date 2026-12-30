@@ -3,8 +3,8 @@
 // tells the person here; the server owns the wire, ScreenHost the screen.
 //
 // The setting is its own field in the workspace file, not one of Settings:
-// nothing that writes settings (a paired phone, klein-ui, an import) reaches
-// it, only the window's own remote:set-enabled.
+// nothing that writes settings (a paired phone, an import) reaches
+// it, only the window's own remote:set-access.
 //
 // Nothing here looks inside a message. Keys, text and passwords pass through
 // to the screen and are never logged, stored or put in an error.
@@ -80,7 +80,7 @@ interface Session {
   end: (reason: RemoteEndReason, message?: string) => void;
 }
 
-export const REMOTE_OFF = "Turn it on at that computer, in Klein: Settings → Machines → Screen.";
+export const REMOTE_OFF = "Allow it at that computer, in Klein: Settings → Machines.";
 const LOG_SIZE = 50;
 const NOTE_LIMIT = 500;
 /** A device back within this long (it changed networks) isn't announced again. */
@@ -145,9 +145,8 @@ export class RemoteControls implements RemoteControlHost {
     };
   }
 
-  async overview(): Promise<RemoteControlOverview> {
+  async overview(): Promise<Omit<RemoteControlOverview, "access">> {
     return {
-      enabled: this.enabled,
       screen: await this.#self(),
       remoteAccess: this.#options.remoteAccess?.() ?? true,
       log: [...this.#entries()].reverse(),
@@ -235,14 +234,14 @@ export class RemoteControls implements RemoteControlHost {
   async destination(machine: string | undefined): Promise<{ computer: string; name: string } | { reason: string }> {
     if (machine === undefined || machine === REMOTE_SELF || machine === "local") {
       const name = this.#options.name();
-      if (!this.enabled) return { reason: `Remote control is off on ${name}. The user turns it on there, in Klein: Settings → Machines → Screen.` };
+      if (!this.enabled) return { reason: `Remote control is off on ${name}. The user turns it on there, in Klein: Settings → Machines.` };
       const screen = await this.#self();
       return screen.available ? { computer: REMOTE_SELF, name } : { reason: unavailableText(screen) };
     }
     const known = this.#options.peers?.name(machine);
     if (known === undefined) return { reason: "That computer isn't connected. Choose one by id from list_computers." };
     const peer = (await this.#options.peers!.list()).find((entry) => entry.id === machine);
-    if (!peer) return { reason: `${known} doesn't offer its screen. The user turns remote control on at that computer, in Klein: Settings → Machines → Screen.` };
+    if (!peer) return { reason: `${known} doesn't offer its screen. The user turns remote control on at that computer, in Klein: Settings → Machines.` };
     return peer.available ? { computer: machine, name: peer.name } : { reason: `${peer.name}: ${unavailableText(peer)}` };
   }
 

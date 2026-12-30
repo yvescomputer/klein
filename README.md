@@ -22,7 +22,6 @@ Klein is a desktop app for the coding agents you already use: **Claude Code, Cod
 - **Run several agents at once.** Give each chat its own Git worktree, so they don't get in each other's way.
 - **See and undo every change.** Each reply ends with the files it changed. Open the diff, or undo it.
 - **Switch agents mid-chat.** Another agent picks up with the recent conversation. Or ask something in a side chat without interrupting the first.
-- **Combine agents in a workflow.** One plans, one builds, one reviews and one tests.
 - **Work from anywhere.** Run agents on another computer and follow them from there, from your iPhone or in a terminal.
 - **Let agents use apps**, if you turn it on. They work in the background, and Klein asks before risky steps.
 

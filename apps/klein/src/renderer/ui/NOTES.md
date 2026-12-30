@@ -45,8 +45,8 @@ browser extension use `controls.css` on its own.
 - `css/panel.css` the side panel's frame, tabs, launcher, Changes and Run;
   `surfaces.css` what opens in it (files, browser, documents, checklist, computer).
 - `css/settings.css`, `dialogs.css` (each dialog, image viewer, crash card),
-  `workflow.css`, `welcome.css` (onboarding, whose blue
-  pigment is the one thing here that isn't quiet: `pigment.tsx`), `live.css` (Live UI).
+  `welcome.css` (onboarding, whose blue
+  pigment is the one thing here that isn't quiet: `pigment.tsx`).
 - `shell.tsx` the window and toolbar, `list/` the chat list, `thread/` the
   conversation's own parts, `composer.tsx`, `start.tsx`, `context.tsx` the chat's
   context and the button that pins it.
@@ -73,6 +73,11 @@ is an overlay: a click beside it, the X and Escape close it.
 
 A standing problem is told once, in the chat that met it, and then stays where it is set
 right: an MCP server that needs a sign-in is an amber line under its own row, no badge.
+
+Machines is one page: this computer, then the paired ones, each a row with one plain line on how it is doing,
+Open screen, Open terminal and a small menu. What a paired computer may do is one choice (chat, work, screen),
+shown the same way in the pairing dialog. No tabs, graphs or limits to set: Klein decides those.
+What belongs to one chat on another computer (its files, changes and terminal) is in that chat's side panel.
 
 Klein joins facts with " · ". `Facts` (`src/renderer/facts.tsx`) wraps that dot, and
 the look hides it and leaves space. Its parent must not be a flex row, or the row's gap adds to the space; put it in a span there.
@@ -129,7 +134,7 @@ Unread is said by weight, not by a word or a dot. What runs is as quiet as what 
 it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
 are Snooze and Settle, nothing else, Settle always at the row's edge; both are in the menu too, with pin and
 the rest. Chats aren't tabs: Ctrl/Cmd+W, middle click and Delete settle, which stops nothing, and only what
-can't be settled (not sent yet, a workflow, a subthread, a chat that waits for an answer) closes, asking if an agent works.
+can't be settled (not sent yet, a subthread, a chat that waits for an answer) closes, asking if an agent works.
 Ctrl/Cmd+Shift+T brings back the last one settled by hand or closed. An `Approval` is never covered. What a chat started is behind a count that shows on hover.
 Drop a row on Pinned, Snoozed or Settled at the foot, or on a project; projects are dragged in their drawer.
 The note with Undo sits between the two. `focusPrompt` (from the row) puts the cursor in the message
@@ -163,7 +168,7 @@ the lamp on the ground (light and colour themes only; black stays black), and th
 - Never put a mask on a scroller that has a blur strip in it: the sharp rows show through.
 - Tints over the lit ground are radial gradients that end by themselves. A masked tint
   draws rings on a dark ground, and a full-width one shows its edge.
-- Only chats rise behind the bar (`--rise`). Workflows and the start page stay below it, and so
+- Only chats rise behind the bar (`--rise`). The start page stays below it, and so
   does what grows up from the prompt, however short the window.
 - The same goes for a mask, a filter or an opacity on an ancestor: it makes a layer with no ground,
   where glass is drawn over the sharp words instead of in their place. The chat has such a mask, so
@@ -249,9 +254,9 @@ moves rows. Reduced motion turns all of it off.
   versions still fit. The resizer takes it off again.
 - `.review-spacer` in the Changes bar wraps as a zero-height row, so Discard all never
   ends up alone on a line in a narrow panel.
+- Paired access and remote control each get a row above the chat while in use. The chat runs under the toolbar only when both are absent.
 - The merge graph is grey but for the merge's own state; its branches need no colours.
 - A panel tab's X uses the gap after its name, so tabs don't change width on hover.
-- Custom floating widgets sit above the composer, never over it.
 - What asks the user is an outline without a fill. An approval (`ask-line.tsx`, Klein Computer's
   too) is one line: what it is, the start of what it would do, then Deny and Allow in words. A click
   on the line unfolds all of it in place: the whole command, the diffs, the note, the screenshot. A

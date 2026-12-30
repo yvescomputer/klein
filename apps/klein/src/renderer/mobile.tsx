@@ -4,6 +4,7 @@ import { renderSVG } from "uqr";
 import { Button, Disclosure, Segmented } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
 import { Dialog, DialogHeader } from "./dialog.js";
+import { PairedAccessRows, usePairedAccess } from "./remote-settings.js";
 import type { MobilePairing, MobileStatus } from "../shared/ipc.js";
 import { ConfirmDialog } from "./menu.js";
 
@@ -154,6 +155,7 @@ export function MobileDialog({
   }, [stale]);
 
   const shown = pairing?.routes[0];
+  const access = usePairedAccess();
   const svg = useMemo(
     () => (shown === undefined ? null : renderSVG(shown.payload, { blackColor: "#0b0b0b", whiteColor: "#ffffff" })),
     [shown],
@@ -265,10 +267,12 @@ export function MobileDialog({
                     </Button>
                   </div>
                   <div className="dialog-hint mobile-center-hint">
-                    Enter this code on the other computer under <strong>Settings → Machines → Connections → Add computer</strong>.
+                    Enter this code on the other computer under <strong>Settings → Machines → Add computer</strong>.
                   </div>
                 </div>
               )}
+
+              <PairedAccessRows access={access} />
 
               <div className="mobile-status-strip">
                 <span className="mobile-status-item">

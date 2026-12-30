@@ -192,6 +192,8 @@ interface Persisted {
   mobileEnabled?: boolean;
   /** The owner's devices may control this computer's screen. Not one of `settings`: only the window's own switch writes it. */
   remoteControl?: boolean;
+  /** Agents on paired computers may ask to use this one. Kept beside it for the same reason; before, a computer setting. */
+  pairedAgents?: boolean;
   /** Self-signed TLS identity for the mobile server; the key is safeStorage-encrypted. */
   mobileTls?: { cert: string; key: string; encrypted: boolean };
   /** Permission modes paired phones may use; omitted means all four. */
@@ -339,6 +341,9 @@ export class WorkspaceStore {
     this.#journalFile = join(userDataDir, "workspace.journal");
     this.#legacyFile = join(userDataDir, "sessions.json");
     this.#data = this.#load();
+    // From here on only the owner's choice counts, not what a later settings patch says.
+    const computer = this.#data.settings?.computer;
+    this.#data.pairedAgents ??= computer?.enabled === true && computer.allowPaired === true;
     this.#openChats();
     let migrated = this.#adoptLegacyFolders();
     const settings = this.#data.settings;
@@ -1634,6 +1639,20 @@ export class WorkspaceStore {
     this.flush();
   }
 
+  pairedAgents(): boolean {
+    return this.#data.pairedAgents === true;
+  }
+
+  setPairedAgents(allowed: boolean): void {
+    this.#data.pairedAgents = allowed;
+    // An older Klein opening this profile reads it there: taking access away holds for it too.
+    if (!allowed && this.#data.settings?.computer?.allowPaired) {
+      const { allowPaired: _old, ...computer } = this.#data.settings.computer;
+      this.saveSettings({ ...this.settings(), computer });
+    }
+    this.flush();
+  }
+
   /**
    * The saved TLS identity, or undefined when none exists or its key is lost.
    * Throws while the keyring is locked: a new certificate would break every
@@ -2292,7 +2311,7 @@ function validProject(project: Project): boolean {
 function checkedLayout(layout: Layout): Layout {
   const tabs = layout.tabs.map((tab) => {
     const { unread, unreadEnd, ...rest } = tab;
-    if (unread !== true || (!tab.chatId && !tab.workflowRunId)) return rest;
+    if (unread !== true || !tab.chatId) return rest;
     return {
       ...rest, unread: true,
       ...(unreadEnd === "failed" || unreadEnd === "stopped" ? { unreadEnd } : {}),

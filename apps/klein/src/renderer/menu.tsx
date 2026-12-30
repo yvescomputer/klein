@@ -5,7 +5,6 @@ import { actionIcon } from "./menu-icons.js";
 import { Facts } from "./facts.js";
 import { Button, IconButton, ItemButton, TextField } from "./controls.js";
 import { Dialog } from "./dialog.js";
-import { useLiveUiShield } from "./live-ui-shield.js";
 
 /** Single-field modal, since Electron renderers have no window.prompt(). */
 export function InputDialog({
@@ -380,8 +379,6 @@ export function ConfirmDialog({
   onClose: () => void;
 }) {
   // Hands focus back (the composer, usually) however the dialog goes away.
-  // Klein is asking: custom UI (its CSS, its surfaces) stands aside until it's answered.
-  useLiveUiShield();
   const titleId = useId();
   const bodyId = useId();
   const shown = list?.slice(0, DIALOG_LIST_MAX) ?? [];

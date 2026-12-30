@@ -19,6 +19,8 @@ type Confirm = (message: string, detail: string, accept: string) => Promise<bool
 export interface PairingOptions {
   connections: () => Pick<ConnectionRegistry, "require" | "list">;
   confirm: Confirm;
+  /** The user lets agents on paired computers ask to use this one. */
+  allowed: () => boolean;
 }
 
 interface Options extends PairingOptions {
@@ -470,7 +472,7 @@ export class PairedComputers {
     if (controller.signal.aborted) return endReason();
     if (!entry.client) {
       const info = await this.#describe(entry.machine);
-      if (!info) return errorResult("DISABLED", "Ask the owner to enable paired Computer Use in Settings → Computer use.");
+      if (!info) return errorResult("DISABLED", "The owner allows it at that computer, in Klein: Settings → Machines, with “Let agents use this computer” on under Computer use.");
       const definition = allowedTools(info.platform).find((candidate) => candidate.name === tool);
       if (!definition) return errorResult("UNKNOWN_TOOL", "Call list_computers with this machine id for its tools.");
       if (binding.readOnly && definition.annotations.readOnlyHint === false) return readOnlyRefusal();

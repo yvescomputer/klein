@@ -12,7 +12,7 @@ const apiKey = "phc_nrqLjPQC5V5SHhbKBdADot8VMdGd746EiZBv5BRm333x";
 const flags = ["klein-composer-suggestions", "klein-generated-titles"] as const;
 type Flag = typeof flags[number];
 const features = [
-  "usage", "workflow", "import", "summary", "suggestions", "generated_title",
+  "usage", "import", "summary", "suggestions", "generated_title",
   "retry", "interrupt", "handoff", "cancel_queued", "steer",
 ] as const;
 type Feature = typeof features[number];

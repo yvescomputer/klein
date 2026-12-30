@@ -117,7 +117,7 @@ describe("hand_off_screen", () => {
   });
 
   it.each([
-    [{ remoteOn: false }, undefined, /off on Mac mini.*Settings → Machines → Screen/],
+    [{ remoteOn: false }, undefined, /off on Mac mini.*Settings → Machines/],
     [{}, "old", /Old PC doesn't offer its screen/],
     [{}, "tv", /TV: Nobody is signed in/],
     [{}, "nope", /list_computers/],

@@ -9,20 +9,21 @@ This is you at the controls. Agents using apps is something else, described in
 
 ## Turn it on
 
-1. On the computer you want to reach, open **Settings → Machines → Screen**
-   and turn on **Let me control this computer from my devices**. Klein asks
-   once more before it does. It is off until then, and only that switch turns
-   it on: not your phone, not another computer and not an agent.
-2. If **Remote Access** isn't on yet, turn it on and pair your phone or your
-   other computer (**Settings → Machines → Connections**). Devices reach each
-   other over Tailscale.
+1. On the computer you want to reach, open **Settings → Machines** and set
+   **Paired devices may** to **Chat, work and use the screen**. Klein asks once
+   more before it does. The screen is off until then, and only that choice, made
+   at that computer, opens it: not your phone, not another computer and not an
+   agent. It comes with work, since whoever uses your screen can run anything.
+2. If you haven't paired anything yet, press **Pair a device…** on the same page.
+   Devices reach each other over Tailscale.
 3. On a Mac, allow **Screen Recording** and **Accessibility** for *Klein
    Computer*. The same page shows which one is missing, and its **Allow…**
    button brings up the system's own prompt. Grant them while you are at the
    Mac: nobody can press that button from afar.
 
 Every device you paired with that computer can then open its screen. If you
-gave a device away, revoke it in Remote Access.
+gave a device away, revoke it in Remote Access. A computer where only the
+screen was on in an older Klein keeps just that, shown as **As set before**.
 
 ## Use it
 
@@ -36,8 +37,8 @@ one is paired with are listed too, if remote control is on at both. They say
   away for more than a minute. You can turn that off in the app's **Settings**.
 - A tap on the picture clicks at once, and two fingers zoom.
 
-**From Klein on another computer**, open **Settings → Machines → Screen**,
-choose the computer and press **Open screen**.
+**From Klein on another computer**, open **Settings → Machines** and press
+**Open screen** on its row.
 
 - Click into the picture and type. Everything you type goes there, Klein's own
   shortcuts included. **Shift Esc** gives you the keyboard back.
@@ -101,23 +102,22 @@ are done, declined or didn't answer, plus your note.
 - The person at the computer gets a notification when someone new comes in. As
   long as a screen is open, Klein's window says who has it, with **Stop**, and
   a look your agents gave Klein steps aside so it can't cover that.
-  Turning the switch off ends every session at once.
-- **Recent sessions** keeps the last 50, on that computer only: when, which
+  Choosing less ends every session at once.
+- **Who used this screen** keeps the last 50, on that computer only: when, which
   device and its address. Never what was done.
 - If Remote Access only allows read-only chats, devices can look but not type.
 - Pairing is the key to all this. Whoever has an unlocked, paired phone in hand
   has your computer in hand too.
 - A program already running as you on that computer could do all of this
-  without Klein. The switch protects against devices and agents using Klein,
+  without Klein. The choice protects against devices and agents using Klein,
   not against software you run yourself.
 
 ## Limits
 
 - Klein has to be running on the computer, awake and online. It can't wake a
-  sleeping computer by opening its screen; see wake in
-  [Running work on other computers](remote-compute.md).
+  sleeping one.
 - Macs need macOS 14 or newer. On Linux it needs Hyprland or Sway. GNOME, KDE and
-  Windows screens aren't supported yet; the Screen page says so there.
+  Windows screens aren't supported yet; the Machines page says so there.
   Windows can still be the computer you look from.
 - A headless `klein serve` has no screen to offer.
 - No sound, no file transfer and no shared clipboard.

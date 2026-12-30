@@ -1,7 +1,7 @@
 # Klein for iOS
 
 `apps/klein-ios` is a native SwiftUI companion app. Open **… → Settings → Pair a Computer** on iOS and scan the QR code
-from `klein serve` in a terminal or **Settings → Machines → Connections → Remote Access** on
+from `klein serve` in a terminal or **Settings → Machines → Pair a device…** on
 desktop. Klein stores the server URL and token in the Keychain and
 reconnects automatically.
 

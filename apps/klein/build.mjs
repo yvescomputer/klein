@@ -120,16 +120,6 @@ await Promise.all([
     define: { KLEIN_VERSION: JSON.stringify(version) },
     sourcemap: true,
   }),
-  // The klein-ui MCP server, self-contained the same way.
-  build({
-    entryPoints: ["src/ui-mcp/server.ts"],
-    outfile: "dist/ui-mcp.mjs",
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    define: { KLEIN_VERSION: JSON.stringify(version) },
-    sourcemap: true,
-  }),
   // The klein-checklist MCP server, self-contained the same way.
   build({
     entryPoints: ["src/checklist-mcp/server.ts"],

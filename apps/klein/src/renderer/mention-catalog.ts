@@ -7,7 +7,7 @@ import type { MachineView } from "../shared/machines.js";
 import { AGENT_NAMES, byVersion, shortModelName } from "../shared/model-names.js";
 import type { Mention } from "../shared/references.js";
 import { useAgentModels, type AgentModels } from "./agent-models.js";
-import { machineBrief, machineState, useMachines } from "./machine-status.js";
+import { machineLine, machineState, useMachines } from "./machine-status.js";
 import { modelName, omitModels, organizeModels } from "./model-list.js";
 import { threadSource } from "./thread-mentions.js";
 
@@ -102,13 +102,11 @@ export interface MachineOption {
 }
 
 /** Paired computers; the one Klein runs on needs no naming. */
-export function machineOptions(machines: readonly MachineView[], shareWith: readonly string[] | undefined): MachineOption[] {
+export function machineOptions(machines: readonly MachineView[]): MachineOption[] {
   return machines.flatMap((machine) => {
     const { connection } = machine;
     if (connection.kind === "local" || connection.label.trim() === "") return [];
-    const hint = connection.status === "connected" && shareWith !== undefined && !shareWith.includes(connection.id)
-      ? "Not shared with this project"
-      : connection.status === "connected" ? machineBrief(machine) : machineState(machine);
+    const hint = connection.status === "connected" ? machineLine(machine) : machineState(machine);
     return [{ mention: { mention: "machine" as const, label: connection.label.replace(/\s+/g, " ").trim(), machine: connection.id }, hint }];
   });
 }
@@ -142,10 +140,7 @@ export function useMentionCatalog(enabled: boolean, open: boolean, projectId: st
   const computers = useRef(NO_MACHINES);
   if (!enabled) computers.current = NO_MACHINES;
   else if (open && machines !== undefined) {
-    computers.current = machineOptions(
-      machines.machines,
-      projectId !== undefined ? machines.settings.projects[projectId]?.shareWith ?? [] : undefined,
-    );
+    computers.current = machineOptions(machines.machines);
   }
   return { models, machines: computers.current, loading };
 }
