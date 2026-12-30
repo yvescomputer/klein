@@ -928,6 +928,20 @@ export interface Project {
    * (shared/project-families.ts).
    */
   repo?: RepoIdentity;
+  /** Taken out of the lists, its chats archived. Using one of them, or opening the folder, brings it back. */
+  removedAt?: number;
+}
+
+export interface RemovedProject {
+  project: Project;
+  removedAt: number;
+}
+
+export interface WorkspaceChange {
+  projects: Project[];
+  chats: ChatSummary[];
+  /** Absent from a background service from before an update. */
+  removedProjects?: RemovedProject[];
 }
 
 /** One folder inside a FolderListing. */
@@ -1418,10 +1432,8 @@ export interface Bootstrap {
   defaultEditor?: string;
   /** The code editors installed on this computer, by command. */
   editors?: string[];
-  /** Projects removed and still kept aside, newest last: Reopen Closed Tab can bring them back. */
-  removedProjects?: Array<{ project: Project; removedAt: number }>;
-  /** What deleting last session's removed projects kept on disk (a worktree with work in it, an unmerged branch). */
-  kept?: string[];
+  /** Projects taken out of the lists, the last one last. Their archived chats still name them. */
+  removedProjects?: RemovedProject[];
 }
 
 export interface WarmSessionRequest {
@@ -1948,13 +1960,9 @@ export interface KleinApi {
   pickFolder(): Promise<string | null>;
   /** Opens an image picker; the chosen image scaled to an icon, as a data URL, or null. */
   pickProjectImage(): Promise<string | null>;
-  /**
-   * Removes the project and every chat inside it. They are kept aside until
-   * Klein quits, for `restoreProject`; the next launch deletes them, and
-   * tells `onKept` what stayed on disk.
-   */
-  deleteProject(id: string): Promise<void>;
-  /** A project removed this session back, with its chats; null once it's gone for good. */
+  /** Takes the project out of the lists, stops its agents and archives its chats. Nothing is deleted. */
+  removeProject(id: string): Promise<void>;
+  /** A removed project back, with the chats its removal archived; null when there is no such project. */
   restoreProject(id: string): Promise<Project | null>;
   /**
    * The project's automatic icon, the GitHub avatar of its `origin` owner, as
@@ -2317,7 +2325,7 @@ export interface KleinApi {
 
   onEvent(listener: (envelope: EventEnvelope) => void): () => void;
   onEvents(listener: (envelopes: EventEnvelope[]) => void): () => void;
-  onWorkspaceChanged(listener: (workspace: { projects: Project[]; chats: ChatSummary[] }) => void): () => void;
+  onWorkspaceChanged(listener: (workspace: WorkspaceChange) => void): () => void;
   onSideEvent(listener: (envelope: SideEnvelope) => void): () => void;
   onConnection(listener: (info: ConnectionInfo) => void): () => void;
   /** Live push-sync update of a remote computer's projects or sessions. */
@@ -2361,8 +2369,6 @@ export interface KleinApi {
   onComputerFrame(listener: (frame: ComputerFrame) => void): () => void;
   /** A paired phone pinned or archived a chat, or an archived one is back: its tab follows. */
   onChatChanged(listener: (change: ChatChange) => void): () => void;
-  /** Deleting removed projects' chats kept something on disk: notes on what, as `deleteChat` resolves with. */
-  onKept(listener: (notes: string[]) => void): () => void;
   /** Settings changed from outside the Settings UI. */
   onSettingsChanged(listener: (settings: Settings) => void): () => void;
   /** Klein Sites: Settings › Sites, the site cards, and the question cards Klein asks in a chat. */

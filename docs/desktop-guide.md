@@ -158,7 +158,7 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Open a chat by its number in the list. Hold Ctrl or ⌘ to see the numbers; 9 is the last chat | Ctrl+1 to 9 | ⌘1 to 9 |
 | Find in the chat or document | Ctrl+F | ⌘F |
 | Archive this chat | Ctrl+W | ⌘W |
-| Bring back the last archived chat or closed draft | Ctrl+Shift+T | ⇧⌘T |
+| Bring back the last archived chat, removed project or closed draft | Ctrl+Shift+T | ⇧⌘T |
 | Stash or restore a draft | Ctrl+S | ⌘S |
 | Bring back an earlier message, from an empty message box | ↑ | ↑ |
 | Queue a message for after the turn | Alt+Enter | ⌥Enter |
@@ -217,6 +217,8 @@ They wait above the message box, under **Queued for after your next message**. S
 ### Where did my chat go?
 
 Look under **Settings → Archived chats**. You can search there, restore a chat, or delete it for good. The search in the chat list (Ctrl+K or ⌘K) also finds archived chats by title or by words from their messages, and opening one brings it back to the list. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
+
+**Remove project**, in a project's menu, takes the project out of the lists and moves its chats to the same page. Nothing is deleted. **Undo**, Ctrl+Shift+T (⇧⌘T) or the search brings the project back with those chats. Restoring one of its chats, or opening its folder again, brings back the project too and leaves the other chats archived.
 
 ### Can I back up conversations?
 

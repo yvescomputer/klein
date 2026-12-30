@@ -12,7 +12,12 @@ export function archiveProjectChats(projectId: string): void {
 }
 
 /** Something the list's note can take back. */
-export interface Undo { label: string; run?: () => void }
+export interface Undo {
+  label: string;
+  run?: () => void;
+  /** The chats that went: taking it back snoozes the ones that were snoozed again. */
+  chats?: ReadonlySet<string>;
+}
 export const UNDO_EVENT = "klein:undo-note";
 export function offerUndo(undo: Undo): void {
   window.dispatchEvent(new CustomEvent(UNDO_EVENT, { detail: undo }));

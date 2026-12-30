@@ -295,7 +295,11 @@ export function useShelves({
         && !family(tab).some((item) => item.pinned) && canGo(tab, "Archived"));
       if (due.length > 0) archive(due, `Archived ${due.length} ${due.length === 1 ? "chat" : "chats"}`);
     };
-    const onUndoEvent = (event: Event) => setUndo((event as CustomEvent<Undo>).detail);
+    const onUndoEvent = (event: Event) => {
+      const { chats: gone, run, ...note } = (event as CustomEvent<Undo>).detail;
+      const before = new Map([...snoozed].filter(([id]) => gone?.has(id)));
+      setUndo({ ...note, ...(run ? { run: () => { run(); restoreSnoozes(before); } } : {}) });
+    };
     window.addEventListener(ARCHIVE_EVENT, onArchiveEvent);
     window.addEventListener(UNDO_EVENT, onUndoEvent);
     return () => {

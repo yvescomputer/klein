@@ -70,14 +70,12 @@ describe("closedTab", () => {
 });
 
 describe("pushClosed", () => {
-  it("drops the oldest closes past the limit, but never a removed project's", () => {
+  it("drops the oldest closes past the limit", () => {
     let stack: ClosedBatch[] = [];
-    const removed = batch("removed", [entry("x", "gone")], { removedProject: project("gone") });
-    stack = pushClosed(stack, removed, 2);
     stack = pushClosed(stack, batch("1", [entry("a")]), 2);
     stack = pushClosed(stack, batch("2", [entry("b")]), 2);
     const next = pushClosed(stack, batch("3", [entry("c")]), 2);
-    expect(next.map((entry) => entry.id)).toEqual(["removed", "2", "3"]);
+    expect(next.map((entry) => entry.id)).toEqual(["2", "3"]);
   });
 
   it("remembers nothing for a close with nothing worth bringing back", () => {
@@ -140,7 +138,7 @@ describe("closed stack edits", () => {
 
   it("turns a removed project's batch into an ordinary close once the project is back", () => {
     const stack = [
-      batch("removed", [entry("a", "p")], { removedProject: project("p"), cause: "Removed project" }),
+      batch("removed", [entry("a", "p")], { removedProject: project("p") }),
       batch("empty", [], { removedProject: project("q") }),
     ];
     const next = projectRestored(projectRestored(stack, "p"), "q");
@@ -176,11 +174,10 @@ describe("reopenedTab", () => {
 });
 
 describe("batchLabel", () => {
-  it("names one tab by its title, several by count and titles, a removed project by its name", () => {
+  it("names one tab by its title, several by count and titles", () => {
     expect(batchLabel(batch("1", [entry("Fix login")]))).toBe("Fix login");
     expect(batchLabel(batch("2", [entry("A"), entry("B"), entry("C")]))).toBe("3 chats: A, B, C");
     expect(batchLabel(batch("2", [entry("A"), entry("B")]))).toBe("2 chats: A, B");
-    expect(batchLabel(batch("3", [entry("A")], { removedProject: project("klein") }))).toBe("klein");
   });
 });
 

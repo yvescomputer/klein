@@ -2,7 +2,7 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/renderer/app.js";
 import { SHELF_KEY } from "../src/renderer/sidebar-shelves.js";
 import { DEFAULT_SETTINGS, type ChatSummary, type Project } from "../src/shared/ipc.js";
@@ -431,4 +431,157 @@ it("says what deleting takes along: subthreads, an agent at work and uncommitted
   await until(() => expect(chats.map((entry) => entry.id)).not.toContain("two"));
   expect(chats.map((entry) => entry.id)).not.toContain("one");
   delete answers["gitUncommitted"];
+});
+
+describe("removing a project", () => {
+  const button = (test: (entry: HTMLElement) => boolean) => until(() => {
+    const found = [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find(test);
+    expect(found).toBeDefined();
+    return found!;
+  });
+  const named = (label: string) => button((entry) => entry.textContent === label);
+  const dialog = () => document.querySelector("[role=alertdialog]");
+  const away = () => chats.filter((entry) => entry.archived).map((entry) => entry.id).sort();
+  const names = () => [...mount.querySelectorAll<HTMLElement>(".list-project .list-name")].map((entry) => entry.textContent);
+  async function openProjects(): Promise<void> {
+    (await button((entry) => entry.textContent!.startsWith("Projects"))).click();
+    await until(() => expect(names()).toContain("there"));
+  }
+  let removed: { project: Project; removedAt: number }[];
+  const kept = { ...answers };
+
+  /** Main's side of it, and the list with its Projects open. */
+  beforeEach(async () => {
+    removed = [];
+    const before = answers["bootstrap"] as () => object;
+    const listedProjects = () => projects.filter((project) => !removed.some((entry) => entry.project.id === project.id));
+    chats = chats.map((entry) => ({ ...entry, updatedAt: Date.now(), ...(entry.id === "five" ? { archived: true, archivedAt: 5 } : {}) }));
+    chats.push({ ...chat("elsewhere", "server"), startedBy: "one", updatedAt: Date.now() });
+    answers["bootstrap"] = () => ({ ...before(), projects: listedProjects(), removedProjects: removed });
+    answers["removeProject"] = (id: string) => {
+      const removedAt = Date.now();
+      removed.push({ project: projects.find((project) => project.id === id)!, removedAt });
+      const own = new Set(chats.filter((entry) => entry.projectId === id).map((entry) => entry.id));
+      chats = chats.map((entry) => ((own.has(entry.id) || own.has(entry.startedBy ?? "")) && !entry.archived ? { ...entry, archived: true, archivedAt: removedAt } : entry));
+    };
+    answers["restoreProject"] = (id: string) => {
+      const at = removed.find((entry) => entry.project.id === id)?.removedAt;
+      removed = removed.filter((entry) => entry.project.id !== id);
+      chats = chats.map(({ archived, archivedAt, ...entry }) => (archived && archivedAt !== at ? { ...entry, archived, archivedAt: archivedAt! } : entry));
+      return projects.find((project) => project.id === id) ?? null;
+    };
+    await restart();
+    await openProjects();
+  });
+  afterEach(() => {
+    for (const name of Object.keys(answers)) if (!(name in kept)) delete answers[name];
+    Object.assign(answers, kept);
+  });
+
+  async function remove(): Promise<void> {
+    const head = await button((entry) => entry.querySelector(".list-name")?.textContent === "here" && entry.closest(".list-project") !== null);
+    head.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 5, clientY: 5 }));
+    (await named("Remove project")).click();
+    await pause(5);
+  }
+
+  it("archives its chats without a question, and Undo brings exactly those back", async () => {
+    await open("one");
+    await remove();
+    expect(dialog()).toBeNull();
+    await until(() => expect(away()).toEqual(["elsewhere", "five", "four", "kept", "later", "one", "three", "two"]));
+    expect(names()).not.toContain("here");
+    expect(listed()).toEqual([]);
+    expect(note()).toBe("Removed, chats archived");
+    (await named("Undo")).click();
+    await until(() => expect(away()).toEqual(["five"]));
+    await until(() => expect(paneOf("one")?.getAttribute("data-active")).toBe("true"));
+    expect(names()).toContain("here");
+    // Every one has its row under the project again.
+    const rows = [...mount.querySelectorAll<HTMLElement>(".list-project .list-count")].map((entry) => entry.textContent);
+    expect(rows).toContain("6");
+  }, 30_000);
+
+  it("comes back with Ctrl+Shift+T and from the search, after a restart too", async () => {
+    await remove();
+    await until(() => expect(removed).toHaveLength(1));
+    await restart();
+    expect(listed()).toEqual([]);
+    await openProjects();
+    await emit("onMenuCommand", "reopen-tab");
+    await until(() => expect(away()).toEqual(["five"]));
+
+    await remove();
+    await until(() => expect(removed).toHaveLength(1));
+    await emit("onMenuCommand", "search");
+    (await until(() => {
+      const row = [...document.querySelectorAll<HTMLElement>("[role=option]")].find((entry) => entry.textContent!.includes("Bring back here"));
+      expect(row).toBeDefined();
+      return row!;
+    })).click();
+    await until(() => expect(away()).toEqual(["five"]));
+    // Listed again, it is no longer the next thing Ctrl+Shift+T brings back.
+    await emit("onMenuCommand", "reopen-tab");
+    await until(() => expect(away()).toEqual([]));
+  }, 30_000);
+
+  it("is the same project once its folder is opened again, its chats still archived", async () => {
+    await remove();
+    await until(() => expect(removed).toHaveLength(1));
+    removed = [];
+    await emit("onWorkspaceChanged", { projects, chats });
+    await until(() => expect(names()).toContain("here"));
+    await emit("onMenuCommand", "search");
+    await until(() => expect(document.querySelectorAll("[role=option]").length).toBeGreaterThan(0));
+    expect(document.body.textContent).not.toContain("Bring back here");
+    expect(away()).toHaveLength(8);
+    // Ctrl+Shift+T takes the chat archived last, not the project.
+    await until(async () => {
+      if (document.querySelector(".palette-list") !== null) await emit("onMenuCommand", "search");
+      expect(document.querySelector(".palette-list")).toBeNull();
+    });
+    await emit("onMenuCommand", "reopen-tab");
+    await until(() => expect(away()).toHaveLength(7));
+  }, 30_000);
+
+  it("asks before it stops agents, and says that one waits for an answer", async () => {
+    await open("one");
+    await emit("onEvents", [{ sessionId: "session-one", event: { type: "turn.started", turnId: "turn" } }]);
+    await open("two");
+    await emit("onEvents", [
+      { sessionId: "session-two", event: { type: "turn.started", turnId: "turn" } },
+      { sessionId: "session-two", event: { type: "permission.requested", turnId: "turn", request: { id: "ask", kind: "command", title: "Run a command", command: "make" } } },
+    ]);
+    await remove();
+    const question = await until(() => {
+      expect(dialog()).not.toBeNull();
+      return dialog()!.textContent!;
+    });
+    expect(question).toContain("Remove here?");
+    expect(question).toContain("One of its chats is still working. One of its chats is waiting for your answer. Removing the project stops them.");
+    expect(question).toContain("move to Archived chats");
+    expect(away()).toEqual(["five"]);
+    (await named("Cancel")).click();
+    await until(() => expect(dialog()).toBeNull());
+    expect(away()).toEqual(["five"]);
+    await remove();
+    (await named("Stop and remove")).click();
+    await until(() => expect(away()).toHaveLength(8));
+  }, 30_000);
+
+  it("names the project in Archived chats, and lists it again once one of its chats is restored", async () => {
+    await remove();
+    await until(() => expect(away()).toHaveLength(8));
+    await emit("onMenuCommand", "settings");
+    (await named("Archived chats")).click();
+    const row = await until(() => {
+      const found = [...document.querySelectorAll(".archived-row")].find((entry) => entry.textContent!.startsWith("two"));
+      expect(found?.textContent).toContain("here");
+      return found!;
+    });
+    row.querySelector<HTMLElement>("[aria-label^=Restore]")!.click();
+    await until(() => expect(away()).not.toContain("two"));
+    await until(() => expect(names()).toContain("here"));
+    expect(away()).toHaveLength(7);
+  }, 30_000);
 });

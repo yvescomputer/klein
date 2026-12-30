@@ -167,52 +167,74 @@ describe("moving a workspace's chats into their database", () => {
     expect(back.chat("a")!.projectId).toBe("p");
   });
 
-  it("never deletes a chat from another project through an outdated removed project list", () => {
-    before();
-    const store = open();
-    const other = store.ensureProject("/other");
-    store.createChat({ id: "other", projectId: other.id, connectionId: "local", provider: "pi", transcript: [said("stay")] });
-    store.removeProject("p");
-    store.flush();
+  /** The project taken out by the last Klein that deleted removed projects at its next launch. */
+  const waiting = (chatIds: unknown) => {
     const data = readJson(at("workspace.json"));
-    data.removedProjects[0].chatIds.push("other");
+    const [project] = data.projects.splice(0, 1);
+    data.removedProjects = [{ project, chatIds, removedAt: 5 }];
+    data.layout.tabs = [];
     writeFileSync(at("workspace.json"), JSON.stringify(data));
-    const again = open();
-    again.takeRemovedProjects();
-    again.flush();
-    expect(open().chat("other")?.transcript).toEqual([said("stay")]);
+  };
+
+  it("archives the chats of a project that waited to be deleted, and never deletes them", () => {
+    before({ chats: [record("a"), record("b", { archived: true, archivedAt: 3 }), record("other", { projectId: "q" })],
+      projects: [{ id: "p", name: "alpha", path: "/work/alpha", color: "rose", createdAt: 1, lastOpenedAt: 1 }, { id: "q", name: "beta", path: "/work/beta", createdAt: 1, lastOpenedAt: 1 }] });
+    open().flush();
+    // A list that names another project's chat takes nothing from that project.
+    waiting(["a", "b", "other", "gone"]);
+    const store = open();
+    expect(store.projects().map((project) => project.id)).toEqual(["q"]);
+    expect(store.removedProjects()).toMatchObject([{ project: { id: "p", name: "alpha", color: "rose" }, removedAt: 5 }]);
+    store.flush();
+    expect(readJson(at("workspace.json"))).not.toHaveProperty("removedProjects");
+    open().flush();
+    const later = open();
+    expect(later.chat("a")).toMatchObject({ projectId: "p", archived: true, archivedAt: 5 });
+    expect(later.chat("a")!.transcript).toEqual(record("a").transcript);
+    expect(later.chat("b")).toMatchObject({ projectId: "p", archivedAt: 3 });
+    expect(later.chat("other")!.archived).toBeUndefined();
+
+    later.restoreProject("p");
+    expect(later.projects().map((project) => project.id).sort()).toEqual(["p", "q"]);
+    expect(later.chat("a")!.archived).toBeUndefined();
+    expect(later.chat("b")!.archived).toBe(true);
   });
 
-  it("recovers malformed removed project chat ids before deciding which chats to delete", () => {
+  it("puts them with their folder's project when it was opened again meanwhile", () => {
+    before();
+    open().flush();
+    waiting(["a", "b"]);
+    const data = readJson(at("workspace.json"));
+    data.projects.push({ ...data.removedProjects[0].project, id: "again" });
+    writeFileSync(at("workspace.json"), JSON.stringify(data));
+    const store = open();
+    expect(store.projects().map((project) => project.id)).toEqual(["again"]);
+    expect(store.removedProjects()).toEqual([]);
+    expect(store.chat("a")).toMatchObject({ projectId: "again", archived: true });
+    store.flush();
+    expect(open().chat("a")).toMatchObject({ projectId: "again", archived: true });
+  });
+
+  it("recovers from a malformed list of removed chats without losing one", () => {
     before();
     const store = open();
-    store.removeProject("p");
     store.flush();
     store.flush();
-    const data = readJson(at("workspace.json"));
-    data.removedProjects[0].chatIds = { a: true };
-    writeFileSync(at("workspace.json"), JSON.stringify(data));
+    waiting({ a: true });
     const again = open();
     expect(again.loadState).toBe("recovered");
-    expect(again.takeRemovedProjects()).toEqual([]);
-    again.restoreProject("p");
     expect(again.chat("a")!.transcript).toEqual(record("a").transcript);
   });
 
-  it("carries removed projects over, and gives their chats back", () => {
+  it("keeps removed projects' chats from before the database too", () => {
     const old = before();
     before({ removedProjects: [{ project: { ...old.projects[0], id: "q", path: "/work/beta" }, chats: [record("x", { projectId: "q" })], tabs: [], removedAt: 5 }] });
-    const store = open();
-    expect(store.chat("x")).toBeUndefined();
-    store.flush();
-    expect(readJson(at("workspace.json")).removedProjects[0]).toMatchObject({ chatIds: ["x"] });
+    open().flush();
     expect(readFileSync(at("workspace.json"), "utf8")).not.toContain("Hello from x");
     const next = open();
-    expect(next.chat("x")).toBeUndefined();
-    next.restoreProject("q");
+    expect(next.projects().map((project) => project.id)).toEqual(["p"]);
+    expect(next.chat("x")).toMatchObject({ projectId: "q", archived: true, archivedAt: 5 });
     expect(next.chat("x")!.transcript).toEqual(record("x").transcript);
-    next.flush();
-    expect(open().chat("x")).toMatchObject({ projectId: "q" });
   });
 });
 
