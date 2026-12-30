@@ -90,6 +90,8 @@ Run `bash test/ui/restart.sh handoff` after the build to test switching from Pi 
 
 Run `bash test/ui/restart.sh idle` after the build to check that Klein ends an agent that sits idle and off screen, and only that one: the chat on screen, one with a server its agent started and one with a wake-up set keep theirs. Nothing in the sidebar may change, a draft must stay, and the chat must go on when it is opened, when another chat's agent sends to it, and when prompts arrive just as the agent ends. Claude Code is simulated.
 
+Run `bash test/ui/restart.sh remove` after the build to check that removing a project ends its agents, one at work and one that waits for an answer, that none of their last words bring a chat back, and that Reopen Closed Tab returns the project with every chat. Claude Code is simulated.
+
 Run `bash test/ui/restart.sh history` after the build to check the move into the databases: a chat saved by an older Klein is read in without being written back, a folded row and a diff show their whole text once opened, find reaches text inside folded rows, and a new turn is saved beside the old rows and is there after a restart.
 
 Run `bash test/ui/restart.sh projectless` after the build to start from an empty workspace, send messages in two chats without a project, reload the window, restart the app, and check that each chat keeps its own folder.

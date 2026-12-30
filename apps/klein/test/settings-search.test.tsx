@@ -231,7 +231,7 @@ describe("SettingsPage search UI", () => {
       onSavePreset: vi.fn(),
       onRenamePreset: vi.fn(),
       projects: [],
-      archived: { chats: [], onOpen: vi.fn(), onRestore: vi.fn(), onDelete: vi.fn() },
+      archived: { chats: [], projects: [], onOpen: vi.fn(), onRestore: vi.fn(), onDelete: vi.fn() },
       machines: { initial: {}, request: 0 },
       servers: {
         mobile: { running: false },

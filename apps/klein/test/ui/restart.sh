@@ -32,8 +32,8 @@ case ${1:-restart} in
   history)
     cp test/ui/history.cjs "$scratch/"
     ;;
-  idle)
-    cp test/ui/idle.cjs test/ui/idle-claude.mjs "$scratch/"
+  idle|remove)
+    cp "test/ui/$1.cjs" test/ui/idle-claude.mjs "$scratch/"
     mkdir "$scratch/bin"
     printf '#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "%s" /work/idle-claude.mjs "$@"\n' "$(realpath node_modules/electron)/dist/electron" > "$scratch/bin/claude"
     chmod +x "$scratch/bin/claude"
@@ -43,7 +43,7 @@ case ${1:-restart} in
     cp "test/ui/$1.cjs" test/ui/saved.cjs "$scratch/"
     node_modules/.bin/esbuild src/main/workspace-journal.ts --format=cjs --platform=node --log-level=warning --outfile="$scratch/journal.cjs"
     ;;
-  *) echo "Usage: bash test/ui/restart.sh [restart|attention|handoff|history|idle|projectless|retry]" >&2; exit 1 ;;
+  *) echo "Usage: bash test/ui/restart.sh [restart|attention|handoff|history|idle|projectless|remove|retry]" >&2; exit 1 ;;
 esac
 ln -s "$PWD/node_modules" "$scratch/"
 echo '{"name":"klein-test","type":"module","main":"restart.cjs"}' > "$scratch/package.json"
@@ -57,7 +57,7 @@ JSON
 if [[ ${1:-} == projectless ]]; then
   echo '{"version":2,"projects":[],"chats":[],"layout":{"tabs":[]},"settings":{"onboarded":true,"telemetryEnabled":false,"worktreeByDefault":true,"generatedTitles":false,"notifications":false}}' > "$scratch/profile/workspace.json"
 fi
-if [[ ${1:-} == idle ]]; then
+if [[ ${1:-} == idle || ${1:-} == remove ]]; then
   node --input-type=module - "$scratch/profile/workspace.json" <<'JS'
 import { readFileSync, writeFileSync } from "node:fs";
 const data = JSON.parse(readFileSync(process.argv[2], "utf8"));

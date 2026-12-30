@@ -483,103 +483,109 @@ describe("WorkspaceStore chat sessions", () => {
 });
 
 describe("WorkspaceStore removed projects", () => {
-  it("keeps a removed project's chats aside until it is restored, tabs and all gone meanwhile", () => {
+  const newChat = (store: InstanceType<typeof WorkspaceStore>, projectId: string, fields: { startedBy?: string } = {}) => {
+    const chat = store.createChat({ projectId, connectionId: "local", provider: "codex", ...fields });
+    store.appendMessage(chat.id, { role: "user", text: "hello" });
+    return chat.id;
+  };
+  const archived = (store: InstanceType<typeof WorkspaceStore>) =>
+    store.chats().filter((chat) => chat.archived === true).map((chat) => chat.id).sort();
+
+  it("archives a removed project's chats, subthreads elsewhere included, and brings exactly those back", () => {
     const store = new WorkspaceStore(dir);
     const alpha = store.ensureProject("/work/alpha");
     const beta = store.ensureProject("/work/beta");
-    const chat = store.createChat({ projectId: alpha.id, connectionId: "local", provider: "codex" });
-    store.appendMessage(chat.id, { role: "user", text: "hello" });
-    const other = store.createChat({ projectId: beta.id, connectionId: "local", provider: "codex" });
-    store.appendMessage(other.id, { role: "user", text: "hi" });
-    store.saveLayout({
-      tabs: [{ id: "tab-1", projectId: alpha.id, connectionId: "local", chatId: chat.id }],
-      collapsed: [alpha.id],
-    });
+    store.updateProject(alpha.id, { name: "Atlas", color: "rose" });
+    const [chat, earlier] = [newChat(store, alpha.id), newChat(store, alpha.id)];
+    const helper = newChat(store, beta.id, { startedBy: chat });
+    const other = newChat(store, beta.id);
+    store.archiveChat(earlier, true);
 
-    expect(store.removeProject(alpha.id).map((entry) => entry.id)).toEqual([chat.id]);
-    expect(store.project(alpha.id)).toBeUndefined();
-    expect(store.chats().map((entry) => entry.id)).toEqual([other.id]);
-    expect(store.layout().tabs).toEqual([]);
-    expect(store.layout().collapsed).toEqual([]);
-    // Survives a relaunch until the next one lets go of it.
-    store.flush();
-    const reread = new WorkspaceStore(dir);
-    expect(reread.restoreProject(alpha.id)?.id).toBe(alpha.id);
-    expect(reread.chats().map((entry) => entry.id).sort()).toEqual([chat.id, other.id].sort());
-    expect(reread.restoreProject(alpha.id)).toBeUndefined();
-  });
-
-  it("puts the chats in the folder's project when it was added again meanwhile", () => {
-    const store = new WorkspaceStore(dir);
-    const alpha = store.ensureProject("/work/alpha");
-    const chat = store.createChat({ projectId: alpha.id, connectionId: "local", provider: "codex" });
-    store.removeProject(alpha.id);
-    const again = store.ensureProject("/work/alpha");
-    expect(again.id).not.toBe(alpha.id);
-
-    expect(store.restoreProject(alpha.id)?.id).toBe(again.id);
-    expect(store.projects().map((project) => project.id)).toEqual([again.id]);
-    expect(store.chat(chat.id)?.projectId).toBe(again.id);
-  });
-
-  it("hands removed projects over once, for their chats to be deleted for good", () => {
-    const store = new WorkspaceStore(dir);
-    const alpha = store.ensureProject("/work/alpha");
-    const chat = store.createChat({ projectId: alpha.id, connectionId: "local", provider: "codex" });
-    store.removeProject(alpha.id);
+    expect(store.removeProject(alpha.id).map((entry) => entry.id).sort()).toEqual([chat, earlier, helper].sort());
+    expect(store.projects().map((project) => project.id)).toEqual([beta.id]);
+    expect(store.removedProjects()).toMatchObject([{ project: { id: alpha.id, name: "Atlas", color: "rose" } }]);
+    expect(store.removeProject(alpha.id)).toEqual([]);
     store.flush();
 
-    const next = new WorkspaceStore(dir);
-    const taken = next.takeRemovedProjects();
-    expect(taken.map((entry) => [entry.project.id, entry.chats.map((record) => record.id)])).toEqual([[alpha.id, [chat.id]]]);
-    expect(next.takeRemovedProjects()).toEqual([]);
-    expect(next.restoreProject(alpha.id)).toBeUndefined();
+    // However often Klein starts again, nothing is deleted.
+    new WorkspaceStore(dir).flush();
+    const later = new WorkspaceStore(dir);
+    expect(archived(later)).toEqual([chat, earlier, helper].sort());
+    expect(later.chat(chat)?.transcript.map((message) => message.text)).toEqual(["hello"]);
+    expect(later.chatProject(later.chat(chat)!)).toMatchObject({ id: alpha.id, name: "Atlas" });
+
+    expect(later.restoreProject(alpha.id)).toMatchObject({ id: alpha.id, name: "Atlas", color: "rose" });
+    expect(archived(later)).toEqual([earlier]);
+    expect(later.projects().map((project) => project.id).sort()).toEqual([alpha.id, beta.id].sort());
+    expect(later.removedProjects()).toEqual([]);
+    expect(later.chat(other)).toBeDefined();
+  });
+
+  it("tells the chats a removal archived from one archived in the same moment", () => {
+    vi.useFakeTimers({ now: 1_000 });
+    try {
+      const store = new WorkspaceStore(dir);
+      const alpha = store.ensureProject("/work/alpha");
+      const [chat, earlier] = [newChat(store, alpha.id), newChat(store, alpha.id)];
+      store.archiveChat(earlier, true);
+      store.removeProject(alpha.id);
+      store.restoreProject(alpha.id);
+      expect(archived(store)).toEqual([earlier]);
+      expect(store.chat(chat)?.archived).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lists the project again once one of its chats is restored or its folder is opened", () => {
+    const store = new WorkspaceStore(dir);
+    const alpha = store.ensureProject("/work/alpha");
+    store.updateProject(alpha.id, { name: "Atlas", color: "rose" });
+    const [one, two] = [newChat(store, alpha.id), newChat(store, alpha.id)];
+    store.removeProject(alpha.id);
+    store.archiveChat(one, false);
+    expect(store.projects()).toMatchObject([{ id: alpha.id, name: "Atlas", color: "rose" }]);
+    expect(archived(store)).toEqual([two]);
+
+    store.removeProject(alpha.id);
+    expect(store.ensureProject("/work/alpha").id).toBe(alpha.id);
+    expect(store.projects()).toMatchObject([{ id: alpha.id, name: "Atlas" }]);
+    expect(store.projects()[0]).not.toHaveProperty("removedAt");
+    // Its chats wait in Archived chats: only the folder was asked for.
+    expect(archived(store)).toEqual([one, two].sort());
+
+    store.removeProject(alpha.id);
+    newChat(store, alpha.id);
+    expect(store.projects().map((project) => project.id)).toEqual([alpha.id]);
+  });
+
+  it("lists a removed project whose chat an older Klein went on with", () => {
+    const store = new WorkspaceStore(dir);
+    const alpha = store.ensureProject("/work/alpha");
+    newChat(store, alpha.id);
+    store.flush();
+    const saved = readJson(file());
+    saved.projects[0].removedAt = 5;
+    writeFileSync(file(), JSON.stringify(saved));
+    expect(new WorkspaceStore(dir).projects().map((project) => project.id)).toEqual([alpha.id]);
   });
 
   it("keeps the last writes of a turn that settles after its project was removed", () => {
     const store = new WorkspaceStore(dir);
     const alpha = store.ensureProject("/work/alpha");
-    const chat = store.createChat({ projectId: alpha.id, connectionId: "local", provider: "codex" });
-    store.appendMessage(chat.id, { role: "user", text: "hello" });
+    const chat = newChat(store, alpha.id);
     store.removeProject(alpha.id);
-
-    store.appendMessage(chat.id, { role: "assistant", text: "done" });
-    store.updateChat(chat.id, { nativeSessionId: "native-1", model: "o4" });
-    store.addCheckpoint(chat.id, { turnId: "t1", before: "a", after: "b" });
-    // Nothing in the workspace shows it meanwhile.
-    expect(store.chat(chat.id)).toBeUndefined();
+    store.appendMessage(chat, { role: "assistant", text: "done" });
+    store.updateChat(chat, { nativeSessionId: "native-1", model: "o4" });
+    store.addCheckpoint(chat, { turnId: "t1", before: "a", after: "b" });
+    expect(store.projects()).toEqual([]);
+    expect(archived(store)).toEqual([chat]);
 
     store.restoreProject(alpha.id);
-    const back = store.chat(chat.id);
+    const back = store.chat(chat);
     expect(back?.transcript.map((message) => message.text)).toEqual(["hello", "done"]);
     expect(back).toMatchObject({ nativeSessionId: "native-1", model: "o4" });
     expect(back?.checkpoints?.map((entry) => entry.turnId)).toEqual(["t1"]);
-  });
-
-  it("lists removed projects with when they went, for a reloaded window to offer back", () => {
-    const store = new WorkspaceStore(dir);
-    const alpha = store.ensureProject("/work/alpha");
-    store.removeProject(alpha.id);
-    expect(store.removedProjects()).toEqual([{ project: alpha, removedAt: expect.any(Number) }]);
-  });
-
-  it("lets go of nothing from a workspace recovered from its backup, which may be a save behind", () => {
-    const store = new WorkspaceStore(dir);
-    const alpha = store.ensureProject("/work/alpha");
-    const chat = store.createChat({ projectId: alpha.id, connectionId: "local", provider: "codex" });
-    store.removeProject(alpha.id);
-    store.flush();
-    // Restored, then saved: the backup still has it removed.
-    store.restoreProject(alpha.id);
-    store.flush();
-    rmSync(file());
-
-    const recovered = new WorkspaceStore(dir);
-    expect(recovered.loadState).toBe("recovered");
-    expect(recovered.takeRemovedProjects()).toEqual([]);
-    // Still aside, so it can still be brought back.
-    expect(recovered.restoreProject(alpha.id)?.id).toBe(alpha.id);
-    expect(recovered.chat(chat.id)).toBeDefined();
   });
 });
 
@@ -892,7 +898,7 @@ describe("WorkspaceStore pinning", () => {
     expect(reopened.chats().find((chat) => chat.id === firstChat.id)?.pinned).toBeUndefined();
   });
 
-  it("persists sidebar project order across restarts and drops deleted projects", () => {
+  it("persists sidebar project order across restarts, a removed project's place too", () => {
     const store = new WorkspaceStore(dir);
     const alpha = store.ensureProject("/work/alpha");
     const beta = store.ensureProject("/work/beta");
@@ -903,9 +909,9 @@ describe("WorkspaceStore pinning", () => {
     const reopened = new WorkspaceStore(dir);
     expect(reopened.layout().projectOrder).toEqual([gamma.id, alpha.id, beta.id]);
 
-    reopened.deleteProject(alpha.id);
+    reopened.removeProject(alpha.id);
     reopened.flush();
-    expect(new WorkspaceStore(dir).layout().projectOrder).toEqual([gamma.id, beta.id]);
+    expect(new WorkspaceStore(dir).layout().projectOrder).toEqual([gamma.id, alpha.id, beta.id]);
   });
 });
 

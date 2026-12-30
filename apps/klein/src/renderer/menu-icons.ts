@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { editorIcon } from "./editor-icons.js";
 import {
   AppWindow, Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Bell, BookOpen, Check, CircleHelp, Clock3,
-  CircleStop, CodeXml, Copy, Download, ExternalLink, FileText, Folder, FolderCog, FolderOpen, FolderPlus, Gauge,
+  CircleStop, CodeXml, Copy, Download, ExternalLink, FileText, Folder, FolderCog, FolderMinus, FolderOpen, FolderPlus, Gauge,
   GitCompare, GitFork, Globe, Image, LayoutTemplate, Layers, ListChecks, MessageCircleQuestion, MessageSquare, MessagesSquare,
   Minimize2, Maximize2, Monitor, MonitorSmartphone, Network, Palette, PanelLeft, Pencil, Pin, PinOff, Plug, RefreshCw, RotateCcw,
   Search, Settings, ShieldCheck, Shuffle, Smartphone, SquarePen, Terminal, Trash2, Undo2, X, type KleinIcon,
@@ -15,6 +15,7 @@ import {
 const ACTIONS: readonly (readonly [RegExp, KleinIcon])[] = [
   [/^new chat/i, SquarePen],
   [/^(new group|new folder)/i, FolderPlus],
+  [/^remove project/i, FolderMinus],
   [/^(delete|remove|clean up)/i, Trash2],
   [/^unpin/i, PinOff],
   [/^pin/i, Pin],
@@ -86,6 +87,7 @@ const GROUPS: Record<string, KleinIcon> = {
   Computers: Monitor,
   Presets: Palette,
   Projects: Folder,
+  "Removed projects": Folder,
   Settings,
   "Recently closed": RotateCcw,
 };

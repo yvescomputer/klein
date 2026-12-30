@@ -43,6 +43,10 @@ async function test(win) {
     await require("./idle.cjs").run({ web, js, visible, pass });
     return;
   }
+  if (existsSync("/work/remove.cjs")) {
+    await require("./remove.cjs").run({ web, js, visible, pass });
+    return;
+  }
   if (existsSync("/work/work.cjs")) {
     await require("./work.cjs").run({ web, js, visible, pass });
     return;

@@ -107,6 +107,9 @@ put away. Settle, Close and Delete were three more words for nearly the same thi
 asked, as it would land in Settings unseen: quiet chats fold under Earlier. Archived chats is a page in Settings and the
 only place that deletes; the list and a new chat say nothing about it.
 
+Removing a project archives its chats and deletes nothing, so it isn't red and asks only when it would stop an agent.
+Its name stays with its chats, and it is listed again as soon as one of them is.
+
 Rows don't move while the pointer or the focus is in the list. What finishes meanwhile joins the end of Done,
 and while the pointer is moving it waits even with that. A reply that was opened stays under Done until another
 chat is opened.

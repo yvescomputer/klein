@@ -11,7 +11,7 @@ import { referenceText, type Reference } from "../shared/references.js";
 import { itemReferences } from "./composer-context.js";
 import { titleFrom } from "../shared/title.js";
 
-/** Closes Ctrl+Shift+T can undo; a removed project's batch is kept past this, until Klein quits. */
+/** Closes Ctrl+Shift+T can undo. */
 export const MAX_CLOSED = 20;
 
 /** What a chat's pane held as it closed: the unsent prompt, its quoted replies, and where it was read. */
@@ -51,10 +51,12 @@ export interface ClosedBatch {
   id: string;
   closedAt: number;
   tabs: ClosedTab[];
-  /** What closed them, when it was more than closing a tab: "Closed Atlas", say. */
-  cause?: string;
   /** The project removed with these tabs; reopening adds it back first. */
   removedProject?: Project;
+  /** The chat of that project that was open: it opens again. */
+  front?: string;
+  /** Chats of that project with a reply not read yet. */
+  unread?: string[];
 }
 
 let keyCounter = 0;
@@ -118,28 +120,14 @@ function viewOf(snapshot: PaneSnapshot | undefined): ReopenedView | undefined {
   return Object.keys(view).length > 0 ? view : undefined;
 }
 
-/**
- * The stack with a new close on top, without what fell off its bottom. A removed project's batch never falls off: it is the only way back
- * to its chats until Klein quits.
- */
+/** The stack with a new close on top, without what fell off its bottom. */
 export function pushClosed(
   stack: readonly ClosedBatch[],
   batch: ClosedBatch,
   max = MAX_CLOSED,
 ): ClosedBatch[] {
   if (batch.tabs.length === 0 && batch.removedProject === undefined) return [...stack];
-  const next = [...stack, batch];
-  let excess = next.filter((entry) => entry.removedProject === undefined).length - max;
-  for (let index = 0; excess > 0 && index < next.length; ) {
-    const entry = next[index]!;
-    if (entry.removedProject !== undefined) {
-      index += 1;
-      continue;
-    }
-    next.splice(index, 1);
-    excess -= 1;
-  }
-  return next;
+  return [...stack, batch].slice(-max);
 }
 
 /**
@@ -201,16 +189,16 @@ export function forgetChats(stack: readonly ClosedBatch[], chatIds: ReadonlySet<
   });
 }
 
-/** A project removed this session, as the close Reopen Closed Tab brings it back from: after a reload, its tabs are gone. */
+/** A removed project with nothing else to bring back: after a restart, say. */
 export function removedBatch(project: Project, removedAt: number): ClosedBatch {
-  return { id: `removed-${project.id}`, closedAt: removedAt, tabs: [], cause: "Removed project", removedProject: project };
+  return { id: `removed-${project.id}`, closedAt: removedAt, tabs: [], removedProject: project };
 }
 
 /** The stack once a removed project is back: its batch is an ordinary close from then on. */
 export function projectRestored(stack: readonly ClosedBatch[], projectId: string): ClosedBatch[] {
   return stack.flatMap((batch) => {
     if (batch.removedProject?.id !== projectId) return [batch];
-    const { removedProject: _back, ...rest } = batch;
+    const { removedProject: _back, front: _front, unread: _unread, ...rest } = batch;
     return rest.tabs.length > 0 ? [rest] : [];
   });
 }
@@ -301,11 +289,8 @@ export function placeReopened(
   return next;
 }
 
-/**
- * How a batch reads as one row: the project it removed, or its tabs' titles.
- */
+/** How a batch reads as one row: its tabs' titles. */
 export function batchLabel(batch: ClosedBatch): string {
-  if (batch.removedProject !== undefined) return batch.removedProject.name;
   const [first, ...rest] = batch.tabs;
   if (first === undefined) return "";
   if (rest.length === 0) return first.title;
