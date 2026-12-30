@@ -11,7 +11,7 @@ export function vizStatePath(root: string, key: string): string {
 interface OwnedEntry {
   id: string;
   kind: "viz" | "media" | "seen";
-  paths: string[];
+  paths: [string, ...string[]];
 }
 
 /**
@@ -74,8 +74,15 @@ export async function discardChatVisualizations(
   let removed = 0;
   for (const entry of candidates) {
     if (kept.has(entry.id.toLowerCase())) continue;
-    const targets = entry.kind === "viz" ? [...entry.paths, vizStatePath(root, vizSnapshotUrl(entry.id))] : entry.paths;
-    await Promise.all(targets.map((path) => rm(path, { force: true }).catch(() => undefined)));
+    const [meta, ...files] = entry.paths;
+    if (entry.kind === "viz") files.push(vizStatePath(root, vizSnapshotUrl(entry.id)));
+    // The record goes last: while it is there, a file that stayed behind is found again by the next deletion.
+    try {
+      await Promise.all(files.map((path) => rm(path, { force: true })));
+      await rm(meta, { force: true });
+    } catch {
+      continue;
+    }
     removed += 1;
   }
   return removed;

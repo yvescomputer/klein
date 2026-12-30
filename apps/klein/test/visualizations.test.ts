@@ -417,6 +417,9 @@ describe("cleaning deleted chats' visualizations and copied media off the main t
         expect(existsSync(join(root, `${soleViz}.html`))).toBe(false);
         expect(existsSync(join(root, `${soleMedia}.media`))).toBe(false);
         expect(existsSync(join(root, "seen", `${soleSeen}.media`))).toBe(false);
+        expect(existsSync(join(root, `${soleViz}.json`))).toBe(false);
+        expect(existsSync(join(root, `${soleMedia}.media.json`))).toBe(false);
+        expect(existsSync(join(root, "seen", `${soleSeen}.media.json`))).toBe(false);
       }, { timeout: 10_000 });
     } finally {
       await upkeep.stop();
@@ -551,9 +554,9 @@ describe("cleaning deleted chats' visualizations and copied media off the main t
     await vi.waitFor(() => {
       expect(existsSync(join(root, `${picTop}.media`))).toBe(false);
       expect(existsSync(join(root, `${picSub}.media`))).toBe(false);
+      expect(existsSync(join(root, `${picTop}.media.json`))).toBe(false);
+      expect(existsSync(join(root, `${picSub}.media.json`))).toBe(false);
     }, { timeout: 10_000 });
-    expect(existsSync(join(root, `${picTop}.media.json`))).toBe(false);
-    expect(existsSync(join(root, `${picSub}.media.json`))).toBe(false);
     // picRacing is still referenced by liveFork's timeline.
     expect(existsSync(join(root, `${picRacing}.media`))).toBe(true);
 
