@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { PermissionMode, ProviderId } from "@klein-kit/core";
 import { MachineHost, MachineTerminals, type CommandSummary, type MachineLimit, type MachineOptions, type WorkingCopyInfo, type WorkspaceChannel } from "@klein-kit/server";
-import type { ConnectionInfo, Project } from "../shared/ipc.js";
+import type { ConnectionInfo, Project, RunEnd, WorktreeSetupReport } from "../shared/ipc.js";
 import { LOCAL_CONNECTION_ID as LOCAL } from "../shared/ipc.js";
 import type { MachineSettings, MachineSnapshot, MachineView } from "../shared/machines.js";
 import type { ConnectionRegistry } from "./connections.js";
@@ -14,7 +14,7 @@ export interface FleetOptions {
   profile: string;
   directory: string;
   registry: Pick<ConnectionRegistry, "list" | "get" | "require">;
-  store: Pick<WorkspaceStore, "chat" | "project" | "chatProject" | "projects" | "activeChats">;
+  store: Pick<WorkspaceStore, "chat" | "project" | "chatProject" | "projects" | "activeChats" | "chatExecutions">;
   /** Agents at work on this computer. */
   active: () => number;
   incoming: () => MachineHost | undefined;
@@ -23,6 +23,10 @@ export interface FleetOptions {
   emit: (snapshot: MachineSnapshot) => void;
   confirm: (message: string, detail: string, action: string) => Promise<boolean>;
   finished: (jobId: string, title: string, success: boolean) => void;
+  /** A command in a chat made a worktree that went without files the user has to decide about. */
+  asks: (chatId: string, report: WorktreeSetupReport) => void;
+  /** A new worktree's setup command ended. */
+  setupEnded: (jobId: string, end: RunEnd) => void;
 }
 export const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const empty = (connection: ConnectionInfo): MachineView => ({ connection });

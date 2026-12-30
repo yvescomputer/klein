@@ -126,7 +126,7 @@ import { RemoteControls } from "./remote-control.js";
 import { loadScreenHost, registerRemoteIpc, remoteLog, RemoteViewers } from "./remote-ipc.js";
 import { PairedScreens } from "./remote-peers.js";
 import { DesktopSessions, projectsForPhones, transcriptInput } from "./mobile-sessions.js";
-import type { SessionHost, SessionSource } from "@klein-kit/server";
+import { copyIgnored, type SessionHost, type SessionSource } from "@klein-kit/server";
 import { claimWorktrees, findOrphans, markWorktreeOwner, removeOrphan } from "./orphans.js";
 import { GroupReaper } from "./reaper.js";
 import { ChatImports } from "./imports.js";
@@ -149,7 +149,7 @@ import {
   type BuiltInMcpSet,
   type WarmMcpSlot,
 } from "./warm-mcp.js";
-import { copyIgnored, projectSetupInfo, setupToRun, validAllowed, validSetup } from "./worktree-setup.js";
+import { projectSetupInfo, setupFromEarlier, setupToRun, validAllowed, validSetup } from "./worktree-setup.js";
 import {
   allowedMode,
   allowsMore,
@@ -237,6 +237,7 @@ import type {
   WarmSessionRequest,
   WorktreeInfo,
   WorktreeSetup,
+  RunOutput,
   WorktreeSetupReport,
 } from "../shared/ipc.js";
 
@@ -662,11 +663,44 @@ async function startNewSession(
 ) {
   const placement = await machines.prepare(request, request.mode ?? store.settings().defaultMode);
   try {
-    const link = placement?.link;
-    const result = await openSession(link ? { ...request, connectionId: link.connectionId, worktree: false } : request, initialPrompt, link);
-    if (link) machines.bind(link, result.chatId);
-    return result;
+    if (!placement?.isolated) return await openSession(request, initialPrompt);
+    const { link, report, command } = placement.isolated;
+    const result = await openSession({ ...request, connectionId: link.connectionId, worktree: false }, initialPrompt, link);
+    machines.bind(link, result.chatId);
+    return { ...result, setup: { ...report, ...await setUpWorktree(link, result.chatId, command) } };
   } finally { placement?.release(); }
+}
+
+/** The setup command of a worktree Klein keeps itself, here or on another computer. */
+async function setUpWorktree(link: SyncedCheckout, chatId: string, command: string): Promise<Pick<WorktreeSetupReport, "command" | "runId" | "error">> {
+  if (!command) return {};
+  const project = store.project(link.projectId);
+  if (link.connectionId === LOCAL_CONNECTION_ID && project) return startSetupCommand(project, link.workspace.cwd, command);
+  try {
+    return { command, runId: await machines.startSetup(link, chatId, command) };
+  } catch (error) {
+    return { command, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** What setting up a worktree did in chats that no window was there to show, until one opens them. */
+const unseenSetups = new Map<string, { report: WorktreeSetupReport; end?: RunOutput }>();
+
+function setupOutput(output: RunOutput): void {
+  if (output.exitCode !== undefined) {
+    for (const entry of unseenSetups.values()) if (entry.report.runId === output.runId) entry.end = output;
+  }
+  send("klein:run", output);
+}
+
+/** A chat the window opens, with what it hasn't been told about the chat's worktree yet. */
+async function startForWindow(request: StartSessionRequest): Promise<StartSessionResult> {
+  const result = await startSession(request);
+  const unseen = unseenSetups.get(result.chatId);
+  if (!unseen || result.setup) return result;
+  unseenSetups.delete(result.chatId);
+  if (unseen.end) send("klein:run", unseen.end);
+  return { ...result, setup: unseen.report };
 }
 
 type OpenCheckout = Pick<SyncedCheckout, "id" | "workspace" | "identity">;
@@ -777,7 +811,7 @@ async function openSession(
           tools.runCommand(
             worktreePath,
             command,
-            (output) => send("klein:run", output),
+            setupOutput,
             project.id,
             env,
             reservedId,
@@ -785,13 +819,7 @@ async function openSession(
           send("klein:run-started", reservedId);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          send("klein:run", {
-            runId: reservedId,
-            chunk: `${message}\n`,
-            done: true,
-            exitCode: null,
-            failed: true,
-          });
+          setupOutput({ runId: reservedId, chunk: `${message}\n`, exitCode: null, failed: true });
         }
       })();
     }
@@ -858,7 +886,7 @@ async function startSetupCommand(
 ): Promise<Pick<WorktreeSetupReport, "command" | "runId" | "error">> {
   if (!command) return {};
   try {
-    const runId = tools.runCommand(dir, command, (output) => send("klein:run", output), project.id, await miseEnv(dir));
+    const runId = tools.runCommand(dir, command, setupOutput, project.id, await miseEnv(dir));
     send("klein:run-started", runId);
     return { command, runId };
   } catch (error) {
@@ -2458,6 +2486,7 @@ async function backgroundThread(request: ThreadRequest, signal: AbortSignal) {
     ...(request.independent ? { spawnedFrom: request.startedBy } : { startedBy: request.startedBy }),
     ...(request.model && { model: request.model }),
   } : { projectId, chatId: existing!.id, connectionId: existing!.connectionId, provider: existing!.provider });
+  if (session.setup) unseenSetups.set(session.chatId, { report: session.setup });
   signal.throwIfAborted();
   const { turnId } = await promptSession(session.sessionId, {
     turnId: randomUUID(), text: request.text, shown: request.shown, attachments: [], from: request.origin,
@@ -3722,7 +3751,8 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
     await original?.chain;
     check();
     const source = machines.source(pid, chatId);
-    const link = recover ? await machines.recover(current) : await machines.isolate(source, dest.id, current.title);
+    const isolated = recover ? undefined : await machines.isolate(source, dest.id, current.title);
+    const link = isolated?.link ?? await machines.recover(current);
     const prior = current.execution && machines.state.data.workspaces.find((w) => w.id === current.execution!.id);
     // Returning home still reviews against the original files, never silently
     // replacing an existing working copy or chaining patches through old hosts.
@@ -3742,7 +3772,7 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
     const { connectionId: _id, additionalFolders: _dirs, ...rest } = project;
     const target: Project = { ...rest, path: link.workspace.cwd, ...(dest.kind === "remote" && { connectionId: dest.id }) };
     const context = prefix + (recover ? "[Offline recovery. The original worker may still be running. Files and messages may be missing. Do not repeat external actions without confirmation.]\n\n" :
-      "[Klein moved this conversation into an isolated copy of the project. Use the current working directory. Verify prior results before repeating any operations.]\n\n");
+      "[Klein moved this conversation into its own worktree of the project. Use the current working directory. Verify prior results before repeating any operations.]\n\n");
     const request: StartSessionRequest = { projectId: pid, provider, connectionId, mode, ...(current.pickedModel && { model: current.pickedModel }) };
     check();
     const result = await startIn(request, target, fork ? undefined : current, newId, undefined, undefined, undefined, undefined, link, {
@@ -3768,6 +3798,12 @@ async function moveToMachine({ chatId, connectionId, action, resume, identity: q
     });
     if (fork && timeline) await timelines.write(newId, timeline.items, timeline.userOffset).catch(() => {});
     machines.bind(link, newId);
+    if (isolated) {
+      const report = { ...isolated.report, ...await setUpWorktree(link, newId, isolated.command) };
+      // Without an open tab, the chat says it once it is opened.
+      unseenSetups.set(newId, { report });
+      if (!fork) result.setup = report;
+    }
     if (!fork) remove();
     await machines.state.save();
     sendWorkspace();
@@ -3933,7 +3969,7 @@ function registerIpc(): void {
   ipcMain.handle("projects:setup", async (_event, { id }: { id: string }): Promise<ProjectSetupInfo> => {
     const project = store.project(id);
     if (!project) throw new Error("That project no longer exists.");
-    return projectSetupInfo(project);
+    return machines.setupInfo(project);
   });
   ipcMain.handle(
     "projects:save-setup",
@@ -3942,7 +3978,7 @@ function registerIpc(): void {
       if (valid === undefined) throw new Error("That isn't a worktree setup.");
       const project = store.setProjectSetup(id, valid, allowed === undefined ? undefined : validAllowed(allowed));
       if (!project) throw new Error("That project no longer exists.");
-      return projectSetupInfo(project);
+      return machines.setupInfo(project);
     },
   );
   ipcMain.handle(
@@ -3951,20 +3987,29 @@ function registerIpc(): void {
       // A chat's own worktree only, with its project's setup as it stands now: a command just allowed, say.
       const chat = store.chat(chatId);
       const project = chat !== undefined ? store.chatProject(chat) : undefined;
+      if (chat?.execution !== undefined) {
+        const source = store.project(chat.projectId);
+        if (!source) throw new Error("That project no longer exists.");
+        return setUpWorktree(machines.getLink(chat.execution.id), chatId, setupToRun(await machines.setupInfo(source)).setup.command);
+      }
       if (chat?.worktree === undefined || project === undefined || project.connectionId !== undefined) {
-        throw new Error("That chat has no worktree on this computer.");
+        throw new Error("That chat has no worktree.");
       }
       const { setup: config } = setupToRun(await projectSetupInfo(project));
       return startSetupCommand(project, chat.worktree.path, config.command);
     },
   );
-  ipcMain.handle("worktrees:orphans", (): Promise<OrphanWorktree[]> => listOrphans());
+  ipcMain.handle("worktrees:orphans", async (): Promise<OrphanWorktree[]> => (await Promise.all([listOrphans(), machines.unused()])).flat());
   ipcMain.handle(
     "worktrees:remove-orphan",
     async (_event, { path, force }: { path: string; force: boolean }): Promise<void> => {
       // Only one still orphaned now: a chat may have started in it since the list was shown.
-      const orphan = (await listOrphans()).find((entry) => entry.path === path);
+      const orphan = [...await listOrphans(), ...await machines.unused()].find((entry) => entry.path === path);
       if (orphan === undefined) throw new Error("That worktree is in use, or already gone.");
+      if (orphan.workspaceId !== undefined) {
+        if (orphan.dirty && force !== true) throw new Error("It has changes now. Look again before removing it.");
+        return machines.discard(orphan.workspaceId);
+      }
       await tools.stopRunsUnder(orphan.path);
       await removeOrphan(orphan, worktreeRoot(), force === true);
     },
@@ -4605,7 +4650,7 @@ function registerIpc(): void {
     return mobile.running || mobile.starting ? mobile.pairing() : null;
   });
 
-  ipcMain.handle("session:start", (_event, request: StartSessionRequest) => startSession(request));
+  ipcMain.handle("session:start", (_event, request: StartSessionRequest) => startForWindow(request));
 
   ipcMain.handle("session:warm", async (_event, request: WarmSessionRequest): Promise<boolean> => {
     try {
@@ -6030,7 +6075,20 @@ async function startUp(): Promise<void> {
     },
     confirm: askHere,
     finished: (id, title, success) => notify({ tabId: "machines:job:" + id, title, body: success ? "Command completed" : "Command stopped or failed" }),
+    asks: (chatId, setup) => send("klein:chat-changed", { chatId, setup }),
+    setupEnded: (runId, end) => setupOutput({ runId, ...end }),
   });
+  // Copies on other computers had a setup of their own once. A project without one takes it over.
+  for (const [id, earlier] of Object.entries(machines.state.earlier)) {
+    const project = store.project(id);
+    if (!project || project.connectionId !== undefined) continue;
+    const { custom, repo, repoError } = await projectSetupInfo(project);
+    if (!custom && !repo && repoError === undefined) store.setProjectSetup(id, setupFromEarlier(earlier));
+  }
+  if (Object.keys(machines.state.earlier).length > 0) {
+    store.flush();
+    void machines.state.save().catch(() => undefined);
+  }
   remote = new RemoteControls({
     screen: await loadScreenHost({
       helper: process.platform === "darwin" ? macHelper : process.platform === "linux" ? join(nativeDir, "klein-screen") : undefined,

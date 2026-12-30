@@ -66,8 +66,8 @@ export const StartPage = memo(
   onAddServerFolder,
   onPickConnection,
   onManageServers,
-  machineIsolate,
-  onMachineIsolate,
+  worktreeKnown,
+  onWorktree,
   onPickProvider,
   onModelChange,
   onEffortChange,
@@ -133,8 +133,9 @@ export const StartPage = memo(
   onAddServerFolder: (path: string) => void;
   onPickConnection: (connectionId: string) => void;
   onManageServers: () => void;
-  machineIsolate?: boolean;
-  onMachineIsolate?: (isolate: boolean) => void;
+  /** Whether this folder has been looked at yet. */
+  worktreeKnown: boolean;
+  onWorktree: (on: boolean) => void;
   onPickProvider: (provider: ProviderId, choice?: AgentChoice) => void;
   onModelChange: (model: string) => void;
   onEffortChange: (effort: ReasoningEffort | null) => void;
@@ -247,7 +248,8 @@ export const StartPage = memo(
             onAddServerFolder,
             onPickConnection,
             onManageServers,
-            machineIsolate, onMachineIsolate,
+            worktree,
+            ...(!local || (worktreeKnown && worktreeBlocked === undefined) ? { onWorktree } : {}),
           }}
           variant="hero"
           onAddContext={onAddContext}

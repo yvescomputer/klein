@@ -104,13 +104,9 @@ export function ProjectSettingsDialog({
   /** The repository's setup command may run here. */
   const [allow, setAllow] = useState(false);
   const machines = useMachines(!remote);
-  const saved = machines?.settings.projects[project.id];
-  /** How its copies on other computers are made; undefined until edited. */
-  const [extras, setExtras] = useState<string>();
-  const [remoteSetup, setRemoteSetup] = useState<string>();
-  const copies = { extras: extras === undefined ? saved?.extras ?? [] : parsePatterns(extras), setup: (remoteSetup ?? saved?.setup ?? "").trim() };
-  const copiesEdited = !sameList(copies.extras, saved?.extras ?? []) || copies.setup !== (saved?.setup ?? "");
-  const showCopies = !remote && (saved !== undefined || machines?.machines.some((machine) => machine.connection.kind === "remote") === true);
+  /** Where files that look like secrets may or may not go, as the user answered in a chat. */
+  const answers = Object.values(machines?.settings.secrets[project.id] ?? {});
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -126,8 +122,6 @@ export function ProjectSettingsDialog({
   }, [project.id]);
 
   useEffect(() => {
-    // Worktrees (and so their setup) are for folders on this computer.
-    if (remote) return;
     let live = true;
     void window.klein.projectSetup(project.id).then(
       (loaded) => {
@@ -142,7 +136,7 @@ export function ProjectSettingsDialog({
       },
       (failure: unknown) => live && setError(message(failure)),
     );
-    loadOrphans();
+    if (!remote) loadOrphans();
     return () => {
       live = false;
     };
@@ -171,7 +165,7 @@ export function ProjectSettingsDialog({
     ...(!sameList(commands, project.allowedCommands ?? []) ? { allowedCommands: commands } : {}),
     ...(pet !== project.pet ? { pet: pet ?? null } : {}),
   };
-  const edited = setupEdited || copiesEdited || Object.keys(changes).length > 0;
+  const edited = setupEdited || asking || Object.keys(changes).length > 0;
   const dismiss = () => (edited ? setDiscarding(true) : onClose());
 
   const save = async () => {
@@ -183,11 +177,7 @@ export function ProjectSettingsDialog({
     setError(null);
     try {
       if (Object.keys(changes).length > 0) onUpdated(await window.klein.updateProject(project.id, changes));
-      if (copiesEdited) {
-        await window.klein.machines.call("configure", {
-          projectId: project.id, copies: { extras: copies.extras, ...(copies.setup && { setup: copies.setup }) },
-        });
-      }
+      if (asking) await window.klein.machines.call("forget-secrets", { projectId: project.id });
       if (setupEdited) {
         await window.klein.saveProjectSetup(project.id, wanted, allowChanged ? (allow ? repoCommand : null) : undefined);
         onSaved?.();
@@ -367,140 +357,115 @@ export function ProjectSettingsDialog({
             </section>
           )}
 
-          {!remote && (
-            <>
-            <section className="settings-section">
-              <h3>New worktrees</h3>
-              <p className="settings-note">
-                Klein copies ignored files before setup. See Terminal for output. Chats continue if setup fails.
-              </p>
-              {info === null && error === null && (
-                <div className="project-settings-loading" role="status" aria-label="Loading">
-                  <Loader2 className="spin" size={14} />
-                </div>
-              )}
-              {info !== null && (
-                <>
-                  {info.repo !== undefined && (
-                    <Row hint={`${WORKTREE_SETUP_FILE} is committed to the repository.`} title="Settings from">
-                      {(label) => (
-                        <Segmented<"repo" | "custom">
-                          {...label}
-                          options={[
-                            { value: "repo", label: "Repository" },
-                            { value: "custom", label: "This computer" },
-                          ]}
-                          value={source}
-                          onChange={switchSource}
-                        />
-                      )}
-                    </Row>
-                  )}
-                  {info.repoError !== undefined && (
-                    <div className="project-settings-warning">
-                      {WORKTREE_SETUP_FILE} {info.repoError}, so it's ignored.
-                    </div>
-                  )}
-                  <StackedRow
-                    hint="One .gitignore pattern per line. Wildcards match files. Name a folder to copy it whole."
-                    title="Copy ignored files"
-                  >
+          <section className="settings-section">
+            <h3>New worktrees</h3>
+            <p className="settings-note">
+              The same on every computer. Klein copies ignored files before setup. Chats continue if setup fails.
+            </p>
+            {info === null && error === null && (
+              <div className="project-settings-loading" role="status" aria-label="Loading">
+                <Loader2 className="spin" size={14} />
+              </div>
+            )}
+            {info !== null && (
+              <>
+                {info.repo !== undefined && (
+                  <Row hint={`${WORKTREE_SETUP_FILE} is committed to the repository.`} title="Settings from">
                     {(label) => (
-                      <TextArea
-                        mono
+                      <Segmented<"repo" | "custom">
                         {...label}
-                        placeholder="Nothing is copied"
-                        readOnly={following}
-                        rows={3}
-                        spellCheck={false}
-                        value={patterns}
-                        onChange={(event) => setPatterns(event.target.value)}
+                        options={[
+                          { value: "repo", label: "Repository" },
+                          { value: "custom", label: "This computer" },
+                        ]}
+                        value={source}
+                        onChange={switchSource}
                       />
                     )}
-                  </StackedRow>
-                  <StackedRow hint="Runs in your login shell." title="Setup command">
-                    {(label) => (
-                      <TextField
-                        mono
-                        {...label}
-                        placeholder="Nothing runs, e.g. pnpm install"
-                        readOnly={following}
-                        spellCheck={false}
-                        value={command}
-                        onChange={(event) => setCommand(event.target.value)}
-                      />
-                    )}
-                  </StackedRow>
-                  {asksToRun && (
-                    <Row
-                      hint={[
-                        info.repoAllowedBefore !== undefined && !allow
-                          ? `The command changed. You approved ${quoted(info.repoAllowedBefore)}.`
-                          : "Requires approval here and after each change.",
-                        ...(onSaved !== undefined && allow ? ["Saving also runs it in this chat's worktree."] : []),
-                      ].join(" ")}
-                      title="Run the repository's command"
-                    >
-                      {(label) => <Toggle {...label} checked={allow} onChange={setAllow} />}
-                    </Row>
-                  )}
-                  {info.repo === undefined && info.repoError === undefined && (
-                    <p className="settings-note">
-                      Share by committing{" "}
-                      <code>{WORKTREE_SETUP_FILE}</code>.
-                    </p>
-                  )}
-                </>
-              )}
-            </section>
-
-            {showCopies && (
-              <section className="settings-section">
-                <h3>Copies on other computers</h3>
-                <p className="settings-note">Ignored files stay here unless you list them.</p>
-                <StackedRow hint="One path per line." title="Also send these ignored files">
+                  </Row>
+                )}
+                {info.repoError !== undefined && (
+                  <div className="project-settings-warning">
+                    {WORKTREE_SETUP_FILE} {info.repoError}, so it's ignored.
+                  </div>
+                )}
+                <StackedRow
+                  hint="One .gitignore pattern per line. Wildcards match files. Name a folder to copy it whole."
+                  title="Copy ignored files"
+                >
                   {(label) => (
                     <TextArea
                       mono
                       {...label}
-                      placeholder="Nothing else is sent"
-                      rows={2}
+                      placeholder="Nothing is copied"
+                      readOnly={following}
+                      rows={3}
                       spellCheck={false}
-                      value={extras ?? copies.extras.join("\n")}
-                      onChange={(event) => setExtras(event.target.value)}
+                      value={patterns}
+                      onChange={(event) => setPatterns(event.target.value)}
                     />
                   )}
                 </StackedRow>
-                <StackedRow hint="Runs in each new copy." title="Setup command there">
+                <StackedRow hint="Runs in your login shell." title="Setup command">
                   {(label) => (
                     <TextField
                       mono
                       {...label}
                       placeholder="Nothing runs, e.g. pnpm install"
+                      readOnly={following}
                       spellCheck={false}
-                      value={remoteSetup ?? copies.setup}
-                      onChange={(event) => setRemoteSetup(event.target.value)}
+                      value={command}
+                      onChange={(event) => setCommand(event.target.value)}
                     />
                   )}
                 </StackedRow>
-              </section>
+                {asksToRun && (
+                  <Row
+                    hint={[
+                      info.repoAllowedBefore !== undefined && !allow
+                        ? `The command changed. You approved ${quoted(info.repoAllowedBefore)}.`
+                        : "Requires approval here and after each change.",
+                      ...(onSaved !== undefined && allow ? ["Saving also runs it in this chat's worktree."] : []),
+                    ].join(" ")}
+                    title="Run the repository's command"
+                  >
+                    {(label) => <Toggle {...label} checked={allow} onChange={setAllow} />}
+                  </Row>
+                )}
+                {info.repo === undefined && info.repoError === undefined && (
+                  <p className="settings-note">
+                    Share by committing{" "}
+                    <code>{WORKTREE_SETUP_FILE}</code>.
+                  </p>
+                )}
+              </>
             )}
-
-            <section className="settings-section">
+            {answers.length > 0 && (
               <Row
-                hint={orphans === null ? "Checking…" : unused === 0 ? "None" : `${unused} found`}
-                title="Unused worktrees"
+                hint={asking ? "Asks again at the next worktree there." : answers.includes(true)
+                  ? "Klein sends them where you allowed it." : "They stay on this computer."}
+                title="Files that look like secrets"
               >
                 {(label) => (
-                  <Button aria-describedby={label["aria-describedby"]} onClick={() => setCleaning(true)}>
-                    <Trash2 size={14} />
-                    Clean up…
-                  </Button>
+                  <Button aria-describedby={label["aria-describedby"]} disabled={asking} onClick={() => setAsking(true)}>Ask again</Button>
                 )}
               </Row>
-            </section>
-            </>
-          )}
+            )}
+          </section>
+
+          {!remote && <section className="settings-section">
+            <Row
+              hint={orphans === null ? "Checking…" : unused === 0 ? "None" : `${unused} found`}
+              title="Unused worktrees"
+            >
+              {(label) => (
+                <Button aria-describedby={label["aria-describedby"]} onClick={() => setCleaning(true)}>
+                  <Trash2 size={14} />
+                  Clean up…
+                </Button>
+              )}
+            </Row>
+          </section>}
         </div>
 
         {error !== null && <div className="dialog-error" role="alert">{error}</div>}
@@ -508,7 +473,7 @@ export function ProjectSettingsDialog({
           <Button onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={saving || (!remote && info === null && error === null)} onClick={() => void save()}>
+          <Button variant="primary" disabled={saving || (info === null && error === null)} onClick={() => void save()}>
             Save
           </Button>
         </div>
@@ -689,7 +654,8 @@ function orphanMeta(
   const parts: { text: string; warn?: boolean }[] = [];
   if (orphan.missing) parts.push({ text: "folder already gone" });
   if (orphan.unowned === true) parts.push({ text: "may be another Klein's", warn: true });
-  if (orphan.dirty) parts.push({ text: "uncommitted changes", warn: true });
+  if (orphan.dirty) parts.push({ text: orphan.workspaceId !== undefined ? "changes not applied" : "uncommitted changes", warn: true });
+  if (orphan.computer !== undefined) parts.push({ text: `on ${orphan.computer}` });
   if (orphan.unmerged > 0) {
     parts.push({ text: `${orphan.unmerged} unmerged ${orphan.unmerged === 1 ? "commit" : "commits"}`, warn: true });
   }

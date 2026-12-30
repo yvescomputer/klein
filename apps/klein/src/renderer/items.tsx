@@ -2698,6 +2698,7 @@ export const Notice = memo(function Notice({
   onContinue,
   onShowOutput,
   onOpenSettings,
+  onSecrets,
   before,
 }: {
   item: NoticeRow;
@@ -2711,6 +2712,8 @@ export const Notice = memo(function Notice({
   onShowOutput?: () => void;
   /** A worktree setup's notice whose repository command didn't run (not allowed, or its file is broken): open the project settings. */
   onOpenSettings?: () => void;
+  /** Files that look like secrets stayed here: whether they may go to the worktree's computer. */
+  onSecrets?: (send: boolean) => void;
 }) {
   const shown = useShown(item.id);
   const agent = useContext(RecoveryContext);
@@ -2742,9 +2745,14 @@ export const Notice = memo(function Notice({
     );
   }
   return (
-    <div className="notice" data-level={item.level} {...(shown ? { "data-shown": "true" } : {})}>
+    <div
+      className="notice"
+      data-level={item.level}
+      {...(onSecrets !== undefined ? { "data-asks": "true" } : {})}
+      {...(shown ? { "data-shown": "true" } : {})}
+    >
       {Icon !== null && <Icon className={running ? "notice-icon spin" : "notice-icon"} size={14} />}
-      <Folded className="notice-text" findId={item.id} lines={6}>
+      <Folded className="notice-text" findId={item.id} lines={onSecrets !== undefined ? 40 : 6}>
         {capitalize(item.message)}
       </Folded>
       {item.repeats !== undefined && (
@@ -2771,6 +2779,12 @@ export const Notice = memo(function Notice({
         <Button size="sm" variant="ghost" onClick={onShowOutput}>
           <Terminal size={12} /> Output
         </Button>
+      )}
+      {onSecrets !== undefined && (
+        <>
+          <Button size="sm" onClick={() => onSecrets(true)}>Send</Button>
+          <Button size="sm" variant="ghost" onClick={() => onSecrets(false)}>Don’t send</Button>
+        </>
       )}
       {onOpenSettings !== undefined && (
         <Button size="sm" variant="ghost" onClick={onOpenSettings}>

@@ -39,7 +39,7 @@ import { activeSurface, type PanelAction, type PanelState, type Surface, type Su
 
 const PanelTerminal = lazy(() => import("./panel-terminal.js"));
 const RemoteFiles = lazy(() => import("./remote-files.js").then((module) => ({ default: module.RemoteFiles })));
-const CopyChanges = lazy(() => import("./remote-job.js").then((module) => ({ default: module.CopyChanges })));
+const WorktreeChanges = lazy(() => import("./remote-job.js").then((module) => ({ default: module.WorktreeChanges })));
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -244,7 +244,7 @@ export const SidePanel = memo(function SidePanel({
   targetLabel: string;
   worktree: WorktreeInfo | undefined;
   executionCwd?: string | undefined;
-  /** The isolated copy the chat works in, wherever that is: Changes shows what came of it. */
+  /** The worktree the chat works in when it isn't one of the project's own repository: Changes compares it with the folder it came from. */
   copyId?: string | undefined;
   /** The chat's folder when it is on another computer. */
   elsewhere?: { connectionId: string; chatId: string; label: string } | undefined;
@@ -410,7 +410,7 @@ export const SidePanel = memo(function SidePanel({
   const render = (surface: Surface, place: "front" | "stacked"): ReactNode => {
     if (surface.kind === "review") {
       if (!reviewable) return <div className="side-empty">{unreviewable}</div>;
-      if (copyId !== undefined) return <Suspense fallback={null}><CopyChanges id={copyId} key={copyId} refreshKey={refreshKey} /></Suspense>;
+      if (copyId !== undefined) return <Suspense fallback={null}><WorktreeChanges id={copyId} key={copyId} refreshKey={refreshKey} /></Suspense>;
     }
     if (target === null && elsewhere !== undefined) {
       const { connectionId, chatId } = elsewhere;

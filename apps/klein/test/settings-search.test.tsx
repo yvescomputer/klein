@@ -185,7 +185,7 @@ describe("SettingsPage search UI", () => {
       remote: { overview: vi.fn().mockResolvedValue({
         access: { work: false, screen: false, agents: false }, remoteAccess: false, log: [], screen: { id: "self", name: "PC", available: true },
       }), onEvent: () => () => {} },
-      machines: { call: vi.fn().mockResolvedValue({ machines: [], settings: { hostCompute: false, projects: {} }, jobs: [], workspaces: [], pending: [] }), subscribe: () => () => {} },
+      machines: { call: vi.fn().mockResolvedValue({ machines: [], settings: { hostCompute: false, secrets: {} }, jobs: [], workspaces: [], pending: [] }), subscribe: () => () => {} },
       sites: { list: vi.fn().mockResolvedValue([]) },
       onUsageUpdate: vi.fn().mockReturnValue(() => {}),
       listBackdrops: vi.fn().mockResolvedValue([]),

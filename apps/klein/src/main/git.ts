@@ -1007,7 +1007,7 @@ export function parseUnifiedDiff(patch: string): FileDiff[] {
           status = "renamed";
           oldPath = line.slice("rename from ".length);
         } else if (line.startsWith("rename to ")) path = line.slice("rename to ".length);
-        else if (line.startsWith("Binary files")) binary = true;
+        else if (line.startsWith("Binary files") || line === "GIT binary patch") binary = true;
         else if (line.startsWith("@@")) inHunk = true;
         continue;
       }
@@ -1544,7 +1544,8 @@ export async function addWorktree(
   const base = (await git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
   if (base === "HEAD") throw new Error("Check out a branch first: the worktree is cut from it.");
   await mkdir(resolve(directory, ".."), { recursive: true });
-  await git(root, ["worktree", "add", "-b", branch, directory, "HEAD"]);
+  // Files are written side by side, which only pays off for a repository of some size.
+  await git(root, ["-c", "checkout.workers=0", "-c", "checkout.thresholdForParallelism=1000", "worktree", "add", "-b", branch, directory, "HEAD"]);
   // The project may be a folder inside the repository; the chat runs in the
   // same folder inside the worktree.
   const prefix = (await git(cwd, ["rev-parse", "--show-prefix"])).trim();

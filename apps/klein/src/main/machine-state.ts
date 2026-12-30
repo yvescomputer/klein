@@ -2,27 +2,30 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_MACHINE_SETTINGS, type MachineJob, type MachineSettings, type MachineSnapshot, type ProjectCopies, type WorkspaceLink } from "../shared/machines.js";
+import { DEFAULT_MACHINE_SETTINGS, type MachineJob, type MachineSettings, type MachineSnapshot, type WorkspaceLink } from "../shared/machines.js";
 
-function checkedCopies(config: ProjectCopies): ProjectCopies {
-  const { extras: files, setup } = config;
-  if (!Array.isArray(files) || files.length > 32 || files.some((v) => typeof v !== "string" || v.length > 256)) throw new Error("Invalid list.");
-  const extras = [...new Set(files.map((v) => v.trim()).filter(Boolean))];
-  if (extras.some((name) => /[\x00-\x1f:\\]/.test(name) || name.split("/").some((p) => !p || p === "." || p === ".." || p.toLowerCase() === ".git"))) {
-    throw new Error("Shared files must be individual paths inside the project.");
-  }
-  if (setup !== undefined && (typeof setup !== "string" || setup.length > 8192)) throw new Error("Invalid setup command.");
-  return { extras, ...(setup?.trim() && { setup: setup.trim() }) };
+/** How a project's copies on other computers were made when that was separate from its worktree setup. */
+export interface EarlierCopies {
+  extras: string[];
+  setup?: string;
 }
-/** Limits, schedules, sharing, wake addresses and picked computers from older versions are left out. */
+
+/** Limits, schedules, sharing, wake addresses, picked computers and copy settings from older versions are left out. */
 export function checkedSettings(input: MachineSettings): MachineSettings {
   return {
     hostCompute: input.hostCompute === true,
-    projects: Object.fromEntries(Object.entries(input.projects ?? {}).flatMap(([id, entry]) => {
-      const copies = checkedCopies({ ...entry, extras: entry.extras ?? [] });
-      return copies.extras.length || copies.setup ? [[id, copies]] : [];
-    })),
+    secrets: Object.fromEntries(Object.entries(input.secrets ?? {}).map(([project, answers]) =>
+      [project, Object.fromEntries(Object.entries(answers ?? {}).filter(([, send]) => typeof send === "boolean"))])),
   };
+}
+
+function earlierCopies(settings: unknown): Record<string, EarlierCopies> {
+  const projects = (settings as { projects?: Record<string, { extras?: unknown; setup?: unknown }> } | undefined)?.projects ?? {};
+  return Object.fromEntries(Object.entries(projects).flatMap(([id, entry]) => {
+    const extras = Array.isArray(entry?.extras) ? entry.extras.filter((name): name is string => typeof name === "string" && name.trim() !== "") : [];
+    const setup = typeof entry?.setup === "string" ? entry.setup.trim() : "";
+    return extras.length || setup ? [[id, { extras, ...(setup && { setup }) }]] : [];
+  }));
 }
 
 interface State {
@@ -37,6 +40,8 @@ export class MachineState {
   #path: string;
   readonly data: State = { settings: structuredClone(DEFAULT_MACHINE_SETTINGS), jobs: [], workspaces: [], pending: [] };
   error?: string;
+  /** Read once, for the projects' own setup. The next save leaves them out. */
+  readonly earlier: Record<string, EarlierCopies> = {};
   constructor(private readonly dir: string) {
     this.#path = join(dir, "machines.json");
     try {
@@ -44,6 +49,7 @@ export class MachineState {
       if (!Array.isArray(value.workspaces) || !Array.isArray(value.jobs) || !Array.isArray(value.pending)) throw new Error("Invalid machine records.");
       const { settings, jobs, workspaces, pending } = value;
       this.data = { settings: checkedSettings(settings), jobs, workspaces, pending };
+      this.earlier = earlierCopies(settings);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.error = "Cannot load " + this.#path + ". Check the file before changing machine settings.";
     }

@@ -1,9 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { KleinClient } from "@klein-kit/client";
-import type { MachineTerminals, TerminalOps } from "@klein-kit/server";
-import { LOCAL_CONNECTION_ID, type DirTarget } from "../shared/ipc.js";
+import type { MachineTerminals, TerminalOps, WorkspaceReview } from "@klein-kit/server";
+import { LOCAL_CONNECTION_ID, type DirTarget, type FileDiff } from "../shared/ipc.js";
 import type { MachineCalls } from "../shared/machines.js";
+import { parseUnifiedDiff } from "./git.js";
 import type { Machines } from "./machines.js";
+
+/** The files as the Changes panel lists them. The patch is cut at a size, so the last ones may only have a name. */
+export function reviewRows({ patch, files, truncated }: WorkspaceReview): FileDiff[] {
+  const rows = parseUnifiedDiff(patch);
+  const last = rows.at(-1);
+  if (truncated && last) last.truncated = true;
+  const shown = new Set(rows.map((row) => row.path));
+  return [
+    ...rows,
+    ...files.filter((path) => !shown.has(path)).map((path): FileDiff => ({ path, status: "modified", additions: 0, deletions: 0, patch: "", truncated: true })),
+  ];
+}
 
 type Handlers = { [K in keyof MachineCalls]: (params: MachineCalls[K]["params"]) => Promise<MachineCalls[K]["result"]> };
 
@@ -96,11 +109,15 @@ export function machineHandlers(
     snapshot: async () => machines.snapshot(),
     refresh: () => machines.refresh(true),
     preview: async ({ chatId }) => machines.preview(chatId),
-    configure: ({ projectId, copies }) => machines.configure({ projects: { ...machines.settings.projects, [projectId]: copies } }),
+    secrets: ({ id, send }) => machines.answerSecrets(id, send),
+    "forget-secrets": ({ projectId }) => machines.configure({ secrets: { ...machines.settings.secrets, [projectId]: {} } }),
     files: (params) => machines.files(params),
     file: (params) => machines.previewFile(params),
     job: (params) => machines.job(params),
-    review: ({ id }) => machines.review(id),
+    review: async ({ id }) => {
+      const review = await machines.review(id);
+      return { ...review, rows: reviewRows(review) };
+    },
     apply: (params) => machines.apply(params),
     discard: ({ id, connectionId }) => machines.discard(id, connectionId),
   };

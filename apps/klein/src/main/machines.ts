@@ -1,13 +1,20 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PermissionMode } from "@klein-kit/core";
 import { copyWorkspace, receiveChanges, type CommandRequest, type CommandResult, type CommandSummary, type WorkspaceReview } from "@klein-kit/server";
-import { LOCAL_CONNECTION_ID as LOCAL, NO_PROJECT, type Project, type StartSessionRequest } from "../shared/ipc.js";
+import {
+  DEFAULT_WORKTREE_SETUP, LOCAL_CONNECTION_ID as LOCAL, NO_PROJECT, WORKTREE_SETUP_FILE,
+  type OrphanWorktree, type Project, type ProjectSetupInfo, type StartSessionRequest, type WorktreeSetupReport,
+} from "../shared/ipc.js";
 import { pickedMachine, type BrowseLocation, type MachineCalls, type MachineJob, type MachineResult, type MachineRun, type WorkspaceLink } from "../shared/machines.js";
 import { familyMemberOn, projectFamilies } from "../shared/project-families.js";
 import { MachineFleet, message } from "./machine-fleet.js";
 import { machineChoices } from "./machine-routing.js";
 import type { ChatRecord } from "./store.js";
 import { withDeadline } from "./deadline.js";
+import { filesToSend, projectSetupInfo, setupToRun, withinLimit } from "./worktree-setup.js";
+
+/** Longer than a fresh install takes, so only one that hangs is stopped. */
+const SETUP_TIMEOUT_MS = 10 * 60_000;
 
 export interface ExecutionSource {
   connectionId: string;
@@ -16,10 +23,17 @@ export interface ExecutionSource {
 }
 export interface PreparedExecution {
   connectionId: string;
-  link?: WorkspaceLink;
+  isolated?: Isolated;
   release: () => void;
 }
+/** A new worktree, what was put into it, and the setup command that may run there. */
+export interface Isolated {
+  link: WorkspaceLink;
+  report: WorktreeSetupReport;
+  command: string;
+}
 const digest = (projectId: string, value: string) => createHash("sha256").update(projectId + "\0" + value.trim()).digest("hex");
+const unknownOperation = (error: unknown) => /unknown op/i.test(message(error));
 function summary({ output, truncated, ...entry }: CommandResult): CommandSummary { return entry; }
 
 export class Machines extends MachineFleet {
@@ -39,7 +53,7 @@ export class Machines extends MachineFleet {
     if (!chat?.execution || chat.connectionId === LOCAL) return;
     const link = this.getLink(chat.execution.id);
     this.assertIdentity(chat.connectionId, link.identity);
-    if (link.connectionId !== chat.connectionId || link.workspace.cwd !== chat.execution.cwd) throw new Error("The chat’s workspace changed.");
+    if (link.connectionId !== chat.connectionId || link.workspace.cwd !== chat.execution.cwd) throw new Error("The chat’s worktree changed.");
   }
 
   source(projectId: string, chatId?: string): ExecutionSource {
@@ -69,34 +83,134 @@ export class Machines extends MachineFleet {
     }).filter(({ id }) => id !== chat.connectionId);
   }
 
-  async isolate(source: ExecutionSource, id: string, label: string, signal?: AbortSignal) {
+  /** A project's worktree setup, wherever the project is. */
+  async setupInfo(project: Project): Promise<ProjectSetupInfo> {
+    if (project.connectionId === undefined) return projectSetupInfo(project);
+    if (this.options.registry.get(project.connectionId).info.status !== "connected") return projectSetupInfo(project);
+    const committed = await this.channel(project.connectionId)
+      .then((host) => host.request("workspace.file", { cwd: project.path, path: WORKTREE_SETUP_FILE, offset: 0 }))
+      .then(({ data }) => Buffer.from(data, "base64").toString(), () => undefined);
+    return projectSetupInfo(project, committed);
+  }
+
+  /** A worktree of the project on computer `id`, with the files its setup names. Its command is the caller's to run. */
+  async isolate(source: ExecutionSource, id: string, label: string, signal?: AbortSignal): Promise<Isolated> {
     const { connectionId: origin, cwd, projectId } = source;
     const identity = this.identity(id);
     const originIdentity = this.identity(origin);
-    const [src, dst, target] = await Promise.all([this.channel(origin), this.channel(id), this.counterpart(projectId, id)]);
+    const project = this.options.store.project(projectId);
+    const [src, dst, target, info] = await Promise.all([
+      this.channel(origin), this.channel(id), this.counterpart(projectId, id), project && this.setupInfo(project),
+    ]);
     signal?.throwIfAborted();
+    const { setup, untrusted } = info ? setupToRun(info) : { setup: DEFAULT_WORKTREE_SETUP, untrusted: undefined };
+    const computer = id === LOCAL ? undefined : this.options.registry.require(id).info.label;
+    const configError = info?.custom === undefined ? info?.repoError : undefined;
+    const report: WorktreeSetupReport = {
+      copied: [], ...(computer !== undefined && { computer }), ...(untrusted !== undefined && { untrusted }), ...(configError !== undefined && { configError }),
+    };
+    const failed: string[] = [];
+    let extras: string[] = [];
+    let withheld: string[] = [];
+    // Files a project ignores, or that look like secrets, cross to another computer from this one only.
+    if (origin === LOCAL && id !== LOCAL) {
+      const left = await this.local.workspaces.leftOut(cwd, setup.copy);
+      const found = await filesToSend(cwd, [...left.secrets, ...left.ignored]);
+      const allowed = this.settings.secrets[projectId]?.[identity ?? id];
+      const { fits, failed: over } = await withinLimit(cwd, allowed === true ? [...found.secrets, ...found.files] : found.files);
+      extras = fits;
+      failed.push(...found.failed, ...over);
+      if (allowed === undefined) withheld = found.secrets;
+    }
     this.assertIdentity(origin, originIdentity);
     this.assertIdentity(id, identity);
-    const project = this.settings.projects[projectId];
-    const extras = origin === LOCAL && id !== LOCAL ? project?.extras : undefined;
     const cached = this.state.data.workspaces.find((w) => w.projectId === projectId && w.connectionId === id &&
       w.identity === identity && w.workspace.project === target?.path && w.origin === origin && w.originCwd === cwd);
     const { workspace, bytes, omitted } = await copyWorkspace(src, dst, cwd, target?.path, extras, cached?.workspace);
     const link: WorkspaceLink = {
       id: workspace.id, projectId, origin, originCwd: cwd, workspace, bytes, omitted, label, connectionId: id,
-      ...(identity && { identity }), ...(originIdentity && { originIdentity }),
+      ...(identity && { identity }), ...(originIdentity && { originIdentity }), ...(withheld.length && { withheld: { cwd, files: withheld } }),
     };
     this.state.data.workspaces.unshift(link);
     await this.state.save();
     this.emit();
     signal?.throwIfAborted();
     this.assertIdentity(id, identity);
-    if (project?.setup && id !== LOCAL) {
-      const setup = await this.dispatch(id, { id: randomUUID(), cwd: workspace.cwd, command: project.setup, timeoutMs: 10 * 60_000 });
-      const done = await this.wait(id, setup, signal);
-      if (done.status !== "completed") throw new Error("Workspace setup failed. " + done.output.slice(-2000));
+    if (origin === id) {
+      try {
+        const result = await dst.request("workspace.copy", { id: workspace.id, cwd, patterns: setup.copy });
+        report.copied = result.copied;
+        failed.push(...result.failed);
+      } catch (error) {
+        failed.push(unknownOperation(error) ? `the project’s ignored files: Klein on ${computer} is too old for it` : message(error));
+      }
+    } else {
+      report.copied = extras;
+      if (origin !== LOCAL && omitted > 0) failed.push(omitted === 1 ? "a file that looks like a secret" : `${omitted} files that look like secrets`);
     }
-    return link;
+    if (failed.length) report.failed = failed;
+    if (withheld.length) report.withheld = { files: withheld };
+    report.workspaceId = link.id;
+    return { link, report, command: setup.command };
+  }
+
+  /** The user's answer about the files a worktree went without, kept for the project's next ones on that computer. */
+  async answerSecrets(id: string, send: boolean): Promise<{ files: string[]; error?: string }> {
+    const link = this.getLink(id);
+    const { withheld, identity, connectionId, projectId } = link;
+    if (!withheld) throw new Error("You already answered this.");
+    this.assertIdentity(connectionId, identity);
+    let sent: { files: string[]; error?: string } = { files: [] };
+    if (send) {
+      const client = await this.client(connectionId);
+      const { fits, failed } = await withinLimit(withheld.cwd, withheld.files);
+      const files = await this.local.workspaces.pick(withheld.cwd, fits);
+      this.assertIdentity(connectionId, identity);
+      try {
+        await client.request("workspace.add", { id, files });
+        sent = { files: fits, ...(failed.length && { error: failed.join(" ") }) };
+      } catch (error) {
+        if (!unknownOperation(error)) throw error;
+        sent.error = `Klein on ${this.options.registry.require(connectionId).info.label} is too old to add files to this worktree. Update it there. New worktrees get them.`;
+      }
+    }
+    const { secrets } = this.settings;
+    await this.configure({ secrets: { ...secrets, [projectId]: { ...secrets[projectId], [identity ?? connectionId]: send } } });
+    delete link.withheld;
+    // The project's other worktrees there: the same answer, as far as it still reaches them.
+    for (const other of this.state.data.workspaces) {
+      if (!other.withheld || other.projectId !== projectId || other.connectionId !== connectionId || other.identity !== identity) continue;
+      const { cwd, files } = other.withheld;
+      delete other.withheld;
+      if (!send) continue;
+      void withinLimit(cwd, files).then(({ fits }) => this.local.workspaces.pick(cwd, fits))
+        .then(async (picked) => (await this.client(connectionId)).request("workspace.add", { id: other.id, files: picked })).catch(() => {});
+    }
+    await this.state.save();
+    this.emit();
+    return sent;
+  }
+
+  /** Run a project's setup command in a chat's worktree on another computer. The chat goes on meanwhile; `setupEnded` says how it went. */
+  async startSetup(link: WorkspaceLink, chatId: string, command: string): Promise<string> {
+    const id = randomUUID();
+    const { connectionId, identity } = link;
+    this.assertIdentity(connectionId, identity);
+    const job: MachineJob = { id, connectionId, projectId: link.projectId, chatId, workspaceId: link.id, setup: true, startedAt: Date.now(), ...(identity && { identity }) };
+    this.state.data.jobs.unshift(job);
+    await this.state.save();
+    this.emit();
+    void this.dispatch(connectionId, { id, cwd: link.workspace.cwd, command, timeoutMs: SETUP_TIMEOUT_MS }).then((result) => {
+      this.recordJobs(connectionId, [summary(result)]);
+      // Out of reach meanwhile: the computer's next answer says how it went.
+      return this.wait(connectionId, result).catch(() => {});
+    }, (error: unknown) => {
+      job.error = message(error);
+      void this.state.save().catch(() => {});
+      this.emit();
+      this.options.setupEnded(id, { exitCode: null, failed: true });
+    });
+    return id;
   }
 
   /** Keep the sidebar project constant. Only the execution directory changes. */
@@ -128,8 +242,7 @@ export class Machines extends MachineFleet {
       if (id === source.connectionId && canUseSource) {
         return { connectionId: id, release: choice.release };
       }
-      const link = await this.isolate(source, id, parent ? "Delegated thread" : "Isolated chat");
-      return { connectionId: id, link, release: choice.release };
+      return { connectionId: id, isolated: await this.isolate(source, id, parent ? "Delegated thread" : "Chat"), release: choice.release };
     } catch (error) {
       choice.release();
       throw error;
@@ -144,7 +257,7 @@ export class Machines extends MachineFleet {
 
   getLink(id: string) {
     const link = this.state.data.workspaces.find((w) => w.id === id);
-    if (!link) throw new Error("Klein no longer has this copy.");
+    if (!link) throw new Error("Klein no longer has this worktree.");
     return link;
   }
 
@@ -250,14 +363,41 @@ export class Machines extends MachineFleet {
     } finally { this.#applying.delete(id); }
   }
 
+  /** The worktrees outside a project's own repository that no chat uses any more, on the computers that answer now. */
+  async unused(): Promise<OrphanWorktree[]> {
+    const { workspaces, jobs } = this.state.data;
+    const used = this.options.store.chatExecutions();
+    const idle = workspaces.filter((link) => !used.has(link.id) &&
+      !jobs.some((job) => job.workspaceId === link.id && !job.error && (!job.summary || job.summary.status === "running")) &&
+      !workspaces.some((other) => other.origin === link.connectionId && other.originCwd === link.workspace.cwd) &&
+      this.options.registry.get(link.connectionId).info.status === "connected");
+    const clean = new Set<string>();
+    const check = async (link: WorkspaceLink) => {
+      const basis = link.base ?? link.workspace.tree;
+      this.assertIdentity(link.connectionId, link.identity);
+      const host = await this.channel(link.connectionId);
+      const { tree, transfer } = await host.request("workspace.capture", { cwd: link.workspace.cwd, basis });
+      if (transfer) void host.request("workspace.drop", { transfer }).catch(() => {});
+      if (tree === basis) clean.add(link.id);
+    };
+    // One at a time per computer. What isn't known in time counts as having changes.
+    await withDeadline(Promise.all([...new Set(idle.map((link) => link.connectionId))].map(async (host) => {
+      for (const link of idle) if (link.connectionId === host) await check(link).catch(() => {});
+    })), 8_000, "").catch(() => {});
+    return idle.map(({ id, connectionId, projectId, workspace }): OrphanWorktree => ({
+      path: workspace.cwd, workspaceId: id, projectId, branch: workspace.branch, dirty: !clean.has(id), unmerged: 0, modifiedAt: workspace.createdAt,
+      ...(connectionId !== LOCAL && { computer: this.options.registry.get(connectionId).info.label }),
+    }));
+  }
+
   async discard(id: string, connectionId?: string) {
     if (this.#syncing.has(id) || this.#applying.has(id)) throw new Error("Wait for synchronization to finish.");
     const link = this.state.data.workspaces.find((w) => w.id === id);
     const host = link?.connectionId ?? connectionId;
-    if (!host) throw new Error("Choose the computer that owns this checkout.");
+    if (!host) throw new Error("Choose the computer this worktree is on.");
     this.assertIdentity(host, link?.identity);
-    if (this.options.store.activeChats().some((chat) => chat.execution?.id === id)) throw new Error("A saved chat still needs this workspace.");
-    if (link && this.state.data.workspaces.some((w) => w.origin === host && w.originCwd === link.workspace.cwd)) throw new Error("Another workspace still points to this one.");
+    if (this.options.store.chatExecutions().has(id)) throw new Error("A chat still works in this worktree.");
+    if (link && this.state.data.workspaces.some((w) => w.origin === host && w.originCwd === link.workspace.cwd)) throw new Error("Another worktree still builds on this one.");
     const src = await this.channel(host);
     await src.request("workspace.discard", { id });
     this.state.data.workspaces = this.state.data.workspaces.filter((w) => w.id !== id);
@@ -368,7 +508,8 @@ export class Machines extends MachineFleet {
       changed = true;
       if (entry.status !== "running") {
         if (job.workspaceId) void this.checkpoint(job.workspaceId);
-        this.options.finished(job.id, entry.executable + " · " + this.options.registry.get(id).info.label, entry.status === "completed");
+        if (job.setup) this.options.setupEnded(job.id, { exitCode: entry.exitCode ?? null, ...(entry.status === "canceled" && { stopped: true }) });
+        else this.options.finished(job.id, entry.executable + " · " + this.options.registry.get(id).info.label, entry.status === "completed");
       }
     }
     if (changed) { void this.state.save().catch(() => {}); this.emit(); }
@@ -414,8 +555,14 @@ export class Machines extends MachineFleet {
       if (caller?.mode === "read-only") throw new Error("This chat is now read-only.");
       this.assertIdentity(connectionId, identity);
       this.assertIdentity(source.connectionId, originIdentity);
-      const link = await this.isolate(source, connectionId, "Command", signal);
+      const { link, command, report } = await this.isolate(source, connectionId, "Command", signal);
+      if (request.chatId && report.withheld) this.options.asks(request.chatId, report);
       signal?.throwIfAborted();
+      if (command) {
+        const setup = await this.dispatch(connectionId, { id: randomUUID(), cwd: link.workspace.cwd, command, timeoutMs: SETUP_TIMEOUT_MS });
+        const done = await this.wait(connectionId, setup, signal);
+        if (done.status !== "completed") throw new Error("The worktree’s setup command failed. " + done.output.slice(-2000));
+      }
       const job: MachineJob = {
         id, connectionId, projectId: request.projectId, startedAt, requestHash, workspaceId: link.id,
         ...(identity && { identity }),
@@ -430,7 +577,7 @@ export class Machines extends MachineFleet {
         const result = await this.dispatch(connectionId, { id, cwd: link.workspace.cwd, command: request.command,
           ...(request.artifacts && { artifacts: request.artifacts }), ...(request.timeoutMs && { timeoutMs: request.timeoutMs }) });
         this.recordJobs(connectionId, [summary(result)]);
-        return { job, result };
+        return { job, result, report };
       } catch (error) {
         job.error = message(error);
         await this.state.save();

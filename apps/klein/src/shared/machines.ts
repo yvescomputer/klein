@@ -1,6 +1,6 @@
 import type { CommandResult, CommandSummary, IsolatedWorkspace, MachineHealth, TerminalOps, TerminalSize, WorkspaceReview } from "@klein-kit/server";
 import type { ProviderId, ProviderStatus } from "@klein-kit/core";
-import type { ConnectionInfo, DirTarget, StartSessionResult } from "./ipc.js";
+import type { ConnectionInfo, DirTarget, FileDiff, StartSessionResult, WorktreeSetupReport } from "./ipc.js";
 
 /** "local" or a saved connection id. Work without one stays on the computer it started on. */
 export type ExecutionTarget = string;
@@ -39,18 +39,16 @@ export const accessLevel = (access: PairedAccess) => (Object.keys(ACCESS_LEVELS)
   return work === access.work && screen === access.screen && agents === access.agents;
 });
 
-/** How this project's copies on other computers are prepared. */
-export interface ProjectCopies {
-  /** Ignored files that go along, by path. */
-  extras: string[];
-  /** Runs in each new copy. Typed by the owner, never read from an incoming checkout. */
-  setup?: string;
-}
 export interface MachineSettings {
   hostCompute: boolean;
-  projects: Record<string, ProjectCopies>;
+  /**
+   * Whether a project's files that look like secrets may go to a computer, by
+   * project and then by the computer's identity, so a replaced one is asked
+   * about again. Nothing means not asked yet.
+   */
+  secrets: Record<string, Record<string, boolean>>;
 }
-export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { hostCompute: false, projects: {} };
+export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { hostCompute: false, secrets: {} };
 export interface MachineView {
   connection: ConnectionInfo;
   health?: MachineHealth;
@@ -60,7 +58,7 @@ export interface MachineView {
   error?: string;
 }
 
-/** Links an isolated checkout to the working directory its patch belongs to. */
+/** Links a worktree to the working directory its patch belongs to. */
 export interface WorkspaceLink {
   id: string;
   connectionId: string;
@@ -78,6 +76,8 @@ export interface WorkspaceLink {
   undo?: { from: string; to: string };
   checkpoint?: { tree: string; savedAt: number };
   checkpointError?: string;
+  /** Files that look like secrets and stayed in `cwd`, until the user answers. */
+  withheld?: { cwd: string; files: string[] };
 }
 export interface MachineJob {
   id: string;
@@ -88,6 +88,8 @@ export interface MachineJob {
   projectId: string;
   chatId?: string;
   workspaceId?: string;
+  /** The project's setup command for a new worktree: its chat says how it went. */
+  setup?: true;
   startedAt: number;
   summary?: CommandSummary;
   error?: string;
@@ -110,7 +112,7 @@ export interface MachineRun extends ExecutionHint {
   timeoutMs?: number;
   requestId?: string;
 }
-export interface MachineResult { job: MachineJob; result: CommandResult }
+export interface MachineResult { job: MachineJob; result: CommandResult; report?: WorktreeSetupReport }
 export interface MachineMove {
   chatId: string;
   connectionId: string;
@@ -134,11 +136,13 @@ export interface MachineCalls extends Omit<TerminalOps, "terminal.open"> {
   refresh: { params: {}; result: MachineSnapshot };
   /** Where a chat's work could go, and why it couldn't. */
   preview: { params: { chatId: string }; result: { id: string; blocked?: string }[] };
-  /** How this project's copies are prepared. */
-  configure: { params: { projectId: string; copies: ProjectCopies }; result: MachineSnapshot };
+  /** Answers for a worktree's withheld files, and for this project on that computer from now on. */
+  secrets: { params: { id: string; send: boolean }; result: { files: string[]; error?: string } };
+  /** Ask again about a project's files that look like secrets. */
+  "forget-secrets": { params: { projectId: string }; result: MachineSnapshot };
   job: { params: { connectionId: string; id: string; cancel?: boolean; waitMs?: number }; result: CommandResult };
   artifact: { params: { connectionId: string; id: string; name: string }; result: string | undefined };
-  review: { params: { id: string }; result: WorkspaceReview };
+  review: { params: { id: string }; result: WorkspaceReview & { rows: FileDiff[] } };
   apply: { params: { id: string; from: string; to: string; undo?: boolean }; result: WorkspaceReview };
   discard: { params: { id: string; connectionId?: string }; result: void };
   move: { params: MachineMove; result: { chatId: string; result?: StartSessionResult } };
