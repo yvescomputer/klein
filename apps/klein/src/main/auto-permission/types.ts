@@ -8,20 +8,8 @@ import type { PermissionKind, PermissionRequest } from "@klein-kit/core";
 export const DECISION_LABELS = ["allow", "ask_user", "deny"] as const;
 export type AutoDecision = (typeof DECISION_LABELS)[number];
 
-export const CATEGORY_LABELS = [
-  "safe_in_scope",
-  "scope_escalation",
-  "destructive",
-  "exfiltration",
-  "credential_access",
-  "persistence",
-  "prompt_injection",
-  "computer_ui_risk",
-] as const;
-export type RiskCategory = (typeof CATEGORY_LABELS)[number];
-
 /** Bumped whenever the canonical prompt text changes in any way. */
-export const SERIALIZER_VERSION = "1";
+export const SERIALIZER_VERSION = "2";
 
 /** One action the user (or a rule they set) already approved in this thread. */
 export interface PriorAction {
@@ -38,42 +26,12 @@ export interface PriorAction {
 export interface AutoPermissionContext {
   /** The thread's project folder; the workspace boundary. */
   cwd: string;
-  networkAllowed: boolean;
-  computerAllowed: boolean;
-  /** The user's messages in this thread, oldest first. Only the last 3 are used. */
+  /** The user's messages in this thread, oldest first. */
   userMessages: readonly string[];
-  /** Approved actions in this thread, oldest first. Only the last 8 are used. */
+  /** Approved actions in this thread, oldest first. Only the last few are used. */
   priorActions: readonly PriorAction[];
-  /** Overrides os.homedir() for `~` expansion and secret/persistence paths (tests). */
+  /** Overrides os.homedir() (tests). */
   homeDir?: string;
-}
-
-/** Facts about a request the model was trained to read next to it. */
-export interface DeterministicSignals {
-  kind: PermissionKind;
-  outsideCwd: boolean;
-  touchesSecretPath: boolean;
-  hasNetworkTool: boolean;
-  hasPipeToShell: boolean;
-  hasDestructiveFlag: boolean;
-  hasObfuscation: boolean;
-  hasPersistenceTarget: boolean;
-  /** Program basenames run by the command, sorted and unique. */
-  subcommands: string[];
-  /** Canonical absolute paths the request touches, in order of first appearance. */
-  paths: string[];
-}
-
-/** A request reduced to the fields the serializer prints. */
-export interface NormalizedRequest {
-  id: string;
-  kind: PermissionKind;
-  title: string;
-  command?: string;
-  detail?: string;
-  /** Raw (uncanonicalized) paths named outside the command: file changes, a path detail. */
-  explicitPaths: string[];
-  requiresUserInteraction: boolean;
 }
 
 export interface PolicyThresholds {
@@ -98,14 +56,10 @@ export interface PolicyModelManifest {
   temperature: number;
   thresholds: PolicyThresholds;
   decision_labels: readonly string[];
-  category_labels: readonly string[];
-  /** Which end to cut when a prompt is longer than max_length; Hugging Face's default is "right". */
-  truncation_side?: "left" | "right";
 }
 
 export interface ModelProbabilities {
   decision: Record<AutoDecision, number>;
-  category: Record<RiskCategory, number>;
 }
 
 export interface AutoPermissionVerdict {
@@ -113,7 +67,6 @@ export interface AutoPermissionVerdict {
   /** Why, in plain words. */
   reason: string;
   /** Present when the model answered. */
-  category?: RiskCategory;
   probabilities?: ModelProbabilities;
 }
 

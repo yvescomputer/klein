@@ -6,8 +6,7 @@ import type { AutoModelState } from "../../shared/ipc.js";
 import { downloadVerified, type PinnedFile } from "../verified-download.js";
 import pinned from "./model.json";
 import { AutoPermissionTimeoutError, AutoPermissionTooLongError, parseManifest, PolicyRuntime, type PolicyModel } from "./runtime.js";
-import { DETAIL_MAX_CHARS, normalizeRequest, serializePrompt, summarizeAction } from "./serializer.js";
-import { analyzeRequest } from "./signals.js";
+import { serializePrompt, summarizeAction } from "./serializer.js";
 import type { AutoPermissionContext, AutoPermissionVerdict, PriorAction } from "./types.js";
 
 /**
@@ -33,8 +32,6 @@ export interface AutoPermissionInput {
   cwd: string;
   /** What the user wrote, oldest first. */
   userMessages: readonly string[];
-  networkAllowed: boolean;
-  computerAllowed: boolean;
 }
 
 export interface AutoPermissionOptions {
@@ -114,16 +111,14 @@ export class AutoPermission {
     if (request.kind === "question" || request.questions?.length || request.requiresUserInteraction === true) {
       return ask("The agent needs an answer from you.");
     }
-    // The prompt has room for so much detail, and an agent may cut it before that: the rest would go unseen.
-    if ([...(request.detail ?? "")].length > DETAIL_MAX_CHARS || request.detail?.endsWith("…")) return ask("Too long to check.");
+    // An agent may cut a long detail short: the rest would go unseen.
+    if (request.detail?.endsWith("…")) return ask("Too long to check.");
     if (this.#state.state !== "ready") {
       this.#fetchModel();
       return ask("The model that decides isn't on this computer yet.");
     }
     try {
-      const normalized = normalizeRequest(request);
-      const { signals, requestPaths } = analyzeRequest(normalized, context, request.cwd);
-      return await this.#model.evaluate(serializePrompt(context, { ...normalized, paths: requestPaths }, signals));
+      return await this.#model.evaluate(serializePrompt(request, context));
     } catch (error) {
       if (error instanceof AutoPermissionTooLongError) return ask("Too long to check.");
       this.#options.onLog?.(`klein auto-permission: ${error instanceof Error ? error.message : String(error)}`);

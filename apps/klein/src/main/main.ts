@@ -1551,8 +1551,6 @@ function pump(owner: Live, resumed = true): void {
               threadId: chatId,
               cwd: chat.worktree?.path ?? project?.path ?? process.cwd(),
               userMessages: userWords.in(chatId),
-              networkAllowed: true,
-              computerAllowed: currentSettings().computer.enabled,
             })
             .catch(() => undefined);
           // The check takes a moment: the chat may have been made stricter since.

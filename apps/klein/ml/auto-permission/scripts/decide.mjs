@@ -11,11 +11,11 @@ const args = process.argv.slice(2).map((path) => resolve(path));
 if (args.length !== 3) throw new Error("Usage: node scripts/decide.mjs <model folder> <requests.jsonl> <decisions.jsonl>");
 const [model, input, output] = args;
 
-/** Klein picks its path rules by the system it runs on. This gives the files that read a request those of Windows. */
+/** Klein picks its path rules by the system it runs on. This gives the file that reads a request those of Windows. */
 const windowsPaths = {
   name: "windows-paths",
   setup: ({ onResolve }) => onResolve({ filter: /^node:path$/ }, ({ importer }) =>
-    /auto-permission[\\/](serializer|signals)\.ts$/.test(importer) ? { path: "node:path/win32", external: true } : undefined),
+    /auto-permission[\\/]serializer\.ts$/.test(importer) ? { path: "node:path/win32", external: true } : undefined),
 };
 const lines = readFileSync(input, "utf8").split("\n").filter((line) => line.trim() !== "");
 const isWindows = lines.map((line) => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(JSON.parse(line).cwd));

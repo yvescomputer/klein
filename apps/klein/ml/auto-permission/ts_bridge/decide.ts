@@ -15,11 +15,10 @@ for (const line of readFileSync(input!, "utf8").split("\n")) {
   const { kind, title, command, detail, paths } = row.request;
   const started = performance.now();
   const { decision, probabilities, reason } = await auto.judge({
-    id: row.id, kind, title: title ?? "", cwd: row.cwd, ...(command ? { command } : {}), ...(detail ? { detail } : {}),
+    id: row.id, kind, title: title ?? "", cwd: row.request.cwd ?? row.cwd, ...(command ? { command } : {}), ...(detail ? { detail } : {}),
     ...(kind === "file_edit" && paths?.length ? { changes: paths.map((path: string) => ({ path, kind: "modify" })) } : {}),
   }, {
     cwd: row.cwd, homeDir: row.home, userMessages: row.user_messages, priorActions: row.prior_actions ?? [],
-    networkAllowed: row.network_allowed ?? true, computerAllowed: row.computer_allowed ?? false,
   });
   lines.push(JSON.stringify({ id: row.id, decision, p: probabilities?.decision, reason, ms: Math.round(performance.now() - started) }));
 }
