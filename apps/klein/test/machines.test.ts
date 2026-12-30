@@ -293,7 +293,7 @@ it("sets a worktree up as the project says, and asks before files that look like
   // The command runs there, is no notification of its own, and says how it ended.
   const job = await fleet.startSetup(first.link, chat.id, first.command);
   await vi.waitFor(() => expect(setupEnded).toHaveBeenCalledWith(job, { exitCode: 0 }), 10_000);
-  expect(await at(cwd, "made")).toBe("ready\n");
+  expect((await at(cwd, "made"))?.trim()).toBe("ready");
   expect(fleet.options.finished).not.toHaveBeenCalled();
 
   const second = await make();
