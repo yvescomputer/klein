@@ -134,6 +134,8 @@ export function onTabKey(
   else if (key === "End") focus(rows[rows.length - 1]);
   else if (key === "Enter" || key === " ") {
     event.preventDefault();
+    // Leave the list only when opening another chat.
+    if (row.getAttribute("aria-selected") !== "true") row.blur();
     actions.onActivate(id);
   } else if (key === "Delete") {
     // Focus stays in the list rather than falling back to the page.

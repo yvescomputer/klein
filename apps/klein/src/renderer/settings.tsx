@@ -1258,7 +1258,7 @@ export function settingsSearchEntries({
     {
       section: "chats",
       title: "Vim mode",
-      text: "Press i to type and Esc for Normal mode. Enter sends, Shift+Enter adds a line.",
+      text: "Chats open in Insert mode. Press Esc for Normal mode and i to type again. Enter sends, Shift+Enter adds a line.",
     },
     {
       section: "chats",
@@ -2112,7 +2112,7 @@ export function SettingsPage({
               </div>
               <h3 className="settings-subhead">Writing</h3>
               <div className="settings-group">
-                <Row hint="i to type, Esc for Normal mode." title="Vim mode">
+                <Row hint="Chats open in Insert mode. Esc for Normal, i to type again." title="Vim mode">
                   {(label) => (
                     <Toggle {...label} checked={settings.composerVimMode} onChange={(value) => update("composerVimMode", value)} />
                   )}

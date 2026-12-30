@@ -874,6 +874,10 @@ async function copyToClipboard(text: string): Promise<boolean> {
 const NO_IMAGES: readonly BoardImage[] = [];
 const NO_VISUALIZATIONS: readonly ShownViz[] = [];
 
+function startEditAtEnd(field: HTMLTextAreaElement | null) {
+  if (field) field.setSelectionRange(field.value.length, field.value.length);
+}
+
 export const Message = memo(function Message({
   id,
   role,
@@ -1028,6 +1032,7 @@ export const Message = memo(function Message({
               <TextArea
                 inline
                 autoFocus
+                ref={startEditAtEnd}
                 aria-label="Edit message"
                 aria-describedby={editHint}
                 value={edit}

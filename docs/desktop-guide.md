@@ -172,6 +172,8 @@ Archiving takes a chat and its subthreads out of the list and stops nothing: an 
 
 Press ↑ again to go further back: first through what you sent in this chat, then through what you typed in the project's other chats, newest first. ↓ comes forward again. Messages from other threads or from Klein are left out. In a new chat ↑ starts with the project's other chats, and a chat without a project goes through the others without one. In Vim mode, use the arrows in Insert mode.
 
+With **Vim mode** on, opening or switching chats puts the cursor at the end of your draft in Insert mode. You can also type immediately after sending or queuing a message, restoring a draft, choosing a folder, attaching a file or quoting a passage. Press Esc for Normal mode. Returning from a menu or Find keeps your mode.
+
 Close open menus or dialogs before using workspace shortcuts. When you take control of a remote desktop, keyboard input can go to that desktop. Return focus to Klein first.
 
 ## Troubleshooting

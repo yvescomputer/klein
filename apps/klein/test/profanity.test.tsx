@@ -62,7 +62,6 @@ describe("Composer swear-word filter", () => {
       attachmentsSupported: false,
       disabled: false,
       focused: true,
-      focusRequest: 0,
       initialDraft: "",
       contextItems: [],
       effort: null,

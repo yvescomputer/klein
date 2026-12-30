@@ -158,12 +158,14 @@ export type ThreadKey = "PageUp" | "PageDown" | "Home" | "End";
 
 /**
  * Nobody is typing elsewhere: no dialog or palette is open, and focus isn't
- * in a field outside the chat panes (a pane just hidden may still hold it).
+ * in another field or on a sidebar row (a hidden pane may still hold it).
  */
 function focusIsFree(): boolean {
   if (document.querySelector('[aria-modal="true"]') !== null) return false;
   const current = document.activeElement;
-  if (current === null || current.closest(".panes") !== null) return true;
+  if (current === null || current.closest('.chat[data-active="false"], .start[data-active="false"]')) return true;
+  if (current.matches(".pearl-editor :is(textarea, .cm-content)")) return true;
+  if (current.closest("#chats-sidebar .row, .permission")) return false;
   const field = current instanceof HTMLTextAreaElement
     || current instanceof HTMLSelectElement
     || (current instanceof HTMLInputElement && !["button", "checkbox", "radio", "range", "submit"].includes(current.type))
@@ -647,6 +649,7 @@ export const Composer = memo(function Composer({
   onStartAgain,
   focused,
   focusRequest,
+  awaitingAnswer,
   initialDraft = "",
   onDraftChange,
   contextItems: heldItems,
@@ -731,8 +734,9 @@ export const Composer = memo(function Composer({
   onStartAgain?: () => void;
   /** Take focus — set on the active tab only, so every pane doesn't fight for it. */
   focused: boolean;
-  /** Incremented when an outside action, such as Reference, should return focus here. */
-  focusRequest: number;
+  /** Reference starts writing. Closing Find or a side chat just returns focus. */
+  focusRequest?: { insert: boolean } | undefined;
+  awaitingAnswer?: boolean;
   /** What was typed before this composer replaced another (an ended session swaps it out). */
   initialDraft?: string;
   /** Told of every change to the draft, so whoever keeps it can hand it back as `initialDraft`. */
@@ -891,17 +895,27 @@ export const Composer = memo(function Composer({
     if (end > 0) textareaRef.current?.setSelectionRange(end, end);
   }, []);
 
-  // Switching to the tab, or an outside ask such as Reference, puts the cursor
-  // here. A prompt that appears or only becomes usable later (a new chat, a
-  // chat waking or resumed, a folder chosen) takes it only if nothing else
-  // has it, never from a dialog, the palette or a field elsewhere.
-  const lastFocus = useRef({ focused, request: focusRequest });
+  // Wait for the parent pane to unpark and the lazy Vim editor to exist.
+  // Only readiness matters here: Escape changes the mode, not readiness.
+  const ready = !vimMode || vimLabel !== undefined;
+  const lastRequest = useRef(focusRequest);
+  useEffect(() => {
+    const requested = focusRequest !== lastRequest.current;
+    lastRequest.current = focusRequest;
+    if (!focused || disabled || !ready || awaitingAnswer || !focusIsFree()) return;
+    if (!requested) textareaRef.current?.focusForTyping("end");
+    else if (focusRequest?.insert) textareaRef.current?.focusForTyping();
+    else textareaRef.current?.focus();
+  }, [focused, disabled, ready, focusRequest, setup?.projectId]);
+
+  // Async work can finish after switching chats or focusing another field.
+  // Wait for the cleared draft and editable state to reach the editor.
+  const [afterAction, setAfterAction] = useState<{ insert: boolean }>();
   useLayoutEffect(() => {
-    const asked = (focused && !lastFocus.current.focused) || focusRequest !== lastFocus.current.request;
-    lastFocus.current = { focused, request: focusRequest };
-    if (!focused || disabled || !(asked || focusIsFree())) return;
-    textareaRef.current?.focus();
-  }, [focused, focusRequest, disabled, vimMode]);
+    if (!afterAction || !focused || disabled || awaitingAnswer || !focusIsFree()) return;
+    if (afterAction.insert) textareaRef.current?.focusForTyping();
+    else textareaRef.current?.focus();
+  }, [afterAction]);
 
   useLayoutEffect(() => {
     const shell = shellRef.current;
@@ -953,8 +967,8 @@ export const Composer = memo(function Composer({
       return;
     }
     // A tab in the background gets it too, without taking focus from the one in front.
-    if (!textarea || !focused) return;
-    textarea.focus();
+    if (!textarea || !focused || disabled || awaitingAnswer || !focusIsFree()) return;
+    textarea.focusForTyping();
     const caret = prefill.text ? prefill.text.length : next.length;
     requestAnimationFrame(() => textarea.setSelectionRange(caret, caret));
     // Only a new nonce re-applies it; typing afterwards is the user's.
@@ -1179,9 +1193,10 @@ export const Composer = memo(function Composer({
     const end = value[at] === " " ? at + 1 : at;
     setStashIndex(null);
     recall.current = null;
-    if (input && focus && !disabled && !submitting) {
+    if (input && focus && focused && !disabled && !submitting && !awaitingAnswer
+      && (focusIsFree() || document.activeElement?.closest(".annotate-pill"))) {
       // Focused first, so the edit goes into the field's own undo history.
-      input.focus();
+      input.focusForTyping();
       input.replaceRange(at, end, inserted);
       return;
     }
@@ -1284,8 +1299,8 @@ export const Composer = memo(function Composer({
   useLayoutEffect(() => {
     const selection = stashSelection.current;
     stashSelection.current = null;
-    if (!focused || !selection) return;
-    textareaRef.current?.focus();
+    if (!focused || !selection || disabled || awaitingAnswer || !focusIsFree()) return;
+    textareaRef.current?.focusForTyping();
     textareaRef.current?.setSelectionRange(selection.start, selection.end);
   }, [stash]);
 
@@ -1368,7 +1383,8 @@ export const Composer = memo(function Composer({
       } else onAddContext(item);
     }
     const remaining = stash.filter((entry) => entry !== message);
-    if (!hasText) applyStash(remaining, message.text, message.start, message.end);
+    if (!hasText && vimMode) applyStash(remaining, message.text, message.text.length);
+    else if (!hasText) applyStash(remaining, message.text, message.start, message.end);
     else {
       const combined = message.text ? `${value.trimEnd()}\n\n${message.text}` : value;
       applyStash(remaining, combined, combined.length);
@@ -1545,7 +1561,7 @@ export const Composer = memo(function Composer({
     } finally {
       setSubmitting(false);
       // Sent with the button: the next follow-up is typed straight away.
-      if (focused && focusIsFree()) textareaRef.current?.focus();
+      setAfterAction({ insert: out });
     }
     // Only once it is out: a message that failed keeps the user here, with why.
     if (away && out) onSentAway?.();
@@ -1607,6 +1623,7 @@ export const Composer = memo(function Composer({
       void window.klein.discardAttachment(chatId, attachment).catch(() => undefined);
     }
     for (const attachment of plan.keep) onAddContext({ kind: "attachment", attachment });
+    if (vimMode && plan.keep.length > 0) setAfterAction({ insert: true });
     setAttachmentError(plan.notice);
   };
 

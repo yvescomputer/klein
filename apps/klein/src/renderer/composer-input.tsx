@@ -12,6 +12,8 @@ import { loadVimEngine, vimEngineNow, type VimEngine } from "./vim-engine.js";
 /** The composer uses the same focus and selection API for either editor. */
 export interface ComposerInputHandle {
   focus(): void;
+  /** An explicit writing action, as distinct from returning focus after a menu. */
+  focusForTyping(position?: "end" | "cursor"): void;
   setSelectionRange(start: number, end: number): void;
   /** Replaces text as an edit of the user's: undo takes it back. */
   replaceRange(start: number, end: number, text: string): void;
@@ -191,6 +193,22 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
 
   useImperativeHandle(ref, () => ({
     focus() { editor.current ? editor.current.focus() : textarea.current?.focus(); },
+    focusForTyping(position = "cursor") {
+      const view = editor.current;
+      const engine = vimEngineNow();
+      if (!view || !engine) {
+        textarea.current?.focus();
+        return;
+      }
+      view.focus();
+      const cm = engine.getCM(view)!;
+      if (!cm.state.vim?.insertMode || cm.state.overwrite) {
+        // Cancel any pending operator, count or visual selection before entering Insert.
+        engine.Vim.handleKey(cm, "<Esc>", "user");
+        engine.Vim.handleKey(cm, "i", "user");
+      }
+      if (position === "end") view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
+    },
     setSelectionRange(start, end) {
       selection.current = { anchor: start, head: end };
       const view = editor.current;
