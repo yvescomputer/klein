@@ -338,24 +338,46 @@ export class Machines extends MachineFleet {
   async download(params: BrowseLocation) {
     const { path } = params;
     const { channel, cwd } = await this.#folder(params.chatId);
-    const parts: Buffer[] = [];
-    let size = 0;
-    let modified = 0;
-    let offset = 0;
-    do {
-      const chunk = await channel.request("workspace.file", { cwd, path, offset });
-      if (!Number.isSafeInteger(chunk.size) || chunk.size < 0 || chunk.size > 64 * 1024 ** 2 || chunk.data.length > 360_000) {
+    const maxBytes = 64 * 1024 ** 2;
+    const maxBase64 = 360_000;
+    const window = 16;
+    const decode = (chunk: { size: number; modified: number; data: string }) => {
+      if (!Number.isSafeInteger(chunk.size) || chunk.size < 0 || chunk.size > maxBytes || chunk.data.length > maxBase64) {
         throw new Error("Choose a file up to 64 MB.");
       }
-      if (offset > 0 && (chunk.size !== size || chunk.modified !== modified)) throw new Error("File changed. Try again.");
-      size = chunk.size;
-      modified = chunk.modified;
-      const data = Buffer.from(chunk.data, "base64");
-      if ((!data.length && size > 0) || offset + data.length > size) throw new Error("Incomplete download.");
-      parts.push(data);
-      offset += data.length;
-    } while (offset < size);
-    return Buffer.concat(parts);
+      return Buffer.from(chunk.data, "base64");
+    };
+    const first = await channel.request("workspace.file", { cwd, path, offset: 0 });
+    const head = decode(first);
+    const { size, modified } = first;
+    if ((!head.length && size > 0) || head.length > size) throw new Error("Incomplete download.");
+    if (head.length === size) return head;
+    const step = head.length;
+    const count = Math.ceil(size / step);
+    const parts = new Array<Buffer>(count);
+    parts[0] = head;
+    let next = 1;
+    let failure: unknown;
+    const workers = Array.from({ length: Math.min(window, count - 1) }, async () => {
+      while (failure === undefined) {
+        const index = next++;
+        if (index >= count) return;
+        const offset = index * step;
+        try {
+          const chunk = await channel.request("workspace.file", { cwd, path, offset });
+          const data = decode(chunk);
+          if (chunk.size !== size || chunk.modified !== modified) throw new Error("File changed. Try again.");
+          if (data.length !== Math.min(step, size - offset)) throw new Error("Incomplete download.");
+          parts[index] = data;
+        } catch (error) {
+          failure ??= error;
+          return;
+        }
+      }
+    });
+    await Promise.allSettled(workers);
+    if (failure !== undefined) throw failure;
+    return Buffer.concat(parts, size);
   }
 
   protected override recordJobs(id: string, commands: CommandSummary[]) {
