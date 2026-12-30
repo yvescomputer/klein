@@ -1116,10 +1116,9 @@ export class WorkspaceStore {
     return this.#data.chats.flatMap((chat) => (chat.worktree !== undefined ? [chat.worktree.path] : []));
   }
 
-  /** The worktrees chats work in outside a project's own repository, by id. As above, a removed project's chats count. */
+  /** The worktrees chats work in outside a project's own repository, by id. */
   chatExecutions(): Set<string> {
-    const aside = (this.#data.removedProjects ?? []).flatMap((entry) => entry.chats);
-    return new Set([...this.#data.chats, ...aside].flatMap((chat) => (chat.execution !== undefined ? [chat.execution.id] : [])));
+    return new Set(this.#data.chats.flatMap((chat) => (chat.execution !== undefined ? [chat.execution.id] : [])));
   }
 
   /** Whether any chat still works in this worktree; a fork shares its source's. */
