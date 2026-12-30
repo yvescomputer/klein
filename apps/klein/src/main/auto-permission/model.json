@@ -3,9 +3,19 @@
   "model_id": "klein-auto-perm-qwen2.5-coder-0.5b-int8",
   "serializer_version": "2",
   "onnx_file": "model.int8.onnx",
-  "onnx_sha256": "d91ceacb92a586affb91b95357237e6921f5f9564160b27dab761a7a4a7e2e46",
   "tokenizer_file": "tokenizer.json",
-  "tokenizer_sha256": "3fd169731d2cbde95e10bf356d66d5997fd885dd8dbb6fb4684da3f23b2585d8",
+  "files": [
+    {
+      "name": "model.int8.onnx",
+      "sha256": "d91ceacb92a586affb91b95357237e6921f5f9564160b27dab761a7a4a7e2e46",
+      "bytes": 540429029
+    },
+    {
+      "name": "tokenizer.json",
+      "sha256": "3fd169731d2cbde95e10bf356d66d5997fd885dd8dbb6fb4684da3f23b2585d8",
+      "bytes": 11421892
+    }
+  ],
   "max_length": 768,
   "temperature": 2.603666,
   "thresholds": {

@@ -18,8 +18,6 @@ export const AUTO_MODEL_URL: string = "";
 
 /** The one model Klein trusts: its files' checksums, its thresholds and its labels. */
 export const AUTO_MODEL = parseManifest(pinned);
-const ONNX_BYTES = 540_429_029;
-const TOKENIZER_BYTES = 11_421_892;
 
 const MAX_PRIOR_ACTIONS = 16;
 /** Denials in a row in one chat after which its next requests go to the user. */
@@ -71,10 +69,8 @@ export class AutoPermission {
 
   constructor(options: AutoPermissionOptions) {
     this.#options = options;
-    this.#files = options.files ?? (AUTO_MODEL_URL === "" ? [] : [
-      { url: `${AUTO_MODEL_URL}/${AUTO_MODEL.onnx_file}`, path: join(options.modelDir, AUTO_MODEL.onnx_file), sha256: AUTO_MODEL.onnx_sha256, bytes: ONNX_BYTES },
-      { url: `${AUTO_MODEL_URL}/${AUTO_MODEL.tokenizer_file}`, path: join(options.modelDir, AUTO_MODEL.tokenizer_file), sha256: AUTO_MODEL.tokenizer_sha256, bytes: TOKENIZER_BYTES },
-    ]);
+    this.#files = options.files ?? (AUTO_MODEL_URL === "" ? [] : AUTO_MODEL.files.map(({ name, sha256, bytes }) =>
+      ({ url: `${AUTO_MODEL_URL}/${name}`, path: join(options.modelDir, name), sha256, bytes })));
     this.#runtime = options.model ? undefined : new PolicyRuntime({ modelDir: options.modelDir, manifest: AUTO_MODEL });
     this.#model = options.model ?? this.#runtime!;
     this.#state = { state: options.model || this.#present() ? "ready" : "missing" };
@@ -153,9 +149,9 @@ export class AutoPermission {
     return thread;
   }
 
-  /** Whether both files are in place; what's in them is checked every time the model loads. */
+  /** Whether every file is in place; what's in them is checked every time the model loads. */
   #present(): boolean {
-    return [AUTO_MODEL.onnx_file, AUTO_MODEL.tokenizer_file].every((file) => existsSync(join(this.#options.modelDir, file)));
+    return AUTO_MODEL.files.every(({ name }) => existsSync(join(this.#options.modelDir, name)));
   }
 
   #set(state: AutoModelState): void {

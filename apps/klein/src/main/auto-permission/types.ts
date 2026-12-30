@@ -48,10 +48,11 @@ export interface PolicyModelManifest {
   version: string;
   model_id: string;
   serializer_version: string;
+  /** The graph; ONNX Runtime finds its weights in the file next to it. */
   onnx_file: string;
-  onnx_sha256: string;
   tokenizer_file: string;
-  tokenizer_sha256: string;
+  /** Everything to download, these two included. */
+  files: { name: string; sha256: string; bytes: number }[];
   max_length: number;
   temperature: number;
   thresholds: PolicyThresholds;

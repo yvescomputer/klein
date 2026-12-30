@@ -1,12 +1,5 @@
+work/
 .venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-data/
-data-*/
-runs/
-artifacts/
-*.onnx
-*.onnx.data
-.cache/
 .decide-*/
+__pycache__/
+.pytest_cache/

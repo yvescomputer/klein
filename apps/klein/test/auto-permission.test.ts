@@ -128,9 +128,8 @@ function modelFiles(name: string, overrides: Record<string, unknown> = {}): { mo
       model_id: "test-model",
       serializer_version: "2",
       onnx_file: "model.int8.onnx",
-      onnx_sha256: sha(onnx),
       tokenizer_file: "tokenizer.json",
-      tokenizer_sha256: sha(tokenizer),
+      files: [{ name: "model.int8.onnx", sha256: sha(onnx), bytes: onnx.length }, { name: "tokenizer.json", sha256: sha(tokenizer), bytes: tokenizer.length }],
       max_length: 768,
       temperature: 1.0,
       thresholds: { allow_min_prob: 0.92, allow_max_deny_prob: 0.01, deny_min_prob: 0.85 },
@@ -198,6 +197,7 @@ describe("model runtime", () => {
     expect(() => parseManifest({ ...good, decision_labels: ["allow", "deny", "ask_user"] })).toThrow(/decision_labels/);
     expect(() => parseManifest({ ...good, serializer_version: "1" })).toThrow(/serializer_version/);
     expect(() => parseManifest({ ...good, onnx_file: "../evil.onnx" })).toThrow(/onnx_file/);
+    expect(() => parseManifest({ ...good, files: [] })).toThrow(/not in files/);
     expect(() => parseManifest({ ...good, thresholds: { ...(good.thresholds as object), deny_min_prob: 1.5 } })).toThrow(/deny_min_prob/);
     expect(() => parseManifest({ ...good, temperature: 0 })).toThrow(/temperature/);
   });
@@ -437,7 +437,7 @@ describe("fetching the model", () => {
     const service = new AutoPermission({
       modelDir,
       onState: (state) => states.push(state),
-      files: [AUTO_MODEL.onnx_file, AUTO_MODEL.tokenizer_file].map((file) => ({ url: server.url, path: join(modelDir, file), sha256: sha(body), bytes: body.length })),
+      files: AUTO_MODEL.files.map(({ name }) => ({ url: server.url, path: join(modelDir, name), sha256: sha(body), bytes: body.length })),
     });
     expect(service.state).toEqual({ state: "missing" });
     const input = { threadId: "t", cwd: project, userMessages: ["test"] };

@@ -1,4 +1,4 @@
-// node scripts/decide.mjs <model folder> <requests.jsonl> <decisions.jsonl>
+// node scripts/decide.mjs <model folder> <rows.jsonl> <decisions.jsonl>
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const kit = dirname(dirname(fileURLToPath(import.meta.url)));
 const { build } = createRequire(join(kit, "../../package.json"))("esbuild");
 const args = process.argv.slice(2).map((path) => resolve(path));
-if (args.length !== 3) throw new Error("Usage: node scripts/decide.mjs <model folder> <requests.jsonl> <decisions.jsonl>");
+if (args.length !== 3) throw new Error("Usage: node scripts/decide.mjs <model folder> <rows.jsonl> <decisions.jsonl>");
 const [model, input, output] = args;
 
 /** Klein picks its path rules by the system it runs on. This gives the file that reads a request those of Windows. */

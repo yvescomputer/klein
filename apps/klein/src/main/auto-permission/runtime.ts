@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { cpus } from "node:os";
@@ -17,7 +16,7 @@ import {
 } from "./types.js";
 
 export const MANIFEST_FILE = "policy-model.json";
-/** Loading included: the first check after a pause reads and verifies 540 MB. */
+/** Loading included: the first check after a pause reads and verifies the whole model. */
 export const DEFAULT_TIMEOUT_MS = 8_000;
 export const DEFAULT_IDLE_UNLOAD_MS = 10 * 60 * 1000;
 
@@ -115,14 +114,22 @@ export function parseManifest(json: unknown): PolicyModelManifest {
     allow_max_deny_prob: probability(t.allow_max_deny_prob, "allow_max_deny_prob"),
     deny_min_prob: probability(t.deny_min_prob, "deny_min_prob"),
   };
+  const files = (Array.isArray(m.files) ? m.files : []).map((file: Record<string, unknown>, i) => {
+    if (typeof file.bytes !== "number" || !Number.isInteger(file.bytes) || file.bytes <= 0) throw new Error(`${MANIFEST_FILE}: files[${i}].bytes must be a size`);
+    return { name: plainFile(file.name, `files[${i}].name`), sha256: sha(file.sha256, `files[${i}].sha256`), bytes: file.bytes };
+  });
+  const listed = (key: string) => {
+    const name = plainFile(m[key], key);
+    if (!files.some((file) => file.name === name)) throw new Error(`${MANIFEST_FILE}: ${key} is not in files`);
+    return name;
+  };
   return {
     version: text("version"),
     model_id: text("model_id"),
     serializer_version: SERIALIZER_VERSION,
-    onnx_file: plainFile(m.onnx_file, "onnx_file"),
-    onnx_sha256: sha(m.onnx_sha256, "onnx_sha256"),
-    tokenizer_file: plainFile(m.tokenizer_file, "tokenizer_file"),
-    tokenizer_sha256: sha(m.tokenizer_sha256, "tokenizer_sha256"),
+    onnx_file: listed("onnx_file"),
+    tokenizer_file: listed("tokenizer_file"),
+    files,
     max_length: maxLength,
     temperature,
     thresholds,
@@ -135,18 +142,15 @@ export interface LoadedModelFiles {
   tokenizerJson: string;
 }
 
-/** Checks both files against the manifest's SHA-256 digests. A changed one is removed, so it can be fetched again. */
+/** Checks every file against the manifest's SHA-256 digests. A changed one is removed, so it can be fetched again. */
 export async function loadModelFiles(modelDir: string, manifest: PolicyModelManifest): Promise<LoadedModelFiles> {
-  const onnxPath = join(modelDir, manifest.onnx_file);
-  const tokenizerPath = join(modelDir, manifest.tokenizer_file);
-  const refuse = async (path: string) => {
+  await Promise.all(manifest.files.map(async ({ name, sha256 }) => {
+    const path = join(modelDir, name);
+    if (await sha256File(path) === sha256) return;
     await rm(path, { force: true });
-    throw new Error(`${basename(path)}: SHA-256 does not match`);
-  };
-  const [onnxHash, tokenizerBytes] = await Promise.all([sha256File(onnxPath), readFile(tokenizerPath)]);
-  if (onnxHash !== manifest.onnx_sha256) await refuse(onnxPath);
-  if (createHash("sha256").update(tokenizerBytes).digest("hex") !== manifest.tokenizer_sha256) await refuse(tokenizerPath);
-  return { onnxPath, tokenizerJson: tokenizerBytes.toString("utf8") };
+    throw new Error(`${name}: SHA-256 does not match`);
+  }));
+  return { onnxPath: join(modelDir, manifest.onnx_file), tokenizerJson: await readFile(join(modelDir, manifest.tokenizer_file), "utf8") };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 /*
- * Klein's own Auto code (prompt, tokenizer, model, thresholds) over requests in the form of fixtures/requests.jsonl:
+ * Klein's own Auto code (prompt, tokenizer, model, thresholds) over requests in the form of fixtures/development.jsonl:
  * one line in, one line with the decision out. Started by scripts/decide.mjs.
  */
 import { readFileSync, writeFileSync } from "node:fs";
