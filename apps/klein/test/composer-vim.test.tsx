@@ -295,7 +295,7 @@ function composer(patch: Partial<ComponentProps<typeof Composer>> = {}) {
     mode: "ask", provider: "claude", model: null, models: null,
     modelDiscoveryError: undefined, modelChangeSupported: false,
     attachmentsSupported: false, disabled: false, focused: true,
-    focusRequest: 0, initialDraft: "one two", contextItems: [],
+    initialDraft: "one two", contextItems: [],
     effort: null, effortSupported: false, fastMode: undefined,
     queue: [], prefill: undefined, fileTarget: null, builtins: [],
     onSend: vi.fn(async () => {}), onAddContext: vi.fn(), onRemoveContext: vi.fn(),
@@ -476,6 +476,7 @@ describe("Queued messages", () => {
       expect(props.onHoldQueued).toHaveBeenCalledWith("a", true);
       expect(document.activeElement).toBe(editor());
       expect(editor()!.value).toBe(first.text);
+      expect(editor()!.selectionStart).toBe(first.text.length);
       expect(container.querySelector(".message-editor .queue-files")!.getAttribute("aria-label")).toBe("Attached: shot.png, notes.txt");
       expect(container.querySelector(".queue-row")!.textContent).toBe("Then ship");
 
@@ -688,7 +689,7 @@ describe("Enter while a turn runs", () => {
   it.each([["off", undefined], ["Normal", "Normal"], ["Insert", "Insert"]] as const)("joins the turn and stays, and Alt+Enter queues (Vim: %s)", async (_name, mode) => {
     const onSentAway = vi.fn();
     const onSend = running({ vimMode: mode !== undefined, initialDraft: "Check the tests too", onSentAway });
-    if (mode === "Insert") key("i");
+    if (mode === "Normal") key("Escape");
     expect(button().title).toBe("Queue for after this turn  Alt+Enter\nAdd to this turn  Enter");
     expect(button().textContent).toBe("QueueAlt");
     await press();
@@ -698,7 +699,7 @@ describe("Enter while a turn runs", () => {
     act(() => root.unmount());
     root = createRoot(container);
     const again = running({ vimMode: mode !== undefined, initialDraft: "And later this" });
-    if (mode === "Insert") key("i");
+    if (mode === "Normal") key("Escape");
     await press({ altKey: true });
     expect(again.mock.lastCall).toEqual([expect.objectContaining({ text: "And later this" })]);
   });
@@ -838,9 +839,11 @@ describe("Message stash", () => {
     expect(view().state.doc.toString()).toBe("one two");
     expect(shortcut()).toBe(true);
     expect(view().state.doc.toString()).toBe("");
-    key("i");
+    key("Escape");
     expect(shortcut({ metaKey: true })).toBe(true);
     expect(view().state.doc.toString()).toBe("one two");
+    expect(view().state.selection.main.head).toBe(7);
+    expect(getCM(view())!.state.vim?.insertMode).toBe(true);
   });
 
   it("releases stashed files when a tab closes and keeps the next tab empty", () => {
@@ -1173,6 +1176,7 @@ describe("Composer dictation", () => {
     composer({ initialDraft: "one two" });
     const doc = () => view().state.doc.toString();
     // Normal, on the last character: the words go after it.
+    key("Escape");
     act(() => view().dispatch({ selection: { anchor: 6 } }));
     await shortcut();
     expect(doc()).toBe("one two");
@@ -1330,8 +1334,6 @@ describe("Composer suggestions", () => {
     vi.stubGlobal("klein", { suggestFollowUp: async () => "Run the tests" });
     composer({ ...blank, vimMode: true });
     await act(async () => {});
-    expect(ghost()).toBeNull();
-    key("i");
     expect(ghost()?.textContent).toBe("Run the testsTab");
     expect(view().state.doc.toString()).toBe("");
     key("Tab");
@@ -1344,20 +1346,104 @@ describe("Composer suggestions", () => {
 });
 
 describe("Vim mode in the composer", () => {
+  it("opens at the draft end, keeps Normal through updates and starts typing again on return", () => {
+    const props = composer({ initialDraft: "first\nsecond" });
+    expect(document.activeElement).toBe(view().contentDOM);
+    expect(view().state.selection.main.head).toBe(12);
+    expect(getCM(view())!.state.vim?.insertMode).toBe(true);
+    key("Escape");
+    key("0");
+    composer({ ...props, running: true });
+    composer({ ...props, focusRequest: { insert: false } });
+    expect(getCM(view())!.state.vim?.insertMode).toBe(false);
+    expect(view().state.selection.main.head).toBe(6);
+    key("v");
+    key("l");
+    composer({ ...props, focused: false });
+    composer(props);
+    expect(view().state.selection.main.head).toBe(12);
+    expect(view().state.selection.main.empty).toBe(true);
+    expect(getCM(view())!.state.vim?.insertMode).toBe(true);
+  });
+
+  it("cancels an unfinished command and keeps the cursor when adding a reference", () => {
+    const props = composer();
+    key("Escape");
+    key("0");
+    key("l");
+    key("d");
+    composer({ ...props, focusRequest: { insert: true } });
+    expect(view().state.doc.toString()).toBe("one two");
+    expect(view().state.selection.main.head).toBe(1);
+    expect(getCM(view())!.state.vim?.insertMode).toBe(true);
+  });
+
+  it("waits until the chat can take input and leaves another field or a pending question alone", () => {
+    const props = composer({ disabled: true });
+    expect(document.activeElement).not.toBe(view().contentDOM);
+    composer({ ...props, disabled: false });
+    expect(document.activeElement).toBe(view().contentDOM);
+    key("Escape");
+    composer({ focused: false });
+    const field = document.createElement("input");
+    container.appendChild(field);
+    field.focus();
+    composer();
+    expect(document.activeElement).toBe(field);
+    field.remove();
+    composer({ focused: false });
+    composer({ awaitingAnswer: true });
+    expect(document.activeElement).not.toBe(view().contentDOM);
+    expect(getCM(view())!.state.vim?.insertMode).toBe(false);
+  });
+
+  it("leaves a failed draft in Normal mode and ignores a send completed in the background", async () => {
+    let finish!: () => void;
+    const send = new Promise<void>((resolve) => { finish = resolve; });
+    const props = composer({ onSend: vi.fn().mockResolvedValueOnce(false).mockReturnValueOnce(send) });
+    key("Escape");
+    await act(async () => { key("Enter"); });
+    expect(view().state.doc.toString()).toBe("one two");
+    expect(getCM(view())!.state.vim?.insertMode).toBe(false);
+    key("Enter");
+    composer({ ...props, focused: false });
+    act(() => view().contentDOM.blur());
+    await act(async () => finish());
+    expect(view().state.doc.toString()).toBe("");
+    expect(document.activeElement).not.toBe(view().contentDOM);
+    expect(getCM(view())!.state.vim?.insertMode).toBe(false);
+  });
+
+  it("starts typing at the cursor only when the file picker adds a file", async () => {
+    const file = { id: "a", name: "notes.txt", path: "/chat/notes", kind: "file", size: 10, mimeType: "text/plain" };
+    vi.stubGlobal("klein", { pickAttachments: vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([file]) });
+    composer({ attachmentsSupported: true });
+    key("Escape");
+    key("0");
+    key("l");
+    const attach = container.querySelector<HTMLButtonElement>(".attachment-trigger")!;
+    await act(async () => attach.click());
+    expect(getCM(view())!.state.vim?.insertMode).toBe(false);
+    await act(async () => attach.click());
+    expect(document.activeElement).toBe(view().contentDOM);
+    expect(view().state.selection.main.head).toBe(1);
+    expect(getCM(view())!.state.vim?.insertMode).toBe(true);
+  });
+
   it("uses Escape for mode changes during a running turn and Enter to queue a message", async () => {
     const props = composer({ running: true });
-    key("i");
     key("Escape");
     expect(props.onInterrupt).not.toHaveBeenCalled();
     await act(async () => { key("Enter"); });
     expect(props.onSend).toHaveBeenCalledWith(expect.objectContaining({ text: "one two" }));
     expect(view().state.doc.toString()).toBe("");
+    expect(getCM(view())!.state.vim?.insertMode).toBe(true);
+    expect(document.activeElement).toBe(view().contentDOM);
   });
 
   it("opens slash completion in Insert mode and closes it in Normal mode", () => {
     composer({ initialDraft: "/rev", builtins: [{ name: "review", description: "Review" }] });
-    expect(container.querySelector('[role="listbox"]')).toBeNull();
-    key("i");
+    expect(getCM(view())!.state.vim?.insertMode).toBe(true);
     expect(container.querySelector('[role="listbox"]')).not.toBeNull();
     key("Escape");
     expect(container.querySelector('[role="listbox"]')).toBeNull();
@@ -1379,17 +1465,18 @@ describe("Vim mode in the composer", () => {
 
   it("returns focus to the active Vim composer after a dialog closes", () => {
     composer();
+    key("Escape");
     const button = document.createElement("button");
     document.body.appendChild(button);
     button.focus();
     act(() => focusComposer());
     expect(document.activeElement).toBe(container.querySelector(".cm-content"));
+    expect(getCM(view())!.state.vim?.insertMode).toBe(false);
     button.remove();
   });
 
   it("recalls successive prompts in Insert mode without resetting history on controlled updates", () => {
     composer({ initialDraft: "", history: ["first prompt", "second prompt"] });
-    key("i");
     key("ArrowUp");
     expect(view().state.doc.toString()).toBe("second prompt");
     key("ArrowUp");
@@ -1406,7 +1493,6 @@ describe.each([["with Vim", true], ["without Vim", false]])("Up into the project
     const earlierPrompts = vi.fn(async () => prompts);
     vi.stubGlobal("klein", { earlierPrompts });
     const props = composer({ vimMode, initialDraft: "", projectId: "project", ...patch });
-    if (vimMode) key("i");
     return { props, earlierPrompts };
   };
   const type = (value: string) => act(() => {
@@ -1476,7 +1562,6 @@ describe.each([["with Vim", true], ["without Vim", false]])("Up into the project
     root = createRoot(container);
     vi.stubGlobal("klein", { earlierPrompts: async () => { throw new Error("gone"); } });
     composer({ vimMode, initialDraft: "", projectId: "project" });
-    if (vimMode) key("i");
     key("ArrowUp");
     await settle();
     expect(text()).toBe("");
@@ -1528,8 +1613,7 @@ describe("Composer controls", () => {
   it("always shows the Vim mode, with or without the focus", () => {
     composer({ initialDraft: "one two" });
     const mode = () => container.querySelector(".pearl-editor > .composer-vim-mode")!;
-    expect(mode().textContent).toBe("Normal");
-    key("i");
+    expect(mode().textContent).toBe("Insert");
     expect(mode().getAttribute("aria-label")).toBe("Vim: Insert mode");
     act(() => (document.activeElement as HTMLElement).blur());
     expect(mode().textContent).toBe("Insert");
@@ -1810,11 +1894,11 @@ describe("Folders dropped on the composer", () => {
   it.each([false, true])("does the same in Vim mode (inserting: %s)", async (inserting) => {
     vi.stubGlobal("klein", { placeFolders: async () => [inSrc] });
     composer({ initialDraft: "Look at and explain", fileTarget: target, attachmentsSupported: true });
-    if (inserting) key("i");
+    if (!inserting) key("Escape");
     act(() => view().dispatch({ selection: { anchor: 7 } }));
     await drop([src]);
     expect(view().state.doc.toString()).toBe("Look at @src/ and explain");
-    expect(!!getCM(view())!.state.vim?.insertMode).toBe(inserting);
+    expect(getCM(view())!.state.vim?.insertMode).toBe(true);
   });
 
   it("leaves the contents of files dropped on the text out of it in Vim mode", async () => {

@@ -126,6 +126,12 @@ async function run(win) {
 
   win.setSize(1280, 850);
   await ready(".cm-content[contenteditable=true]");
+  const checkInsert = async () => {
+    await ready(".cm-focused");
+    assert.ok(await js(`document.activeElement === ${visible(".cm-content")}`));
+    assert.equal(await js(`${visible(".composer-vim-mode")}.getAttribute("aria-label")`), "Vim: Insert mode");
+  };
+  await checkInsert();
   const current = '#chats-sidebar .row[aria-selected="true"]';
   await ready(current);
   const center = await js(`(() => {
@@ -156,7 +162,7 @@ async function run(win) {
     await ready(current);
   }
   await js(`${visible(".cm-content[contenteditable=true]")}.focus()`);
-  await key("i");
+  await checkInsert();
   await checkCaret("empty");
   await ready('.pearl .send-button[aria-label="Dictate message"]:enabled');
   // Hold preparation so we can check the animation without opening a microphone.
@@ -293,6 +299,7 @@ async function run(win) {
   stub("session:steer-queued", (_, request) => { joined.push(request); return true; });
   await js(`${visible(".composer-vim .cm-content")}.focus()`);
   await key("Enter");
+  await checkInsert();
   await js(`${visible(".queue-tray .tab-head")}.click()`);
   await ready(".queue-joining");
   assert.equal(sent.length, 1);

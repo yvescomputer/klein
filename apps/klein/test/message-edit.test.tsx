@@ -24,6 +24,8 @@ it("edits inline, cancels without sending, and submits only the revision", async
     const first = open();
     expect(host.querySelector("input[type=checkbox]")).toBeNull();
     expect(first.value).toBe("Original");
+    expect(document.activeElement).toBe(first);
+    expect(first.selectionStart).toBe(first.value.length);
     act(() => { key(first, "Escape"); });
     expect(host.querySelector("textarea")).toBeNull();
     expect(document.activeElement).toBe(host.querySelector('button[aria-label="Edit message"]'));

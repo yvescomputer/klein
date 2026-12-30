@@ -348,7 +348,7 @@ function ChatPane({
   const scrollTop = useRef(reopenScroll.current?.top ?? 0);
   const lastScrollTop = useRef(0);
   const [composerHeight, setComposerHeight] = useState(90);
-  const [focusRequest, setFocusRequest] = useState(0);
+  const [focusRequest, setFocusRequest] = useState<{ insert: boolean }>();
   // Find in chat's line to the folds a match sits behind.
   const [revealBus] = useState(() => new RevealBus());
   // The draft is the chat's, not the composer's: an ended or reconnecting
@@ -768,7 +768,7 @@ function ChatPane({
       }
       composerContext.addItem({ kind: "message-reference", text });
       pin(true);
-      setFocusRequest((current) => current + 1);
+      setFocusRequest({ insert: true });
     },
     [composerContext.addItem, pin, quotedRanges],
   );
@@ -796,7 +796,7 @@ function ChatPane({
   }, [tab.id]);
   const closeSide = useCallback(() => {
     setSide(null);
-    setFocusRequest((current) => current + 1);
+    setFocusRequest({ insert: false });
   }, []);
 
   // To the end, following again; or, when an approval waits short of the
@@ -822,7 +822,7 @@ function ChatPane({
     thread.scrollTo({ top: thread.scrollHeight, behavior });
     // The button goes away once following; keyboard focus lands in the
     // composer rather than dropping to the page.
-    if (document.activeElement?.classList.contains("jump-latest")) setFocusRequest((current) => current + 1);
+    if (document.activeElement?.classList.contains("jump-latest")) setFocusRequest({ insert: false });
   }, [pendingBelow, pin]);
 
   // Handlers bound to this tab once, so memoized rows and the composer keep
@@ -1071,7 +1071,7 @@ function ChatPane({
   const startError = tab.error ?? "Could not start this session.";
   const startAgain = useCallback(() => onRestart(tab.id), [onRestart, tab.id]);
   const closeFind = useCallback(() => {
-    if (composerMounted) setFocusRequest((current) => current + 1);
+    if (composerMounted) setFocusRequest({ insert: false });
     else threadRef.current?.focus();
   }, [composerMounted]);
   const undoRestoreNotice = useCallback((noticeId: string) => onUndoRestore(tab.id, noticeId), [onUndoRestore, tab.id]);
@@ -1504,6 +1504,7 @@ function ChatPane({
           initialDraft={draft.current}
           hasHistory={tab.items.length > 0}
           focusRequest={focusRequest}
+          awaitingAnswer={tab.running && awaiting}
           focused={active}
           mode={tab.mode}
           modes={connection?.permissionModes}
