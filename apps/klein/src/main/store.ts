@@ -129,8 +129,9 @@ export interface ChatRecord {
    */
   lastRestore?: { snapshot: string; paths: string[]; turnId?: string; result?: string };
   pinned?: boolean;
-  /** Put away: out of the sidebar and tabs, its agent stopped, until unarchived or prompted again. */
+  /** Put away: out of the list, until it is opened, prompted again, or its agent has something to show. */
   archived?: boolean;
+  archivedAt?: number;
 }
 
 /** A removed project and the chats that went with it, kept until the next launch deletes them. */
@@ -1056,20 +1057,18 @@ export class WorkspaceStore {
     this.save(chat);
   }
 
-  /** Archiving also closes its tabs: an archived chat is opened from the archive, never restored as a tab. */
   archiveChat(id: string, archived: boolean): void {
     const chat = this.#writableChat(id);
-    if (!chat) return;
-    if ((chat.archived === true) === archived && (!archived || !this.#data.layout.tabs.some((tab) => tab.chatId === id))) {
-      return;
-    }
+    if (!chat || (chat.archived === true) === archived) return;
     if (archived) {
       chat.archived = true;
-      this.#data.layout.tabs = this.#data.layout.tabs.filter((tab) => tab.chatId !== id);
-    } else delete chat.archived;
+      chat.archivedAt = Date.now();
+    } else {
+      delete chat.archived;
+      delete chat.archivedAt;
+    }
     this.#invalidateChats();
     this.save(chat);
-    this.save();
   }
 
   summary(id: string): ChatSummary | undefined {
@@ -2221,6 +2220,7 @@ const SUMMARY_KEYS = new Set([
   "forkContext",
   "pinned",
   "archived",
+  "archivedAt",
 ]);
 
 function sameStringList(a: readonly string[], b: readonly string[]): boolean {
@@ -2264,6 +2264,7 @@ function summarize(chat: ChatRecord): ChatSummary {
     ...(chat.spawnedFrom !== undefined ? { spawnedFrom: chat.spawnedFrom } : {}),
     ...(chat.pinned === true ? { pinned: true } : {}),
     ...(chat.archived === true ? { archived: true } : {}),
+    ...(chat.archived === true && chat.archivedAt !== undefined ? { archivedAt: chat.archivedAt } : {}),
   };
 }
 

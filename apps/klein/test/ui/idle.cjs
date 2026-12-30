@@ -100,6 +100,22 @@ exports.run = async ({ web, js, visible, pass }) => {
   assert.equal(times(heard, "hello from the first"), 2);
   assert.equal(agents().at(-1).session, second.session);
   console.log("Another chat's message woke it");
+
+  // Put away while it works, a chat keeps its agent and returns with the answer.
+  const { pid: busy } = agents().at(-1);
+  await type("slow one");
+  await until(`!!document.querySelector('.send-button[aria-label="Send"]:enabled')`, "Send");
+  for (const kind of ["keyDown", "char", "keyUp"]) web.sendInputEvent({ type: kind, keyCode: "Return" });
+  await until(`!!${row("two")}?.querySelector(".spin") || !!document.querySelector('.send-button[aria-label="Stop"]')`, "it at work");
+  web.send("klein:menu", "close-tab");
+  await until(async () => (await sidebar()).includes("Archived, still working"), "the note");
+  assert.equal(await js(`!!${row("two")}`), false);
+  assert.equal((await js("klein.bootstrap()")).chats.find(({ id }) => id === chat(2)).archived, true);
+  await until(`${row("two")}?.dataset.unread === "true"`, "it back, unread");
+  assert.equal(running(busy), true);
+  await open("two");
+  await until(`(${shown}).includes("echo: slow one")`, "its answer");
+  console.log("Archived at work, it came back with the answer");
   await open("tab");
 
   // The server it started is gone, so the third agent may go too.

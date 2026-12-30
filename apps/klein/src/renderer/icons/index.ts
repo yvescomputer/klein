@@ -128,10 +128,6 @@ export const Bookmark = icon("bookmark", { tint: MARK, line: MARK, rich: "M9.4 7
 const LID = box(2.8, 3.8, 18.4, 5, 1.7);
 const CHEST = "M4.4 8.8V15C4.4 18.8 5.8 20.2 9.6 20.2H14.4C18.2 20.2 19.6 18.8 19.6 15V8.8";
 export const Archive = icon("archive", { tint: LID, line: `${LID}${CHEST}`, quiet: "M9.8 13H14.2" });
-export const ArchiveRestore = icon("archive-restore", {
-  tint: LID,
-  line: `${LID}M4.4 8.8V15C4.4 18.8 5.4 20.2 8.4 20.2M19.6 8.8V15C19.6 18.8 18.6 20.2 15.6 20.2M12 20.6V13M8.9 16C10.2 15.2 11.1 14.3 11.7 13.1Q12 12.6 12.3 13.1C12.9 14.3 13.8 15.2 15.1 16`,
-});
 const BIN = "M5.4 7.2 6.1 16.2C6.4 19.6 7.7 20.8 11 20.8H13C16.3 20.8 17.6 19.6 17.9 16.2L18.6 7.2";
 export const Trash2 = icon("trash", {
   tint: `${BIN}Z`,
@@ -368,7 +364,6 @@ export const Code2 = CodeXml;
 const RING = circle(12, 12, 9);
 export const Circle = icon("circle", { tint: RING, line: RING });
 export const CircleDot = icon("circle-dot", { tint: RING, line: RING, dot: circle(12, 12, 2.6) });
-export const CircleCheck = icon("circle-check", { tint: RING, line: `${RING}M7.8 12.6C9 13.4 9.9 14.3 10.7 15.6C12.2 12.6 14 10.4 16.4 8.6` });
 export const CircleAlert = icon("circle-alert", { tint: RING, line: `${RING}M12 7.2V12.8`, dot: circle(12, 16.2, 1.1) });
 export const AlertCircle = CircleAlert;
 export const Info = icon("info", { tint: RING, line: `${RING}M12 11.4V16.6`, dot: circle(12, 7.8, 1.1) });

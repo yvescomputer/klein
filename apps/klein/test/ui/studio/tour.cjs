@@ -87,7 +87,7 @@ module.exports = async ({ js, ready, click, key, type, menu, wait, shot, web }) 
   }
   if (part === "settings") {
     await menu("settings"); await ready("[role=dialog]");
-    for (const name of ["General", "Appearance", "New chats", "Models", "Tools and MCP", "Machines", "Computer use", "Usage", "Help and about"]) {
+    for (const name of ["General", "Appearance", "Chats", "Archived chats", "Models", "Tools and MCP", "Machines", "Computer use", "Usage", "Help and about"]) {
       await step("settings: " + name, async () => {
         const ok = await press(new RegExp("^" + name), "[role=dialog]"); await wait(350);
         await js(`document.querySelectorAll("[role=dialog] details").forEach(d => d.open = true)`);

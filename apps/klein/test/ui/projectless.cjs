@@ -31,8 +31,6 @@ exports.run = async ({ web, js, visible, pass }) => {
     }
     return js('document.querySelector(".bar-title").title');
   }
-  // Settled is a row at the foot of the list that opens in place.
-  const settled = async () => js(`Array.from(document.querySelectorAll(".drawer-row button")).find(b => b.textContent.startsWith("Settled")).click()`);
   if (!existsSync("/work/first")) {
     await visible("Add folder");
     assert.equal(await js(`${await element(".tray-picker")}.innerText.trim()`), "Add folder");
@@ -62,11 +60,9 @@ exports.run = async ({ web, js, visible, pass }) => {
     assert.deepEqual(await js("klein.bootstrap().then(data => data.projects)"), []);
     assert.equal(await js('document.querySelectorAll("#chats-sidebar .row").length'), 2);
     await js(`${await element('#chats-sidebar .row[title^="First question"]')}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`);
-    await js('Array.from(document.querySelectorAll(".menu-item")).find(item => item.textContent.trim() === "Close").click()');
-    await settled();
-    await element('.list-drawers [data-saved-chat][title^="First question"]');
+    await js('Array.from(document.querySelectorAll(".menu-item")).find(item => item.textContent.trim() === "Archive chat").click()');
     for (let i = 0; i < 50; i++) {
-      if (await js("klein.bootstrap().then(data => data.layout.tabs.length === 1)")) break;
+      if (await js('klein.listChats().then(chats => chats.find(chat => chat.title === "First question").archived === true)')) break;
       await wait(50);
     }
     writeFileSync("/work/reloaded", String(process.pid));
@@ -75,10 +71,12 @@ exports.run = async ({ web, js, visible, pass }) => {
     return;
   }
   assert.notEqual(readFileSync("/work/reloaded", "utf8"), String(process.pid));
-  await settled();
-  const saved = await element('.list-drawers [data-saved-chat][title^="First question"]');
-  await js(`${saved}.click()`);
-  // Opened, it is active again, in the list above the settled ones.
+  // Archived, it is in Settings only. Opening it there brings it back to the list.
+  assert.equal(await js('document.querySelector(\'#chats-sidebar .row[title^="First question"]\')'), null);
+  for (const type of ["keyDown", "keyUp"]) web.sendInputEvent({ type, keyCode: ",", modifiers: ["control"] });
+  await js(`${await element('[role=dialog] .section-link')}.click()`);
+  await js('Array.from(document.querySelectorAll(".section-link")).find(link => link.textContent.trim() === "Archived chats").click()');
+  await js(`${await element('.archived-row .archived-open')}.click()`);
   await element('#chats-sidebar > .list-scroll .row[data-active=true][title^="First question"]');
   const cwd = await send("Still here", "First question");
   assert.equal(cwd, readFileSync("/work/first", "utf8"));

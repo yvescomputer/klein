@@ -157,8 +157,8 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Next chat that needs you | Ctrl+Shift+A | ⇧⌘A |
 | Open a chat by its number in the list. Hold Ctrl or ⌘ to see the numbers; 9 is the last chat | Ctrl+1 to 9 | ⌘1 to 9 |
 | Find in the chat or document | Ctrl+F | ⌘F |
-| Settle this chat | Ctrl+W | ⌘W |
-| Reopen the last settled or closed chat | Ctrl+Shift+T | ⇧⌘T |
+| Archive this chat | Ctrl+W | ⌘W |
+| Bring back the last archived chat or closed draft | Ctrl+Shift+T | ⇧⌘T |
 | Stash or restore a draft | Ctrl+S | ⌘S |
 | Bring back an earlier message, from an empty message box | ↑ | ↑ |
 | Queue a message for after the turn | Alt+Enter | ⌥Enter |
@@ -166,7 +166,9 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
 | Start or stop dictating | Ctrl+Shift+H | ⇧⌘H |
 
-Settling puts a chat under **Settled** at the foot of the list and stops nothing: an agent at work goes on, and the chat comes back when it finishes or has a question. With nothing else open, Klein shows a new chat. Ctrl+W or ⌘W closes what can’t be settled, such as a chat you haven’t sent, and asks first if that would stop an agent.
+Archiving takes a chat and its subthreads out of the list and stops nothing: an agent at work goes on, and the chat comes back when it finishes or has a question. A chat that waits for your answer stays until you have answered. With nothing else open, Klein shows a new chat. A draft you haven’t sent closes instead, and **Undo** or Ctrl+Shift+T brings it back.
+
+**Snooze** takes a chat out of the list for a while. Its button, S on a focused chat, and dropping it on **Snoozed** all use the time under **Settings → Chats → Snooze for**. It comes back unread when the time is up, or sooner with a question, a new turn or an error. **Wake** brings it back at once.
 
 Press ↑ again to go further back: first through what you sent in this chat, then through what you typed in the project's other chats, newest first. ↓ comes forward again. Messages from other threads or from Klein are left out. In a new chat ↑ starts with the project's other chats, and a chat without a project goes through the others without one. In Vim mode, use the arrows in Insert mode.
 
@@ -210,19 +212,19 @@ Yes. You can type as soon as a chat opens, while its agent is still starting. A 
 
 ### What happens to queued messages when I press Stop?
 
-They wait above the message box, under **Queued for after your next message**. Select that heading to see them. Send another message and they follow it in order, or use **Send now** on one of them to start it and let the others follow. You can also edit or remove them. A chat on a server that runs an older Klein goes on with the next queued message instead. Klein asks before closing a chat with messages still waiting, because closing it drops them.
+They wait above the message box, under **Queued for after your next message**. Select that heading to see them. Send another message and they follow it in order, or use **Send now** on one of them to start it and let the others follow. You can also edit or remove them. A chat on a server that runs an older Klein goes on with the next queued message instead. Archiving a chat keeps them.
 
 ### Where did my chat go?
 
-Closing a chat keeps its history. Search by title or by words from its messages in the same workspace, or reopen the most recently closed chat with the shortcut above. Look under **Archived** for archived chats. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
+Look under **Settings → Archived chats**. You can search there, restore a chat, or delete it for good. The search in the chat list (Ctrl+K or ⌘K) also finds archived chats by title or by words from their messages, and opening one brings it back to the list. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
 
 ### Can I back up conversations?
 
-Use **Settings → General → Chat history → Export…**. Store the unencrypted file privately. **Restore…** adds text copies to Archived. Keep separate backups of project files and attachments. A restored conversation is a record of the messages. It cannot resume the original provider session. See [Recovering Klein desktop data](1.0/recovery.md) to back up a full workspace.
+Use **Settings → General → Chat history → Export…**. Store the unencrypted file privately. **Restore…** adds text copies to **Settings → Archived chats**. Keep separate backups of project files and attachments. A restored conversation is a record of the messages. It cannot resume the original provider session. See [Recovering Klein desktop data](1.0/recovery.md) to back up a full workspace.
 
 ### What does usage sharing include?
 
-Klein’s product analytics include random installation and session IDs, the operating system’s country or region, app version, platform, prompt submissions, feature use, crash counts, agent outcomes, token counts and reported costs. Prompts and replies are excluded. Turn off **Share usage data and check feature flags** under **Settings → General → Privacy and data** to stop both reporting and feature flag requests. To count your computers together, open **Link analytics across computers**, choose **Create and copy code** on one computer, then paste it and choose **Link** on your other computers. Use only your own code. Pairing a device for remote access does not link analytics. Choose **Unlink this computer** to stop sharing that identifier. Opting out clears the local analytics identity and pending retries and leaves local chat history and your provider’s own data practices unchanged. Features like generated titles and composer suggestions can use a separately configured text model. Review these in **Settings → New chats**.
+Klein’s product analytics include random installation and session IDs, the operating system’s country or region, app version, platform, prompt submissions, feature use, crash counts, agent outcomes, token counts and reported costs. Prompts and replies are excluded. Turn off **Share usage data and check feature flags** under **Settings → General → Privacy and data** to stop both reporting and feature flag requests. To count your computers together, open **Link analytics across computers**, choose **Create and copy code** on one computer, then paste it and choose **Link** on your other computers. Use only your own code. Pairing a device for remote access does not link analytics. Choose **Unlink this computer** to stop sharing that identifier. Opting out clears the local analytics identity and pending retries and leaves local chat history and your provider’s own data practices unchanged. Features like generated titles and composer suggestions can use a separately configured text model. Review these in **Settings → Chats**.
 
 ### How do I check for updates?
 

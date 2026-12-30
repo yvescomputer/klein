@@ -6,9 +6,10 @@ import { DEFAULT_CHAT_FILTER, NO_PROJECT, type ChatFilter, type ChatSummary, typ
 import { draftTab, type Tab } from "../src/renderer/state.js";
 import { noteVisits, resetVisits } from "../src/renderer/chat-visits.js";
 import { SHELF_KEY } from "../src/renderer/sidebar-shelves.js";
-import { goToNextChat, putAwayActiveChat, reopenSettled, settleActiveChat, type TabMenuTarget } from "../src/renderer/sidebar-navigation.js";
+import { archiveActiveChat, archiveProjectChats, goToNextChat, offerUndo, type TabMenuTarget } from "../src/renderer/sidebar-navigation.js";
 import { firstChatShown, listedProjectIds, listedTabIds } from "../src/renderer/tab-sidebar.js";
 import { HOLD_MS } from "../src/renderer/shortcuts.js";
+import type { SnoozeFor } from "../src/shared/put-away.js";
 import { Sidebar } from "../src/renderer/ui/list/sidebar.js";
 
 function makeProject(id: string, name: string, pinned = false): Project {
@@ -66,7 +67,7 @@ describe("Sidebar", () => {
   });
 
   const row = (id: string) => host.querySelector<HTMLElement>(`[data-shelf-id="${id}"]`);
-  /** The list a chat is in: "Needs you", "Done", "Chats", "Earlier", "Working", "Settled"… */
+  /** The list a chat is in: "Needs you", "Done", "Chats", "Earlier", "Working", "Snoozed"… */
   const place = (id: string) => row(id)?.closest('[role="tablist"]')?.getAttribute("aria-label");
   const names = (of: ParentNode = host) => [...of.querySelectorAll<HTMLElement>("[data-shelf-id]")].map((item) => item.dataset["shelfId"]);
   function click(selector: string, label?: string) {
@@ -125,6 +126,9 @@ describe("Sidebar", () => {
     onToggleSubthreads?: (chatId: string) => void;
     onNewTab?: (projectId?: string) => void;
     onClose?: (tabId: string) => void;
+    onArchive?: (chatId: string, archived: boolean) => void;
+    archiveStops?: boolean;
+    snoozeFor?: SnoozeFor;
     onTabMenu?: (target: TabMenuTarget) => void;
   }) {
     act(() => {
@@ -153,6 +157,9 @@ describe("Sidebar", () => {
           onActivate={props.onActivate ?? (() => undefined)}
           onAddProject={() => undefined}
           onClose={props.onClose ?? (() => undefined)}
+          onArchive={props.onArchive ?? (() => undefined)}
+          archiveStops={props.archiveStops ?? false}
+          snoozeFor={props.snoozeFor ?? "1h"}
           onNewTab={props.onNewTab ?? (() => undefined)}
           onProjectMenu={() => undefined}
           onMoveToProject={props.onMoveToProject}
@@ -504,7 +511,6 @@ describe("Sidebar", () => {
       const show = (tab: Tab) => renderSidebar({ ...base, tabs: [makeTab("front", "a"), tab] });
       const snooze = () => {
         press("root", "Snooze chat");
-        click(".menu-item", "In 1 hour");
         expect(row("root")).toBeNull();
       };
       show(makeTab("root", "a", { running: true }));
@@ -529,7 +535,7 @@ describe("Sidebar", () => {
       expect(row("ask")?.title).toContain("Work, ");
       expect(row("pinned")?.querySelector('[aria-label="Pinned"]')).not.toBeNull();
       // Pinning is in the menu and on the keyboard; a row offers only what empties an inbox.
-      expect([...row("plain")!.querySelectorAll("button")].map((button) => button.ariaLabel)).toEqual(["Snooze chat", "Settle"]);
+      expect([...row("plain")!.querySelectorAll("button")].map((button) => button.ariaLabel)).toEqual(["Snooze chat", "Archive chat"]);
     });
 
     it("says under a title what a chat that needs the user asks or why it failed, and nowhere else", () => {
@@ -574,17 +580,18 @@ describe("Sidebar", () => {
 
     it("says what a chat dragged to the foot will do, and pins one dropped there", async () => {
       const onTogglePin = vi.fn();
-      renderSidebar({ ...base, onTogglePin, tabs: [makeTab("front", "a"), makeTab("pinned", "a", { pinned: true }), makeTab("other", "a")] });
-      expect(["Snoozed", "Settled", "Projects"].map((name) => drawer(name)?.textContent)).toEqual([undefined, "Settled", "Projects1"]);
+      const onArchive = vi.fn();
+      renderSidebar({ ...base, onTogglePin, onArchive, snoozeFor: "3h", tabs: [makeTab("front", "a"), makeTab("pinned", "a", { pinned: true }), makeTab("other", "a")] });
+      expect(["Snoozed", "Archive", "Projects"].map((name) => drawer(name)?.textContent)).toEqual([undefined, undefined, "Projects1"]);
       await pickUp(row("other")!);
       dragEvent("dragover", drawer("Snoozed")!.parentElement!);
-      expect(host.querySelector('.drawer-row[data-drop]')?.textContent).toBe("Snooze for 1 hour");
+      expect(host.querySelector('.drawer-row[data-drop]')?.textContent).toBe("Snooze for 3 hours");
       expect(dropOn(drawer("Pinned")!.parentElement!)).toBe(true);
       expect(onTogglePin).toHaveBeenCalledExactlyOnceWith("other");
       await pickUp(row("other")!);
-      expect(dropOn(drawer("Settled")!.parentElement!)).toBe(true);
-      expect(row("other")).toBeNull();
-      expect(drawer("Settled")?.textContent).toBe("Settled1");
+      expect(dropOn(drawer("Archive")!.parentElement!)).toBe(true);
+      expect(onArchive.mock.calls).toEqual([["chat-other", true]]);
+      expect(drawer("Archive")).toBeUndefined();
       expect(host.querySelector(".drawer-row svg:not(.list-caret)")).toBeNull();
     });
 
@@ -610,7 +617,7 @@ describe("Sidebar", () => {
       expect(tabs.map((tab) => place(tab.id))).toEqual(Array(4).fill("Needs you"));
       expect(row("root")?.querySelector(".row-agents")?.getAttribute("aria-label")).toBe("Collapse 3 subthreads");
       expect(state("root")).toBe("Approval");
-      expect(row("root")?.querySelector('[aria-label="Settle"], [aria-label="Snooze chat"]')).toBeNull();
+      expect(row("root")?.querySelector('[aria-label="Archive chat"], [aria-label="Snooze chat"]')).toBeNull();
       renderSidebar({ ...props, tabs, openThreads: new Set() });
       expect(listedTabIds()).toEqual(["root"]);
       act(() => row("root")!.querySelector<HTMLElement>("button.row-state")!.click());
@@ -644,11 +651,11 @@ describe("Sidebar", () => {
       const props = { ...base, tabs: [parent, child, makeTab("other", "a")], activeTabId: "other", onActivate, openThreads: new Set(["chat-root"]) };
       localStorage.setItem("klein.sidebar.working", "1");
       renderSidebar(props);
-      press("root", "Settle");
+      press("root", "Snooze chat");
       expect(listedTabIds()).toEqual(["other"]);
       undo();
       expect([place("root"), place("child")]).toEqual(["Working", "Working"]);
-      press("root", "Settle");
+      press("root", "Snooze chat");
       renderSidebar({ ...props, tabs: [parent, { ...child, items: approval.items }] });
       expect([place("root"), place("child")]).toEqual(["Needs you", "Needs you"]);
       expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
@@ -661,7 +668,6 @@ describe("Sidebar", () => {
       const props = { ...base, activeTabId: "other" };
       renderSidebar({ ...props, tabs: [parent, child, makeTab("other", "a")] });
       press("root", "Snooze chat");
-      click(".menu-item", "In 1 hour");
       expect(row("root")).toBeNull();
       renderSidebar({ ...props, tabs: [parent, { ...child, running: false, unread: true,
         items: [{ kind: "user", id: "u", text: "run", turnEndedAt: 2, turnOutcome: "failed" }],
@@ -686,30 +692,38 @@ describe("Sidebar", () => {
       return event.defaultPrevented;
     }
 
-    it("settles a focused family with E and focuses the next row without opening it", () => {
+    it("archives a focused family with E and focuses the next row without opening it", () => {
       const onActivate = vi.fn();
+      const onArchive = vi.fn();
       const tabs = [makeTab("front", "a"), makeTab("parent", "a"), makeTab("child", "a", { startedBy: "chat-parent" }), makeTab("next", "a")];
-      renderSidebar({ ...base, tabs, onActivate });
+      renderSidebar({ ...base, tabs, onActivate, onArchive });
       expect(triage("parent", "e")).toBe(true);
-      expect(row("parent")).toBeNull();
-      expect(row("child")).toBeNull();
+      // Its subthreads go along where chats are kept.
+      expect(onArchive.mock.calls).toEqual([["chat-parent", true]]);
       expect(document.activeElement).toBe(row("next"));
       expect(onActivate).not.toHaveBeenCalled();
     });
 
-    it("takes focus into Snooze with S, restores on Escape, and advances on selection", () => {
+    it("snoozes with S in one step, for the time set, and says until when", () => {
       const onActivate = vi.fn();
       const tabs = [makeTab("front", "a"), makeTab("later", "a"), makeTab("next", "a")];
-      renderSidebar({ ...base, tabs, onActivate });
+      renderSidebar({ ...base, tabs, onActivate, snoozeFor: "1w" });
+      expect(row("later")!.querySelector<HTMLElement>('[aria-label="Snooze chat"]')!.title).toBe("Snooze for 1 week");
+      const before = Date.now();
       expect(triage("later", "s")).toBe(true);
-      expect(document.activeElement?.textContent).toBe("In 1 hour");
-      act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-      expect(document.activeElement).toBe(row("later"));
-      expect(triage("later", "s")).toBe(true);
-      click(".menu-item", "In 1 hour");
       expect(row("later")).toBeNull();
       expect(document.activeElement).toBe(row("next"));
       expect(onActivate).not.toHaveBeenCalled();
+      const until = JSON.parse(localStorage.getItem(SHELF_KEY)!)["chat-later"].until;
+      expect(until - before).toBeGreaterThanOrEqual(7 * 86_400_000);
+      const day = new Date(until).toLocaleDateString([], { month: "short", day: "numeric" });
+      expect(host.querySelector(".list-undo span")?.textContent).toContain(`Snoozed until ${day} at `);
+      // Another time in Settings is for the next one.
+      renderSidebar({ ...base, tabs, onActivate, snoozeFor: "30m" });
+      expect(JSON.parse(localStorage.getItem(SHELF_KEY)!)["chat-later"].until).toBe(until);
+      expect(drawer("Snoozed")?.textContent).toBe("Snoozed1");
+      openDrawer("Snoozed");
+      expect(row("later")!.querySelector(".row-state")?.textContent).toBe(day);
     });
 
     it("marks the focused chat unread with U and ignores modified, repeated, and unavailable actions", () => {
@@ -731,11 +745,12 @@ describe("Sidebar", () => {
     it("the app command wraps past requests and idle rows to the next unread reply, with Undo", () => {
       const onActivate = vi.fn();
       const tabs = [approval, makeTab("reply", "a", { unread: true }), makeTab("front", "a"), makeTab("idle", "a")];
-      renderSidebar({ ...base, tabs, activeTabId: "front", onActivate });
-      act(settleActiveChat);
+      const onArchive = vi.fn();
+      renderSidebar({ ...base, tabs, activeTabId: "front", onActivate, onArchive });
+      act(() => void archiveActiveChat());
       expect(onActivate).toHaveBeenCalledExactlyOnceWith("reply");
-      expect(Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!))).toEqual(["chat-front"]);
       undo();
+      expect(onArchive.mock.calls).toEqual([["chat-front", true], ["chat-front", false]]);
       expect(onActivate).toHaveBeenLastCalledWith("front");
     });
 
@@ -768,166 +783,154 @@ describe("Sidebar", () => {
       const onActivate = vi.fn();
       const tabs = [makeTab("front", "a"), approval, makeTab("idle", "a")];
       renderSidebar({ ...base, tabs, onActivate });
-      act(settleActiveChat);
+      act(() => void archiveActiveChat());
       expect(onActivate).toHaveBeenCalledExactlyOnceWith("idle");
       undo();
       onActivate.mockClear();
       renderSidebar({ ...base, tabs: [...tabs, makeTab("reply", "a", { unread: true })], onActivate });
       triage("front", "s");
-      click(".menu-item", "In 1 hour");
       expect(onActivate).toHaveBeenCalledExactlyOnceWith("idle");
     });
 
-    it("never settles a waiting family or an individual child from the app command", () => {
-      const onActivate = vi.fn();
-      const tabs = [makeTab("front", "a"), { ...approval, startedBy: "chat-front" }, makeTab("reply", "a", { unread: true })];
-      renderSidebar({ ...base, tabs, activeTabId: "front", onActivate });
-      act(settleActiveChat);
-      renderSidebar({ ...base, tabs: [tabs[0]!, makeTab("child", "a", { startedBy: "chat-front" })], activeTabId: "child", onActivate });
-      act(settleActiveChat);
-      expect(onActivate).not.toHaveBeenCalled();
-      expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
-    });
-
-    it("settling the open chat explicitly advances to an unread reply", () => {
-      const onActivate = vi.fn();
-      const tabs = [makeTab("a", "a"), makeTab("b", "a", { unread: true })];
-      renderSidebar({ ...base, tabs, onActivate });
-      press("a", "Settle");
-      expect(onActivate).toHaveBeenCalledExactlyOnceWith("b");
-      expect(place("a")).toBe("Chats");
-      renderSidebar({ ...base, tabs, activeTabId: "b" });
-      expect(row("a")).toBeNull();
-      openDrawer("Settled");
-      expect(place("a")).toBe("Settled");
-      openDrawer("Settled");
-      expect(row("a")).toBeNull();
-      // Nothing is snoozed, so there is no empty drawer for it.
-      expect(drawer("Snoozed")).toBeUndefined();
-    });
-
-    describe("putting a chat away", () => {
+    describe("archiving", () => {
       const unsent: Tab = { ...draftTab("a", "local"), id: "unsent", typed: true };
-      const settleOpen = () => { let handled = false; act(() => { handled = putAwayActiveChat(); }); return handled; };
-      const reopen = (after = 0) => { let handled = false; act(() => { handled = reopenSettled(after); }); return handled; };
-      const deferred = () => Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!));
+      const archiveOpen = () => { let handled = false; act(() => { handled = archiveActiveChat(); }); return handled; };
+      const note = () => host.querySelector(".list-undo span")?.textContent;
 
-      it("offers Settle and Snooze in a row's menu, and the way back once it is away", () => {
+      it("offers Snooze and Archive in a row's menu, and Wake once it is snoozed", () => {
+        const onArchive = vi.fn();
         const onActivate = vi.fn();
         let menu: TabMenuTarget | undefined;
-        const tabs = [makeTab("front", "a"), makeTab("other", "a"), approval, makeTab("child", "a", { startedBy: "chat-front" }),
-          unsent];
-        const shown = { ...base, tabs, onActivate, openThreads: new Set(["chat-front"]), onTabMenu: (target: TabMenuTarget) => { menu = target; } };
-        renderSidebar(shown);
+        const tabs = [makeTab("front", "a"), makeTab("other", "a"), approval, makeTab("child", "a", { startedBy: "chat-front" }), unsent];
+        renderSidebar({ ...base, tabs, onArchive, onActivate, openThreads: new Set(["chat-front"]), onTabMenu: (target) => { menu = target; } });
         const open = (id: string) => {
           act(() => { row(id)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 9, clientY: 9 })); });
           return menu!.shelving!.map((item) => ("label" in item ? `${item.label}${item.disabled ? " (off)" : ""}` : ""));
         };
         const pick = (label: string) => act(() => { for (const item of menu!.shelving!) if ("label" in item && item.label === label) item.onSelect(); });
-        expect(open("other")).toEqual(["Settle", "Snooze…"]);
-        // Neither hides a question, and a chat not sent yet or a subthread has neither.
-        expect(open("ask")).toEqual(["Settle (off)", "Snooze… (off)"]);
-        expect(open("child")).toEqual([]);
+        expect(open("other")).toEqual(["Snooze for 1 hour", "Archive chat"]);
+        // Neither hides a question. A subthread can be archived by itself, and a chat not sent yet has neither.
+        expect(open("ask")).toEqual(["Snooze for 1 hour (off)", "Archive chat (off)"]);
+        expect(open("child")).toEqual(["Archive chat"]);
         expect(open("unsent")).toEqual([]);
-
         open("other");
-        pick("Snooze…");
-        expect(document.querySelector(".menu-heading")?.textContent).toBe("Snooze until");
-        click(".menu-item", "In 1 hour");
+        pick("Snooze for 1 hour");
         openDrawer("Snoozed");
-        expect(open("other")).toEqual(["Wake", "Settle"]);
-        pick("Settle");
-        openDrawer("Settled");
-        expect(open("other")).toEqual(["Reopen", "Snooze…"]);
-        pick("Reopen");
-        expect(deferred()).toEqual([]);
+        expect(open("other")).toEqual(["Wake", "Archive chat"]);
+        pick("Archive chat");
+        expect(onArchive.mock.calls).toEqual([["chat-other", true]]);
+        pick("Wake");
+        expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
         expect(onActivate).toHaveBeenLastCalledWith("other");
       });
 
-      it("tells Ctrl+W what it can't settle, so that closes instead", () => {
+      it("keeps a chat that waits for an answer, says why, and leaves a page that isn't a chat yet to close", () => {
+        const onArchive = vi.fn();
         const child = makeTab("child", "a", { startedBy: "chat-front" });
         const tabs = [makeTab("front", "a"), child, approval, unsent];
-        for (const id of ["child", "ask", "unsent"]) {
-          renderSidebar({ ...base, tabs, activeTabId: id });
-          expect(settleOpen()).toBe(false);
-        }
-        renderSidebar({ ...base, tabs, activeTabId: "front" });
-        expect(settleOpen()).toBe(true);
-        expect(deferred()).toEqual(["chat-front", "chat-child"]);
+        renderSidebar({ ...base, tabs, onArchive, activeTabId: "unsent" });
+        expect(archiveOpen()).toBe(false);
+        renderSidebar({ ...base, tabs, onArchive, activeTabId: "ask" });
+        expect(archiveOpen()).toBe(true);
+        expect(onArchive).not.toHaveBeenCalled();
+        expect(note()).toBe("It waits for your answer first");
+        expect(host.querySelector(".list-undo button")).toBeNull();
+        renderSidebar({ ...base, tabs, onArchive, activeTabId: "child" });
+        expect(archiveOpen()).toBe(true);
+        expect(onArchive.mock.calls).toEqual([["chat-child", true]]);
       });
 
-      it("leaves the chat Ctrl+W settled: for the next one, or a new chat when there is none", () => {
+      it("goes on to the next chat, or to a new one when there is none", () => {
         const onActivate = vi.fn();
         const onNewTab = vi.fn();
         const last = { ...base, tabs: [makeTab("front", "a"), approval], onActivate, onNewTab };
         renderSidebar({ ...last, tabs: [...last.tabs, makeTab("idle", "a")] });
-        settleOpen();
+        archiveOpen();
         expect(onActivate).toHaveBeenCalledExactlyOnceWith("idle");
         expect(onNewTab).not.toHaveBeenCalled();
-        undo();
         onActivate.mockClear();
         renderSidebar(last);
-        // Ctrl+Shift+S stays, as it did, and Ctrl+W on a chat that is away already only leaves.
-        act(settleActiveChat);
-        expect(onNewTab).not.toHaveBeenCalled();
-        expect(settleOpen()).toBe(true);
+        archiveOpen();
         expect(onNewTab).toHaveBeenCalledExactlyOnceWith("a");
         expect(onActivate).not.toHaveBeenCalled();
+        // The next one may have no tab yet.
+        const onResume = vi.fn();
+        const saved = { id: "chat-old", projectId: "a", title: "old", createdAt: 0, updatedAt: 1, messageCount: 1, provider: "codex", connectionId: "local" } as ChatSummary;
+        renderSidebar({ ...last, chats: [saved], onResume });
+        archiveOpen();
+        expect(onResume).toHaveBeenCalledExactlyOnceWith(saved);
       });
 
-      it("says a settled chat still works, and brings it back when it is done", () => {
-        const busy = makeTab("busy", "a", { running: true });
-        const tabs = [makeTab("front", "a"), busy];
-        renderSidebar({ ...base, tabs, activeTabId: "busy" });
-        expect(settleOpen()).toBe(true);
-        expect(host.querySelector(".list-undo span")?.textContent).toBe("Settled, still working");
-        renderSidebar({ ...base, tabs, activeTabId: "front" });
-        openDrawer("Settled");
-        expect(place("busy")).toBe("Settled");
-        renderSidebar({ ...base, tabs: [tabs[0]!, { ...busy, running: false, unread: true }], activeTabId: "front" });
-        expect(place("busy")).toBe("Done");
+      it("lets an agent at work go on, unless the background service from before an update would stop it", () => {
+        const onArchive = vi.fn();
+        const shown = { ...base, tabs: [makeTab("front", "a"), makeTab("busy", "a", { running: true })], activeTabId: "busy", onArchive };
+        renderSidebar({ ...shown, archiveStops: true });
+        expect(archiveOpen()).toBe(true);
+        expect(onArchive).not.toHaveBeenCalled();
+        expect(note()).toBe("Archive it when its agent is done");
+        renderSidebar(shown);
+        archiveOpen();
+        expect(onArchive).toHaveBeenCalledExactlyOnceWith("chat-busy", true);
+        expect(note()).toBe("Archived, still working");
       });
 
-      it("settles on middle click and Delete, and closes only what can't be settled", () => {
+      it("archives on middle click and Delete, open or not, and closes only a page not sent yet", () => {
         const onClose = vi.fn();
-        const tabs = [makeTab("front", "a"), makeTab("one", "a"), makeTab("two", "a"),
-          unsent];
-        renderSidebar({ ...base, tabs, onClose });
+        const onArchive = vi.fn();
+        const saved = { id: "chat-old", projectId: "a", title: "old", createdAt: 0, updatedAt: Date.now(), messageCount: 1, provider: "codex", connectionId: "local" } as ChatSummary;
+        renderSidebar({ ...base, tabs: [makeTab("front", "a"), makeTab("one", "a"), makeTab("two", "a"), unsent], chats: [saved], onClose, onArchive });
         const middle = (id: string) => act(() => { row(id)!.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 })); });
         middle("one");
         triage("two", "Delete");
+        middle("recent-chat-old");
         expect(onClose).not.toHaveBeenCalled();
-        expect(deferred()).toEqual(["chat-one", "chat-two"]);
+        expect(onArchive.mock.calls.map(([id]) => id)).toEqual(["chat-one", "chat-two", "chat-old"]);
         middle("unsent");
         expect(onClose).toHaveBeenCalledExactlyOnceWith("unsent");
       });
 
-      it("reopens what was settled by hand, the latest first, with its pin", () => {
-        const onActivate = vi.fn();
-        const front = makeTab("front", "a");
-        const one = makeTab("one", "a");
-        let pinned = true;
-        const draw = () => renderSidebar({ ...base, tabs: [front, one, makeTab("two", "a", { pinned })], onActivate, onTogglePin });
-        // As in the app, the pin is gone in the same step as the chat.
-        const onTogglePin = () => { pinned = !pinned; draw(); };
-        const before = Date.now() - 1;
-        draw();
-        press("one", "Settle");
-        press("two", "Settle");
-        expect(pinned).toBe(false);
-        // A chat closed since comes back first.
-        expect(reopen(Date.now() + 1)).toBe(false);
-        expect(reopen(before)).toBe(true);
-        expect(onActivate).toHaveBeenLastCalledWith("two");
-        expect(pinned).toBe(true);
-        expect(reopen(before)).toBe(true);
-        expect(onActivate).toHaveBeenLastCalledWith("one");
-        expect(deferred()).toEqual([]);
-        expect(reopen(before)).toBe(false);
-        // One brought back another way is not brought back twice.
-        press("one", "Settle");
+      it("archives a project's chats at once with one Undo, except pinned and waiting ones", () => {
+        const onArchive = vi.fn();
+        const tabs = [makeTab("front", "b"), makeTab("one", "a"), makeTab("child", "a", { startedBy: "chat-one" }), makeTab("two", "a"),
+          makeTab("pin", "a", { pinned: true }), approval];
+        renderSidebar({ ...base, projects: [makeProject("a", "Work"), makeProject("b", "Home")], tabs, onArchive });
+        act(() => archiveProjectChats("a"));
+        expect(onArchive.mock.calls).toEqual([["chat-one", true], ["chat-two", true]]);
+        expect(note()).toBe("Archived 2 chats");
+        onArchive.mockClear();
         undo();
-        expect(reopen(before)).toBe(false);
+        expect(onArchive.mock.calls).toEqual([["chat-one", false], ["chat-two", false]]);
+      });
+
+      it("leaves no return time behind, except for Undo", () => {
+        const front = makeTab("front", "a");
+        const later = makeTab("later", "a");
+        const chat = (archived: boolean) => ({ id: "chat-later", title: "later", projectId: "a", updatedAt: 1, ...(archived ? { archived: true } : {}) }) as ChatSummary;
+        const draw = (archived: boolean) => renderSidebar({ ...base, tabs: [front, later], chats: [chat(archived)], onArchive: (_id, away) => draw(away) });
+        const snoozed = () => Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!));
+        draw(false);
+        press("later", "Snooze chat");
+        openDrawer("Snoozed");
+        triage("later", "Delete");
+        expect(row("later")).toBeNull();
+        expect(snoozed()).toEqual([]);
+        undo();
+        expect(snoozed()).toEqual(["chat-later"]);
+        triage("later", "Delete");
+        // Brought back any other way, it is simply in the list.
+        draw(false);
+        expect(snoozed()).toEqual([]);
+        expect(place("later")).toBe("Chats");
+      });
+
+      it("shows what else can be taken back in the same note", () => {
+        const run = vi.fn();
+        renderSidebar({ ...base, tabs: [makeTab("front", "a")] });
+        act(() => offerUndo({ label: "Draft closed", run }));
+        expect(note()).toBe("Draft closed");
+        undo();
+        expect(run).toHaveBeenCalledOnce();
+        expect(note()).toBeUndefined();
       });
     });
 
@@ -953,7 +956,6 @@ describe("Sidebar", () => {
         renderSidebar({ ...workspace, chats: [{ ...chat, pinned: true }], onPinSaved: () => renderSidebar(workspace) });
         expect(place("recent-chat-b")).toBe("Chats");
         press("recent-chat-b", "Snooze chat");
-        click(".menu-item", "In 1 hour");
         expect(row("recent-chat-b")).toBeNull();
         act(() => vi.advanceTimersByTime(3_600_000));
         expect(place("recent-chat-b")).toBe("Chats");
@@ -969,37 +971,36 @@ describe("Sidebar", () => {
       }
     });
 
-    it("settles without closing, persists by chat id and reopens after a remount", () => {
+    it("keeps a snooze by chat id over a restart, and Wake opens the chat", () => {
       const onActivate = vi.fn();
       const tabs = [makeTab("a", "a"), makeTab("b", "a")];
       renderSidebar({ ...base, tabs, onActivate });
-      press("b", "Settle");
+      press("b", "Snooze chat");
       expect(listedTabIds()).toEqual(["a"]);
       expect(onActivate).not.toHaveBeenCalled();
       act(() => root.render(null));
       renderSidebar({ ...base, tabs: [tabs[0]!, makeTab("restored", "a", { chatId: "chat-b" })], onActivate });
-      openDrawer("Settled");
-      expect(place("restored")).toBe("Settled");
-      press("restored", "Reopen");
+      openDrawer("Snoozed");
+      expect(place("restored")).toBe("Snoozed");
+      press("restored", "Wake");
       expect(onActivate).toHaveBeenCalledWith("restored");
-      openDrawer("Settled");
       expect(place("restored")).toBe("Chats");
       expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
     });
 
-    it("opens Settled and Projects under the chats and pinned ones, one at a time", () => {
+    it("opens Snoozed and Projects under the chats and pinned ones, one at a time", () => {
       const tabs = [makeTab("a", "a"), makeTab("pin", "a", { pinned: true }), makeTab("b", "a")];
       renderSidebar({ ...base, tabs });
-      press("b", "Settle");
+      press("b", "Snooze chat");
       const list = host.querySelector(".list > .list-scroll");
       const above = () => names(host.querySelector(".list > .list-scroll")!);
       expect(above()).toEqual(["pin", "a"]);
-      openDrawer("Settled");
-      expect(drawer("Settled")!.getAttribute("aria-expanded")).toBe("true");
+      openDrawer("Snoozed");
+      expect(drawer("Snoozed")!.getAttribute("aria-expanded")).toBe("true");
       expect(names(host.querySelector(".drawer-body")!)).toEqual(["b"]);
       expect(above()).toEqual(["pin", "a"]);
       openDrawer("Projects");
-      expect(drawer("Settled")!.getAttribute("aria-expanded")).toBe("false");
+      expect(drawer("Snoozed")!.getAttribute("aria-expanded")).toBe("false");
       expect(host.querySelectorAll(".drawer-body")).toHaveLength(1);
       expect(above()).toEqual(["pin", "a"]);
       // The same element throughout, so it keeps its scroll position.
@@ -1010,18 +1011,17 @@ describe("Sidebar", () => {
       const workspace = { ...base, tabs: [makeTab("a", "a"), makeTab("ask", "a", { running: true })] };
       localStorage.setItem("klein.sidebar.working", "1");
       renderSidebar(workspace);
-      press("ask", "Settle");
+      press("ask", "Snooze chat");
       undo();
       expect(place("ask")).toBe("Working");
       press("ask", "Snooze chat");
-      click(".menu-item", "In 1 hour");
       expect(row("ask")).toBeNull();
       openDrawer("Snoozed");
       expect(place("ask")).toBe("Snoozed");
       renderSidebar({ ...base, tabs: [workspace.tabs[0]!, approval] });
       // The list above never left, so it shows at once.
       expect(place("ask")).toBe("Needs you");
-      expect(row("ask")?.querySelector('[aria-label="Settle"]')).toBeNull();
+      expect(row("ask")?.querySelector('[aria-label="Archive chat"]')).toBeNull();
       expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
     });
 
@@ -1044,51 +1044,17 @@ describe("Sidebar", () => {
       expect(row("ask")?.querySelector('[aria-label="Pinned"]')).not.toBeNull();
     });
 
-    const day = 86_400_000;
-    const settled = () => Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!));
-    /** Chats read four days ago whose last turn changed files nobody opened. */
-    function quietWork(tabs: Tab[]) {
-      const old = Date.now() - 4 * day;
+    it("leaves quiet chats where they are, however long ago they were read", () => {
+      const old = Date.now() - 40 * 86_400_000;
       vi.spyOn(document, "hasFocus").mockReturnValue(true);
-      noteVisits(tabs.map((tab) => [tab.chatId!, { seen: old, unreviewed: true, end: "done" as const }]));
-      return { ...base, tabs: [makeTab("front", "a"), ...tabs], activeTabId: "front",
-        chats: tabs.map((tab) => ({ id: tab.chatId!, updatedAt: old, title: tab.title }) as ChatSummary) };
-    }
-    const worktree = (name: string) => ({ path: `/trees/${name}`, branch: `klein/${name}`, base: "main" });
-
-    it("settles only chats that were read, finished and left for days, changed files or not, and can undo it", () => {
-      const old = Date.now() - 4 * day;
-      vi.spyOn(document, "hasFocus").mockReturnValue(true);
-      const ids = ["front", "quiet", "recent", "changed", "failed", "unknown", "pinned", "unread", "running"];
-      const good = { seen: old, unreviewed: false, end: "done" as const };
-      noteVisits([
-        ["chat-front", good], ["chat-quiet", good], ["chat-pinned", good], ["chat-unread", good],
-        ["chat-recent", { ...good, seen: Date.now() - day }], ["chat-changed", { ...good, unreviewed: true }],
-        ["chat-running", good], ["chat-failed", { ...good, end: "failed" }], ["chat-unknown", { seen: old }],
-      ]);
-      const tabs = ids.map((id) => makeTab(id, "a", { pinned: id === "pinned", unread: id === "unread", running: id === "running" }));
-      const chats = ids.map((id) => ({ id: `chat-${id}`, updatedAt: old, title: id }) as ChatSummary);
-      const workspace = { ...base, tabs, chats };
-      renderSidebar(workspace);
-      expect(settled()).toEqual(["chat-quiet", "chat-changed"]);
-      expect(host.querySelector(".list-undo")?.textContent).toContain("Settled 2 quiet chats");
-      undo();
-      renderSidebar(workspace);
-      expect(settled()).toEqual([]);
-      expect(place("quiet")).toBe("Chats");
-    });
-
-    it("settles a quiet subthread with its parent, or by itself when that isn't listed", () => {
-      const old = Date.now() - 4 * 86_400_000;
-      vi.spyOn(document, "hasFocus").mockReturnValue(true);
-      const good = { seen: old, unreviewed: false, end: "done" as const };
-      noteVisits([["chat-parent", { ...good, end: "failed" }], ["chat-child", good], ["chat-orphan", good]]);
-      const tabs = [
-        makeTab("front", "a"), makeTab("parent", "a"),
-        makeTab("child", "a", { startedBy: "chat-parent" }), makeTab("orphan", "a", { startedBy: "chat-closed" }),
-      ];
-      renderSidebar({ ...base, tabs, chats: tabs.map((tab) => ({ id: tab.chatId!, updatedAt: old, title: tab.id }) as ChatSummary) });
-      expect(Object.keys(JSON.parse(localStorage.getItem(SHELF_KEY)!))).toEqual(["chat-orphan"]);
+      const onArchive = vi.fn();
+      const tabs = Array.from({ length: 5 }, (_, i) => makeTab(`c${i}`, "a"));
+      noteVisits(tabs.map((tab) => [tab.chatId!, { seen: old, end: "done" as const }]));
+      renderSidebar({ ...base, tabs, onArchive, chats: tabs.map((tab, i) => ({ id: tab.chatId!, updatedAt: old - i, title: tab.title }) as ChatSummary) });
+      act(() => earlier()!.click());
+      expect(names()).toHaveLength(5);
+      expect(onArchive).not.toHaveBeenCalled();
+      expect(host.querySelector(".list-undo")).toBeNull();
     });
 
     it("draws thousands of subthreads without comparing each with every chat", () => {
@@ -1101,70 +1067,48 @@ describe("Sidebar", () => {
       expect(reads / tabs.length).toBeLessThan(200);
     });
 
-    it("keeps a quiet chat while its own worktree has uncommitted changes or can't be checked", async () => {
-      const answers: Record<string, () => Promise<boolean>> = {
-        "chat-dirty": async () => true, "chat-clean": async () => false, "chat-helper": async () => false, "chat-broken": async () => { throw new Error("git"); },
-      };
-      const gitUncommitted = vi.fn(({ chatId }: { chatId: string }) => answers[chatId]!());
-      Object.assign(window.klein, { gitUncommitted });
-      const workspace = quietWork([
-        makeTab("plain", "a"),
-        ...["dirty", "clean", "broken"].map((id) => makeTab(id, "a", { worktree: worktree(id) })),
-        // Works in the same folder as its parent, so it is asked about once.
-        makeTab("helper", "a", { worktree: worktree("clean"), startedBy: "chat-clean" }),
-      ]);
-      renderSidebar(workspace);
-      // Nothing leaves before every answer is in: one note takes them all back.
-      expect(settled()).toEqual([]);
-      await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
-      expect(settled().sort()).toEqual(["chat-clean", "chat-helper", "chat-plain"]);
-      expect(host.querySelector(".list-undo")?.textContent).toContain("Settled 2 quiet chats");
-      expect(gitUncommitted).toHaveBeenCalledTimes(3);
-      undo();
-      expect(settled()).toEqual([]);
-    });
-
-    it("asks again later, so a chat settles once its worktree is committed", async () => {
-      vi.useFakeTimers();
-      try {
-        let uncommitted = true;
-        const gitUncommitted = vi.fn(async () => uncommitted);
-        Object.assign(window.klein, { gitUncommitted });
-        renderSidebar(quietWork([makeTab("dirty", "a", { worktree: worktree("dirty") })]));
-        await act(() => vi.advanceTimersByTimeAsync(50 * 60_000));
-        expect(gitUncommitted).toHaveBeenCalledTimes(1);
-        uncommitted = false;
-        await act(() => vi.advanceTimersByTimeAsync(12 * 60_000));
-        expect(gitUncommitted).toHaveBeenCalledTimes(2);
-        expect(settled()).toEqual(["chat-dirty"]);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("keeps a quiet chat whose copy is on another computer until its changes were looked at", () => {
-      const copy = { local: false, connectionId: "desk", execution: { id: "w1", cwd: "/copies/w1" } };
-      const workspace = quietWork([makeTab("away", "a", copy), makeTab("seen", "a", { ...copy, execution: { id: "w2", cwd: "/copies/w2" } })]);
-      noteVisits([["chat-seen", { unreviewed: false }]]);
-      renderSidebar(workspace);
-      expect(settled()).toEqual(["chat-seen"]);
-    });
-
     it("wakes an idle chat at the requested time and reactivates it on new work", () => {
       vi.useFakeTimers();
       try {
         const workspace = { ...base, tabs: [makeTab("a", "a"), makeTab("b", "a")] };
         renderSidebar(workspace);
         press("b", "Snooze chat");
-        click(".menu-item", "In 1 hour");
         act(() => vi.advanceTimersByTime(59 * 60_000));
         expect(row("b")).toBeNull();
         act(() => vi.advanceTimersByTime(60_000));
         expect(place("b")).toBe("Chats");
-        press("b", "Settle");
+        press("b", "Snooze chat");
         renderSidebar({ ...base, tabs: [workspace.tabs[0]!, makeTab("b", "a", { running: true })] });
         act(() => working()!.click());
         expect(place("b")).toBe("Working");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("brings a snooze that ran out back as unread, open, closed or asleep meanwhile, but not one already read", () => {
+      vi.useFakeTimers();
+      try {
+        const onMarkUnread = vi.fn();
+        const chat = { id: "chat-saved", projectId: "a", title: "saved", createdAt: 0, updatedAt: Date.now(), messageCount: 1, provider: "codex", connectionId: "local" } as ChatSummary;
+        const shown = { ...base, tabs: [makeTab("a", "a"), makeTab("b", "a"), makeTab("c", "a")], chats: [chat], onMarkUnread };
+        renderSidebar(shown);
+        press("b", "Snooze chat");
+        press("recent-chat-saved", "Snooze chat");
+        // The computer sleeps: the clock moves on and no timer has run.
+        vi.setSystemTime(Date.now() + 5 * 3_600_000);
+        act(() => vi.advanceTimersByTime(60_000));
+        expect(onMarkUnread.mock.calls).toEqual([["b", undefined], ["recent-chat-saved", "chat-saved"]]);
+        onMarkUnread.mockClear();
+        press("c", "Snooze chat");
+        press("b", "Snooze chat");
+        // Klein is closed when the time is up.
+        act(() => root.render(null));
+        vi.setSystemTime(Date.now() + 24 * 3_600_000);
+        renderSidebar({ ...shown, activeTabId: "c" });
+        expect(onMarkUnread.mock.calls).toEqual([["b", undefined]]);
+        expect([place("b"), place("c")]).toEqual(["Chats", "Chats"]);
+        expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
       } finally {
         vi.useRealTimers();
       }
@@ -1175,14 +1119,17 @@ describe("Sidebar", () => {
       try {
         const tabs = Array.from({ length: 9 }, (_, i) => makeTab(String(i), "a", { openedAt: 9 - i }));
         const chats = tabs.map((tab) => ({ id: tab.chatId!, title: tab.title, projectId: "a", updatedAt: 1000 }) as ChatSummary);
-        renderSidebar({ ...base, tabs, chats });
+        // As in the app, a chat that comes back is unread.
+        const draw = (unread?: string) => renderSidebar({
+          ...base, tabs: tabs.map((tab) => ({ ...tab, unread: tab.id === unread })), chats, onMarkUnread: (id) => draw(id),
+        });
+        draw();
         act(() => earlier()!.click());
         press("8", "Snooze chat");
-        click(".menu-item", "In 1 hour");
         act(() => earlier()!.click());
         expect(row("8")).toBeNull();
         act(() => vi.advanceTimersByTime(3_600_000));
-        expect(place("8")).toBe("Chats");
+        expect(place("8")).toBe("Done");
         expect(row("7")).toBeNull();
       } finally {
         vi.useRealTimers();
@@ -1196,11 +1143,9 @@ describe("Sidebar", () => {
         provider: "codex", connectionId: "local", archived: id === "c",
       }));
       renderSidebar({ ...base, tabs: [makeTab("a", "a")], chats, onResume });
-      expect(names()).toEqual(["a"]);
-      openDrawer("Settled");
       expect(names()).toEqual(["a", "recent-chat-b"]);
-      expect(place("a")).toBe("Chats");
-      press("recent-chat-b", "Reopen");
+      expect(place("recent-chat-b")).toBe("Chats");
+      act(() => row("recent-chat-b")!.click());
       expect(onResume).toHaveBeenCalledWith(chats[1]);
     });
   });
@@ -1232,7 +1177,8 @@ describe("Sidebar", () => {
     openDrawer("Projects");
     expect(names(section(NO_PROJECT))).toEqual(["recent-chat-pinned", "recent-chat-closed", "newer", "older"]);
     expect(listedProjectIds()).toEqual(["project"]);
-    expect(listedTabIds()).toEqual(["a", "newer", "older"]);
+    // The three opened last are at hand; the fourth waits under Earlier, and is listed in its project.
+    expect(listedTabIds()).toEqual(["a", "older", "newer"]);
     const saved = host.querySelector<HTMLElement>('[data-saved-chat="chat-closed"]')!;
     expect(saved.querySelector('[aria-label="Close chat"]')).toBeNull();
     act(() => saved.click());

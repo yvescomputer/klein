@@ -1,6 +1,8 @@
+import { ArchivedChats, type ArchivedChatsProps } from "./archived-chats.js";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import {
+  Archive,
   Bot,
   ChevronDown,
   ChevronUp,
@@ -11,7 +13,7 @@ import {
   Info,
   Loader2,
   Lock,
-  MessageSquarePlus,
+  MessageSquare,
   MonitorSmartphone,
   Network,
   Palette,
@@ -68,6 +70,7 @@ import { Select, type SelectOption } from "./select.js";
 import { ConnectionsSection, remoteAccessHint } from "./servers.js";
 import { MachinesSection } from "./machines.js";
 import { showMachines } from "./machine-status.js";
+import { SNOOZE_CHOICES } from "../shared/put-away.js";
 import { MODE_OPTIONS, defaultChatMode, modeDetail, modeHolds } from "../shared/chat-modes.js";
 import { UsageSection } from "./usage.js";
 import { downloadText, useUpdateStatus } from "./update-status.js";
@@ -84,7 +87,7 @@ const AUTO_SUMMARY_HINT = "Sends long replies to the selected agent.";
 const PRIVACY_HINT = "Shares usage, crashes and system country or region with PostHog. Excludes prompts, replies and files.";
 const PRIVACY_MORE = "Includes random installation and session IDs, app version, platform, prompt counts, feature use, agent outcomes, token counts and reported cost. Opting out clears local analytics IDs and pending retries.";
 const HISTORY_HINT = "Exports are unencrypted. Keep them private.";
-const HISTORY_MORE = "JSON exports include titles and messages from all chats. Restore adds text copies to Archived, excluding files, settings and sessions. Only restore trusted exports.";
+const HISTORY_MORE = "JSON exports include titles and messages from all chats. Restore adds text copies to Archived chats, excluding files, settings and sessions. Only restore trusted exports.";
 
 function AnalyticsLinkSettings() {
   const [linked, setLinked] = useState<boolean>();
@@ -148,7 +151,7 @@ function ChatHistorySettings() {
         if (result) setMessage(`Saved ${result.count} ${result.count === 1 ? "chat" : "chats"} to ${result.name}.`);
       } else {
         const count = await window.klein.restoreChatHistory();
-        if (count) setMessage(`Added ${count} ${count === 1 ? "chat" : "chats"} to Archived. Open the command palette to find them.`);
+        if (count) setMessage(`Added ${count} ${count === 1 ? "chat" : "chats"} to Archived chats.`);
       }
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "Couldn't complete the chat history request.");
@@ -987,6 +990,7 @@ export type SettingsSection =
   | "general"
   | "appearance"
   | "chats"
+  | "archived"
   | "models"
   | "tools"
   | "computer"
@@ -1016,7 +1020,8 @@ function textModelHint(provider: ProviderId, agents: ProviderStatus[] | "failed"
 const SECTIONS: Array<{ id: SettingsSection; group: string; label: string; icon: typeof Server }> = [
   { id: "general", group: "Preferences", label: "General", icon: SlidersHorizontal },
   { id: "appearance", group: "Preferences", label: "Appearance", icon: Palette },
-  { id: "chats", group: "Agents", label: "New chats", icon: MessageSquarePlus },
+  { id: "chats", group: "Agents", label: "Chats", icon: MessageSquare },
+  { id: "archived", group: "Agents", label: "Archived chats", icon: Archive },
   { id: "models", group: "Agents", label: "Models", icon: Bot },
   { id: "tools", group: "Agents", label: "Tools and MCP", icon: Wrench },
   { id: "machines", group: "Connections", label: "Machines", icon: Network },
@@ -1242,8 +1247,14 @@ export function settingsSearchEntries({
       { section: "appearance" as const, title: "Per agent", text: `Pet per agent ${Object.values(PROVIDER_LABELS).join(" ")}` },
     ]),
 
-    // New chats
-    { section: "chats", title: "New chats", text: "Composer and agent defaults for chats you start from now on." },
+    // Chats
+    { section: "chats", title: "Chats", text: "New chats. Composer and agent defaults for chats you start from now on." },
+    {
+      section: "chats",
+      title: "Snooze for",
+      text: `How long a snoozed chat stays out of the list. ${SNOOZE_CHOICES.map((choice) => choice.label).join(" ")}`,
+    },
+    { section: "archived", title: "Archived chats", text: "Closed, settled and old chats. Restore, unarchive or delete a chat permanently." },
     {
       section: "chats",
       title: "Vim mode",
@@ -1593,6 +1604,7 @@ export function SettingsPage({
   onSavePreset,
   onRenamePreset,
   projects,
+  archived,
   servers,
   machines,
   notice,
@@ -1625,6 +1637,7 @@ export function SettingsPage({
   onSavePreset: () => void;
   onRenamePreset: (id: string) => void;
   projects: readonly Project[];
+  archived: Omit<ArchivedChatsProps, "projects">;
   servers: Omit<ComponentProps<typeof ConnectionsSection>, "onTerminal" | "onScreen" | "views" | "notes" | "revealSetup">;
   machines: Pick<ComponentProps<typeof MachinesSection>, "initial"> & { request: number };
 }) {
@@ -1649,7 +1662,7 @@ export function SettingsPage({
   const theme = findTheme(themes, settings.colorTheme);
   const themeForces = forcedMode(theme);
   const current = SECTIONS.find((entry) => entry.id === section) ?? SECTIONS[0]!;
-  // The agents that can write titles: asked when New chats is first opened.
+  // The agents that can write titles: asked when Chats is first opened.
   const [textAgents, setTextAgents] = useState<ProviderStatus[] | "failed" | null>(null);
   useEffect(() => {
     if (section !== "chats" || textAgents !== null) return undefined;
@@ -2084,6 +2097,19 @@ export function SettingsPage({
                   )}
                 </Row>
               </div>
+              <h3 className="settings-subhead">Chat list</h3>
+              <div className="settings-group">
+                <Row hint="A question or a new reply brings a chat back sooner." title="Snooze for">
+                  {(label) => (
+                    <Select
+                      {...label}
+                      options={SNOOZE_CHOICES.map(({ value, label }) => ({ value, label }))}
+                      value={settings.snoozeFor}
+                      onChange={(value) => update("snoozeFor", value)}
+                    />
+                  )}
+                </Row>
+              </div>
               <h3 className="settings-subhead">Writing</h3>
               <div className="settings-group">
                 <Row hint="i to type, Esc for Normal mode." title="Vim mode">
@@ -2123,6 +2149,8 @@ export function SettingsPage({
               </div>
             </section>
           )}
+
+          {current.id === "archived" && <ArchivedChats projects={projects} {...archived} />}
 
           {current.id === "models" && (
             <ModelsSection discovery={catalog} settings={settings} efforts={efforts} onChange={onChange} />

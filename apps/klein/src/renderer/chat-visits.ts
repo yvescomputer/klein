@@ -1,21 +1,15 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { attentionOf, lastTurnEnd } from "./attention.js";
-import type { ChatSummary } from "../shared/ipc.js";
+import { useEffect, useState } from "react";
+import { lastTurnEnd } from "./attention.js";
 import type { Tab } from "./state.js";
 import { lastResult, type LastResult } from "./last-result.js";
 
 /**
- * When each chat was last on screen, and whether it left something to look
- * at. A chat's history loads only when it's opened, so what the sidebar needs
- * to know about a cold one is noted here while it's still loaded.
+ * When each chat was last on screen, and what its last turn left behind. A
+ * chat's history loads only when it's opened, so what the sidebar needs to
+ * know about a cold one is noted here while it's still loaded.
  */
 export interface ChatVisit {
   seen: number;
-  /**
-   * Its files changed since the Changes panel last showed them. Absent: not
-   * known yet. Holds back only a chat whose copy of the files is on another computer.
-   */
-  unreviewed?: boolean;
   /** How its last turn ended. Absent: not known yet. */
   end?: "done" | "failed" | "stopped";
   /** What that turn left behind: counts only, never its words. Absent: nothing, or not known. */
@@ -29,8 +23,6 @@ const DAY = 86_400_000;
 export const RETURN_AFTER = DAY;
 /** Away this long is enough when the chat went on meanwhile. */
 export const NEWS_AFTER = 3_600_000;
-/** Read and left alone this long, a chat settles by itself. */
-export const SETTLE_AFTER = 3 * DAY;
 
 const TESTS: readonly unknown[] = ["passed", "failed", "run", "edited"] satisfies LastResult["tests"][];
 
@@ -41,7 +33,6 @@ function savedResult(value: Partial<LastResult> | undefined): LastResult | undef
 
 type Visits = ReadonlyMap<string, ChatVisit>;
 let visits: Visits | undefined;
-const listeners = new Set<() => void>();
 
 function load(): Visits {
   const result = new Map<string, ChatVisit>();
@@ -54,11 +45,10 @@ function load(): Visits {
       result.set(id, {
         seen: value.seen,
         ...(left ? { result: left } : {}),
-        ...(typeof value.unreviewed === "boolean" ? { unreviewed: value.unreviewed } : {}),
         ...(value.end === "done" || value.end === "failed" || value.end === "stopped" ? { end: value.end } : {}),
       });
     }
-  } catch { /* A window without storage still works; nothing settles by itself. */ }
+  } catch { /* A window without storage still works. */ }
   return result;
 }
 
@@ -77,7 +67,7 @@ export function noteVisits(changes: Iterable<readonly [string, Partial<ChatVisit
   for (const [id, change] of changes) {
     const before = (next ?? current).get(id);
     const after = { ...(before ?? { seen: now }), ...change };
-    if (before !== undefined && before.seen === after.seen && before.unreviewed === after.unreviewed && before.end === after.end
+    if (before !== undefined && before.seen === after.seen && before.end === after.end
       && before.result?.files === after.result?.files && before.result?.tests === after.result?.tests) continue;
     (next ??= new Map(current)).set(id, after);
   }
@@ -87,16 +77,6 @@ export function noteVisits(changes: Iterable<readonly [string, Partial<ChatVisit
   }
   visits = next;
   try { localStorage.setItem(VISITS_KEY, JSON.stringify(Object.fromEntries(next))); } catch { /* Kept in memory. */ }
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-export function useVisits(): Visits {
-  return useSyncExternalStore(subscribe, chatVisits);
 }
 
 /** A cold tab can be marked without starting its agent or displaying its history. */
@@ -116,31 +96,8 @@ export function noteTabs(tabs: readonly Tab[]): void {
     return [[tab.chatId, {
       end: lastTurnEnd(tab),
       result: result.files > 0 || result.tests !== undefined ? result : undefined,
-      ...(known.get(tab.chatId)?.unreviewed === undefined
-        ? { unreviewed: tab.items.some((item) => item.kind === "changes" && item.reverted !== true) }
-        : {}),
     }]];
   }));
-}
-
-/** The chat has files of its own (a worktree, or a copy made for it) rather than the project's folder. */
-export function hasOwnCopy(tab: Tab): boolean {
-  return tab.worktree !== undefined || tab.execution !== undefined;
-}
-
-/**
- * Read, finished well and left alone for days: it can leave the list without
- * being missed. Changed files don't hold it back: in the project's folder they
- * are there whichever chat is listed. Only in a chat's own copy can they be
- * forgotten with it. On this computer git says whether anything there is
- * uncommitted (use-shelves asks); elsewhere, having looked at them has to do.
- */
-export function readyToSettle(tab: Tab, chat: ChatSummary | undefined, visit: ChatVisit | undefined, now: number): boolean {
-  return tab.chatId !== undefined && visit !== undefined && chat !== undefined
-    && tab.pinned !== true && !tab.running && tab.status !== "starting" && tab.status !== "error" && tab.lost === undefined
-    && !tab.unread && attentionOf(tab) === undefined
-    && visit.end === "done" && (tab.local || !hasOwnCopy(tab) || visit.unreviewed === false)
-    && now - Math.max(visit.seen, chat.updatedAt) >= SETTLE_AFTER;
 }
 
 /** Coming back to a chat: when it was last on screen, and whether that alone is long enough to say so. */

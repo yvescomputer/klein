@@ -364,8 +364,7 @@ body[data-platform="darwin"] .night-sky {
 }
 
 .row:hover,
-.row[data-menu-open="true"],
-.row[data-busy] {
+.row[data-menu-open="true"] {
   background: var(--hover);
 }
 
@@ -549,7 +548,7 @@ button.row-state:hover {
 }
 
 /* What a chat started shows up when it is asked for. */
-.row:not(:hover, :focus-within, [data-busy]) .row-agents[aria-expanded="false"] {
+.row:not(:hover, :focus-within) .row-agents[aria-expanded="false"] {
   display: none;
 }
 
@@ -561,12 +560,12 @@ button.row-state:hover {
   margin: -4px -6px -4px auto;
 }
 
-.row:is(:hover, :focus-within, [data-busy]) .row-actions:not(:empty) {
+.row:is(:hover, :focus-within) .row-actions:not(:empty) {
   display: flex;
 }
 
 /* They take the place of the time. A request keeps its word, and a row with
-   subthreads its count: both can be pressed. Settle is always at the same
+   subthreads its count: both can be pressed. Archive is always at the same
    place, the row's edge. */
 .row-agents,
 .row-state {
@@ -577,7 +576,7 @@ button.row-state:hover {
   order: 2;
 }
 
-.row:is(:hover, :focus-within, [data-busy]):has(.row-actions:not(:empty)) > span.row-state:not([data-kind="approval"], [data-kind="question"]) {
+.row:is(:hover, :focus-within):has(.row-actions:not(:empty)) > span.row-state:not([data-kind="approval"], [data-kind="question"]) {
   display: none;
 }
 
