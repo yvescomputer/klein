@@ -27,6 +27,8 @@ let store: WorkspaceStore;
 let conn: ConnectionInfo;
 let approve = false;
 const confirm = vi.fn(async () => approve);
+const setupEnded = vi.fn();
+const asks = vi.fn();
 const signal = new AbortController().signal;
 
 beforeEach(async () => {
@@ -49,10 +51,10 @@ beforeEach(async () => {
     listProjects: async () => [], listSessions: async () => [], permissionModes: async () => undefined,
   });
   approve = false;
-  confirm.mockClear();
+  for (const mock of [confirm, setupEnded, asks]) mock.mockClear();
   fleet = new Machines({
     profile: base, directory: join(base, "machine"), store, registry: { get, require: get, list: () => connections } as unknown as FleetOptions["registry"],
-    incoming: () => undefined, active: () => 0, emit: vi.fn(), confirm, finished: vi.fn(),
+    incoming: () => undefined, active: () => 0, emit: vi.fn(), confirm, finished: vi.fn(), setupEnded, asks,
     power: () => ({}), counterpart: async () => null,
   });
 });
@@ -130,7 +132,7 @@ it("keeps work here under load unless another computer is named, and offers pair
   const picked = await fleet.prepare(named, "ask");
   try {
     expect(picked?.connectionId).toBe("peer");
-    expect(await readFile(join(picked!.link!.workspace.cwd, "note"), "utf8")).toBe("dirty");
+    expect(await readFile(join(picked!.isolated!.link.workspace.cwd, "note"), "utf8")).toBe("dirty");
   } finally { picked?.release(); }
   fleet.views.get("peer")!.providers = [];
   await expect(fleet.prepare(named, "ask")).rejects.toThrow(/Agent unavailable/);
@@ -150,11 +152,15 @@ it("opens records from before Machines was one page, keeping only what is still 
   await writeFile(join(base, "machines.json"), JSON.stringify(old));
   const state = new MachineState(base);
   expect(state.error).toBeUndefined();
-  expect(state.data.settings).toEqual({ hostCompute: false, projects: { p: { extras: ["data.json"], setup: "make" } } });
+  expect(state.data.settings).toEqual({ hostCompute: false, secrets: {} });
+  // For the projects' own setup, once.
+  expect(state.earlier).toEqual({ p: { extras: ["data.json"], setup: "make" } });
   expect(state.data.jobs).toHaveLength(1);
   expect(state.data.workspaces).toHaveLength(1);
   await state.save();
-  expect(new MachineState(base).data).toEqual(state.data);
+  const saved = new MachineState(base);
+  expect(saved.data).toEqual(state.data);
+  expect(saved.earlier).toEqual({});
 });
 
 it("sends nothing to a paired computer that allows chats only, and nothing from here once it is replaced", async () => {
@@ -180,7 +186,7 @@ it("sends nothing to a paired computer that allows chats only, and nothing from 
   request.mockRestore();
 });
 
-it("checks approval, executes in an isolated snapshot, fetches artifacts and safely applies and undoes", async () => {
+it("checks approval, executes in a worktree, fetches artifacts and safely applies and undoes", async () => {
   const args = {
     machine: "Desktop", artifacts: ["note"], request_id: "unique",
     command: `node -e "const fs=require('fs'); process.stdout.write(fs.readFileSync('note')); fs.writeFileSync('note','updated')"`,
@@ -227,7 +233,7 @@ it("keeps chat identity, folder context and project together across a restart an
   prepared!.release();
   prepared!.release();
   expect(fleet.reserved.size).toBe(0);
-  const workspace = prepared!.link!.workspace;
+  const workspace = prepared!.isolated!.link.workspace;
   const record = store.relocateChat(chat.id, "peer", "seed");
   record.execution = { id: workspace.id, cwd: workspace.cwd };
   store.save();
@@ -245,7 +251,7 @@ it("keeps chat identity, folder context and project together across a restart an
 }, 15000);
 
 it("browses remote files in chunks while excluding credentials, links and traversal", async () => {
-  const link = await fleet.isolate(fleet.source(project.id), "peer", "Test");
+  const { link } = await fleet.isolate(fleet.source(project.id), "peer", "Test");
   const cwd = link.workspace.cwd;
   store.relocateChat(chat.id, "peer", "context");
   store.updateChat(chat.id, { execution: { id: link.id, cwd } });
@@ -264,8 +270,120 @@ it("browses remote files in chunks while excluding credentials, links and traver
   await expect(fleet.files({ ...query, chatId: "gone" })).rejects.toThrow();
 }, 15000);
 
+it("sets a worktree up as the project says, and asks before files that look like secrets leave", async () => {
+  await writeFile(join(source, ".gitignore"), "data.json\n.env.local\nbig/\n");
+  await writeFile(join(source, "data.json"), "{}");
+  await writeFile(join(source, ".env.local"), "KEY=1");
+  await writeFile(join(source, ".env.example"), "KEY=");
+  await mkdir(join(source, "big"));
+  await Promise.all(Array.from({ length: 40 }, (_, i) => writeFile(join(source, "big", String(i)), "x")));
+  store.setProjectSetup(project.id, { copy: [".env*", "data.json", "big/"], command: "echo ready > made" });
+  const at = (cwd: string, name: string) => readFile(join(cwd, name), "utf8").catch(() => undefined);
+  const make = () => fleet.isolate(fleet.source(project.id), "peer", "Chat");
+
+  const first = await make();
+  const { cwd } = first.link.workspace;
+  expect(first.command).toBe("echo ready > made");
+  expect(first.report).toMatchObject({ computer: "Desktop", workspaceId: first.link.id, copied: [".env.example", "data.json"],
+    failed: [expect.stringMatching(/^big: another computer gets at most 32/)], withheld: { files: [".env", ".env.local"] } });
+  expect(await at(cwd, "data.json")).toBe("{}");
+  expect(await at(cwd, ".env")).toBeUndefined();
+  expect((await fleet.review(first.link.id)).files).toEqual([]);
+
+  // The command runs there, is no notification of its own, and says how it ended.
+  const job = await fleet.startSetup(first.link, chat.id, first.command);
+  await vi.waitFor(() => expect(setupEnded).toHaveBeenCalledWith(job, { exitCode: 0 }), 10_000);
+  expect((await at(cwd, "made"))?.trim()).toBe("ready");
+  expect(fleet.options.finished).not.toHaveBeenCalled();
+
+  const second = await make();
+  expect(await fleet.answerSecrets(first.link.id, true)).toEqual({ files: [".env", ".env.local"] });
+  expect(await at(cwd, ".env")).toBe("private");
+  expect(await at(cwd, ".env.local")).toBe("KEY=1");
+  await vi.waitFor(async () => expect(await at(second.link.workspace.cwd, ".env.local")).toBe("KEY=1"));
+  expect((await fleet.review(first.link.id)).files).toEqual(["made"]);
+  await expect(fleet.answerSecrets(second.link.id, false)).rejects.toThrow(/already/);
+  const later = await make();
+  expect(later.report.withheld).toBeUndefined();
+  expect(later.report.copied).toContain(".env.local");
+
+  // Another computer under the same name is asked about again.
+  conn.fingerprint = "replaced";
+  expect((await make()).report.withheld).toEqual({ files: [".env", ".env.local"] });
+}, 30_000);
+
+it("keeps the question open while the computer is out of reach, and says when its Klein is too old", async () => {
+  const { link } = await fleet.isolate(fleet.source(project.id), "peer", "Chat");
+  const request = vi.spyOn(remote, "request").mockRejectedValueOnce(new Error("Connection lost."));
+  await expect(fleet.answerSecrets(link.id, true)).rejects.toThrow("Connection lost");
+  expect(link.withheld?.files).toEqual([".env"]);
+  request.mockRejectedValueOnce(new Error('unknown op "workspace.add"'));
+  expect(await fleet.answerSecrets(link.id, true)).toEqual({ files: [], error: expect.stringMatching(/Desktop is too old/) });
+  request.mockRestore();
+  // Answered all the same: the next worktree gets them the way every version takes.
+  const next = await fleet.isolate(fleet.source(project.id), "peer", "Chat");
+  expect(next.report.copied).toEqual([".env"]);
+  expect(await readFile(join(next.link.workspace.cwd, ".env"), "utf8")).toBe("private");
+}, 15_000);
+
+it("copies ignored files within one computer without asking", async () => {
+  await writeFile(join(source, ".gitignore"), ".env.local\n");
+  await writeFile(join(source, ".env.local"), "KEY=1");
+  for (const connectionId of ["local", "peer"]) {
+    const owner = connectionId === "local" ? project : store.ensureProject(source, connectionId);
+    const { link, report } = await fleet.isolate({ projectId: owner.id, connectionId, cwd: source }, connectionId, "Chat");
+    expect(report.withheld).toBeUndefined();
+    expect(report.copied.sort()).toEqual([".env", ".env.local"]);
+    expect(await readFile(join(link.workspace.cwd, ".env.local"), "utf8")).toBe("KEY=1");
+    expect((await fleet.review(link.id)).files).toEqual([]);
+  }
+}, 15_000);
+
+it("lists a worktree no chat uses, with whether its changes were applied, and never one that is in use", async () => {
+  const { link } = await fleet.isolate(fleet.source(project.id), "peer", "Command");
+  const clean = { workspaceId: link.id, computer: "Desktop", projectId: project.id, dirty: false };
+  expect(await fleet.unused()).toMatchObject([clean]);
+  await writeFile(join(link.workspace.cwd, "note"), "result");
+  expect(await fleet.unused()).toMatchObject([{ ...clean, dirty: true }]);
+  const { from, to } = await fleet.review(link.id);
+  await fleet.apply({ id: link.id, from, to });
+  expect(await fleet.unused()).toMatchObject([clean]);
+  store.updateChat(chat.id, { execution: { id: link.id, cwd: link.workspace.cwd }, archived: true });
+  expect(await fleet.unused()).toEqual([]);
+  // Removing the project archives its chats, which keep their worktree.
+  store.removeProject(project.id);
+  expect(await fleet.unused()).toEqual([]);
+  store.restoreProject(project.id);
+  delete store.chat(chat.id)!.execution;
+  // A project opened inside the worktree works there too, also once it is removed, as long as it has chats.
+  const inside = store.ensureProject(join(link.workspace.cwd, "sub"), "peer");
+  expect(await fleet.unused()).toEqual([]);
+  await expect(fleet.discard(link.id)).rejects.toThrow("still works in this worktree");
+  store.createChat({ projectId: inside.id, connectionId: "peer", provider: "codex" });
+  store.removeProject(inside.id);
+  expect(await fleet.unused()).toEqual([]);
+  for (const id of store.chatIdsForProject(inside.id)) store.deleteChat(id);
+  expect(await fleet.unused()).toMatchObject([clean]);
+  conn.status = "closed";
+  expect(await fleet.unused()).toEqual([]);
+}, 15_000);
+
+it("runs a repository's own setup command on another computer only once it is allowed", async () => {
+  await mkdir(join(source, ".klein"));
+  await writeFile(join(source, ".klein", "worktree.json"), JSON.stringify({ copy: [], setup: "touch made" }));
+  approve = true;
+  const command = { machine: "peer", command: "ls" };
+  const held = await run("run_remote", { ...command, request_id: "a" }) as { job_id: string; notes?: string[] };
+  expect(held.notes?.join("\n")).toMatch(/\.env[\s\S]*touch made/);
+  expect(asks).toHaveBeenCalledWith(chat.id, expect.objectContaining({ withheld: { files: [".env"] }, untrusted: "touch made" }));
+  expect((await fleet.wait("peer", await fleet.job({ connectionId: "peer", id: held.job_id }))).output).not.toContain("made");
+  store.setProjectSetup(project.id, null, "touch made");
+  const allowed = await run("run_remote", { ...command, request_id: "b" }) as { job_id: string };
+  expect((await fleet.wait("peer", await fleet.job({ connectionId: "peer", id: allowed.job_id }))).output).toContain("made");
+}, 20_000);
+
 it("uses the last synced copy for offline review and recovery without editing either original", async () => {
-  const work = await fleet.isolate(fleet.source(project.id), "peer", "Chat");
+  const { link: work } = await fleet.isolate(fleet.source(project.id), "peer", "Chat");
   fleet.bind(work, chat.id);
   store.relocateChat(chat.id, "peer", "context");
   store.updateChat(chat.id, { execution: { id: work.id, cwd: work.workspace.cwd } });

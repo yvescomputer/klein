@@ -137,7 +137,8 @@ import { draftAgent, effortLevels, fastModeEnabled, findModel, fitModelSettings,
 import type { FoundMessage } from "./find.js";
 import { hitHint } from "./palette-rank.js";
 import { RemoteDialogs } from "./move-chat.js";
-import { focusMachines, showMachines, showMoveChat, type MachineLocation } from "./machine-status.js";
+import { asksAboutSecrets } from "../shared/worktree-setup.js";
+import { SECRETS_EVENT, allowsWork, cleanMessage, focusMachines, type SecretsAnswer, showMachines, showMoveChat, type MachineLocation } from "./machine-status.js";
 import { RemoteAccess } from "./remote-settings.js";
 import { FolderBrowser } from "./folder-browser.js";
 import { StartPage } from "./start.js";
@@ -154,6 +155,7 @@ import { keysFor, shortcutLabel, tabShortcut } from "./shortcuts.js";
 import {
   addChanges,
   addComputerPrompt,
+  answeredSecrets,
   closeComputerPrompt,
   DETACHED,
   nextId,
@@ -818,6 +820,26 @@ export function App() {
       offStarted();
     };
   }, [settleSetupRun]);
+
+  useEffect(() => {
+    const answer = (event: Event) => {
+      const { workspaceId, computer, send } = (event as CustomEvent<SecretsAnswer>).detail;
+      const asked = (tab: Tab) => tab.items.some((item) => item.kind === "notice" && item.setup?.report.workspaceId === workspaceId);
+      const projectId = tabsRef.current.find(asked)?.projectId;
+      const say = (result: Parameters<typeof answeredSecrets>[2]) => setTabs((tabs) => tabs.map((tab) => {
+        // Answered for the project, so its other chats stop asking too. What went wrong concerns this one.
+        if (result.answer === undefined ? !asked(tab) : tab.projectId !== projectId) return tab;
+        const items = answeredSecrets(tab.items, computer, result);
+        return items === tab.items ? tab : { ...tab, items };
+      }));
+      void window.klein.machines.call("secrets", { id: workspaceId, send }).then(
+        ({ error }) => say({ answer: send ? "sent" : "kept", ...(error !== undefined && { error }) }),
+        (error: unknown) => say({ error: cleanMessage(error) }),
+      );
+    };
+    window.addEventListener(SECRETS_EVENT, answer);
+    return () => window.removeEventListener(SECRETS_EVENT, answer);
+  }, []);
 
   const refreshChats = useCallback(() => {
     // The fixture's chats aren't in the store; reading it would swap in the real ones.
@@ -2289,20 +2311,29 @@ export function App() {
   // Changes from a phone have already taken effect in main. Keep open tabs in sync.
   useEffect(
     () =>
-      window.klein.onChatChanged(({ chatId, pinned, archived, handoff, relocation }) => {
+      window.klein.onChatChanged(({ chatId, pinned, archived, handoff, relocation, setup }) => {
         if (fixture.current) return;
         const showing = tabsRef.current.filter((tab) => tab.chatId === chatId);
+        if (setup) {
+          // One question at a time: the first that is answered covers them all.
+          const ask = (tab: Tab): Tab => tab.chatId !== chatId || tab.items.some((item) => item.kind === "notice" &&
+            item.setup?.report.computer === setup.computer && item.setup !== undefined && asksAboutSecrets(item.setup.report))
+            ? tab : { ...tab, items: withSetupNotice(tab.items, setup) };
+          setTabs((current) => current.map(ask));
+          return;
+        }
         // Its session may be replaced below; nothing folds under the old id after that.
         for (const { sessionId } of showing) if (sessionId !== undefined) flushSession.current(sessionId);
         if (relocation) {
           const { result, label } = relocation;
-          const moved: TimelineItem = { kind: "notice", id: nextId(), level: "info", message: "Continuing on " + label + " in an isolated workspace." };
+          const moved: TimelineItem = { kind: "notice", id: nextId(), level: "info", message: "Continuing on " + label + " in a worktree." };
           const follow = (tab: Tab): Tab => tab.chatId !== chatId ? tab :
             bind(tab, result, [...(tab.items.length ? tab.items : initialTimeline(result)), moved]);
           tabsRef.current = tabsRef.current.map(follow);
           setTabs((current) => current.map(follow));
           for (const tab of showing) {
             if (result.modelDiscoverySupported) loadModels(tab.id, result.sessionId);
+            if (result.setup?.runId !== undefined) watchSetup(tab.id, result.setup.runId);
             void release.current(tab.id);
           }
           return;
@@ -2721,11 +2752,9 @@ export function App() {
     // No worktree where there can't be one (not a repository, nothing
     // committed) — the default included. Unknown yet, main says why.
     const folder = gitRef.current?.key === targetKey({ projectId: tab.projectId }) ? gitRef.current.status : null;
-    const worktree =
-      tab.connectionId === LOCAL_CONNECTION_ID
-      && tab.projectId !== NO_PROJECT
-      && (tab.isolate ?? settings.worktreeByDefault)
-      && worktreeBlocker(folder) === undefined;
+    const worktree = tab.projectId !== NO_PROJECT && (tab.connectionId === LOCAL_CONNECTION_ID
+      ? (tab.isolate ?? settings.worktreeByDefault) && worktreeBlocker(folder) === undefined
+      : tab.isolate ?? (settings.worktreeByDefault && allowsWork(tab.connectionId)));
     const model = draftModel(tab, provider);
     const startRequest: StartSessionRequest = {
       ...(tab.executionHint && { execution: tab.executionHint }),
@@ -2733,7 +2762,7 @@ export function App() {
       projectId: tab.projectId,
       connectionId: tab.connectionId,
       ...(model !== null ? { model } : {}),
-      ...(worktree || (tab.isolate && !tab.local) ? { worktree: true } : {}),
+      ...(worktree ? { worktree: true } : {}),
       // Started in the picked mode, so a server that refuses the default
       // still starts; it answers with the mode it allows when it differs.
       ...(tab.draftMode !== undefined ? { mode: tab.draftMode } : {}),
@@ -6509,6 +6538,7 @@ export function App() {
           starting={tab.status === "starting"}
           worktree={tab.projectId !== NO_PROJECT && (tab.isolate ?? settings.worktreeByDefault)}
           worktreeBlocked={isTabActive ? worktreeBlocker(gitInfo) : undefined}
+          worktreeKnown={isTabActive && gitInfo != null}
           uncommitted={isTabActive ? (gitInfo?.files.length ?? 0) : 0}
           onAddProject={handleScopedAddProject}
           serverFolders={serverFolders[tab.connectionId] ?? NO_FOLDERS}
@@ -6516,8 +6546,7 @@ export function App() {
             void addServerFolder(tab.connectionId, path, tab.id).catch((error: unknown) => report(tab.id, error))
           }
           onManageServers={manageConnections}
-          onMachineIsolate={(isolate) => updateTab(tab.id, (current) => ({ ...current, isolate }))}
-          machineIsolate={tab.isolate === true}
+          onWorktree={(isolate) => updateTab(tab.id, (current) => ({ ...current, isolate }))}
           onModeChange={(mode) => changeMode(tab.id, mode)}
           onPickConnection={pickConnection}
           recentProjectIds={recentProjectIds}
@@ -6805,7 +6834,7 @@ export function App() {
             target={noFolder ? null : activeTarget}
             targetLabel={
               // Changes heads its page with the branch; naming it here too only truncated it.
-              activeTab?.execution ? `${activeProject?.name ?? "Project"} · isolated copy` : activeTab?.worktree !== undefined
+              activeTab?.execution !== undefined || activeTab?.worktree !== undefined
                 ? `${activeProject?.name ?? "Project"} · worktree`
                 : (activeProject?.name ?? (activeTab?.projectId === NO_PROJECT ? "No project" : activeTab?.local === true ? "No folder" : ""))
             }
@@ -7277,6 +7306,8 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
 
 /** A new worktree chat opens saying how its worktree was set up. */
 function withSetupNotice(items: TimelineItem[], setup: NonNullable<StartSessionResult["setup"]>): TimelineItem[] {
+  // A chat that moved can hear of the same worktree twice.
+  if (setup.workspaceId !== undefined && items.some((item) => item.kind === "notice" && item.setup?.report.workspaceId === setup.workspaceId)) return items;
   const notice = setupNotice(setup);
   return notice !== undefined ? [...items, notice] : items;
 }

@@ -78,9 +78,13 @@ When a chat runs on another computer, its side panel works there:
 
 - **Terminal** opens a shell in the chat's folder.
 - **Files** lists that folder. Preview a file or save a copy here.
-- **Changes** compares an isolated copy with the files it came from. Apply the
-  changes here, undo that, or compare again. A chat that works right in a
-  folder of the other computer has no such copy.
+- **Changes** compares the chat's worktree with the folder it came from. Apply
+  the changes here, or undo that. A chat that works right in a folder of the
+  other computer has nothing to compare with.
+
+**Worktree** beside the folder in a new chat's composer gives the chat a git
+worktree of its own, on this computer or another. On another computer it holds
+the project as it is now, uncommitted work included.
 
 Commands an agent ran elsewhere are listed in the chat's context under **On
 other computers**. Open one for its output, files and changes, or to stop it.
@@ -112,7 +116,7 @@ review.”*
 | --- | --- |
 | `list_machines` | Which computers there are, how they are doing and what they have. `eligible` lists agent destinations and `remote_commands` lists shell workers. Pass a machine for its projects, a provider for models or `limits` for plan windows. |
 | `start_thread`, `review` | Give work to another agent, on a named machine or one with the required OS, tools or free GPU memory. |
-| `run_remote` | Run a command on an isolated copy on another computer. Give retries the same `request_id` and identical arguments. |
+| `run_remote` | Run a command in a new worktree on another computer. Give retries the same `request_id` and identical arguments. |
 | `remote_job`, `stop_remote` | Follow output, wait up to 15 seconds per check or stop a job this chat started. |
 | `remote_changes` | Preview edits from this chat's jobs or child threads. You apply them under Changes. |
 
@@ -124,14 +128,25 @@ agent runs a command elsewhere, unless the chat has **Full access**.
 Klein takes a snapshot of the project folder, including staged, unstaged and
 new files. Your index stays as it is. Plain folders use private Git storage
 outside the project. For nested projects, only the selected subtree travels.
-Open submodules and embedded repositories separately. Copies get a new branch
-and a snapshot commit. Repository history stays behind. A matching revision or
-an earlier copy there means only missing objects are sent.
+Open submodules and embedded repositories separately.
 
-Ignored files, common credential filenames and common caches in plain folders
-stay here. Names alone cannot identify every secret. **Project settings →
-Copies on other computers** can send individual ignored files along, and run a
-setup command in each new copy.
+On the other computer, Klein keeps one private Git store per project in its own
+data folder and adds a worktree from it for each chat, on a new branch with a
+snapshot commit. Your own clone there gets no branches or worktrees. Repository
+history stays behind. Klein only sends objects the store or a matching clone
+doesn't have yet.
+
+A project's worktree setup holds on every computer: the ignored files it copies
+and its setup command, from **Project settings → New worktrees** or
+`.klein/worktree.json`. A command from the repository only runs once you allow
+it. Ignored files travel from this computer to another one, or within one
+computer, but not from one paired computer to the next.
+
+Files that look like secrets, such as `.env` or `.npmrc`, never leave without
+your word, whether Git tracks them or not. The first time a worktree on a
+computer goes without them, the chat asks whether to send them there. Klein
+remembers the answer for that project and computer. **Ask again** in the project
+settings forgets it. Names alone cannot identify every secret.
 
 Klein remembers which computer you paired. If another one answers in its place,
 nothing is sent and you are asked to pair again.
@@ -139,7 +154,7 @@ nothing is sent and you are asked to pair again.
 | Operation | Limit |
 | --- | --- |
 | Snapshot | 128 MiB compressed Git pack per transfer, sent in chunks |
-| Extra ignored files | 32 relative paths and 2 MiB total |
+| Ignored files sent to another computer | 32 files and 2 MiB total |
 | Command | 30 minutes by default and up to 24 hours |
 | Command output | Most recent 256 Ki characters, up to 100 jobs on a host |
 | Declared artifacts | Regular files up to 16 MiB each |

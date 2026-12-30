@@ -68,11 +68,16 @@ export async function machineTool(
     const artifacts = list(args, "artifacts");
     const requestId = optional(args, "request_id");
     const timeout = number(args, "timeout_seconds", 1, 86400);
-    const { job, result } = await fleet.run({
+    const { job, result, report } = await fleet.run({
       projectId, chatId: chat.id, ...executionHint(args), command, remoteOnly: true,
       ...(timeout && { timeoutMs: timeout * 1000 }), ...(artifacts && { artifacts }), ...(requestId && { requestId }),
     }, caller, signal);
-    return { job_id: job.id, machine: job.connectionId, workspace_id: job.workspaceId, status: result.status };
+    const notes = [
+      report?.withheld && `These files look like secrets and stayed on this computer until the user allows it in this command's details: ${report.withheld.files.join(", ")}`,
+      report?.untrusted && `The repository's setup command didn't run, because the user hasn't allowed it in Project settings: ${report.untrusted}`,
+      ...(report?.failed ?? []).map((line) => `Left out: ${line}`),
+    ].filter(Boolean);
+    return { job_id: job.id, machine: job.connectionId, workspace_id: job.workspaceId, status: result.status, ...(notes.length && { notes }) };
   }
   const id = optional(args, "job_id");
   const job = id && fleet.state.data.jobs.find((j) => j.id === id && j.chatId === chat.id);

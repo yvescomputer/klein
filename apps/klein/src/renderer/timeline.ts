@@ -9,7 +9,7 @@ import type {
 import type { Attachment, ComputerPrompt, MessageOrigin, FileDiff, PromptAnswer, ReplySummary, RunEnd, TurnChanges, WorktreeSetupReport } from "../shared/ipc.js";
 import type { Reference } from "../shared/references.js";
 import { sessionGone } from "../shared/sessions.js";
-import { setupMessage } from "../shared/worktree-setup.js";
+import { asksAboutSecrets, setupMessage, type SetupPhase } from "../shared/worktree-setup.js";
 import { isChecklistTool } from "../shared/checklists.js";
 import type { Cut } from "../shared/timeline-rows.js";
 import { keepRow } from "./saved-rows.js";
@@ -158,7 +158,7 @@ export type TimelineItem =
       /** The agent's code for an error, which says more surely than its words what would help. */
       code?: string;
       /** A new worktree's setup: what it did, and whether its command still runs. */
-      setup?: { report: WorktreeSetupReport; running: boolean };
+      setup?: { report: WorktreeSetupReport; running: boolean; end?: RunEnd };
     }
   | {
       /** What a turn did to the files, shown under its reply. */
@@ -367,13 +367,32 @@ export function startedSetup(
   });
 }
 
+/** The user said whether files that look like secrets may go to `computer`: the notices that asked say so. */
+export function answeredSecrets(
+  items: TimelineItem[],
+  computer: string | undefined,
+  answer: Pick<NonNullable<WorktreeSetupReport["withheld"]>, "answer" | "error">,
+): TimelineItem[] {
+  let changed = false;
+  const next = items.map((item) => {
+    if (item.kind !== "notice" || item.setup === undefined || item.setup.report.computer !== computer || !asksAboutSecrets(item.setup.report)) return item;
+    changed = true;
+    const { running, end } = item.setup;
+    const phase: SetupPhase = running ? { state: "running" } : end ? { state: "ended", end }
+      : { state: item.setup.report.runId !== undefined ? "unknown" : "none" };
+    const report: WorktreeSetupReport = { ...item.setup.report, withheld: { files: item.setup.report.withheld!.files, ...answer } };
+    return { ...item, ...setupMessage(report, phase), setup: { ...item.setup, report } };
+  });
+  return changed ? next : items;
+}
+
 /** A setup command ended: its notice says how, and stops spinning. */
 export function settleSetup(items: TimelineItem[], runId: string, end: RunEnd): TimelineItem[] {
   let changed = false;
   const next = items.map((item) => {
     if (item.kind !== "notice" || item.setup?.report.runId !== runId || !item.setup.running) return item;
     changed = true;
-    const setup = { ...item.setup, running: false };
+    const setup = { ...item.setup, running: false, end };
     return { ...item, ...setupMessage(setup.report, { state: "ended", end }), setup };
   });
   return changed ? next : items;

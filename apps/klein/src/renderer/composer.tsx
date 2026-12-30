@@ -99,7 +99,7 @@ import {
 import { censorSwearWords as filterSwearWords } from "../shared/profanity.js";
 
 import { machineLine, useMachines } from "./machine-status.js";
-import { Network as MachinesIcon } from "./icons/index.js";
+import { GitBranch } from "./icons/index.js";
 import { Button, IconButton, ItemButton, SendButton, TextField } from "./controls.js";
 import { keysFor, shortcutLabel } from "./shortcuts.js";
 import { ComposerLayout } from "./ui/composer.js";
@@ -123,8 +123,10 @@ export interface ComposerSetup {
   onAddServerFolder: (path: string) => void;
   onPickConnection: (connectionId: string) => void;
   onManageServers: () => void;
-  machineIsolate?: boolean | undefined;
-  onMachineIsolate?: ((isolate: boolean) => void) | undefined;
+  /** The chat gets a git worktree of its own, wherever it runs. */
+  worktree: boolean;
+  /** Missing where there can't be one. */
+  onWorktree?: ((on: boolean) => void) | undefined;
 }
 
 /** The agents the model menu offers, above that agent's own models. */
@@ -503,10 +505,11 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
           onPicked();
         }}
       />}
-      {project && remote && view?.health?.compute && setup.onMachineIsolate && <ItemButton kind="trigger" className="composer-tray-item"
-        aria-pressed={setup.machineIsolate} title="Start in an isolated copy of the remote project"
-        onClick={() => setup.onMachineIsolate?.(!setup.machineIsolate)}>
-        <MachinesIcon size={14}/>{setup.machineIsolate ? "Isolated copy" : "In place"}
+      {project && (local || view?.health?.compute) && setup.onWorktree && <ItemButton kind="trigger" className="composer-tray-item"
+        aria-pressed={setup.worktree}
+        title={setup.worktree ? "The chat works in its own git worktree" : "The chat works right in the folder"}
+        onClick={() => setup.onWorktree?.(!setup.worktree)}>
+        <GitBranch size={14}/>{setup.worktree ? "Worktree" : "No worktree"}
       </ItemButton>}
     </div>
   );

@@ -10,7 +10,8 @@ New to Klein? Start with [your first chat](desktop-guide.md).
 - **Review panel** (⇧⌘D / Ctrl+Shift+D): the folder's changes against `HEAD`,
   per-file stage, discard, commit, push, and **Create PR** (via `gh`).
 - **Worktrees.** A new chat can run in its own branch and
-  working copy (under Klein's data folder). The review panel merges it back.
+  working copy (under Klein's data folder), here or on another computer. The
+  review panel brings its changes back.
   A new worktree gets the project's ignored files it needs (`.env*` by
   default) and can run a setup command such as `pnpm install`, its output in
   the Run panel. Set both in a project's settings (right-click its group), or
@@ -18,7 +19,7 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   `{ "copy": [".env*"], "setup": "pnpm install" }`. A committed command only
   runs once you allow it in the project's settings, and again after it
   changes. **Unused worktrees** in ⌘K / Ctrl+K lists the ones no chat uses any
-  more, to remove.
+  more, on every computer that is connected, to remove.
 - **Run panel** (⌘J / Ctrl+J): run a command in the chat's folder and watch its
   output. Toolbar buttons open the folder in your editor or a terminal.
 - **Document pane:** read lecture slides and papers beside the chat. PDFs open

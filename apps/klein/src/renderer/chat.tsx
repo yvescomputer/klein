@@ -61,7 +61,8 @@ import {
   ProjectScopeContext,
   WorkGroup,
 } from "./items.js";
-import { showMachines } from "./machine-status.js";
+import { answerSecrets, showMachines, showRemoteJob } from "./machine-status.js";
+import { asksAboutSecrets } from "../shared/worktree-setup.js";
 import { lastSeen, workBefore } from "./problems.js";
 import { RecoveryContext, type RecoveryAgent } from "./recovery.js";
 import { FindBar, type FindTarget } from "./find-bar.js";
@@ -1905,6 +1906,8 @@ function renderTimelineRow(
         />
       );
     case "notice": {
+      const setup = item.setup?.report;
+      const { computer, runId, workspaceId } = setup ?? {};
       const canUndo = item.undoTurns !== undefined && ctx.allowUndo;
       const canContinue = !inWork && tailIndex === ctx.tailLastNoticeIndex && item.continuable === true;
       return (
@@ -1914,11 +1917,14 @@ function renderTimelineRow(
           {...(item.id === ctx.retryableId ? { onRetry: ctx.onRetry, before: ctx.before } : {})}
           {...(canUndo ? { onUndo: () => ctx.onUndoRestore(item.id) } : {})}
           {...(canContinue ? { onContinue: ctx.onContinue } : {})}
-          {...(item.setup?.report.runId !== undefined && ctx.local ? { onShowOutput: ctx.onShowRun } : {})}
-          {...(item.setup !== undefined &&
-          item.setup.report.command === undefined &&
-          (item.setup.report.untrusted !== undefined || item.setup.report.configError !== undefined) &&
-          ctx.local
+          {...(runId !== undefined && computer !== undefined ? { onShowOutput: () => showRemoteJob(runId) }
+            : runId !== undefined && ctx.local ? { onShowOutput: ctx.onShowRun } : {})}
+          {...(setup !== undefined && computer !== undefined && workspaceId !== undefined && asksAboutSecrets(setup)
+            ? { onSecrets: (send: boolean) => answerSecrets({ workspaceId, computer, send }) } : {})}
+          {...(setup !== undefined &&
+          setup.command === undefined &&
+          (setup.untrusted !== undefined || setup.configError !== undefined) &&
+          (ctx.local || computer !== undefined)
             ? { onOpenSettings: () => ctx.onOpenProjectSettings(item.id) }
             : {})}
         />

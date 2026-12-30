@@ -1000,6 +1000,14 @@ export class WorkspaceStore {
       .sort((a, b) => a.removedAt - b.removedAt);
   }
 
+  /** The folders of one computer's projects that are in use. A removed project's still is while it has chats. */
+  projectFolders(connectionId?: string): string[] {
+    return this.#data.projects
+      .filter((project) => project.connectionId === connectionId &&
+        (project.removedAt === undefined || this.#data.chats.some((chat) => chat.projectId === project.id)))
+      .map((project) => project.path);
+  }
+
   // ---- chats ----------------------------------------------------------------
 
   /** Stored chats, pinned then newest first; one nothing was ever said in isn't one to go back to. */
@@ -1114,6 +1122,11 @@ export class WorkspaceStore {
   /** The folders chats work in inside their worktrees. */
   chatWorktrees(): string[] {
     return this.#data.chats.flatMap((chat) => (chat.worktree !== undefined ? [chat.worktree.path] : []));
+  }
+
+  /** The worktrees chats work in outside a project's own repository, by id. */
+  chatExecutions(): Set<string> {
+    return new Set(this.#data.chats.flatMap((chat) => (chat.execution !== undefined ? [chat.execution.id] : [])));
   }
 
   /** Whether any chat still works in this worktree; a fork shares its source's. */

@@ -78,6 +78,8 @@ Machines is one page: this computer, then the paired ones, each a row with one p
 Open screen, Open terminal and a small menu. What a paired computer may do is one choice (chat, work, screen),
 shown the same way in the pairing dialog. No tabs, graphs or limits to set: Klein decides those.
 What belongs to one chat on another computer (its files, changes and terminal) is in that chat's side panel.
+A chat's own copy of the project is a worktree on every computer: one button in the composer, one Changes view
+to review it, one set of rules in the project's settings. A notice that asks something shows all of its text, with the answers under it.
 
 Klein joins facts with " · ". `Facts` (`src/renderer/facts.tsx`) wraps that dot, and
 the look hides it and leaves space. Its parent must not be a flex row, or the row's gap adds to the space; put it in a span there.

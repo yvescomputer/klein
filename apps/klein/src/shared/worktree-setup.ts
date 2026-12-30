@@ -50,6 +50,22 @@ export type SetupPhase =
   | { state: "unknown" }
   | { state: "none" };
 
+/** Files that look like secrets stayed here: what a chat asks, or says once that is answered. */
+function secretsLines({ files, answer, error }: NonNullable<WorktreeSetupReport["withheld"]>, computer: string): string[] {
+  const one = files.length === 1;
+  if (answer === "kept") return [`${copiedList(files)} ${one ? "stays" : "stay"} on this computer.`];
+  if (answer === "sent") return [error === undefined ? `Sent ${copiedList(files)} to ${computer}.` : `Didn't send every file: ${error}`];
+  return [
+    `${copiedList(files)} ${one ? "looks like a secret, so it" : "look like secrets, so they"} stayed on this computer. Send ${one ? "it" : "them"} to ${computer}? Klein remembers the answer for this project there.`,
+    ...(error !== undefined ? [error] : []),
+  ];
+}
+
+/** Whether files that look like secrets still wait for an answer. */
+export function asksAboutSecrets(report: WorktreeSetupReport): boolean {
+  return report.withheld !== undefined && report.withheld.answer === undefined;
+}
+
 /**
  * What a chat says about its new worktree's setup: what was copied in, what
  * couldn't be, and how the command is doing. The level is what the notice
@@ -71,6 +87,12 @@ export function setupMessage(
     lines.push(configErrorMessage(report.configError));
   }
   if (report.untrusted !== undefined) lines.push(untrustedMessage(report.untrusted));
+  if (report.withheld !== undefined) {
+    if (report.withheld.error !== undefined) warning = true;
+    lines.push(...secretsLines(report.withheld, report.computer ?? "the other computer"));
+  }
+  /** Elsewhere there is no Terminal panel to look in: its notice opens the output itself. */
+  const output = report.computer === undefined ? "; its output is in the Terminal panel" : "";
   const command = report.command !== undefined ? quoted(report.command) : undefined;
   if (command !== undefined) {
     if (report.error !== undefined) {
@@ -82,9 +104,9 @@ export function setupMessage(
       lines.push(`Set up with ${command}.`);
     } else if (phase.state === "ended") {
       warning = true;
-      lines.push(`The setup command ${command} ${failureReason(phase.end)}. The chat can go on; its output is in the Terminal panel.`);
+      lines.push(`The setup command ${command} ${failureReason(phase.end)}. The chat can go on${output}.`);
     } else if (phase.state === "unknown") {
-      lines.push(`Ran ${command} to set up the worktree; its output is in the Terminal panel.`);
+      lines.push(`Ran ${command} to set up the worktree${output}.`);
     }
   }
   return { level: warning ? "warning" : "info", message: lines.join("\n") };
@@ -97,6 +119,7 @@ export function orphanLosses(orphan: OrphanWorktree): string | undefined {
       ? "Its repository is gone, so anything in the folder goes with it."
       : "It isn't a git worktree, so anything in the folder goes with it.";
   }
+  if (orphan.workspaceId !== undefined) return orphan.dirty ? "It may have changes you didn't apply, which removing it deletes." : undefined;
   const losses: string[] = [];
   if (orphan.dirty) losses.push("uncommitted changes");
   if (orphan.unmerged > 0) {

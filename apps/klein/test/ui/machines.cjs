@@ -11,6 +11,11 @@ const host = app.commandLine.hasSwitch("klein-session-host");
 if (!host) {
   execFileSync("git", ["init", "-q"], { cwd: dir });
   writeFileSync(dir + "/test.txt", "original");
+  writeFileSync(dir + "/.gitignore", "data.json\n");
+  writeFileSync(dir + "/data.json", "{}");
+  writeFileSync(dir + "/.env", "KEY=example");
+  execFileSync("git", ["add", "test.txt", ".gitignore"], { cwd: dir });
+  execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "start"], { cwd: dir });
   // A disposable shell profile and sample repository for the interactive PTY.
   writeFileSync("/home/test/.bashrc", String.raw`PS1='\[\e[1;32m\]dev@\h\[\e[0m\] \[\e[1;34m\]\w\[\e[0m\] $ '` + "\n");
   mkdirSync(repo);
@@ -44,7 +49,7 @@ if (!host) {
   writeFileSync("/work/profile/machines.json", JSON.stringify({
     settings: {
       hostCompute: false, notifications: true, target: "auto", budget: { maxTasks: 1, maxCpu: 1, idleOnly: true, specialties: ["builds"] },
-      projects: { alpha: { shareWith: [], trusted: {}, extras: [] } }, chats: {}, wake: {},
+      projects: { alpha: { shareWith: [], trusted: {}, extras: ["data.json"], setup: "echo ready > made-there" } }, chats: {}, wake: {},
     },
     jobs: [], workspaces: [], pending: [], history: {},
   }));
@@ -123,6 +128,16 @@ async function run(win) {
     await until(query(".toolbar") + " != null");
     accessibility = await require("./axe.cjs")(js);
     assert.equal(await js(query(".toolbar-switcher")), null, "One computer needs no computer control");
+    // The files and command that copies on other computers once had are the project's worktree setup now.
+    const setupNow = () => js('klein.projectSetup("alpha").then(info => info.custom)');
+    assert.deepEqual(await setupNow(), { copy: [".env*", "/data.json"], command: "echo ready > made-there" });
+    // One control for a worktree, off by default.
+    await until(button("No worktree") + " != null");
+    await press("No worktree");
+    await until(button("Worktree") + '?.getAttribute("aria-pressed") === "true"');
+    await capture("composer-worktree", ".composer-tray");
+    await press("Worktree");
+    await until(button("No worktree") + " != null");
     await openMachines();
     // The profile is from an older Klein: only the screen was allowed, which none of the three choices is.
     await until(query('.mc-panel [aria-haspopup="listbox"]') + '?.textContent === "As set before"');
@@ -330,6 +345,12 @@ async function run(win) {
     await js(`klein.machines.call("move", {chatId:${chatId}, connectionId:${rid}, action:"after"})`);
     assert.ok(await js(`klein.machines.call("snapshot",{}).then(v => v.pending.some(p => p.chatId === ${chatId}))`));
     await until(`klein.listChats().then(chats => chats.find(c => c.id === ${chatId})?.connectionId === ${rid})`);
+    // Moved without a tab, it says how its worktree was set up once somebody opens it.
+    const listed = await js(`Promise.all([klein.listChats(), klein.bootstrap()]).then(([chats, { projects }]) => ({
+      chat: chats.find(c => c.id === ${chatId}), project: projects.find(p => p.id === "alpha"),
+    }))`);
+    win.webContents.send("klein:open-chat", listed);
+    await until(button("Send", ".notice:has(.btn)") + " != null");
     const moved = await js(`klein.startSession({chatId:${chatId}, projectId:"alpha", connectionId:${rid}, provider:"pi"})`);
     assert.equal(moved.chatId, session.chatId);
     assert.ok(moved.execution?.cwd && moved.cwd === moved.execution.cwd);
@@ -344,13 +365,36 @@ async function run(win) {
     assert.equal(original.connectionId, connected.id);
     console.log("Queued move, remote prompt and local fork passed.");
 
+    // Its worktree there was set up as the project says.
+    await until(`klein.machines.call("snapshot",{}).then(v => v.jobs.some(j => j.setup && j.chatId === ${chatId} && j.summary?.status === "completed"))`);
+    assert.equal(readFileSync(moved.cwd + "/data.json", "utf8"), "{}");
+    assert.equal(readFileSync(moved.cwd + "/made-there", "utf8"), "ready\n");
+    assert.ok(!existsSync(moved.cwd + "/.env"), "Secrets wait for an answer");
+
     // The moved chat's side panel works on the other computer.
     writeFileSync(moved.cwd + "/test.txt", "changed there");
-    const listed = await js(`Promise.all([klein.listChats(), klein.bootstrap()]).then(([chats, { projects }]) => ({
-      chat: chats.find(c => c.id === ${chatId}), project: projects.find(p => p.id === "alpha"),
-    }))`);
-    win.webContents.send("klein:open-chat", listed);
     await until('document.body.innerText.includes("continue here")');
+    // The question comes once, with the setup's own outcome in the same notice.
+    await until(button("Send", ".notice:has(.btn)") + " != null");
+    await until('document.body.innerText.includes("Set up with “echo ready > made-there”.")');
+    await capture("secrets", ".notice:has(.btn)");
+    // A narrow window still shows the whole question.
+    win.setSize(620, 760);
+    await until("innerWidth < 800 && " + query(".notice[data-asks] .folded") + " != null");
+    await wait(300);
+    assert.equal(await js(query(".notice[data-asks] .folded") + ".dataset.folded"), "measuring");
+    await js(query(".notice[data-asks]") + '.scrollIntoView({ block: "center" })');
+    await capture("secrets-narrow", ".notice[data-asks]");
+    win.setSize(1280, 850);
+    await until("innerWidth > 1000");
+    await press("Send", ".notice:has(.btn)");
+    await until('document.body.innerText.includes("Sent .env to Build desktop.")');
+    assert.equal(readFileSync(moved.cwd + "/.env", "utf8"), "KEY=example");
+    await press("Output", ".notice:has(.btn)");
+    await until(query(".remote-job .mc-log") + " != null");
+    await capture("setup-output", "[role=dialog]");
+    key("Escape");
+    await until(query(".remote-job") + " == null");
     const panel = async (kind) => {
       const option = `Array.from(document.querySelectorAll(".launcher-row")).find(b => b.textContent.startsWith(${JSON.stringify(kind)}))`;
       if (await js(option + " == null")) await click('.side-panel [aria-label="Open in panel"]');
@@ -359,19 +403,25 @@ async function run(win) {
     };
     await js(`document.querySelector('[aria-label="Show side panel"]').click()`);
     await panel("Files");
-    await until(query(".remote-pane .mc-file") + '?.textContent.includes("test.txt")');
-    await click(".remote-pane .mc-file");
+    const file = 'Array.from(document.querySelectorAll(".remote-pane .mc-file")).find(b => b.textContent.includes("test.txt"))';
+    await until(file + " != null");
+    await js(file + ".click()");
     await until(query(".remote-pane .mc-log") + '?.innerText === "changed there"');
     await capture("panel-files", ".side-panel");
     await panel("Changes");
-    await until(query(".remote-pane .mc-diff") + '?.innerText.includes("+changed there")');
-    await capture("panel-changes", ".side-panel");
+    const changed = 'Array.from(document.querySelectorAll(".review .file-diff-name"), e => e.textContent).includes("test.txt")';
+    await until(changed);
+    await accessibility.checkAccessibility("panel-changes", ".side-panel");
+    await js('Array.from(document.querySelectorAll(".review .file-diff-toggle")).find(b => b.textContent.includes("test.txt")).click()');
+    await until(query(".review .diff") + '?.innerText.includes("changed there")');
+    await capture("panel-changes", ".review-worktree");
     assert.equal(readFileSync(dir + "/test.txt", "utf8"), "original");
-    await press("Apply here", ".remote-pane");
-    await until(button("Undo", ".remote-pane") + "?.disabled === false");
+    await press("Apply here", ".review");
+    await until(button("Undo", ".review") + "?.disabled === false");
     assert.equal(readFileSync(dir + "/test.txt", "utf8"), "changed there");
-    await press("Undo", ".remote-pane");
-    await until(query(".remote-pane .mc-diff") + '?.innerText.includes("+changed there")');
+    await press("Undo", ".review");
+    await until('document.querySelector(".review")?.innerText.includes("Undone.")');
+    await until(changed);
     assert.equal(readFileSync(dir + "/test.txt", "utf8"), "original");
     await panel("Terminal");
     await until(query(".side-panel .xterm-helper-textarea") + " != null");
@@ -384,6 +434,34 @@ async function run(win) {
     await until(query(".side-panel .xterm-rows") + "?.textContent.replace(/\\s/g, \"\").includes(" + JSON.stringify(moved.cwd.split("/").at(-1)) + ")");
     await capture("panel-terminal", ".side-panel");
     console.log("Files, changes with apply and undo, and a terminal in the chat's side panel passed.");
+
+    // The project's settings: one setup for every computer, and a way to be asked again.
+    await click('#chats-sidebar [aria-label="Search chats"]');
+    await until(query(".palette input") + " != null");
+    await fill(".palette input", "project settings");
+    await until('Array.from(document.querySelectorAll(".palette [role=option]")).some(o => /project settings/i.test(o.textContent))');
+    await js('Array.from(document.querySelectorAll(".palette [role=option]")).find(o => /project settings/i.test(o.textContent)).click()');
+    await until(button("Ask again", ".project-settings") + " != null");
+    await until(query('.project-settings input[placeholder^="Nothing runs"]') + '?.value === "echo ready > made-there"');
+    await js(button("Ask again", ".project-settings") + ".scrollIntoView({ block: 'end' })");
+    await capture("project-settings", ".project-settings");
+    await press("Ask again", ".project-settings");
+    await press("Save", ".project-settings");
+    await until(query(".project-settings") + " == null");
+    assert.deepEqual(await js('klein.machines.call("snapshot", {}).then(v => v.settings.secrets)'), { alpha: {} });
+
+    // The same control starts a chat in a worktree of a folder on the other computer.
+    await js(`Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim().startsWith("New chat") || b.ariaLabel === "New chat").click()`);
+    await until(query('.composer-tray [aria-label^="Computer"], .composer-tray [title="This computer"]') + " != null");
+    await click('.composer-tray [aria-label^="Computer"], .composer-tray [title="This computer"]');
+    await until('Array.from(document.querySelectorAll("[role=option], .mode-option")).some(o => o.textContent.includes("Build desktop"))');
+    await js('Array.from(document.querySelectorAll("[role=option], .mode-option")).find(o => o.textContent.includes("Build desktop")).click()');
+    await until(query('[data-path="/home/test/klein"]') + " != null");
+    await click('[data-path="/home/test/klein"]');
+    await press("Open “klein”", "[role=dialog]");
+    await press("No worktree", ".composer-tray");
+    await until(button("Worktree", ".composer-tray") + " != null");
+    await capture("composer-remote", ".composer-tray");
 
     // Moving it back is a small dialog, and nothing moves before a click.
     await js(`dispatchEvent(new CustomEvent("klein:move-chat", { detail: ${chatId} }))`);

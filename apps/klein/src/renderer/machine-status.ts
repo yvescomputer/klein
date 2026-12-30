@@ -12,10 +12,16 @@ export function showMachines(detail: MachineLocation = {}) {
 }
 
 export const REMOTE_JOB_EVENT = "klein:remote-job";
+export const SECRETS_EVENT = "klein:answer-secrets";
 export const MOVE_CHAT_EVENT = "klein:move-chat";
 /** A command a chat ran on another computer: its output, and the changes it made there. */
 export function showRemoteJob(id: string) {
   window.dispatchEvent(new CustomEvent(REMOTE_JOB_EVENT, { detail: id }));
+}
+/** Whether a project's files that look like secrets may go to a worktree's computer. */
+export interface SecretsAnswer { workspaceId: string; computer: string; send: boolean }
+export function answerSecrets(detail: SecretsAnswer) {
+  window.dispatchEvent(new CustomEvent(SECRETS_EVENT, { detail }));
 }
 export function showMoveChat(chatId: string) {
   window.dispatchEvent(new CustomEvent(MOVE_CHAT_EVENT, { detail: chatId }));
@@ -59,6 +65,11 @@ const quiet = () => () => {};
 /** `active` false: whatever is known, without following every sample. */
 export function useMachines(active = true) {
   return useSyncExternalStore(active ? subscribe : quiet, snapshot, snapshot);
+}
+
+/** Whether chats can get worktrees there, as last heard. */
+export function allowsWork(connectionId: string): boolean {
+  return current?.machines.find((machine) => machine.connection.id === connectionId)?.health?.compute === true;
 }
 
 export function machineLabel(machine: MachineView) {

@@ -673,8 +673,14 @@ export interface WorktreeSetupReport {
   /** Copies that failed, with why. */
   failed?: string[];
   command?: string;
-  /** The command's run, in the Run panel's slot for the worktree. */
+  /** The command's run, in the Run panel's slot for the worktree, or its job on the other computer. */
   runId?: string;
+  /** The worktree's id when it isn't one of the project's own repository. */
+  workspaceId?: string;
+  /** The worktree is on another computer, by name. */
+  computer?: string;
+  /** Files that look like secrets, which stayed here until the user says whether they may go to that computer. */
+  withheld?: { files: string[]; answer?: "sent" | "kept"; error?: string };
   /** Why the command couldn't start. */
   error?: string;
   /** The repository's setup command, not run because it hasn't been allowed on this computer. */
@@ -709,6 +715,10 @@ export interface OrphanWorktree {
   unowned?: boolean;
   /** Last modified, in ms since the epoch. */
   modifiedAt?: number;
+  /** Set for one that isn't in the project's own repository; `dirty` then means changes nobody applied. */
+  workspaceId?: string;
+  /** The computer it is on, when that isn't this one. */
+  computer?: string;
 }
 
 /** A chat that runs in its own worktree rather than the project folder. */
@@ -1081,6 +1091,8 @@ export interface ChatSummary {
 /** A change to a chat made away from this window (from a phone), for its tab to follow. */
 export interface ChatChange {
   relocation?: { result: StartSessionResult; label: string };
+  /** A command of this chat made a worktree on another computer, and there is something to ask about it. */
+  setup?: WorktreeSetupReport;
   chatId: string;
   /** A paired device switched providers. Rebind the open tab before its next turn starts. */
   handoff?: { previousSessionId: string; result: StartSessionResult };

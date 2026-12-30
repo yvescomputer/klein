@@ -93,9 +93,6 @@
 .remote-job, .move-chat { max-width: 640px; }
 .remote-job > .mc-content { overflow-y: auto; }
 
-.mc-diff [data-change="+"] { color: var(--p-green); }
-.mc-diff [data-change="-"] { color: var(--p-rose); }
-.mc-diff [data-change="@"] { color: var(--control-label); }
 
 @media (max-width: 620px) {
   .mc-content, .mc-panel { gap: 12px; }
