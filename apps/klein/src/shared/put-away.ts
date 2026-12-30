@@ -37,3 +37,9 @@ export function archivedUnder<Chat extends Archivable>(chats: readonly Chat[], c
 export function withSubthreadsOf<Chat extends Archivable>(chats: readonly Chat[], id: string): Chat[] {
   return chats.filter((chat) => chat.id === id || chat.startedBy === id);
 }
+
+/** Every chat that goes when a project is removed: its own, and what those started elsewhere. */
+export function chatsOfProject<Chat extends Archivable & { projectId: string }>(chats: readonly Chat[], projectId: string): Chat[] {
+  const own = new Set(chats.flatMap((chat) => (chat.projectId === projectId ? [chat.id] : [])));
+  return chats.filter((chat) => own.has(chat.id) || (chat.startedBy !== undefined && own.has(chat.startedBy)));
+}

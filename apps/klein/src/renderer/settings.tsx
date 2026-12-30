@@ -1637,7 +1637,7 @@ export function SettingsPage({
   onSavePreset: () => void;
   onRenamePreset: (id: string) => void;
   projects: readonly Project[];
-  archived: Omit<ArchivedChatsProps, "projects">;
+  archived: ArchivedChatsProps;
   servers: Omit<ComponentProps<typeof ConnectionsSection>, "onTerminal" | "onScreen" | "views" | "notes" | "revealSetup">;
   machines: Pick<ComponentProps<typeof MachinesSection>, "initial"> & { request: number };
 }) {
@@ -2150,7 +2150,7 @@ export function SettingsPage({
             </section>
           )}
 
-          {current.id === "archived" && <ArchivedChats projects={projects} {...archived} />}
+          {current.id === "archived" && <ArchivedChats {...archived} />}
 
           {current.id === "models" && (
             <ModelsSection discovery={catalog} settings={settings} efforts={efforts} onChange={onChange} />

@@ -13,7 +13,6 @@ import type {
   ComputerWatch,
   ConnectionInfo,
   ChatChange,
-  ChatSummary,
   LinkedChat,
   DirTarget,
   EventEnvelope,
@@ -52,6 +51,7 @@ import type {
   WallhavenSearch,
   WallhavenWallpaper,
   WarmSessionRequest,
+  WorkspaceChange,
   WorktreeSetup,
 } from "./shared/ipc.js";
 import type { AccessLevel } from "./shared/machines.js";
@@ -134,7 +134,8 @@ const api: KleinApi = {
   updateProject: (id: string, changes: ProjectChanges) => invoke("projects:update", { id, changes }),
   pickFolder: () => invoke("folders:pick"),
   pickProjectImage: () => invoke("projects:pick-image"),
-  deleteProject: (id: string) => invoke("projects:delete", { id }),
+  // Its name from when it deleted the chats: a background service from before an update still answers to it.
+  removeProject: (id: string) => invoke("projects:delete", { id }),
   restoreProject: (id: string) => invoke("projects:restore", { id }),
   projectAvatar: (id: string, file?: string) =>
     invoke("projects:avatar", { id, ...(file !== undefined ? { file } : {}) }),
@@ -353,8 +354,8 @@ const api: KleinApi = {
   checkForUpdates: () => invoke("update:check"),
   quit: () => invoke("app:quit"),
 
-  onWorkspaceChanged: (listener: (workspace: { projects: Project[]; chats: ChatSummary[] }) => void) =>
-    subscribe<{ projects: Project[]; chats: ChatSummary[] }>("klein:workspace", listener),
+  onWorkspaceChanged: (listener: (workspace: WorkspaceChange) => void) =>
+    subscribe<WorkspaceChange>("klein:workspace", listener),
   onEvent: (listener: (envelope: EventEnvelope) => void) =>
     subscribe<EventEnvelope>("klein:event", listener),
   onEvents: (listener: (envelopes: EventEnvelope[]) => void) =>
@@ -406,7 +407,6 @@ const api: KleinApi = {
   onComputerFrame: (listener: (frame: ComputerFrame) => void) => subscribe("klein:computer-frame", listener),
   onRunStarted: (listener: (runId: string) => void) => subscribe<string>("klein:run-started", listener),
   onChatChanged: (listener: (change: ChatChange) => void) => subscribe<ChatChange>("klein:chat-changed", listener),
-  onKept: (listener: (notes: string[]) => void) => subscribe<string[]>("klein:kept", listener),
 
   onSettingsChanged: (listener: (settings: Settings) => void) => subscribe<Settings>("klein:settings", listener),
 

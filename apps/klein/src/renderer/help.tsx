@@ -11,7 +11,7 @@ const MENU_LABELS: Record<MenuCommand, string> = {
   "open-project": "Open a project folder",
   "new-tab": "Start a new chat (press again for another project)",
   "close-tab": "Archive this chat, or close a draft",
-  "reopen-tab": "Bring back the last archived chat or closed draft",
+  "reopen-tab": "Bring back the last archived chat, removed project or closed draft",
   "next-tab": "Back to the chat you were in before, and further with each Tab",
   "prev-tab": "The other way through recent chats",
   "next-attention": "Next chat that needs you",
@@ -53,6 +53,7 @@ const TROUBLESHOOTING = [
   ["The agent is still starting", "Type and send anyway. The message waits above the composer until the agent is ready, and comes back to the composer if it can't start."],
   ["I need to interrupt a task", "Choose Stop in the composer. Earlier edits remain, so review them before retrying. Queued messages wait for your next one."],
   ["I archived a chat", "Search by title or by words said in it, or look in Settings › Archived chats. Opening it brings it back."],
+  ["I removed a project", "Its chats are in Settings › Archived chats. Search for the project to bring it back with them, or open its folder again."],
   ["My account hit a limit", "Check Usage or your provider’s account page for the reset time."],
 ] as const;
 

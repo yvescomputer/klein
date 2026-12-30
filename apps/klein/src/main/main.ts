@@ -354,8 +354,6 @@ const launchFolders = folderArgs(process.argv, process.cwd(), ARGV_APP_PATH);
 const launchLinks = linksInArgv(process.argv);
 /** Projects to open chats in once the window first asks for its bootstrap. */
 let launchProjectIds: string[] = [];
-/** What deleting last session's removed projects kept on disk, until the window can say so. */
-let launchKept: string[] = [];
 let rendererBootstrapped = false;
 
 interface Live {
@@ -513,7 +511,7 @@ const sessionEvents = createSessionEventBatcher((batch) => send("klein:events", 
 /** Coalesces full workspace snapshots (`projects` + `chats`) on a frame window, skipping unchanged revisions. */
 const workspaceBroadcast = createCoalescedBroadcaster(
   () => store?.workspaceRevision ?? 0,
-  () => ({ projects: store.projects(), chats: store.chats() }),
+  () => ({ projects: store.projects(), chats: store.chats(), removedProjects: store.removedProjects() }),
   (payload) => send("klein:workspace", payload),
 );
 function sendWorkspace(): void {
@@ -2164,9 +2162,12 @@ function archiveChat(id: string, archived: boolean): void {
   for (const member of family) store.archiveChat(member.id, archived);
 }
 
+/** Chats whose agents are being stopped because their project was removed. */
+const stopping = new Set<string>();
+
 /** An archived chat has something for the user: it is back in the list. */
 function bringBack(chatId: string): void {
-  if (store.chat(chatId)?.archived !== true) return;
+  if (stopping.has(chatId) || store.chat(chatId)?.archived !== true) return;
   archiveChat(chatId, false);
   send("klein:chat-changed", { chatId, archived: false });
   sendWorkspace();
@@ -2248,8 +2249,6 @@ async function closeChatSessions(chatId: string): Promise<Promise<unknown>[]> {
 async function deleteChatFully(
   chat: ChatRecord,
   project: Project | undefined,
-  /** Worktrees already seen to while deleting other chats (a whole project's, say). */
-  handled = new Set<string>(),
 ): Promise<string[]> {
   // The renderer closes the chat's tab too, but nothing may keep writing to a
   // worktree that is about to go. A snapshot still being taken, or a turn
@@ -2276,8 +2275,7 @@ async function deleteChatFully(
     }
   }
   const worktree = chat.worktree;
-  if (worktree === undefined || handled.has(worktree.path)) return [];
-  handled.add(worktree.path);
+  if (worktree === undefined) return [];
   // Asked of every chat, listed or not: an empty fork still works there.
   if (store.worktreeInUse(worktree.path)) return [];
   await tools.stopRunsIn(worktree.path);
@@ -2539,8 +2537,6 @@ function bootstrap(): Bootstrap {
   const defaultTerminal = tools.defaultTerminalName();
   const openProjectIds = launchProjectIds;
   launchProjectIds = [];
-  const kept = launchKept;
-  launchKept = [];
   rendererBootstrapped = true;
   remoteViewers.closeAll();
   const preferences = currentSettings();
@@ -2578,7 +2574,6 @@ function bootstrap(): Bootstrap {
     ...(defaultEditor !== undefined ? { defaultEditor } : {}),
     editors: tools.installedEditors(),
     ...(removedProjects.length > 0 ? { removedProjects } : {}),
-    ...(kept.length > 0 ? { kept } : {}),
   };
 }
 
@@ -2601,16 +2596,6 @@ function kleinCommand(): string[] {
   const base = app.isPackaged ? [process.env["APPIMAGE"] || process.execPath] : [process.execPath, app.getAppPath()];
   const dataDir = process.argv.find((arg) => arg.startsWith("--user-data-dir="));
   return dataDir ? [...base, dataDir] : base;
-}
-
-/**
- * Notes on what deleting chats kept on disk, said in the window: through the
- * bootstrap when it hasn't loaded yet, else straight away.
- */
-function reportKept(notes: string[]): void {
-  if (notes.length === 0) return;
-  if (rendererBootstrapped) send("klein:kept", notes);
-  else launchKept.push(...notes);
 }
 
 /**
@@ -3969,23 +3954,30 @@ function registerIpc(): void {
       await removeOrphan(orphan, worktreeRoot(), force === true);
     },
   );
-  // Removed, not yet deleted: Reopen Closed Tab can bring the project back
-  // until Klein quits, and the next launch deletes its chats for good.
   ipcMain.handle("projects:delete", async (_event, { id }: { id: string }): Promise<void> => {
     const project = store.project(id);
     const chats = store.removeProject(id);
+    // Their agents' last words must not bring them back.
+    for (const chat of chats) stopping.add(chat.id);
     if (project !== undefined && project.connectionId === undefined) {
-      // The worktrees stay for a restore, but nothing is left on screen to stop what runs in them.
+      // The worktrees stay, but nothing is left on screen to stop what runs in them.
       const worktrees = new Set(chats.flatMap((chat) => (chat.worktree !== undefined ? [chat.worktree.path] : [])));
       for (const dir of [project.path, ...worktrees]) await tools.stopRunsIn(dir);
     }
-    for (const chat of chats) await closeChatSessions(chat.id);
+    const ids = new Set(chats.map((chat) => chat.id));
+    const agents = [...live, ...detached].filter(([, entry]) => ids.has(entry.chatId));
+    const settling = [...live.values()].flatMap((entry) => (ids.has(entry.chatId) ? [entry.chain] : []));
+    await Promise.all(agents.map(([sessionId]) => closeSession(sessionId)));
+    for (const chat of chats) await sides.closeChat(chat.id);
+    void Promise.allSettled(settling).then(() => ids.forEach((chatId) => stopping.delete(chatId)));
+    sendWorkspace();
     mobile?.notifyProjectsChanged();
     mobile?.notifySessionsChanged(true);
   });
   ipcMain.handle("projects:restore", (_event, { id }: { id: string }): Project | null => {
     const restored = store.restoreProject(id) ?? null;
     if (restored !== null) {
+      sendWorkspace();
       mobile?.notifyProjectsChanged();
       mobile?.notifySessionsChanged(true);
     }
@@ -6006,10 +5998,6 @@ async function startUp(): Promise<void> {
   // Chats nothing was said in are dropped, with whatever they left on disk —
   // again only from a workspace read back intact, where an empty chat is one.
   const empty = store.loadState === "loaded" ? store.pruneEmptyChats() : [];
-  // Projects removed last time could be reopened until Klein quit; now they
-  // go for good, and the window hears what stayed on disk. From a workspace
-  // that isn't intact they stay aside, still reopenable.
-  const removed = store.takeRemovedProjects();
   // A link that died while the computer slept looks fine until a ping times
   // out; check straight away so a Stop pressed on waking doesn't hang.
   powerMonitor.on("resume", () => connections.checkAll());
@@ -6215,18 +6203,9 @@ async function startUp(): Promise<void> {
         console.warn("Attachment recovery cleanup failed; continuing startup.");
       });
     }
-    if (empty.length > 0 || removed.length > 0) {
-      void (async () => {
-        for (const chat of empty) await deleteChatFully(chat, store.chatProject(chat)).catch(() => undefined);
-        const notes: string[] = [];
-        for (const { project, chats } of removed) {
-          // A worktree chat and its forks share one worktree: it is removed (or kept) once.
-          const handled = new Set<string>();
-          for (const chat of chats) notes.push(...(await deleteChatFully(chat, project, handled).catch(() => [])));
-        }
-        reportKept(notes);
-      })();
-    }
+    void (async () => {
+      for (const chat of empty) await deleteChatFully(chat, store.chatProject(chat)).catch(() => undefined);
+    })();
   };
   const fallbackTimer = setTimeout(runDeferredStartup, 1_500);
   fallbackTimer.unref?.();

@@ -147,6 +147,7 @@ export const FolderOpen = icon("folder-open", {
   quiet: "M2.8 13.6V8.4C2.8 5.4 4 4.2 7 4.2H8.4C9.7 4.2 10.5 4.6 11.2 5.6L11.6 6.1C12.2 6.9 12.8 7.2 13.8 7.2H15.4C17.2 7.2 18.3 7.5 18.9 8.2",
 });
 export const FolderPlus = icon("folder-plus", { tint: FOLDER, line: `${FOLDER}M12 10.6V16.4M9.1 13.5H14.9` });
+export const FolderMinus = icon("folder-minus", { tint: FOLDER, line: `${FOLDER}M9.1 13.5H14.9` });
 export const FolderInput = icon("folder-input", {
   tint: FOLDER,
   line: `${FOLDER}M7.6 13.6H15.6M12.7 10.4C13.5 11.8 14.5 12.8 15.8 13.4Q16.2 13.6 15.8 13.8C14.5 14.4 13.5 15.4 12.7 16.8`,
