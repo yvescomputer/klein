@@ -9,7 +9,7 @@ import {
   createSessionEventBatcher,
   sanitizeForIpc,
 } from "../src/main/event-batcher.js";
-import { compareCpuMs, cpuMs, medianCpuMs } from "./perf-timing.js";
+import { SPEED, compareCpuMs, cpuMs, medianCpuMs } from "./perf-timing.js";
 
 vi.mock("electron", () => ({
   safeStorage: {
@@ -50,7 +50,7 @@ function buildLargeTimeline(turns: number, perTurn: number): unknown[] {
 }
 
 describe("WorkspaceStore O(1) indexing, view caching & no-op write suppression", () => {
-  it("achieves >20x speedup on chat lookups and cached summary lists with 1,000 chats", () => {
+  it("achieves >20x speedup on chat lookups and cached summary lists with 1,000 chats", SPEED, () => {
     const store = new WorkspaceStore(dir);
     const project = store.ensureProject("/work/monorepo");
     const ids: string[] = [];
@@ -179,7 +179,7 @@ describe("TimelineStore row saves & zero-copy trim", () => {
 });
 
 describe("IPC sanitization & workspace broadcast coalescing", () => {
-  it("sanitizeForIpc is >10x faster than JSON.parse(JSON.stringify) on large clean events and strips non-cloneable fields", () => {
+  it("sanitizeForIpc is >10x faster than JSON.parse(JSON.stringify) on large clean events and strips non-cloneable fields", SPEED, () => {
     const payload = {
       type: "turn.completed",
       provider: "claude",

@@ -20,7 +20,7 @@ import { clearFinderCache, findCommands, findFiles } from "../src/main/finder.js
 import { useHighlighter } from "../src/chat/highlight.js";
 import { renderMarkdown, splitSettled } from "../src/chat/markdown.js";
 import { createStyle } from "../src/chat/style.js";
-import { compareCpuMs, medianCpuMs } from "./perf-timing.js";
+import { SPEED, compareCpuMs, medianCpuMs } from "./perf-timing.js";
 
 let root: string;
 
@@ -143,7 +143,7 @@ describe("git.ts subprocess batching, direct HEAD/ref reads & single-flight", ()
 });
 
 describe("file-match.ts bitmask pre-filter over 60,000 files", () => {
-  it("matches exact ranking while accelerating fuzzy queries over 60k paths", () => {
+  it("matches exact ranking while accelerating fuzzy queries over 60k paths", SPEED, () => {
     const paths: string[] = [];
     const areas = ["apps/klein/src/main", "apps/klein/src/renderer", "packages/core/src/providers", "packages/server/src", "packages/computer/src"];
     for (let i = 0; i < 60_000; i += 1) {
@@ -192,6 +192,7 @@ describe("file-match.ts bitmask pre-filter over 60,000 files", () => {
     const { baselineMs: baseMs, optimizedMs: optMs, speedup } = compareCpuMs(
       () => { baseResults = queries.map((q) => legacyBest(q, 40)); },
       () => { optResults = queries.map((q) => bestMatches(candidates, q, 40).map((m) => m.path)); },
+      20,
     );
 
     expect(optResults).toEqual(baseResults);

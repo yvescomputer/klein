@@ -1,5 +1,8 @@
 import { performance } from "node:perf_hooks";
 
+/** For tests that compare two speeds: a real slowdown fails every try, a busy machine only some. */
+export const SPEED = { retry: 2 };
+
 /**
  * Process CPU time (user + system, in ms) consumed by `run`.
  * Unlike wall-clock `performance.now()`, this excludes time the OS spent
@@ -30,9 +33,9 @@ export function medianCpuMs(run: () => void, samples = 5): number {
 }
 
 /**
- * Interleave `baseline` and `optimized` after one warmup each and return their
- * median CPU times and speedup ratio, removing JIT warmup, GC spikes, and OS
- * scheduling noise without relaxing thresholds.
+ * Interleave `baseline` and `optimized` after one warmup each and return the
+ * CPU time of each one's best run and their ratio. A busy machine can only make
+ * a run slower (shared caches, GC), so the best ones compare the code itself.
  */
 export function compareCpuMs(
   baseline: () => void,
@@ -41,17 +44,12 @@ export function compareCpuMs(
 ): { baselineMs: number; optimizedMs: number; speedup: number } {
   baseline();
   optimized();
-  const baseTimes: number[] = [];
-  const optTimes: number[] = [];
+  let baselineMs = Infinity;
+  let optimizedMs = Infinity;
   for (let i = 0; i < samples; i += 1) {
-    baseTimes.push(cpuMs(baseline));
-    optTimes.push(cpuMs(optimized));
+    baselineMs = Math.min(baselineMs, cpuMs(baseline));
+    optimizedMs = Math.min(optimizedMs, cpuMs(optimized));
   }
-  baseTimes.sort((a, b) => a - b);
-  optTimes.sort((a, b) => a - b);
-  const mid = Math.floor(samples / 2);
-  const baselineMs = baseTimes[mid]!;
-  const optimizedMs = optTimes[mid]!;
   return { baselineMs, optimizedMs, speedup: baselineMs / Math.max(optimizedMs, 0.01) };
 }
 

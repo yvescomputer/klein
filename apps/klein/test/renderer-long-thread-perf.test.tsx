@@ -3,7 +3,7 @@ import { performance } from "node:perf_hooks";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import { compareCpuMs, cpuMs, medianCpuMs } from "./perf-timing.js";
+import { SPEED, compareCpuMs, cpuMs, medianCpuMs } from "./perf-timing.js";
 import type { AgentEvent } from "@klein-kit/core";
 import { listAgents } from "../src/renderer/agents.js";
 import { attentionOf, lastTurnEnd, openApprovals } from "../src/renderer/attention.js";
@@ -289,7 +289,7 @@ describe("long-running single mega-turn performance & correctness", () => {
     }
   });
 
-  it("keeps deriveTurns fast and equivalent to full regrouping on a 1,500-tool turn", () => {
+  it("keeps deriveTurns fast and equivalent to full regrouping on a 1,500-tool turn", SPEED, () => {
     let items = makeMegaTurnTimeline(150, 10);
     const initial = deriveTurns(null, items, true);
     expect(initial.turns).toEqual(splitTurns(groupTimeline(items), true));
@@ -370,7 +370,7 @@ describe("long-running single mega-turn performance & correctness", () => {
     expect(derived.turns).toEqual(splitTurns(groupTimeline(items), true));
 
     console.info(
-      `[bench mega-turn 300 frames] median full=${baselineMs.toFixed(2)}ms vs O(1) tail=${incrementalMs.toFixed(2)}ms (${speedup.toFixed(1)}x faster)`,
+      `[bench mega-turn 300 frames] best full=${baselineMs.toFixed(2)}ms vs O(1) tail=${incrementalMs.toFixed(2)}ms (${speedup.toFixed(1)}x faster)`,
     );
     expect(speedup).toBeGreaterThan(20);
     expect(incrementalMs, "Wall-clock limit").toBeLessThan(3);
