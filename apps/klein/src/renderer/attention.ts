@@ -28,20 +28,13 @@ export function notificationExcerpt(text: string, limit = EXCERPT_LENGTH): strin
   return `${words.replace(/[\s.,;:!?…-]+$/, "")}…`;
 }
 
-/**
- * The chat is blocked on the user: a turn is running and an approval or
- * question is open. Gated on `running` because a turn that fails while a card
- * is open leaves it unanswered in the timeline.
- */
+/** A follow-up question stays answerable after a successful turn. */
 export function awaitingApproval(tab: Tab): boolean {
-  if (!tab.running) return false;
-  return pendingPermission(tab.items) !== undefined;
+  const pending = pendingPermission(tab.items);
+  return pending !== undefined && (tab.running || pending.replyViaPrompt === true);
 }
 
-/** The chat is stopped on a question only the user can answer. */
-export function awaitingAnswer(tab: Tab): boolean {
-  return tab.running && getTimelineMeta(tab.items).pendingPermission !== undefined;
-}
+export const awaitingAnswer = awaitingApproval;
 
 /** Every approval the chats are still waiting on. */
 export function openApprovals(tabs: readonly Tab[]): PendingApproval[] {

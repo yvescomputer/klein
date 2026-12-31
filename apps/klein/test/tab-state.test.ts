@@ -22,6 +22,10 @@ import {
   type Tab,
 } from "../src/renderer/state.js";
 
+import { codexQuestions } from "../src/main/codex-questions.js";
+import { attentionOf } from "../src/renderer/attention.js";
+import { codexQuestionReply, pendingPermission, resolvePermission, restoreTimeline } from "../src/renderer/timeline.js";
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -250,6 +254,53 @@ describe("messages a Stop left waiting", () => {
     );
     expect(tab.queue).toEqual([prompt("a", { held: true }), prompt("b")]);
     expect(dropped).toEqual([]);
+  });
+});
+
+describe("local Codex async questions", () => {
+  const tab: Tab = { ...draftTab("project", "local"), status: "live", provider: "codex", running: true };
+  const base = { provider: "codex" as const, sessionId: "session", timestamp: 100, turnId: "t1" };
+  const item = { type: "agentMessage", delivery: "async", id: "call_1", questions: [
+    { title: "Which?", options: ["A", "B"] }, { title: "Why?", options: null },
+  ] };
+  const completed = { ...base, type: "message.completed" as const, text: "Which?\n- A\n- B\nWhy?" };
+  const message = { ...completed, asyncQuestion: codexQuestions({ ...completed, raw: { params: { item } } })! };
+  const result = { turnId: "t1", text: "Done", filesChanged: [] };
+
+  it("replaces streamed text once and accepts a follow-up even after the turn finishes", () => {
+    const streaming = applyToTab(tab, { ...base, type: "message.delta", text: "Which?" }, true);
+    expect(pendingPermission(streaming.items)).toBeUndefined();
+    const asked = applyToTab(streaming, message, true);
+    expect(attentionOf(asked)).toBe("question");
+    const replayed = applyToTab(asked, message, true);
+    expect(replayed.items).toHaveLength(1);
+    const ended = applyToTab(replayed, { ...base, type: "turn.completed", result: { ...result, stopReason: "completed" } }, false);
+    expect(attentionOf(ended)).toBe("question");
+    const card = pendingPermission(restoreTimeline(ended.items))!;
+    expect(card.replyViaPrompt).toBe(true);
+    expect(card.request.questions).toEqual([
+      { id: "0", question: "Which?", options: [{ label: "A" }, { label: "B" }], allowOther: true },
+      { id: "1", question: "Why?", options: [], allowOther: true },
+    ]);
+    const answers = { "0": ["B"], "1": ['It is "better"'] };
+    expect(codexQuestionReply(card.request, answers)).toEqual({
+      text: `<send_user_message_question_reply>\n${JSON.stringify([
+        { question: "Which?", answer: "B" }, { question: "Why?", answer: answers["1"][0] },
+      ])}\n</send_user_message_question_reply>`,
+      shown: 'B\nIt is "better"', attachments: [],
+    });
+    expect(pendingPermission(resolvePermission(ended.items, card.request.id, { resolved: "allow", answers }))).toBeUndefined();
+  });
+
+  it("expires interrupted questions and leaves remote and subagent messages as text", () => {
+    const asked = applyToTab(tab, message, true);
+    const stopped = applyToTab(asked, { ...base, type: "turn.completed", result: { ...result, stopReason: "interrupted" } }, true);
+    expect(stopped.items[0]).toMatchObject({ kind: "permission", expired: true });
+    expect(applyToTab({ ...tab, local: false }, message, true).items[0]).toMatchObject({ kind: "assistant", text: message.text });
+    expect(codexQuestions({ ...completed, subagentId: "child", raw: { params: { item } } })).toBeUndefined();
+    for (const questions of [null, [], [{ title: "" }]]) {
+      expect(codexQuestions({ ...completed, raw: { params: { item: { ...item, questions } } } })).toBeUndefined();
+    }
   });
 });
 

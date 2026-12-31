@@ -157,6 +157,8 @@ import {
   addComputerPrompt,
   answeredSecrets,
   closeComputerPrompt,
+  codexQuestionReply,
+  pendingPermission,
   DETACHED,
   nextId,
   resolvePermission,
@@ -1152,7 +1154,7 @@ export function App() {
    * needs an answer — its tab isn't the active one, or the window is in the
    * background.
    */
-  const notifyFor = (sessionId: string, event: AgentEvent) => {
+  const notifyFor = (sessionId: string, event: EventEnvelope["event"]) => {
     const tab = tabsRef.current.find((entry) => entry.sessionId === sessionId);
     if (!tab || fixture.current) return;
     if (event.type === "turn.completed" && event.result.stopReason !== "interrupted") summarizeLong(tab.id, event.result.text);
@@ -1168,6 +1170,7 @@ export function App() {
     } else if (event.type === "turn.completed" && event.result.stopReason === "limit") {
       void notifyWithPet(tab, "idle", { tabId: tab.id, title: tab.title, body: "Stopped: hit a limit.", kind: "failed" });
     } else if (event.type === "turn.completed") {
+      if (pendingPermission(tab.items)?.replyViaPrompt) return;
       const body = notificationExcerpt(event.result.text) || "Finished.";
       void notifyWithPet(tab, "jumping", { tabId: tab.id, title: tab.title, body, kind: "done" });
     } else if (
@@ -1176,6 +1179,12 @@ export function App() {
       && event.error.code !== DETACHED
     ) {
       void notifyWithPet(tab, "failed", { tabId: tab.id, title: tab.title, body: `Stopped: ${event.error.message}`, kind: "failed" });
+    } else if (tab.local && event.type === "message.completed" && event.asyncQuestion) {
+      void notifyWithPet(tab, "waiting", {
+        tabId: tab.id, title: tab.title, kind: "question", urgency: "critical",
+        body: notificationExcerpt(event.asyncQuestion.questions?.[0]?.question ?? event.text),
+        approval: { owner: sessionId, requestId: event.asyncQuestion.id },
+      });
     } else if (event.type === "permission.requested") {
       const asks = event.request.kind === "question" || event.request.requiresUserInteraction === true;
       void notifyWithPet(tab, "waiting", {
@@ -3084,16 +3093,18 @@ export function App() {
       const sessionId = tab?.sessionId;
       if (sessionId === undefined) return;
       // A card already settled (its turn ended, or it was answered) takes no second answer.
-      const pending = tab?.items.some(
+      const pending = tab?.items.findLast(
         (item) => item.kind === "permission" && item.request.id === requestId && item.resolved === undefined,
       );
-      if (!pending) return;
+      if (pending?.kind !== "permission" || pending.responding) return;
       updateTab(tabId, (tab) => ({
         ...tab,
         items: resolvePermission(tab.items, requestId, { responding: true }),
       }));
       try {
-        if (scope === "project") await window.klein.allowInProject(sessionId, requestId);
+        if (pending.replyViaPrompt) {
+          if (allow) await sendPrompt(tabId, codexQuestionReply(pending.request, answers), { join: true });
+        } else if (scope === "project") await window.klein.allowInProject(sessionId, requestId);
         else {
           await window.klein.respondPermission(sessionId, requestId, {
             behavior: allow ? "allow" : "deny",
@@ -3134,7 +3145,7 @@ export function App() {
         }));
       }
     },
-    [updateTab],
+    [sendPrompt, updateTab],
   );
 
   const changeMode = useCallback(
