@@ -1,4 +1,5 @@
 import { defaultChatMode, modeLabel } from "../shared/chat-modes.js";
+import { codexQuestions } from "./codex-questions.js";
 import { DictationAudio } from "./dictation-audio.js";
 import { Dictation, microphoneAllowed } from "./dictation.js";
 import { ipcReply } from "../shared/ipc-result.js";
@@ -1102,6 +1103,7 @@ async function startIn(
   // Linux; its visualize plugin writes references only the ChatGPT app
   // draws. Both off for this session only.
   const codexConfig = {
+    ...(local ? { "features.default_mode_request_user_input": true } : {}),
     ...(computerServer ? { [CODEX_COMPUTER_PLUGIN]: false } : {}),
     ...(vizServer ? { [CODEX_VISUALIZE_PLUGIN]: false } : {}),
   };
@@ -1658,7 +1660,8 @@ function pump(owner: Live, resumed = true): void {
         if (event.type === "message.delta" || event.type === "reasoning.delta" || event.type === "turn.completed") {
           flushPendingTitle(chatId);
         }
-        sessionEvents.push({ sessionId: session.id, event: wireEvent,
+        const asyncQuestion = owner.connectionId === LOCAL_CONNECTION_ID ? codexQuestions(event) : undefined;
+        sessionEvents.push({ sessionId: session.id, event: asyncQuestion ? { ...wireEvent, asyncQuestion } : wireEvent,
           ...(pendingInput !== undefined ? { input: pendingInput } : {}) });
         // Avoid broadcasting full `projects + chats` snapshot on `turn.started`
         // (renderer already updated the tab optimistically; full broadcast would

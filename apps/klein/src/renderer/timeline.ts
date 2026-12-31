@@ -126,6 +126,8 @@ export type TimelineItem =
       computer?: ComputerPrompt;
       /** A question Klein itself asks (where to publish a site), answered to Klein rather than the agent. */
       klein?: "sites";
+      /** A non-blocking Codex question. The reply goes through the chat composer. */
+      replyViaPrompt?: boolean;
       /** How a Klein Computer card was answered ("closed": its call ended first). */
       answer?: PromptAnswer | "closed";
       /** How long an allow applies, so the settled card can say. */
@@ -243,11 +245,10 @@ export function restoreTimeline(saved: unknown[]): TimelineItem[] {
     if ((fresh.kind === "assistant" || fresh.kind === "reasoning") && fresh.streaming) {
       fresh.streaming = false;
     }
-    // A saved approval can no longer be answered.
+    // RPC approvals expire with the session. A message can still get a reply.
     if (fresh.kind === "permission") {
       delete fresh.responding;
-      // Nobody can answer a card from an earlier run of the app: it reads as expired.
-      if (fresh.resolved === undefined) {
+      if (fresh.resolved === undefined && !fresh.replyViaPrompt) {
         fresh.resolved = "deny";
         fresh.expired = true;
       }
@@ -448,7 +449,7 @@ function updateStreaming<K extends "assistant" | "reasoning">(
       if (updated === item) return items;
       const next = items.slice();
       next[i] = updated;
-      return recordTransition(items, next, i, true);
+      return recordTransition(items, next, i, updated.kind === kind);
     }
   }
   return undefined;
@@ -645,6 +646,27 @@ function addError(
 
 type PermissionItem = Extract<TimelineItem, { kind: "permission" }>;
 
+/** Replace the plain-text fallback, including any streamed copy, with one question card. */
+export function addCodexQuestions(items: TimelineItem[], request: PermissionRequest): TimelineItem[] {
+  if (items.some((item) => item.kind === "permission" && item.request.id === request.id)) return items;
+  const card: PermissionItem = { kind: "permission", id: nextId(), replyViaPrompt: true, request };
+  return updateStreaming(items, "assistant", () => card) ?? appendItem(items, card, false);
+}
+
+/** Codex's desktop reply format associates each answer with its question, even after more work. */
+export function codexQuestionReply(request: PermissionRequest, answers: Record<string, string[]> | undefined) {
+  const replies = (request.questions ?? []).map(({ id, question }) => {
+    const answer = answers?.[id]?.[0];
+    if (!answer?.trim()) throw new Error("Answer every question before sending.");
+    return { question, answer };
+  });
+  return {
+    text: `<send_user_message_question_reply>\n${JSON.stringify(replies)}\n</send_user_message_question_reply>`,
+    shown: replies.map(({ answer }) => answer).join("\n"),
+    attachments: [],
+  };
+}
+
 /** Stands in for a secret answer: the timeline is saved to disk and copied into forks. */
 export const SECRET_ANSWER = "••••••";
 
@@ -685,14 +707,11 @@ function maskSecrets(item: PermissionItem, answers: Record<string, string[]>): R
   return masked;
 }
 
-/**
- * Close every open card: its turn or session is over, so nobody is waiting on
- * the answer any more (no provider answers a request its turn abandoned).
- */
-export function expirePermissions(items: TimelineItem[]): TimelineItem[] {
+/** Successful turns can leave non-blocking questions open for a follow-up. */
+export function expirePermissions(items: TimelineItem[], keepAsync = false): TimelineItem[] {
   if (!items.some((item) => item.kind === "permission" && item.resolved === undefined)) return items;
   return items.map((item) => {
-    if (item.kind !== "permission" || item.resolved !== undefined) return item;
+    if (item.kind !== "permission" || item.resolved !== undefined || (keepAsync && item.replyViaPrompt)) return item;
     const { responding: _settled, ...rest } = item;
     return { ...rest, resolved: "deny", expired: true };
   });
@@ -1138,7 +1157,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
     case "turn.completed": {
       const { stopReason } = event.result;
       const outcome = stopReason === "interrupted" || stopReason === "limit" ? stopReason : undefined;
-      const ended = endTurn(closeStreams(expirePermissions(items), event.timestamp), event.timestamp, outcome);
+      const ended = endTurn(closeStreams(expirePermissions(items, stopReason === "completed"), event.timestamp), event.timestamp, outcome);
       // Cut short by a limit, the reply can read like a finished one.
       if (stopReason !== "limit") return ended;
       return [

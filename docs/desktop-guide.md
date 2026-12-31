@@ -93,6 +93,8 @@ Select the words about the tests to see the command and output they are based on
 
 ## Write while the agent works
 
+When Codex asks a question in a local chat, choose an option or type your own answer. For a single question, clicking an option sends it immediately. **Skip** dismisses the question. Codex can keep working while you decide. If it finishes first, your answer starts a follow-up in the same chat.
+
 With Claude, Codex or Antigravity, **Enter** adds your message to the turn under way. The agent reads it at its next step and keeps going. Until then it waits under **Queued**, where you can still edit or remove it. If the turn ends first, the message starts the next one.
 
 To hold a message until the turn is over, press **Alt+Enter** (**⌥Enter** on macOS) or click **Queue**. The arrow on a queued message adds it to the turn after all.

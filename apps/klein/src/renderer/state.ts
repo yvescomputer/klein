@@ -10,6 +10,7 @@ import type {
 } from "@klein-kit/core";
 import type {
   Attachment,
+  EventEnvelope,
   ChatSummary,
   ThreadReport,
   ComputerPrompt,
@@ -28,7 +29,7 @@ import { isPermissionMode, NO_PROJECT, PROVIDER_LABELS } from "../shared/ipc.js"
 import type { ComposerContextItem } from "./composer-context.js";
 import type { FoundMessage } from "./find.js";
 import { groupOf } from "./project-groups.js";
-import { addComputerPrompt, applyEvent, DETACHED, getTimelineMeta, legacyOrigin, nextId, pendingPermission, reopenTurn, restoreTimeline, settleTurn, type TimelineItem } from "./timeline.js";
+import { addCodexQuestions, addComputerPrompt, applyEvent, DETACHED, getTimelineMeta, legacyOrigin, nextId, pendingPermission, reopenTurn, restoreTimeline, settleTurn, type TimelineItem } from "./timeline.js";
 import { lastTurnEnd } from "./attention.js";
 
 import { sessionGone } from "../shared/sessions.js";
@@ -824,7 +825,7 @@ export function bindFirstPrompt(
 }
 
 /** Fold one session event into a tab: timeline items plus run/model state. */
-export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?: TranscriptMessage): Tab {
+export function applyToTab(tab: Tab, event: EventEnvelope["event"], active: boolean, input?: TranscriptMessage): Tab {
   if (input !== undefined && event.turnId !== undefined &&
       (event.type === "turn.queued" || event.type === "turn.started" || event.type === "turn.steered") &&
       !tab.queue.some((entry) => entry.turnId === event.turnId) &&
@@ -834,6 +835,9 @@ export function applyToTab(tab: Tab, event: AgentEvent, active: boolean, input?:
       ...(input.references !== undefined ? { references: input.references } : {}),
       ...(input.from !== undefined ? { from: input.from } : {}),
     }) };
+  }
+  if (tab.local && event.type === "message.completed" && event.asyncQuestion) {
+    return { ...tab, items: addCodexQuestions(tab.items, event.asyncQuestion) };
   }
   const next: Tab = { ...tab, items: applyEvent(tab.items, event) };
   switch (event.type) {

@@ -5,6 +5,7 @@ import type {
   McpServerConfig,
   ModelInfo,
   PermissionMode,
+  PermissionRequest,
   PermissionResponse,
   ProviderId,
   ProviderStatus,
@@ -1889,7 +1890,8 @@ export interface SessionRestored {
 /** Event envelope pushed from main to renderer. `raw` is stripped before IPC. */
 export interface EventEnvelope {
   sessionId: string;
-  event: AgentEvent;
+  /** Local Codex messages may ask a question answered by a follow-up prompt. */
+  event: AgentEvent & { asyncQuestion?: PermissionRequest };
   /** Prompt sent by another device, before its turn starts or enters the queue. */
   input?: TranscriptMessage;
 }
