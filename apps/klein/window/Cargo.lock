@@ -637,7 +637,7 @@ dependencies = [
 [[package]]
 name = "hayai-ui"
 version = "0.1.0"
-source = "git+https://github.com/yvescomputer/hayai?rev=9e199c23e9495f4007c52b3ff87cdacf876003cd#9e199c23e9495f4007c52b3ff87cdacf876003cd"
+source = "git+https://github.com/yvescomputer/hayai?rev=9024c63bc713091bac88781ba377e72ae956b656#9024c63bc713091bac88781ba377e72ae956b656"
 dependencies = [
  "accesskit",
  "accesskit_macos",
