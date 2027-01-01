@@ -143,6 +143,8 @@ export interface TurnBlock {
   earlier?: TurnBlock[];
   /** Everything the turn did before its reply; folded behind "Worked for X". */
   work: TimelineRow[];
+  /** The ids of those in `work` that came after the reply in `tail`. */
+  late?: readonly string[];
   /** The final reply and anything after it, always visible. */
   tail: TimelineRow[];
   running: boolean;
@@ -223,6 +225,7 @@ export function splitTurns(rows: TimelineRow[], running: boolean): TurnBlock[] {
       return {
         ...head,
         work: [...before, ...lateWork],
+        late: lateWork.map((row) => row.id),
         tail: after.filter((row) => row.kind !== "subagent" && row.kind !== "plan"),
         running: turnRunning,
       };
@@ -618,7 +621,10 @@ export function currentStep(rows: readonly TimelineRow[], base: PathBase = {}): 
     : row;
   if (entry?.kind === "reasoning" && entry.streaming) return "Thinking";
   if (entry?.kind === "assistant" && entry.streaming) return "Writing";
-  if (entry?.kind === "subagent" && entry.status === "running") return "Running an agent";
+  if (entry?.kind === "subagent" && entry.status === "running") {
+    const type = entry.workflow?.type;
+    return type === "swarm" ? "Running a swarm" : type === "workflow" ? "Running a workflow" : type === "ultra" ? "Running agents" : "Running an agent";
+  }
   if (entry?.kind !== "tool" || entry.status !== "running") return undefined;
   // "Using the Browser" is the whole step; the row beneath says what for.
   if (kleinTool(entry.name, entry.title) !== undefined) return entryAction(entry);

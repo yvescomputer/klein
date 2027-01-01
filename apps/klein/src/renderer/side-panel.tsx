@@ -20,6 +20,7 @@ import {
   Terminal,
   Trash2,
   Upload,
+  Workflow,
   X,
 } from "./icons/index.js";
 import { Button, Checkbox, IconButton, TextArea, TextField } from "./controls.js";
@@ -226,6 +227,7 @@ export const SidePanel = memo(function SidePanel({
   onRemoteFileOpened,
   refreshKey,
   checklist,
+  workflow,
   computer,
   documentPane,
   terminalCache,
@@ -258,6 +260,8 @@ export const SidePanel = memo(function SidePanel({
   refreshKey: number;
   /** Live interactive checklist for the active chat. */
   checklist?: ReactNode;
+  /** The agents of a workflow, swarm or Ultra run, when the chat has had one. */
+  workflow?: ReactNode;
   /** The Computer pane, when the chat can use the computer. */
   computer: ReactNode;
   /** The document pane (PDFs and HTML beside the chat), when the chat can open them. */
@@ -311,6 +315,8 @@ export const SidePanel = memo(function SidePanel({
     switch (surface.kind) {
       case "checklist":
         return checklist !== null && checklist !== undefined;
+      case "workflow":
+        return workflow !== null && workflow !== undefined;
       case "computer":
         return computer !== null && computer !== undefined;
       case "document":
@@ -375,6 +381,17 @@ export const SidePanel = memo(function SidePanel({
       available: checklist !== null && checklist !== undefined,
       open: has("checklist"),
       onSelect: () => onPanel({ type: "show", kind: "checklist" }),
+    },
+    {
+      key: "workflow",
+      label: status.workflow?.label ?? "Workflow",
+      description: "The agents of a run, and what each does",
+      icon: <Workflow size={16} />,
+      letter: "W",
+      available: workflow !== null && workflow !== undefined,
+      reason: "Shows up once the chat runs a workflow, a swarm or Ultra.",
+      open: has("workflow"),
+      onSelect: () => onPanel({ type: "show", kind: "workflow" }),
     },
     {
       key: "document",
@@ -442,6 +459,8 @@ export const SidePanel = memo(function SidePanel({
     switch (surface.kind) {
       case "checklist":
         return checklist;
+      case "workflow":
+        return workflow;
       case "computer":
         return computer;
       case "document":

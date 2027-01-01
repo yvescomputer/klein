@@ -5,7 +5,10 @@ import type {
   ChecklistItemStatus,
   ErrorInfo,
   ProviderId,
+  SubagentInfo,
+  SubagentState,
   ToolKind,
+  WorkflowInfo,
 } from "@klein-kit/core";
 import type { Attachment, ComputerPrompt, MessageOrigin, FileDiff, PromptAnswer, ReplySummary, RunEnd, TurnChanges, WorktreeSetupReport } from "../shared/ipc.js";
 import type { Reference } from "../shared/references.js";
@@ -107,6 +110,17 @@ export type TimelineItem =
       outlivedTurn?: boolean;
       /** A background shell command, a workflow, or a Klein thread (a chat of its own) rather than an agent. */
       agentKind?: "shell" | "workflow" | "thread";
+      /** Set for a run of many agents, whose agents are in `items`. */
+      workflow?: WorkflowInfo;
+      /** An agent of such a run: which of the run's phases it is in, from zero. */
+      phase?: number;
+      model?: string;
+      /** While `status` is running: it hasn't begun, or sleeps until another agent needs it. */
+      state?: "queued" | "waiting";
+      /** As the provider counts them, which can be ahead of `items`. */
+      usage?: { tokens?: number; toolCalls?: number };
+      /** What the agents of a run posted to each other. */
+      posts?: WorkflowPost[];
       /** A Klein thread's chat, which its card opens. */
       chat?: { id: string; provider: ProviderId; model?: string };
       status: RunStatus;
@@ -181,6 +195,20 @@ export type TimelineItem =
       cut?: Cut;
     };
 
+type SubagentItem = Extract<TimelineItem, { kind: "subagent" }>;
+
+/** One post on a swarm's board. */
+export interface WorkflowPost {
+  author: string;
+  text: string;
+  at: number;
+  /** The coordinator telling a new worker what to do, which that worker's `task` says too. */
+  brief?: true;
+}
+
+/** A board keeps this many posts, the latest. */
+const MAX_POSTS = 500;
+
 const KINDS = new Set([
   "user",
   "steer",
@@ -238,6 +266,7 @@ export function restoreTimeline(saved: unknown[]): TimelineItem[] {
       fresh.items = restoreTimeline(steps);
       steady = fresh.items.length === steps.length;
       if (fresh.status === "running") fresh.status = "canceled";
+      delete fresh.state;
     }
     if (fresh.kind === "tool" && fresh.status === "running") fresh.status = "canceled";
     // How a setup still running when this was saved went is only in the Run panel now.
@@ -744,13 +773,19 @@ const metaCache = new WeakMap<readonly TimelineItem[], TimelineMeta>();
 const diffHintCache = new WeakMap<readonly TimelineItem[], { prev: readonly TimelineItem[]; diffIndex: number }>();
 let nextSubagentVersion = 1;
 
+/** A run of agents counts as the ones at work in it, and as itself while there are none. */
+function countRunning(item: SubagentItem): number {
+  const inside = countRunningSubagentsDeep(item.items);
+  const own = item.status === "running" && !(item.workflow !== undefined && inside > 0);
+  return inside + (own ? 1 : 0);
+}
+
 function countRunningSubagentsDeep(items: readonly TimelineItem[]): number {
   let count = 0;
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i]!;
     if (item.kind === "subagent") {
-      if (item.status === "running") count += 1;
-      if (item.items.length > 0) count += countRunningSubagentsDeep(item.items);
+      count += countRunning(item);
     }
   }
   return count;
@@ -823,8 +858,7 @@ export function getTimelineMeta(items: readonly TimelineItem[]): TimelineMeta {
         break;
       case "subagent":
         hasSubagents = true;
-        if (item.status === "running") runningSubagents += 1;
-        if (item.items.length > 0) runningSubagents += countRunningSubagentsDeep(item.items);
+        runningSubagents += countRunning(item);
         break;
       case "user":
         if (item.text.trim() !== "") {
@@ -968,6 +1002,33 @@ function appendItem(items: TimelineItem[], item: TimelineItem, keepMeta: boolean
   return recordTransition(items, next, items.length, keepMeta);
 }
 
+/** What an event says about an agent, for its card. */
+function subagentFields(info: SubagentInfo): Partial<SubagentItem> {
+  return {
+    ...(info.name !== undefined ? { name: info.name } : {}),
+    ...(info.task !== undefined ? { task: info.task } : {}),
+    ...(info.background === true ? { background: true } : {}),
+    ...(info.kind !== undefined ? { agentKind: info.kind } : {}),
+    ...(info.workflow !== undefined ? { workflow: info.workflow } : {}),
+    ...(info.phase !== undefined ? { phase: info.phase } : {}),
+    ...(info.model !== undefined ? { model: info.model } : {}),
+  };
+}
+
+/** An agent that is at `state` from `at` on. One that had ended is at work again, its time going on from where it stopped. */
+function withState(item: SubagentItem, state: SubagentState | undefined, at: number): SubagentItem {
+  if (state === undefined) return item;
+  if (item.status !== "running") {
+    if (state !== "running") return item;
+    const { endedAt, outlivedTurn: _outlived, state: _state, ...rest } = item;
+    return { ...rest, status: "running", startedAt: at - Math.max(0, (endedAt ?? at) - item.startedAt) };
+  }
+  if (state !== "running") return item.state === state ? item : { ...item, state };
+  if (item.state === undefined) return item;
+  const { state: before, ...rest } = item;
+  return before === "queued" ? { ...rest, startedAt: at } : rest;
+}
+
 /**
  * Fold one normalized klein-kit event into the timeline. `nested` is set
  * while folding into a subagent's own timeline.
@@ -979,6 +1040,11 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
   if (event.subagentId !== undefined) {
     const { subagentId, ...rest } = event;
     const scoped = rest as AgentEvent;
+    if (scoped.type === "workflow.message") {
+      const { author, text, at, brief } = scoped;
+      const post: WorkflowPost = { author, text, at, ...(brief === true ? { brief } : {}) };
+      return updateSubagentDeep(items, subagentId, (item) => ({ ...item, posts: [...(item.posts ?? []), post].slice(-MAX_POSTS) }), true) ?? items;
+    }
     const keepMeta = META_INVARIANT_EVENTS.has(scoped.type);
     return (
       updateSubagentDeep(
@@ -1076,22 +1142,18 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
       const rest = items.filter((item) => !(item.kind === "tool" && item.toolId === event.subagent.id));
       return (
         updateSubagentDeep(rest, event.subagent.id, (item) => ({
-          ...item,
-          ...(event.subagent.name !== undefined ? { name: event.subagent.name } : {}),
-          ...(event.subagent.task !== undefined ? { task: event.subagent.task } : {}),
-          ...(event.subagent.background === true ? { background: true } : {}),
-          ...(event.subagent.kind !== undefined ? { agentKind: event.subagent.kind } : {}),
+          // Announced again after it ended: a resumed session's swarm went on.
+          ...withState(item, item.endedAt !== undefined && event.timestamp > item.endedAt ? event.state ?? "running" : event.state, event.timestamp),
+          ...subagentFields(event.subagent),
         })) ?? [
           ...rest,
           {
             kind: "subagent",
             id: nextId(),
             subId: event.subagent.id,
-            ...(event.subagent.name !== undefined ? { name: event.subagent.name } : {}),
-            ...(event.subagent.task !== undefined ? { task: event.subagent.task } : {}),
             native: event.subagent.native,
-            ...(event.subagent.background === true ? { background: true } : {}),
-            ...(event.subagent.kind !== undefined ? { agentKind: event.subagent.kind } : {}),
+            ...subagentFields(event.subagent),
+            ...(event.state !== undefined && event.state !== "running" ? { state: event.state } : {}),
             status: "running",
             startedAt: event.timestamp,
             items: [],
@@ -1099,11 +1161,18 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         ]
       );
     }
+    case "subagent.updated":
+      // One whose card is gone has nowhere to say it: its report still comes.
+      return updateSubagentDeep(items, event.subagent.id, (item) => ({
+        ...withState(item, event.state, event.timestamp),
+        ...subagentFields(event.subagent),
+        ...(event.usage !== undefined ? { usage: { ...item.usage, ...event.usage } } : {}),
+      })) ?? items;
     case "subagent.completed":
       // A background agent can report back after a reload lost its card; the
       // report still belongs in the chat.
       return (
-        updateSubagentDeep(items, event.subagent.id, (item) => ({
+        updateSubagentDeep(items, event.subagent.id, ({ state: _over, ...item }) => ({
           ...item,
           status: event.outcome,
           endedAt: event.timestamp,
@@ -1114,10 +1183,8 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
             kind: "subagent",
             id: nextId(),
             subId: event.subagent.id,
-            ...(event.subagent.name !== undefined ? { name: event.subagent.name } : {}),
-            ...(event.subagent.task !== undefined ? { task: event.subagent.task } : {}),
             native: event.subagent.native,
-            ...(event.subagent.kind !== undefined ? { agentKind: event.subagent.kind } : {}),
+            ...subagentFields(event.subagent),
             status: event.outcome,
             startedAt: event.timestamp,
             endedAt: event.timestamp,

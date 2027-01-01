@@ -1592,6 +1592,8 @@ function pump(owner: Live, resumed = true): void {
           continue;
         }
         if (event.type === "subagent.started" && event.subagent.background) owner.background.add(event.subagent.id);
+        // A swarm that rested was woken, or an agent that reported back was sent a follow-up.
+        if (event.type === "subagent.updated" && event.state === "running" && event.subagent.background) owner.background.add(event.subagent.id);
         if (event.type === "subagent.completed") owner.background.delete(event.subagent.id);
         if (countsAsUse(event)) owner.usedAt = Date.now();
         if ((event.type === "tool.started" || event.type === "message.delta") && event.turnId !== undefined
@@ -5808,6 +5810,7 @@ function createWindow(): void {
           query: {
             fixture: "1",
             ...(process.env["DEMO_PET"] ? { pet: process.env["DEMO_PET"] } : {}),
+            ...(process.env["DEMO_WORKFLOW"] ? { workflow: process.env["DEMO_WORKFLOW"] } : {}),
             ...(process.env["DEMO_PANEL"] ? { panel: process.env["DEMO_PANEL"] } : {}),
           },
         }

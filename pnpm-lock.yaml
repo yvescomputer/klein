@@ -55,20 +55,20 @@ importers:
         specifier: 1.2.0-rc.3
         version: 1.2.0-rc.3
       '@klein-kit/client':
-        specifier: ^1.3.0
-        version: 1.3.0
+        specifier: 1.4.0-next.1
+        version: 1.4.0-next.1
       '@klein-kit/computer':
-        specifier: ^1.3.0
-        version: 1.3.0
+        specifier: 1.4.0-next.1
+        version: 1.4.0-next.1
       '@klein-kit/core':
-        specifier: ^1.3.0
-        version: 1.3.0
+        specifier: 1.4.0-next.1
+        version: 1.4.0-next.1
       '@klein-kit/orchestrate':
-        specifier: ^1.3.0
-        version: 1.3.0
+        specifier: 1.4.0-next.1
+        version: 1.4.0-next.1
       '@klein-kit/server':
-        specifier: ^1.3.0
-        version: 1.3.0
+        specifier: 1.4.0-next.1
+        version: 1.4.0-next.1
       '@replit/codemirror-vim':
         specifier: ^6.4.0
         version: 6.4.0(@codemirror/commands@6.11.2)(@codemirror/language@6.13.1)(@codemirror/search@6.7.2)(@codemirror/state@6.7.6)(@codemirror/view@6.44.5)
@@ -149,8 +149,8 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       '@klein-kit/protocol':
-        specifier: ^1.3.0
-        version: 1.3.0
+        specifier: 1.4.0-next.1
+        version: 1.4.0-next.1
       '@types/node':
         specifier: ^24.9.0
         version: 24.19.0
@@ -564,28 +564,28 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@klein-kit/client@1.3.0':
-    resolution: {integrity: sha512-pbTpB5zemMUFmZbRmAt2MPgu0yRUIHfebC4Tg7SQE1JAfTh5zkEE6BfQV+e8k8c3lbSltOjZ+wWbkdjDQ8yR5Q==}
+  '@klein-kit/client@1.4.0-next.1':
+    resolution: {integrity: sha512-a2FHbYUhMAGaCnGYTC8O+YyBKUEqiZh8emCLbg8MTT4MCYI8rDbcxQOGqlUc/MdgFpfE3bPSQ11tVvV7u/lRDw==}
     engines: {node: '>=20'}
 
-  '@klein-kit/computer@1.3.0':
-    resolution: {integrity: sha512-XY3sXk8K4VjYbwiBtTxDPZUTMr1ekFW+FyNslHvz61EbT0N8yAu8yB6qfG2Ekae6YGgwsyFbHWfCYG81hU8dCA==}
+  '@klein-kit/computer@1.4.0-next.1':
+    resolution: {integrity: sha512-3WYa6OXmxYNlCnBGHyNukZJIV0JysCg/eUvG12nO6qkweIQtn0IzmUggxXJ2Q0h8PyVmmFRbgP9OoxVpY1mR/g==}
     engines: {node: '>=20'}
 
-  '@klein-kit/core@1.3.0':
-    resolution: {integrity: sha512-405kvYCHdHt/KS+iBT/OwInRP9uVxX27nQj7aaF8xoL7J2mbG6JrugOQSOHENSnHNhEe3Imf4qDxtqBZiFN5ig==}
+  '@klein-kit/core@1.4.0-next.1':
+    resolution: {integrity: sha512-L0aeXhlbiyGRouFPATiLXI63lUOrxhWDwNTaBMz31gWUP3+jc2wqbv4OTlmddPJwiBVXIJ2fprPU8rmh6+GwTQ==}
     engines: {node: '>=20'}
 
-  '@klein-kit/orchestrate@1.3.0':
-    resolution: {integrity: sha512-1bbH534u5gF+CETC/OljQ7HR/KrfdmXYARMKZWaqsCNrthp4K3XjWHRYlgDnV/QeH0o3/4xNtcO2UegwZ0y0mA==}
+  '@klein-kit/orchestrate@1.4.0-next.1':
+    resolution: {integrity: sha512-ZYtwldkjzq4NqDNulsor1DB0zFBjlWLuS/Tb0u7UTu1XDMvZcsaLHovSaZ/hzZNJIdLo+UlgBsnUZzWw517HGQ==}
     engines: {node: '>=20'}
 
-  '@klein-kit/protocol@1.3.0':
-    resolution: {integrity: sha512-ITpjSXv7E96M4UYSMXUKnBh+QKHGuJfcGv/X9Ceh+PdngNhj+LajUL98L7WEugxK/5EkjYcK1VTEX33hipvrJg==}
+  '@klein-kit/protocol@1.4.0-next.1':
+    resolution: {integrity: sha512-98rj6uFZoenhl6KnflmiPz3zQYaBfLtAHzKcxUmTicYtShH24vIoKk8/3ZF9InUNAsMnUWG5vtIN2RGfPpX79w==}
     engines: {node: '>=20'}
 
-  '@klein-kit/server@1.3.0':
-    resolution: {integrity: sha512-1kW3fpN5SXYG097XPiEhYzj+O8aAfBeA3eu2U9WpHbwQdM49rCAykWfZiAYyRnoCpeRYbgRXZWOm/y60K3RiAA==}
+  '@klein-kit/server@1.4.0-next.1':
+    resolution: {integrity: sha512-d1HbUXXL0Ez0QArHDth5LVuceIl2NubMD+OJgUBkr5i76p0JyGjBs9A0PvZ0z2NDXJvtM278LfyAYP0sAn9mBA==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -3060,32 +3060,32 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@klein-kit/client@1.3.0':
+  '@klein-kit/client@1.4.0-next.1':
     dependencies:
-      '@klein-kit/core': 1.3.0
-      '@klein-kit/orchestrate': 1.3.0
-      '@klein-kit/protocol': 1.3.0
+      '@klein-kit/core': 1.4.0-next.1
+      '@klein-kit/orchestrate': 1.4.0-next.1
+      '@klein-kit/protocol': 1.4.0-next.1
 
-  '@klein-kit/computer@1.3.0':
+  '@klein-kit/computer@1.4.0-next.1':
     dependencies:
-      '@klein-kit/protocol': 1.3.0
+      '@klein-kit/protocol': 1.4.0-next.1
 
-  '@klein-kit/core@1.3.0': {}
+  '@klein-kit/core@1.4.0-next.1': {}
 
-  '@klein-kit/orchestrate@1.3.0':
+  '@klein-kit/orchestrate@1.4.0-next.1':
     dependencies:
-      '@klein-kit/core': 1.3.0
+      '@klein-kit/core': 1.4.0-next.1
 
-  '@klein-kit/protocol@1.3.0':
+  '@klein-kit/protocol@1.4.0-next.1':
     dependencies:
-      '@klein-kit/core': 1.3.0
-      '@klein-kit/orchestrate': 1.3.0
+      '@klein-kit/core': 1.4.0-next.1
+      '@klein-kit/orchestrate': 1.4.0-next.1
 
-  '@klein-kit/server@1.3.0':
+  '@klein-kit/server@1.4.0-next.1':
     dependencies:
-      '@klein-kit/core': 1.3.0
-      '@klein-kit/orchestrate': 1.3.0
-      '@klein-kit/protocol': 1.3.0
+      '@klein-kit/core': 1.4.0-next.1
+      '@klein-kit/orchestrate': 1.4.0-next.1
+      '@klein-kit/protocol': 1.4.0-next.1
       node-pty: 1.1.0
       selfsigned: 5.5.0
       uqr: 0.1.3

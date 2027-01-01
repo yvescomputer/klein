@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Tabs there is one of at most. */
-export const SINGLETON_KINDS = ["review", "run", "checklist", "computer", "document", "files"] as const;
+export const SINGLETON_KINDS = ["review", "run", "checklist", "workflow", "computer", "document", "files"] as const;
 export type SingletonKind = (typeof SINGLETON_KINDS)[number];
 export type SurfaceKind = SingletonKind | "browser" | "file";
 

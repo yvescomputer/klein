@@ -1,10 +1,14 @@
 import { memo, useEffect, useState } from "react";
 import { countTools, currentActivity, formatDuration } from "../../items.js";
+import { workflowProgress } from "../../workflows.js";
 import type { SubagentItem } from "../../workgroups.js";
 
 /** What an agent is doing now, or what it did, and for how long. */
 export function agentMeta(item: SubagentItem, now: number, model?: string): string[] {
   const running = item.status === "running";
+  if (item.workflow !== undefined) {
+    return [workflowProgress(item), formatDuration(Math.max(0, (item.endedAt ?? now) - item.startedAt))].filter((part) => part !== "");
+  }
   const activity = running ? currentActivity(item) : undefined;
   const tools = countTools(item.items);
   const end = item.endedAt ?? (running ? now : undefined);
