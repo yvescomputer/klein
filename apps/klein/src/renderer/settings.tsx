@@ -1,6 +1,8 @@
+import { ArchivedChats, type ArchivedChatsProps } from "./archived-chats.js";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import {
+  Archive,
   Bot,
   ChevronDown,
   ChevronUp,
@@ -9,9 +11,10 @@ import {
   Image as ImageIcon,
   Gauge,
   Info,
+  KeyRound,
   Loader2,
   Lock,
-  MessageSquarePlus,
+  MessageSquare,
   MonitorSmartphone,
   Network,
   Palette,
@@ -67,9 +70,12 @@ import { HelpSection, helpSearchEntries } from "./help.js";
 import { Select, type SelectOption } from "./select.js";
 import { ConnectionsSection, remoteAccessHint } from "./servers.js";
 import { MachinesSection } from "./machines.js";
-import { MACHINE_PAGES, showMachines, type MachineSection } from "./machine-status.js";
+import { showMachines } from "./machine-status.js";
+import { SNOOZE_CHOICES } from "../shared/put-away.js";
 import { MODE_OPTIONS, defaultChatMode, modeDetail, modeHolds } from "../shared/chat-modes.js";
 import { UsageSection } from "./usage.js";
+import { ACCOUNTS_SEARCH, AccountsSection } from "./provider-accounts.js";
+import { downloadText, useUpdateStatus } from "./update-status.js";
 import { SITES_BLURB, SitesIcon, SitesSection } from "./sites.js";
 import { backdropActive } from "../shared/presets.js";
 import { AppearancePresets } from "./presets.js";
@@ -77,16 +83,13 @@ import { CustomThemes, ThemePicker } from "./theme-picker.js";
 import { PetSection } from "./pet-settings.js";
 import type { PetInfo } from "../shared/pets.js";
 import { findTheme, forcedMode, type ThemeInfo } from "../shared/themes.js";
-import { LIVE_UI_STARTERS, type LiveUiState } from "../shared/live-ui.js";
-import { LiveUiSection } from "./live-ui-settings.js";
-import type { UiActionRunner } from "./live-ui-frame.js";
 
 const NOTIFICATIONS_HINT = "Alerts for background chat requests, errors and limits.";
 const AUTO_SUMMARY_HINT = "Sends long replies to the selected agent.";
 const PRIVACY_HINT = "Shares usage, crashes and system country or region with PostHog. Excludes prompts, replies and files.";
 const PRIVACY_MORE = "Includes random installation and session IDs, app version, platform, prompt counts, feature use, agent outcomes, token counts and reported cost. Opting out clears local analytics IDs and pending retries.";
 const HISTORY_HINT = "Exports are unencrypted. Keep them private.";
-const HISTORY_MORE = "JSON exports include titles and messages from all chats. Restore adds text copies to Archived, excluding files, settings and sessions. Only restore trusted exports.";
+const HISTORY_MORE = "JSON exports include titles and messages from all chats. Restore adds text copies to Archived chats, excluding files, settings and sessions. Only restore trusted exports.";
 
 function AnalyticsLinkSettings() {
   const [linked, setLinked] = useState<boolean>();
@@ -150,7 +153,7 @@ function ChatHistorySettings() {
         if (result) setMessage(`Saved ${result.count} ${result.count === 1 ? "chat" : "chats"} to ${result.name}.`);
       } else {
         const count = await window.klein.restoreChatHistory();
-        if (count) setMessage(`Added ${count} ${count === 1 ? "chat" : "chats"} to Archived. Open the command palette to find them.`);
+        if (count) setMessage(`Added ${count} ${count === 1 ? "chat" : "chats"} to Archived chats.`);
       }
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "Couldn't complete the chat history request.");
@@ -174,9 +177,8 @@ function ChatHistorySettings() {
 
 /** One line on where updates stand, for the About row. */
 function updateText(status: UpdateStatus): string {
-  const at = status.checkedAt !== undefined
-    ? ` Checked ${new Date(status.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`
-    : "";
+  const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const at = status.checkedAt !== undefined ? ` Checked ${time(status.checkedAt)}.` : "";
   switch (status.state) {
     case "unsupported":
       return status.note ?? "Updates are off.";
@@ -185,13 +187,13 @@ function updateText(status: UpdateStatus): string {
     case "current":
       return `Up to date.${at}`;
     case "downloading":
-      return `Downloading ${status.version ?? "an update"}…`;
+      return downloadText(status);
     case "ready":
       return `${status.version ?? "An update"} is ready.`;
     case "available":
       return `${status.version !== undefined ? `Klein ${status.version}` : "A newer Klein"} is out. Install its package to update.`;
     case "error":
-      return status.error ?? "Couldn’t check for updates.";
+      return `${status.error ?? "Couldn’t check for updates."}${status.retryAt !== undefined ? ` Klein tries again at ${time(status.retryAt)}.` : ""}`;
     default:
       return "Checks for updates in the background.";
   }
@@ -200,18 +202,14 @@ function updateText(status: UpdateStatus): string {
 /** The running version, and the app's own updates where it has any. */
 function About() {
   const [about, setAbout] = useState<AboutInfo | null>(null);
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const status = useUpdateStatus();
   useEffect(() => {
     let alive = true;
     void window.klein.about().then((info) => {
-      if (!alive) return;
-      setAbout(info);
-      setStatus((current) => current ?? info.update);
+      if (alive) setAbout(info);
     });
-    const off = window.klein.onUpdateStatus(setStatus);
     return () => {
       alive = false;
-      off();
     };
   }, []);
   if (about === null || status === null) return null;
@@ -236,7 +234,7 @@ function About() {
           <Button
             aria-describedby={label["aria-describedby"]}
             disabled={busy}
-            onClick={() => void window.klein.checkForUpdates().then(setStatus)}
+            onClick={() => void window.klein.checkForUpdates()}
           >
             <RefreshCw className={status.state === "checking" ? "spin" : undefined} size={14} />
             Check now
@@ -546,7 +544,7 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
   const [overview, setOverview] = useState<ComputerOverview | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const set = <K extends keyof ComputerSettings>(key: K, next: ComputerSettings[K]) =>
-    onChange({ ...value, [key]: next, ...(key === "enabled" && !next ? { allowPaired: false } : {}) });
+    onChange({ ...value, [key]: next });
 
   const load = () =>
     window.klein.computerOverview().then(setOverview, (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)));
@@ -593,14 +591,6 @@ function ComputerSection({ value, onChange }: { value: ComputerSettings; onChang
           <Toggle {...label} checked={value.enabled} onChange={(enabled) => set("enabled", enabled)} />
         )}
       </Row>
-      {value.enabled && (
-        <Row
-          title="Allow paired computers"
-          hint="Paired computers need your approval to view and control apps." more="Requires Remote Access. Turning this off ends all incoming sessions."
-        >
-          {(label) => <Toggle {...label} checked={value.allowPaired === true} onChange={(next) => set("allowPaired", next)} />}
-        </Row>
-      )}
       {value.enabled && (!unsupported || browserAvailable) && (
         <Row hint="Covers deleting, sending, installing and changing settings." more="Requests cover the steps they require, such as DNS changes for a website. Agents always ask before payments, final submissions or using credentials you didn’t request." title="Ask before risky actions">
           {(label) => (
@@ -1002,6 +992,8 @@ export type SettingsSection =
   | "general"
   | "appearance"
   | "chats"
+  | "archived"
+  | "accounts"
   | "models"
   | "tools"
   | "computer"
@@ -1031,7 +1023,9 @@ function textModelHint(provider: ProviderId, agents: ProviderStatus[] | "failed"
 const SECTIONS: Array<{ id: SettingsSection; group: string; label: string; icon: typeof Server }> = [
   { id: "general", group: "Preferences", label: "General", icon: SlidersHorizontal },
   { id: "appearance", group: "Preferences", label: "Appearance", icon: Palette },
-  { id: "chats", group: "Agents", label: "New chats", icon: MessageSquarePlus },
+  { id: "chats", group: "Agents", label: "Chats", icon: MessageSquare },
+  { id: "archived", group: "Agents", label: "Archived chats", icon: Archive },
+  { id: "accounts", group: "Agents", label: "Accounts", icon: KeyRound },
   { id: "models", group: "Agents", label: "Models", icon: Bot },
   { id: "tools", group: "Agents", label: "Tools and MCP", icon: Wrench },
   { id: "machines", group: "Connections", label: "Machines", icon: Network },
@@ -1142,7 +1136,6 @@ const SETTINGS_ITEM_SELECTOR =
 
 export interface SettingsSearchEntry {
   section: SettingsSection;
-  machinePage?: MachineSection;
   title: string;
   text: string;
 }
@@ -1257,24 +1250,15 @@ export function settingsSearchEntries({
       { section: "appearance" as const, title: "In the chat list", text: "Pets beside chats that are working, need you, or finished unseen." },
       { section: "appearance" as const, title: "Per agent", text: `Pet per agent ${Object.values(PROVIDER_LABELS).join(" ")}` },
     ]),
-    {
-      section: "appearance",
-      title: "Live UI",
-      text: "Custom styles, buttons, modals, banners and widgets agents add to Klein. Starters Elements Add element… Open folder",
-    },
-    {
-      section: "appearance",
-      title: "Pause all custom UI",
-      text: "Safe mode: hides every custom style and element without removing them.",
-    },
-    ...LIVE_UI_STARTERS.map((starter) => ({
-      section: "appearance" as const,
-      title: starter.name,
-      text: `Live UI starter ${starter.description}`,
-    })),
 
-    // New chats
-    { section: "chats", title: "New chats", text: "Composer and agent defaults for chats you start from now on." },
+    // Chats
+    { section: "chats", title: "Chats", text: "New chats. Composer and agent defaults for chats you start from now on." },
+    {
+      section: "chats",
+      title: "Snooze for",
+      text: `How long a snoozed chat stays out of the list. ${SNOOZE_CHOICES.map((choice) => choice.label).join(" ")}`,
+    },
+    { section: "archived", title: "Archived chats", text: "Closed, settled and old chats. Restore, unarchive or delete a chat permanently." },
     {
       section: "chats",
       title: "Vim mode",
@@ -1345,7 +1329,6 @@ export function settingsSearchEntries({
     },
     ...(settings.computer.enabled
       ? [
-          { section: "computer" as const, title: "Allow paired computers", text: "Remote Access watch live desktop browser approve screen control End access" },
           {
             section: "computer" as const,
             title: "Ask before risky actions",
@@ -1369,31 +1352,27 @@ export function settingsSearchEntries({
     })),
 
     // Machines. Never index pair codes, tokens, command drafts or output.
-    { section: "machines", title: "Machines", text: "remote computers" },
-    ...MACHINE_PAGES.map((page) => ({
-      section: "machines" as const, machinePage: page.value, title: page.label, text: page.keywords,
-    })),
+    { section: "machines", title: "Machines", text: "remote computers Open screen Open terminal console shell" },
     {
-      section: "machines", machinePage: "Connections", title: "Servers",
-      text: "Saved computers Add computer Connect Reconnect Edit connection Remove",
+      section: "machines", title: "Paired devices may",
+      text: "Allow chat, work, screen. Trust, permission, remote control. Run commands, read files, see this screen, unlock it, type and click from your iPhone or another Klein. Who used this screen",
     },
     {
-      section: "machines", machinePage: "Connections", title: "Remote Access",
+      section: "machines", title: "Paired computers",
+      text: "Servers Add computer Connect Reconnect Rename Edit Remove",
+    },
+    {
+      section: "machines", title: "Remote Access",
       text: `Mobile iPhone iPad iOS phone pair a device QR code Tailscale manage access ${remoteAccessHint(mobile)}`,
-    },
-    {
-      section: "machines", machinePage: "Screen", title: "Let me control this computer from my devices",
-      text: "Remote control. See this screen, type and click from your iPhone or another Klein. Recent sessions",
     },
     ...connections.filter((connection) => connection.kind === "remote").map((connection) => ({
       section: "machines" as const,
-      machinePage: "Connections" as const,
       title: connection.label,
       text: connection.url ?? "",
     })),
     {
-      section: "machines", machinePage: "Connections", title: "Add connection",
-      text: "Name Address Token Certificate SHA-256 Host one with klein serve Paste a klein:// link",
+      section: "machines", title: "Add a computer",
+      text: "Pair code Manual setup Name Address Token Certificate SHA-256 Host one with klein serve Paste a klein:// link",
     },
 
     // Klein MCP, which runs on a server
@@ -1426,16 +1405,23 @@ export function settingsSearchEntries({
 
     // Sites
     {
-      section: "machines", machinePage: "Sites",
+      section: "tools",
       title: "Sites",
       text: `${SITES_BLURB} Publish pages Cloudflare Pages GitHub Pages Tailscale Funnel password protected Unpublish Change password Copy link`,
+    },
+
+    // Accounts
+    {
+      section: "accounts",
+      title: "Accounts",
+      text: `Provider accounts Add another account label Personal Work multiple subscriptions switch automatically usage limits used up sign in again sign out API key environment variables profile Claude ChatGPT Codex Google Gemini Antigravity Cursor Grok SpaceXSI xAI ${ACCOUNTS_SEARCH}`,
     },
 
     // Usage
     {
       section: "usage",
       title: "Usage",
-      text: `Provider accounts Add account multiple subscriptions automatic switching rate limits credential environment Plan limits from each provider, and tokens from each agent's logs here. Last 30 days on this computer Input Output Cache read Cache write ${PROVIDER_ORDER.map((provider) => PROVIDER_LABELS[provider]).join(" ")}`,
+      text: `Plan limits from each provider, and tokens from each agent's logs here. Last 30 days on this computer Input Output Cache read Cache write ${PROVIDER_ORDER.map((provider) => PROVIDER_LABELS[provider]).join(" ")}`,
     },
 
     ...helpSearchEntries(),
@@ -1457,16 +1443,14 @@ export function settingsSearchEntries({
 export function searchSettingsSections(
   entries: readonly SettingsSearchEntry[],
   query: string,
-): { matchingSections: SettingsSection[]; firstSection: SettingsSection | null; machinePage?: MachineSection } {
+): { matchingSections: SettingsSection[]; firstSection: SettingsSection | null } {
   const needle = query.trim().toLowerCase();
   if (needle === "") return { matchingSections: [], firstSection: null };
-  let machinePage: MachineSection | undefined;
   const sectionTier = new Map<SettingsSection, number>();
   for (const entry of entries) {
     const tier = entryMatchTier(entry, needle);
     if (tier > (sectionTier.get(entry.section) ?? 0)) {
       sectionTier.set(entry.section, tier);
-      if (entry.section === "machines") machinePage = entry.machinePage;
     }
   }
   const matchingSections = SECTIONS.map((section) => section.id).filter((id) => (sectionTier.get(id) ?? 0) > 0);
@@ -1479,7 +1463,7 @@ export function searchSettingsSections(
       firstSection = id;
     }
   }
-  return { matchingSections, firstSection, ...(machinePage && { machinePage }) };
+  return { matchingSections, firstSection };
 }
 
 interface DomSearchMatch {
@@ -1631,11 +1615,10 @@ export function SettingsPage({
   onSavePreset,
   onRenamePreset,
   projects,
+  archived,
   servers,
   machines,
-  liveUi,
-  liveUiShielded = false,
-  onUiAction,
+  accounts = { request: 0 },
   notice,
 }: {
   /** What must stay in sight on every page: who is controlling this computer. */
@@ -1666,23 +1649,21 @@ export function SettingsPage({
   onSavePreset: () => void;
   onRenamePreset: (id: string) => void;
   projects: readonly Project[];
-  servers: Omit<ComponentProps<typeof ConnectionsSection>, "onTerminal" | "revealSetup">;
-  machines: Pick<ComponentProps<typeof MachinesSection>, "initial" | "chats" | "agent"> & { request: number };
-  /** Klein Live UI, managed under Appearance; left out, the section isn't shown. */
-  liveUi?: LiveUiState;
-  /** Runs a custom element's action (Open, Run) from the Live UI list. */
-  onUiAction?: UiActionRunner;
-  /** Klein is asking the user something: custom elements can't be run from here meanwhile. */
-  liveUiShielded?: boolean;
+  archived: ArchivedChatsProps;
+  servers: Omit<ComponentProps<typeof ConnectionsSection>, "onTerminal" | "onScreen" | "views" | "notes" | "revealSetup">;
+  machines: Pick<ComponentProps<typeof MachinesSection>, "initial"> & { request: number };
+  /** An account to add right away, asked for outside Settings. */
+  accounts?: { request: number; add?: ProviderId };
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [stepPick, setStepPick] = useState<number | "first" | "last" | null>(null);
-  // A job notification can arrive while a search is filtering the rail. Clear
-  // the old query before rendering the requested machine, job or project.
-  const [lastRequest, setLastRequest] = useState(machines.request);
-  if (machines.request !== lastRequest) {
-    setLastRequest(machines.request);
-    if (machines.request !== 0) {
+  // A chat can ask for Machines or Accounts while a search is filtering the rail. Clear
+  // the old query before rendering it.
+  const asked = machines.request || accounts.request;
+  const [lastRequest, setLastRequest] = useState(asked);
+  if (asked !== lastRequest) {
+    setLastRequest(asked);
+    if (asked !== 0) {
       setSearchQuery("");
       setStepPick(null);
     }
@@ -1696,10 +1677,10 @@ export function SettingsPage({
   const theme = findTheme(themes, settings.colorTheme);
   const themeForces = forcedMode(theme);
   const current = SECTIONS.find((entry) => entry.id === section) ?? SECTIONS[0]!;
-  // The agents that can write titles: asked when New chats is first opened.
+  // The agents here: asked when Chats or Accounts is first opened.
   const [textAgents, setTextAgents] = useState<ProviderStatus[] | "failed" | null>(null);
   useEffect(() => {
-    if (section !== "chats" || textAgents !== null) return undefined;
+    if ((section !== "chats" && section !== "accounts") || textAgents !== null) return undefined;
     let live = true;
     window.klein.detectProviders(LOCAL_CONNECTION_ID).then(
       (found) => {
@@ -1737,7 +1718,7 @@ export function SettingsPage({
     [settings, themes, pets, efforts, defaultTerminal, defaultEditor, servers.mobile, servers.connections, catalog.models],
   );
   const needle = searchQuery.trim().toLowerCase();
-  const { matchingSections, machinePage } = useMemo(
+  const { matchingSections } = useMemo(
     () => searchSettingsSections(searchEntries, searchQuery),
     [searchEntries, searchQuery],
   );
@@ -2097,7 +2078,6 @@ export function SettingsPage({
                 onChange={(pet) => update("pet", pet)}
                 onHatch={() => onHatchPet?.()}
               />
-              {liveUi !== undefined && <LiveUiSection liveUi={liveUi} shielded={liveUiShielded} onAction={(action, origin) => onUiAction?.(action, origin)} />}
             </section>
           )}
 
@@ -2112,7 +2092,7 @@ export function SettingsPage({
                   {(label) => (
                     <Select
                       {...label}
-                      shield
+                      confirmSelection
                       options={MODE_OPTIONS}
                       value={defaultChatMode(settings.defaultMode)}
                       onChange={(mode) => update("defaultMode", mode)}
@@ -2128,6 +2108,19 @@ export function SettingsPage({
                       {...label}
                       checked={settings.worktreeByDefault}
                       onChange={(value) => update("worktreeByDefault", value)}
+                    />
+                  )}
+                </Row>
+              </div>
+              <h3 className="settings-subhead">Chat list</h3>
+              <div className="settings-group">
+                <Row hint="A question or a new reply brings a chat back sooner." title="Snooze for">
+                  {(label) => (
+                    <Select
+                      {...label}
+                      options={SNOOZE_CHOICES.map(({ value, label }) => ({ value, label }))}
+                      value={settings.snoozeFor}
+                      onChange={(value) => update("snoozeFor", value)}
                     />
                   )}
                 </Row>
@@ -2171,6 +2164,8 @@ export function SettingsPage({
               </div>
             </section>
           )}
+
+          {current.id === "archived" && <ArchivedChats {...archived} />}
 
           {current.id === "models" && (
             <ModelsSection discovery={catalog} settings={settings} efforts={efforts} onChange={onChange} />
@@ -2219,9 +2214,11 @@ export function SettingsPage({
               <>
                 <h3 className="settings-subhead" id="settings-klein-mcp">Klein MCP</h3>
                 <p className="settings-blurb">Let MCP clients run agents on your server.</p>
-                <KleinMcpSection connections={servers.connections} onAddServer={() => showMachines({ section: "Connections" })} />
+                <KleinMcpSection connections={servers.connections} onAddServer={() => showMachines()} />
               </>
             )}
+            <h3 className="settings-subhead" id="settings-sites">Sites</h3>
+            <SitesSection />
             </>
           )}
 
@@ -2232,23 +2229,14 @@ export function SettingsPage({
           {current.id === "machines" && (
             <MachinesSection
               key={machines.request}
+              {...servers}
               initial={machines.initial}
-              searchPage={machinePage}
-              projects={projects}
-              chats={machines.chats}
-              reconnect={servers.onReconnect}
-              agent={machines.agent}
               close={onClose}
-              sites={<SitesSection />}
-              connections={(onTerminal) => (
-                <ConnectionsSection
-                  {...servers}
-                  onTerminal={onTerminal}
-                  revealSetup={/code|manual|klein:\/\/|add (server|computer|connection)|token|certificate|address/.test(needle)}
-                />
-              )}
+              revealSetup={/code|manual|klein:\/\/|add (a )?(server|computer|connection)|token|certificate|address/.test(needle)}
             />
           )}
+
+          {current.id === "accounts" && <AccountsSection key={accounts.request} agents={textAgents} add={accounts.add} />}
 
           {current.id === "usage" && <UsageSection />}
 

@@ -1,7 +1,7 @@
 import { constants, existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { app } from "electron";
+import { app, powerMonitor } from "electron";
 import { autoUpdater, type UpdateInfo } from "electron-updater";
 import type { UpdateReady, UpdateStatus } from "../shared/ipc.js";
 import { releaseChannel, RELEASES_URL } from "../shared/releases.js";
@@ -9,6 +9,12 @@ import { releaseChannel, RELEASES_URL } from "../shared/releases.js";
 /** Let startup (window, sessions, mobile server) settle before touching the network. */
 const FIRST_CHECK_DELAY_MS = 15_000;
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+/**
+ * A failed check or download tries again by itself, e.g. when Klein opened at
+ * login before the network was up. It then waits for the next scheduled check,
+ * so a download that can't succeed doesn't run all day.
+ */
+const RETRY_DELAYS_MS = [1, 5, 15, 60].map((minutes) => minutes * 60_000);
 
 type UpdateMode =
   | { mode: "install" | "notify"; channel: "latest" | "next" }
@@ -78,6 +84,9 @@ export class Updates {
   #ready: UpdateReady | null = null;
   #status: UpdateStatus;
   #timer: ReturnType<typeof setInterval> | undefined;
+  #retry: ReturnType<typeof setTimeout> | undefined;
+  /** Failures in a row, which pick the next delay. */
+  #failures = 0;
   readonly #mode = updateMode();
   readonly #onReady: (update: UpdateReady) => void;
   readonly #onStatus: (status: UpdateStatus) => void;
@@ -104,7 +113,21 @@ export class Updates {
   #fail(error: string): void {
     autoUpdater.autoInstallOnAppQuit = false;
     this.#ready = null;
-    this.#set({ state: "error", checkedAt: Date.now(), error });
+    const now = Date.now();
+    const delay = RETRY_DELAYS_MS[this.#failures++];
+    clearTimeout(this.#retry);
+    if (delay !== undefined) this.#retry = setTimeout(() => void this.check(), delay);
+    this.#set({ state: "error", checkedAt: now, error, ...(delay !== undefined && { retryAt: now + delay }) });
+  }
+
+  /** Timers stand still while the computer sleeps, so a check may be long overdue. */
+  #wake(): void {
+    const { state, checkedAt = 0 } = this.#status;
+    if (state !== "error" && Date.now() - checkedAt < CHECK_INTERVAL_MS) return;
+    this.#failures = 0;
+    clearTimeout(this.#retry);
+    // The network takes a moment to come back.
+    this.#retry = setTimeout(() => void this.check(), FIRST_CHECK_DELAY_MS);
   }
 
   start(): void {
@@ -122,6 +145,13 @@ export class Updates {
       // Check/download errors also reject the corresponding promise below.
       if (this.#ready) this.#fail("The installer failed. Try again or reinstall from Releases.");
     });
+    autoUpdater.on("download-progress", ({ percent }) => {
+      const status = this.#status;
+      const whole = Math.floor(percent);
+      // Many arrive each second; the window only shows whole steps.
+      if (status.state === "downloading" && status.percent !== whole) this.#set({ ...status, percent: whole });
+    });
+    powerMonitor.on("resume", () => this.#wake());
     setTimeout(() => void this.check(), FIRST_CHECK_DELAY_MS);
     this.#timer = setInterval(() => void this.check(), CHECK_INTERVAL_MS);
   }
@@ -133,6 +163,7 @@ export class Updates {
       return this.#status;
     }
     this.start();
+    clearTimeout(this.#retry);
     this.#set({ state: "checking" });
     try {
       const result = await autoUpdater.checkForUpdates();
@@ -140,12 +171,14 @@ export class Updates {
       if (!result) {
         this.#fail("Update service unavailable. Try again later.");
       } else if (!result.isUpdateAvailable) {
+        this.#failures = 0;
         this.#set({ state: "current", checkedAt });
       } else if (!validRelease(result.updateInfo, this.#mode)) {
         this.#fail("Unexpected release metadata. Check Releases before updating.");
       } else {
         const { version } = result.updateInfo;
         if (this.#mode.mode === "notify") {
+          this.#failures = 0;
           this.#set({ state: "available", checkedAt, version, url: `${RELEASES_URL}/tag/v${version}` });
         } else {
           this.#set({ state: "downloading", checkedAt, version });

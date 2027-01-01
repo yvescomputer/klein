@@ -96,11 +96,10 @@ import {
   type Prefill,
   type QueuedPrompt,
 } from "./state.js";
-import { LiveUiComposerButtons } from "./live-ui.js";
 import { censorSwearWords as filterSwearWords } from "../shared/profanity.js";
 
-import { machineBrief, useMachines } from "./machine-status.js";
-import { Network as MachinesIcon } from "./icons/index.js";
+import { machineLine, useMachines } from "./machine-status.js";
+import { GitBranch } from "./icons/index.js";
 import { Button, IconButton, ItemButton, SendButton, TextField } from "./controls.js";
 import { keysFor, shortcutLabel } from "./shortcuts.js";
 import { ComposerLayout } from "./ui/composer.js";
@@ -124,8 +123,10 @@ export interface ComposerSetup {
   onAddServerFolder: (path: string) => void;
   onPickConnection: (connectionId: string) => void;
   onManageServers: () => void;
-  machineIsolate?: boolean | undefined;
-  onMachineIsolate?: ((isolate: boolean) => void) | undefined;
+  /** The chat gets a git worktree of its own, wherever it runs. */
+  worktree: boolean;
+  /** Missing where there can't be one. */
+  onWorktree?: ((on: boolean) => void) | undefined;
 }
 
 /** The agents the model menu offers, above that agent's own models. */
@@ -138,6 +139,9 @@ export interface ComposerAgents {
   blockedReason?: string;
   /** With a `choice`, the agent and its model in one step. */
   onPick: (provider: ProviderId, choice?: AgentChoice) => void;
+  /** The provider account the next message goes to, and another one picked; left out where there is nothing to pick. */
+  account?: string | undefined;
+  onAccount?: ((account: string) => void) | undefined;
   /** The machine the agents are on, whose models can then be offered together. */
   connectionId?: string;
   projectId?: string;
@@ -482,7 +486,7 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
       {elsewhere && <TrayPicker
         purpose="Computer"
         footers={[{
-          label: "Manage connections…",
+          label: "Manage computers…",
           icon: <Server className="mode-option-icon" size={16} />,
           onSelect: setup.onManageServers,
         }]}
@@ -494,7 +498,7 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
           id: entry.id,
           label: entry.kind === "local" ? "This computer" : entry.label,
           sub: data?.machines.find((m) => m.connection.id === entry.id)?.health
-            ? machineBrief(data.machines.find((m) => m.connection.id === entry.id)!) : connectionSub(entry),
+            ? machineLine(data.machines.find((m) => m.connection.id === entry.id)!) : connectionSub(entry),
           status: entry.status,
           failed: entry.error !== undefined,
         }))}
@@ -504,10 +508,11 @@ export function ComposerTray({ setup, onPicked }: { setup: ComposerSetup; onPick
           onPicked();
         }}
       />}
-      {project && remote && view?.health?.compute && setup.onMachineIsolate && <ItemButton kind="trigger" className="composer-tray-item"
-        aria-pressed={setup.machineIsolate} title="Start in an isolated copy of the remote project"
-        onClick={() => setup.onMachineIsolate?.(!setup.machineIsolate)}>
-        <MachinesIcon size={14}/>{setup.machineIsolate ? "Isolated copy" : "In place"}
+      {project && (local || view?.health?.compute) && setup.onWorktree && <ItemButton kind="trigger" className="composer-tray-item"
+        aria-pressed={setup.worktree}
+        title={setup.worktree ? "The chat works in its own git worktree" : "The chat works right in the folder"}
+        onClick={() => setup.onWorktree?.(!setup.worktree)}>
+        <GitBranch size={14}/>{setup.worktree ? "Worktree" : "No worktree"}
       </ItemButton>}
     </div>
   );
@@ -2144,7 +2149,6 @@ export const Composer = memo(function Composer({
                   : <Plus size={16} />}
               </ItemButton>}
       vim={vimMode && <VimMode name={vimLabel ?? "Normal"} />}
-      liveUi={<LiveUiComposerButtons />}
       model={(agents !== undefined || modelChangeSupported || effortSupported || provider === "codex") && (
                 <ModelMenu
                   compact={compact}

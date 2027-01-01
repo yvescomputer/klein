@@ -14,6 +14,7 @@
 
 import { MAX_HTML_BYTES } from "./documents.js";
 import { showMedia } from "./media.js";
+import { remotePagePath } from "./remote-media.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, resolve } from "node:path";
@@ -399,7 +400,7 @@ export interface VizProtocolOptions {
 }
 
 /** What a klein-viz: URL serves, or null when it names nothing that may be. */
-export async function resolveVizUrl(options: VizProtocolOptions, url: string): Promise<{ kind: "page" | "font" | "document"; path: string } | null> {
+export async function resolveVizUrl(options: VizProtocolOptions, url: string): Promise<{ kind: "page" | "remote-page" | "font" | "document"; path: string } | null> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -409,7 +410,10 @@ export async function resolveVizUrl(options: VizProtocolOptions, url: string): P
   if (parsed.protocol !== `${VIZ_SCHEME}:` || parsed.search || parsed.username || parsed.password) return null;
   const segments = parsed.pathname.split("/").filter(Boolean);
   if (parsed.hostname === "v" && segments.length === 1 && isVizId(segments[0]!)) {
-    return { kind: "page", path: join(options.root, `${segments[0]}.html`) };
+    const path = join(options.root, `${segments[0]}.html`);
+    const remote = remotePagePath(options.root, segments[0]!);
+    const exists = (file: string) => stat(file).then(() => true, () => false);
+    return !(await exists(path)) && (await exists(remote)) ? { kind: "remote-page", path: remote } : { kind: "page", path };
   }
   if ((parsed.hostname === "codex" || parsed.hostname === "document") && segments.length === 1) {
     // Both local documents and Codex references must resolve to HTML, even through symlinks.
@@ -443,9 +447,11 @@ export function handleVizProtocol(options: VizProtocolOptions): void {
         });
       }
       const info = await stat(target.path);
-      const limit = target.kind === "document" ? MAX_HTML_BYTES : VIZ_MAX_BYTES * 2;
+      const limit = target.kind === "document" || target.kind === "remote-page" ? MAX_HTML_BYTES : VIZ_MAX_BYTES * 2;
       if (!info.isFile() || info.size === 0 || info.size > limit) return missing();
-      return new Response(vizDocument(await readFile(target.path, "utf8")), {
+      const html = await readFile(target.path, "utf8");
+      // Another computer's page comes as the whole document, made for its own frame.
+      return new Response(target.kind === "remote-page" ? html : vizDocument(html), {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "content-security-policy": VIZ_FRAME_CSP,

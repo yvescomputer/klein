@@ -13,9 +13,11 @@ import {
   settingsSearchEntries,
   type SettingsSection,
 } from "../src/renderer/settings.js";
+import { PetSection } from "../src/renderer/pet-settings.js";
 import { DEFAULT_PET_SETTINGS } from "../src/shared/pets.js";
 
 const BASE_SETTINGS: Settings = {
+  snoozeFor: "1h",
   theme: "system",
   colorTheme: "klein",
   pet: DEFAULT_PET_SETTINGS,
@@ -119,15 +121,14 @@ describe("searchSettingsSections", () => {
     }
   });
 
-  it.each([
-    ["Mobile", "Connections"], ["phone", "Connections"], ["iOS", "Connections"], ["Remote Access", "Connections"],
-    ["pair code", "Connections"], ["servers", "Connections"], ["CPU", "Overview"], ["remote control", "Screen"], ["let me control this computer", "Screen"], ["unlock", "Screen"],
-    ["project sharing", "Sharing"], ["limits", "Compute"], ["move", "Transfer"],
-    ["artifacts", "Jobs"], ["terminal", "Terminal"], ["shell", "Terminal"], ["command line", "Terminal"], ["patch", "Changes"], ["unpublish", "Sites"], ["browse machine files", "Files"],
-  ])("routes %s to the matching Machines view", (query, target) => {
-    const match = searchSettingsSections(entries, query);
-    expect(match.matchingSections).toContain("machines");
-    expect(match.machinePage).toBe(target);
+  it.each(["Mobile", "phone", "iOS", "Remote Access", "pair code", "servers", "remote control", "see this screen", "unlock", "trust", "allow", "terminal", "shell", "rename"])(
+    "finds %s under Machines",
+    (query) => expect(searchSettingsSections(entries, query).matchingSections).toContain("machines"),
+  );
+
+  it("finds published sites under Tools, and nothing for what Klein now decides itself", () => {
+    expect(searchSettingsSections(entries, "unpublish").firstSection).toBe("tools");
+    for (const query of ["project sharing", "wake", "specialties", "battery"]) expect(searchSettingsSections(entries, query).firstSection).toBeNull();
   });
 
   it("scores exact, prefix, word-start, substring, and hint matches in descending order", () => {
@@ -181,6 +182,11 @@ describe("SettingsPage search UI", () => {
       computerOverview: vi.fn().mockResolvedValue(null),
       onComputer: vi.fn().mockReturnValue(() => {}),
       fetchUsage: vi.fn().mockResolvedValue([]),
+      remote: { overview: vi.fn().mockResolvedValue({
+        access: { work: false, screen: false, agents: false }, remoteAccess: false, log: [], screen: { id: "self", name: "PC", available: true },
+      }), onEvent: () => () => {} },
+      machines: { call: vi.fn().mockResolvedValue({ machines: [], settings: { hostCompute: false, secrets: {} }, jobs: [], workspaces: [], pending: [] }), subscribe: () => () => {} },
+      sites: { list: vi.fn().mockResolvedValue([]) },
       onUsageUpdate: vi.fn().mockReturnValue(() => {}),
       listBackdrops: vi.fn().mockResolvedValue([]),
       mcpStanding: vi.fn().mockResolvedValue([]),
@@ -225,7 +231,8 @@ describe("SettingsPage search UI", () => {
       onSavePreset: vi.fn(),
       onRenamePreset: vi.fn(),
       projects: [],
-      machines: { initial: {}, request: 0, chats: [], agent: vi.fn() },
+      archived: { chats: [], projects: [], onOpen: vi.fn(), onRestore: vi.fn(), onDelete: vi.fn() },
+      machines: { initial: {}, request: 0 },
       servers: {
         mobile: { running: false },
         onOpenMobile: vi.fn(),
@@ -253,6 +260,24 @@ describe("SettingsPage search UI", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   }
+
+  it("imports only the new id on top of the pet settings as they are when the picker closes", async () => {
+    let pick: (id: string | null) => void = () => undefined;
+    vi.stubGlobal("klein", { importPet: () => new Promise((resolve) => (pick = resolve)) });
+    const onChange = vi.fn();
+    const render = (value: typeof DEFAULT_PET_SETTINGS) =>
+      act(() => root.render(<PetSection pets={[]} value={value} onChange={onChange} onHatch={vi.fn()} />));
+    render(DEFAULT_PET_SETTINGS);
+    act(() => [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Add from file"))!.click());
+    // Changed elsewhere while the file picker is open.
+    const changed = { ...DEFAULT_PET_SETTINGS, size: DEFAULT_PET_SETTINGS.size === "large" ? ("small" as const) : ("large" as const), chatList: !DEFAULT_PET_SETTINGS.chatList };
+    render(changed);
+    await act(async () => {
+      pick("new-pet");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onChange).toHaveBeenCalledWith({ ...changed, id: "new-pet" });
+  });
 
   it("uses one notification choice and keeps the saved style when notifications are off", () => {
     const { render } = setup();
@@ -306,18 +331,17 @@ describe("SettingsPage search UI", () => {
     expect(document.activeElement).toBe(search);
   });
 
-  it("keeps the same Settings dialog for a deep link, including when filtered to another machine view", async () => {
+  it("keeps the same Settings dialog for a deep link, and clears the search", async () => {
     const { render, getSection } = setup();
     const input = container.querySelector<HTMLInputElement>(".settings-search-input")!;
     const dialog = container.querySelector('[role="dialog"]');
     await typeInSearch(input, "pair code");
     expect(getSection()).toBe("machines");
     expect(container.querySelector(".server-code-input")).not.toBeNull();
-    render({ machines: { initial: { section: "Changes" }, request: 1, agent: vi.fn(), chats: [] } });
+    render({ machines: { initial: {}, request: 1 } });
     expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(container.querySelector('[role="dialog"]')).toBe(dialog);
     expect(input.value).toBe("");
-    expect(container.querySelector('.mc-pages [aria-current="page"]')?.textContent).toBe("Changes");
     expect(container.querySelector('.section-link[aria-current="page"]')?.textContent).toBe("Machines");
   });
 
@@ -499,7 +523,7 @@ describe("SettingsPage search UI", () => {
     await act(async () => render({ settings: { ...BASE_SETTINGS, computer: { ...DEFAULT_COMPUTER_SETTINGS, enabled: true } } }));
     const section = container.querySelector(".computer-settings")!;
     expect([...section.querySelectorAll(".settings-row .settings-label > span, .disclosure-title")].map((el) => el.textContent))
-      .toEqual(["Let agents use this computer", "Allow paired computers", "Ask before risky actions", "Apps"]);
+      .toEqual(["Let agents use this computer", "Ask before risky actions", "Apps"]);
     // A terminal is asked about in every chat, so there is no Allow to save.
     const choices = (name: string) => [...section.querySelectorAll(`[aria-label="Access to ${name}"] button`)].map((el) => el.textContent);
     expect(choices("Foot")).toEqual(["Ask", "Never"]);
@@ -583,6 +607,24 @@ describe("SettingsPage search UI", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("finds the snooze time and the archived chats, and sets how long a snooze lasts", async () => {
+    const { render, getSection } = setup("general");
+    const onChange = vi.fn();
+    const input = container.querySelector<HTMLInputElement>(".settings-search-input")!;
+    await typeInSearch(input, "delete a chat");
+    expect(getSection()).toBe("archived");
+    expect(container.textContent).toContain("Nothing archived");
+    await typeInSearch(input, "snooze");
+    expect(getSection()).toBe("chats");
+    render({ section: "chats", onChange });
+    const row = [...container.querySelectorAll(".settings-row")].find((entry) => entry.textContent?.startsWith("Snooze for"))!;
+    act(() => row.querySelector("button")!.click());
+    const choices = [...document.querySelectorAll<HTMLElement>("[role=option], [role=menuitemradio]")];
+    expect(choices.map((choice) => choice.textContent)).toEqual(["30 minutes", "1 hour", "3 hours", "8 hours", "1 day", "1 week"]);
+    act(() => choices[4]!.click());
+    expect(onChange).toHaveBeenCalledWith({ snoozeFor: "1d" });
+  });
+
   it("keeps settings open for inside clicks and dismisses on the backdrop", () => {
     const { onClose } = setup("general");
     const modal = container.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
@@ -601,7 +643,7 @@ describe("SettingsPage search UI", () => {
     await typeInSearch(input, "worktree");
     expect(labels()).toEqual(["Matching sections"]);
     expect(container.querySelectorAll(".section-nav button")).toHaveLength(1);
-    expect(container.querySelector(".section-nav button")?.textContent).toBe("New chats");
+    expect(container.querySelector(".section-nav button")?.textContent).toBe("Chats");
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click());
     expect(labels()).toEqual(groups);
   });
@@ -635,7 +677,7 @@ describe("SettingsPage search UI", () => {
 
     // Sidebar marks matching section.
     const activeNav = container.querySelector<HTMLElement>('.workspace-nav .section-link[data-search-match="true"]');
-    expect(activeNav?.textContent).toContain("New chats");
+    expect(activeNav?.textContent).toContain("Chats");
   });
 
   it("steps through matches on Enter, crosses sections, and clears the search on Escape before closing", async () => {
@@ -657,7 +699,7 @@ describe("SettingsPage search UI", () => {
     );
     expect(document.activeElement).toBe(searchInput);
 
-    // Background is a title in Appearance and Machines, and a hint in General, Computer use and About.
+    // Background is a title in Appearance, and a hint in General, Computer use and About.
     await typeInSearch(searchInput, "background");
     expect(getSection()).toBe("appearance");
     expect(container.querySelector(".settings-search-count")?.textContent).toBe("1 of 1");
@@ -677,11 +719,6 @@ describe("SettingsPage search UI", () => {
       searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
     expect(getSection()).toBe("appearance");
-    await act(async () => {
-      searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    });
-    expect(getSection()).toBe("machines");
-    expect(container.querySelector('.mc-pages [aria-current="page"]')?.textContent).toBe("Background jobs");
     await act(async () => {
       searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });

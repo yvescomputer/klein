@@ -61,7 +61,8 @@ import {
   ProjectScopeContext,
   WorkGroup,
 } from "./items.js";
-import { showMachines } from "./machine-status.js";
+import { answerSecrets, showMachines, showRemoteJob } from "./machine-status.js";
+import { asksAboutSecrets } from "../shared/worktree-setup.js";
 import { lastSeen, workBefore } from "./problems.js";
 import { RecoveryContext, type RecoveryAgent } from "./recovery.js";
 import { FindBar, type FindTarget } from "./find-bar.js";
@@ -82,7 +83,7 @@ import {
   type TurnBlock,
 } from "./workgroups.js";
 import { turnImages, type BoardImage } from "./tool-images.js";
-import { turnVisualizations, VizBoard } from "./visualizations.js";
+import { RemoteChatContext, turnVisualizations, VizBoard } from "./visualizations.js";
 import { VIZ_FOLLOWUP_EVENT } from "./viz-frames.js";
 import type { ShownViz } from "../shared/visualizations.js";
 import { promptHistory } from "./prompt-history.js";
@@ -122,6 +123,9 @@ export interface ChatViewProps {
   onInterrupt: (tabId: string) => void;
   onModeChange: (tabId: string, mode: PermissionMode) => void;
   onModelChange: (tabId: string, model: string) => void;
+  onAccountChange: (tabId: string, account: string) => void;
+  /** A turn that stopped at a limit goes on with this account. */
+  onContinueWith: (tabId: string, account: string) => void;
   onEffortChange: (tabId: string, effort: ReasoningEffort | null) => void;
   onFastModeChange: (tabId: string, enabled: boolean) => void;
   onRespondPermission: (
@@ -292,6 +296,8 @@ function ChatPane({
   onInterrupt,
   onModeChange,
   onModelChange,
+  onAccountChange,
+  onContinueWith,
   onEffortChange,
   onFastModeChange,
   onRespondPermission,
@@ -374,12 +380,14 @@ function ChatPane({
     [],
   );
   const blockedReason = handoffBlocker(tab);
+  const handingOff = tab.handoff !== undefined;
   const agents = useMemo(
     (): ComposerAgents => ({
       providers,
       handoff: true,
       ...(blockedReason ? { blockedReason } : {}),
       onPick: (provider, choice) => onPickProvider(tab.id, provider, choice),
+      ...(tab.local && !handingOff ? { account: tab.account, onAccount: (account: string) => onAccountChange(tab.id, account) } : {}),
       connectionId: tab.connectionId,
       projectId: tab.projectId,
       onOpen: () => onCheckAgents(tab.connectionId),
@@ -387,7 +395,7 @@ function ChatPane({
       machine: connection?.label,
       offline: connection !== undefined && connection.status !== "connected",
     }),
-    [blockedReason, connection?.label, connection?.status, onCheckAgents, onPickProvider, onRecheckAgents, providers, tab.connectionId, tab.id, tab.projectId],
+    [blockedReason, connection?.label, connection?.status, handingOff, onAccountChange, onCheckAgents, onPickProvider, onRecheckAgents, providers, tab.account, tab.connectionId, tab.id, tab.local, tab.projectId],
   );
   // For the failure at the end of the thread, which is the current agent's, whatever is chosen next.
   const recovering = useMemo((): RecoveryAgent | undefined => tab.provider === undefined ? undefined : {
@@ -399,7 +407,8 @@ function ChatPane({
     canChooseModel: blockedReason === undefined,
     next: tab.handoff?.provider,
     onRecheck: agents.onRecheck,
-  }, [agents.onRecheck, blockedReason, connection?.label, providers, tab.handoff?.provider, tab.limits, tab.model, tab.provider]);
+    ...(tab.local ? { account: tab.account, onContinueWith: (account: string) => onContinueWith(tab.id, account) } : {}),
+  }, [agents.onRecheck, blockedReason, connection?.label, providers, onContinueWith, tab.account, tab.handoff?.provider, tab.id, tab.limits, tab.local, tab.model, tab.provider]);
   // O(1) cached timeline metadata propagated across streaming deltas: prompt
   // history, open permission, restorable checkpoints, and subagent presence.
   const meta = getTimelineMeta(tab.items);
@@ -922,21 +931,24 @@ function ChatPane({
   }, []);
   const vizBoards = useRef(new Map<string, readonly ShownViz[]>());
   const boardVisualizations = useCallback((replyId: string, work: TimelineRow[]): readonly ShownViz[] => {
-    const shown = turnVisualizations(work);
+    // A site's card acts on the sites of this computer.
+    const shown = turnVisualizations(work).filter((viz) => tab.local || viz.site === undefined);
     const kept = vizBoards.current.get(replyId);
     if (kept !== undefined && kept.length === shown.length && kept.every((viz, i) => viz.id === shown[i]?.id)) return kept;
     vizBoards.current.set(replyId, shown);
     return shown;
-  }, []);
+  }, [tab.local]);
   const fileTarget = useMemo(
     () => (tab.local ? { projectId: tab.projectId, ...(tab.chatId !== undefined ? { chatId: tab.chatId } : {}) } : null),
     [tab.local, tab.projectId, tab.chatId],
   );
 
-  const readImage = useMemo(
-    () => (fileTarget !== null ? (path: string) => window.klein.readToolImage(fileTarget, path) : undefined),
-    [fileTarget],
-  );
+  /** Set for a chat that runs on a paired computer: what it shows is fetched from there. */
+  const remoteChatId = tab.local ? undefined : tab.chatId;
+  const readImage = useMemo(() => {
+    const target = fileTarget ?? (remoteChatId !== undefined ? { projectId: tab.projectId, chatId: remoteChatId } : null);
+    return target !== null ? (path: string) => window.klein.readToolImage(target, path) : undefined;
+  }, [fileTarget, remoteChatId, tab.projectId]);
 
   const live = tab.status === "live" && !tab.ended;
   const selection = tab.handoff ?? tab;
@@ -1128,10 +1140,10 @@ function ChatPane({
     const step = dropped ? lastSeen(activeTurn, pathBase) : undefined;
     return step !== undefined ? `Last seen: ${step}` : undefined;
   }, [activeTurn, dropped, pathBase]);
-  // The dial under way needs no second one; a refused token needs a new one, which Connections takes.
+  // The dial under way needs no second one; a refused token needs a new one, which Machines takes.
   const reconnection = useMemo(() => {
     if (connection === undefined) return undefined;
-    if (connection.status === "blocked") return { label: "Open connections", run: () => showMachines({ section: "Connections" }) };
+    if (connection.status === "blocked") return { label: "Open Machines", run: () => showMachines() };
     if (onReconnect === undefined || connection.status === "connecting" || connection.status === "connected") return undefined;
     return { label: "Reconnect now", run: () => onReconnect(connection.id) };
   }, [connection, onReconnect]);
@@ -1254,6 +1266,7 @@ function ChatPane({
               <ShowCallContext.Provider value={showCallRow}>
               <OpenFileContext.Provider value={tab.local ? openLink : undefined}>
                 <ToolImageContext.Provider value={readImage}>
+                <RemoteChatContext.Provider value={remoteChatId}>
                 <ProjectScopeContext.Provider value={tab.local && tab.projectId !== NO_PROJECT && tab.mode !== "read-only"}>
                   <div className="thread-inner" ref={setInner} style={{ paddingBottom: composerMounted ? "calc(var(--composer-height) + var(--thread-gap))" : 32 }}>
                     {settledTurns.length > 0 && (
@@ -1368,6 +1381,7 @@ function ChatPane({
                     )}
                   </div>
                 </ProjectScopeContext.Provider>
+                </RemoteChatContext.Provider>
                 </ToolImageContext.Provider>
               </OpenFileContext.Provider>
               </ShowCallContext.Provider>
@@ -1446,7 +1460,7 @@ function ChatPane({
       )}
       footer={!composerMounted && serverRemoved ? (
         <div className="ended-bar" role="status">
-          <span>Server removed. Add it again in Settings → Machines → Connections.</span>
+          <span>Server removed. Add it again in Settings → Machines.</span>
         </div>
       ) : !composerMounted && tab.lost?.reattaching === true ? (
         <div className="ended-bar" role="status">
@@ -1905,6 +1919,8 @@ function renderTimelineRow(
         />
       );
     case "notice": {
+      const setup = item.setup?.report;
+      const { computer, runId, workspaceId } = setup ?? {};
       const canUndo = item.undoTurns !== undefined && ctx.allowUndo;
       const canContinue = !inWork && tailIndex === ctx.tailLastNoticeIndex && item.continuable === true;
       return (
@@ -1914,11 +1930,14 @@ function renderTimelineRow(
           {...(item.id === ctx.retryableId ? { onRetry: ctx.onRetry, before: ctx.before } : {})}
           {...(canUndo ? { onUndo: () => ctx.onUndoRestore(item.id) } : {})}
           {...(canContinue ? { onContinue: ctx.onContinue } : {})}
-          {...(item.setup?.report.runId !== undefined && ctx.local ? { onShowOutput: ctx.onShowRun } : {})}
-          {...(item.setup !== undefined &&
-          item.setup.report.command === undefined &&
-          (item.setup.report.untrusted !== undefined || item.setup.report.configError !== undefined) &&
-          ctx.local
+          {...(runId !== undefined && computer !== undefined ? { onShowOutput: () => showRemoteJob(runId) }
+            : runId !== undefined && ctx.local ? { onShowOutput: ctx.onShowRun } : {})}
+          {...(setup !== undefined && computer !== undefined && workspaceId !== undefined && asksAboutSecrets(setup)
+            ? { onSecrets: (send: boolean) => answerSecrets({ workspaceId, computer, send }) } : {})}
+          {...(setup !== undefined &&
+          setup.command === undefined &&
+          (setup.untrusted !== undefined || setup.configError !== undefined) &&
+          (ctx.local || computer !== undefined)
             ? { onOpenSettings: () => ctx.onOpenProjectSettings(item.id) }
             : {})}
         />
@@ -2179,9 +2198,10 @@ const TurnSection = memo(function TurnSection({
   const step = turn.running ? turn.tail.some((item) => item.kind === "assistant" && item.streaming) ? "Writing" : currentStep(turn.work, base) : undefined;
 
   // Keep media outside the folding work log until a final reply can host it.
-  // Stopped or steered turns may never get that reply.
+  // Stopped or steered turns may never get that reply. A paired computer only
+  // hands out what a finished reply shows.
   const reply = turn.tail[0];
-  const boardOnReply = local && !turn.running && reply?.kind === "assistant" && !reply.streaming;
+  const boardOnReply = !turn.running && reply?.kind === "assistant" && !reply.streaming;
   const mediaPreview = useMemo(() => {
     if (!local || boardOnReply) return null;
     const media = turnVisualizations(turn.work).filter((viz) => viz.media !== undefined);

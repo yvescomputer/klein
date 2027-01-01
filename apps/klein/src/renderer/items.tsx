@@ -74,9 +74,9 @@ import { Recovery, RecoveryContext } from "./recovery.js";
 import { ImageViewer } from "./image-viewer.js";
 import { ContextMenu, MENU_SEPARATOR, MenuButton, type MenuEntry } from "./menu.js";
 import type { ShownViz } from "../shared/visualizations.js";
-import { VizBoard } from "./visualizations.js";
+import { RemoteChatContext, VizBoard } from "./visualizations.js";
 import { Subagent } from "./ui/thread/subagent.js";
-import { ContextHandoff, Permission } from "./ui/thread/work.js";
+import { AccountSwitchNote, ContextHandoff, Permission } from "./ui/thread/work.js";
 import { vizFrameElement } from "./viz-frames.js";
 import { threadSource } from "./thread-mentions.js";
 import { isPdfPath, openDocument, pdfMentions } from "./document-links.js";
@@ -177,7 +177,7 @@ function fileLinkMenu(open: (path: string, action?: FileLinkAction) => void, pat
   ];
 }
 
-/** Reads an image a tool looked at, for its row's thumbnail; absent where the chat's files aren't on this machine. */
+/** Reads an image a tool looked at, for its row's thumbnail, from the computer the chat runs on. */
 export const ToolImageContext = createContext<ToolImageLoader | undefined>(undefined);
 
 /**
@@ -1347,7 +1347,7 @@ function MentionedText({ text, references }: { text: string; references: readonl
       const open = !("mention" in reference)
         ? () => threadSource()?.open(reference.thread)
         : reference.mention === "machine"
-          ? () => showMachines({ id: reference.machine, section: "Overview" })
+          ? () => showMachines()
           : reference.mention === "file" && openFile !== undefined
             ? isPdfPath(reference.path) ? () => openDocument({ path: reference.path }) : () => openFile(reference.path)
             : undefined;
@@ -1746,12 +1746,18 @@ const BOARD_TILES = 8;
 export function ImageBoard({ images }: { images: readonly BoardImage[] }) {
   const [all, setAll] = useState(false);
   const [viewing, setViewing] = useState<{ name: string; src: string; from: HTMLElement } | null>(null);
-  const shown = all || images.length <= BOARD_TILES ? images : images.slice(0, BOARD_TILES - 1);
-  const hidden = images.length - shown.length;
+  // A paired computer may not share its files. That doesn't say an image is gone, so it gets no tile.
+  const remote = useContext(RemoteChatContext) !== undefined;
+  const [withheld, setWithheld] = useState<ReadonlySet<string>>(new Set());
+  const withhold = useCallback((id: string) => setWithheld((ids) => new Set(ids).add(id)), []);
+  const listed = remote ? images.filter((image) => !withheld.has(image.id)) : images;
+  const shown = all || listed.length <= BOARD_TILES ? listed : listed.slice(0, BOARD_TILES - 1);
+  const hidden = listed.length - shown.length;
+  if (listed.length === 0) return null;
   return (
     <div className="image-board" aria-label="Images in this turn" role="group">
       {shown.map((image) => (
-        <BoardTile image={image} key={image.path} onOpen={setViewing} />
+        <BoardTile image={image} key={image.path} onOpen={setViewing} {...(remote ? { onMissing: withhold } : {})} />
       ))}
       {hidden > 0 && (
         <ItemButton kind="tile" className="image-board-tile image-board-more" aria-label={`Show ${hidden} more ${hidden === 1 ? "image" : "images"}`} onClick={() => setAll(true)} title="Show all images">
@@ -1774,15 +1780,21 @@ export function ImageBoard({ images }: { images: readonly BoardImage[] }) {
 
 function BoardTile({
   image,
+  onMissing,
   onOpen,
 }: {
   image: BoardImage;
+  onMissing?: (id: string) => void;
   onOpen: (viewing: { name: string; src: string; from: HTMLElement }) => void;
 }) {
   const base = useContext(PathBaseContext);
   const snapshot = useSnapshot(image.id, image.path);
   const [broken, setBroken] = useState(false);
   const name = shortPath(image.path, base);
+  const missing = snapshot === "missing";
+  useEffect(() => {
+    if (missing) onMissing?.(image.id);
+  }, [missing, onMissing, image.id]);
   if (snapshot === "missing" || broken) {
     return (
       <div aria-label={`${name}, no longer available`} className="image-board-tile image-board-gone" role="img" title={`${name} is no longer available`}>
@@ -2094,7 +2106,7 @@ export function currentActivity(item: SubagentItem): Activity | undefined {
 }
 
 /**
- * A compact timeline: what a subagent or a workflow step did, rendered
+ * A compact timeline: what a subagent did, rendered
  * inside its card. Approvals are answerable only where a responder is given.
  */
 export const StepTimeline = memo(function StepTimeline({
@@ -2698,6 +2710,7 @@ export const Notice = memo(function Notice({
   onContinue,
   onShowOutput,
   onOpenSettings,
+  onSecrets,
   before,
 }: {
   item: NoticeRow;
@@ -2711,6 +2724,8 @@ export const Notice = memo(function Notice({
   onShowOutput?: () => void;
   /** A worktree setup's notice whose repository command didn't run (not allowed, or its file is broken): open the project settings. */
   onOpenSettings?: () => void;
+  /** Files that look like secrets stayed here: whether they may go to the worktree's computer. */
+  onSecrets?: (send: boolean) => void;
 }) {
   const shown = useShown(item.id);
   const agent = useContext(RecoveryContext);
@@ -2720,6 +2735,7 @@ export const Notice = memo(function Notice({
   ) {
     return <div data-find={item.id}><ContextHandoff from={item.handoff.from} to={item.handoff.to} /></div>;
   }
+  if (item.accountSwitch !== undefined) return <div data-find={item.id}><AccountSwitchNote {...item.accountSwitch} /></div>;
   const running = item.setup?.running === true;
   const problem = onRetry !== undefined && agent !== undefined ? problemOf(item.message, item.code) : undefined;
   const Icon = running ? Loader2 : item.level === "error" ? CircleAlert : item.level === "warning" ? TriangleAlert : null;
@@ -2742,9 +2758,14 @@ export const Notice = memo(function Notice({
     );
   }
   return (
-    <div className="notice" data-level={item.level} {...(shown ? { "data-shown": "true" } : {})}>
+    <div
+      className="notice"
+      data-level={item.level}
+      {...(onSecrets !== undefined ? { "data-asks": "true" } : {})}
+      {...(shown ? { "data-shown": "true" } : {})}
+    >
       {Icon !== null && <Icon className={running ? "notice-icon spin" : "notice-icon"} size={14} />}
-      <Folded className="notice-text" findId={item.id} lines={6}>
+      <Folded className="notice-text" findId={item.id} lines={onSecrets !== undefined ? 40 : 6}>
         {capitalize(item.message)}
       </Folded>
       {item.repeats !== undefined && (
@@ -2771,6 +2792,12 @@ export const Notice = memo(function Notice({
         <Button size="sm" variant="ghost" onClick={onShowOutput}>
           <Terminal size={12} /> Output
         </Button>
+      )}
+      {onSecrets !== undefined && (
+        <>
+          <Button size="sm" onClick={() => onSecrets(true)}>Send</Button>
+          <Button size="sm" variant="ghost" onClick={() => onSecrets(false)}>Don’t send</Button>
+        </>
       )}
       {onOpenSettings !== undefined && (
         <Button size="sm" variant="ghost" onClick={onOpenSettings}>

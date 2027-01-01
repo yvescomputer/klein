@@ -558,78 +558,11 @@
   gap: 4px 24px;
 }
 
-.usage-account-row {
-  border-color: var(--hairline);
-}
-
-.usage-account-login code {
-  font-size: var(--text-code);
-}
-
 /* Machines */
 
 .mc-toolbar strong,
 .mc-content strong {
   font-weight: var(--medium);
-}
-
-.mc-state {
-  font-weight: 400;
-}
-
-.mc-state::before {
-  height: 6px;
-  width: 6px;
-}
-
-.mc-card,
-.mc-notice {
-  background: none;
-  border: 0;
-  border-radius: 0;
-  border-top: 1px solid var(--hairline);
-  padding: 12px 0;
-}
-
-/* A row that can be ticked keeps its wash past the text, as every row does. */
-.mc-card:has(input:checked) {
-  background: none;
-  border-color: var(--hairline);
-}
-
-.mc-notice {
-  border: 0;
-  padding: 0;
-}
-
-.mc-notice > :is(strong, h3):first-child {
-  color: var(--p-amber);
-}
-
-.mc-stats {
-  border: 0;
-  border-radius: 0;
-  padding: 4px 0 8px;
-}
-
-.mc-stat,
-.mc-stat + .mc-stat {
-  border: 0;
-  padding: 0 32px 0 0;
-}
-
-.mc-stat dt {
-  font-weight: 400;
-}
-
-.mc-stat dd strong {
-  font-size: var(--text-display);
-  letter-spacing: -0.02em;
-}
-
-.mc-graph,
-.mc-graph[data-series="ram"] {
-  color: var(--secondary);
 }
 
 .mc-expand {
@@ -644,12 +577,6 @@
   background: var(--well);
   border: 0;
   font-size: var(--text-code);
-}
-
-.mc-message {
-  background: var(--popover);
-  border: 0;
-  box-shadow: var(--popover-shadow);
 }
 
 .mc-console {
@@ -670,8 +597,7 @@
   font-weight: 400;
 }
 
-.server-list > div + div,
-.server-host {
+.server-list > div + div {
   border-color: var(--hairline);
 }
 
@@ -855,29 +781,236 @@
   margin-top: 0;
 }
 
-.mc-toolbar > strong + .mc-filter-label {
-  margin-left: 12px;
-}
-
-/* Labels in one column, so the fields start on one line. */
-.usage-account-form label:not(:has(> [type="checkbox"], > textarea)) {
-  align-items: center;
-  display: grid;
-  gap: 12px;
-  grid-template-columns: 112px minmax(0, 1fr);
-}
-
-.usage-account-head > label {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 /* Presets has its button in a settings row, but it heads a grid as Theme does. */
 .settings-row:has(.preset-save) .settings-label > span {
   font-size: var(--text-title);
   font-weight: var(--medium);
   letter-spacing: -0.005em;
   line-height: 20px;
+}
+
+/* Archived chats */
+
+.archived-chats {
+  gap: 12px;
+}
+
+.archived-bar {
+  align-items: center;
+  color: var(--secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-ui);
+  gap: 4px 8px;
+  min-height: 28px;
+}
+
+.archived-bar label {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  margin-right: auto;
+}
+
+/* The wash reaches 8px past the text, as everywhere. */
+.archived-list {
+  margin: 0 -8px;
+}
+
+.archived-row {
+  align-items: center;
+  border-radius: var(--item-radius);
+  display: flex;
+  gap: 4px;
+  min-height: 48px;
+  padding: 4px 4px 4px 8px;
+}
+
+.archived-row:hover {
+  background: var(--hover);
+}
+
+.archived-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 2px 8px;
+  text-align: left;
+}
+
+.archived-title,
+.archived-meta {
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.archived-meta {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: 18px;
+}
+
+.archived-chats > .btn.link {
+  align-self: flex-start;
+}
+
+/* Accounts: a provider, and a line for each of its accounts. The welcome shows the same lines. */
+
+.accounts-section {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.account-group > header {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-height: 32px;
+  padding-bottom: 8px;
+}
+
+.account-group h3 {
+  font-size: var(--text-body);
+  font-weight: var(--medium);
+  margin: 0;
+}
+
+.account-group > header > .btn {
+  margin-left: auto;
+}
+
+.account-note,
+.account-email,
+.account-status,
+.account-missing {
+  color: var(--muted);
+}
+
+.account-note,
+.account-missing {
+  font-size: var(--text-ui);
+}
+
+.account-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.account-row {
+  align-items: center;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.account-who {
+  align-items: baseline;
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.account-name,
+.account-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-name {
+  flex: none;
+  max-width: 100%;
+}
+
+.account-email {
+  font-size: var(--text-ui);
+}
+
+.account-status {
+  flex: none;
+  font-size: var(--text-ui);
+}
+
+.account-status[data-state="using"] {
+  color: var(--foreground);
+}
+
+.account-row[data-off] .account-name {
+  color: var(--muted);
+}
+
+.account-label {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 0;
+}
+
+.account-label > .field {
+  flex: 0 1 180px;
+  min-width: 96px;
+}
+
+.account-progress {
+  align-items: center;
+  border-top: 1px solid var(--hairline);
+  color: var(--secondary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 44px;
+  padding: 4px 0;
+}
+
+.account-progress > [role="status"] {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: 8px;
+}
+
+.account-error {
+  color: var(--p-rose);
+  margin: 0;
+  padding: 8px 0;
+}
+
+.account-form {
+  display: grid;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+/* Labels in one column, so the fields start on one line. */
+.account-form > label:not(.account-form-check, .account-form-wide) {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 112px minmax(0, 1fr);
+}
+
+.account-form-check,
+.account-form-actions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.account-form-wide {
+  display: grid;
+  gap: 6px;
+}
+
+.account-form .account-error {
+  padding: 0;
 }

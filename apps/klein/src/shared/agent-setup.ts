@@ -1,6 +1,7 @@
 // The fixed commands that install each agent and sign in to it. The window shows
 // one and asks; main looks the same one up here and runs nothing else.
 import type { ProviderId, ProviderStatus } from "@klein-kit/core";
+import { antigravityHasLogin } from "./provider-accounts.js";
 
 export type SetupAction = "install" | "signIn";
 
@@ -40,13 +41,14 @@ export const AGENT_SETUP: Record<ProviderId, AgentRecipe> = {
     install: "curl https://cursor.com/install -fsS | bash",
     windowsInstall: "irm 'https://cursor.com/install?win32=true' | iex",
     signIn: ["agent login"],
-    signInHosts: ["cursor.com"],
+    signInHosts: ["cursor.com", "x.ai", "grok.com"],
   },
   antigravity: {
     account: "Google",
     install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
     windowsInstall: "irm https://antigravity.google/cli/install.ps1 | iex",
     signIn: ["agy"],
+    signInHosts: ["accounts.google.com", "antigravity.google"],
   },
   opencode: { account: "OpenCode", install: "npm i -g opencode-ai", signIn: ["opencode auth login"] },
   pi: { account: "Pi", install: "npm i -g @earendil-works/pi-coding-agent", signIn: ["pi", "/login"] },
@@ -61,8 +63,9 @@ export function installCommand(provider: ProviderId, platform: string | undefine
 }
 
 /** Cursor's CLI is `agent`, or only `cursor-agent` where that name was taken or came first. */
-export function signInSteps(status: Pick<ProviderStatus, "provider" | "path">): string[] {
+export function signInSteps(status: Pick<ProviderStatus, "provider" | "path" | "version">): string[] {
   const steps = AGENT_SETUP[status.provider].signIn;
+  if (status.provider === "antigravity" && antigravityHasLogin(status)) return ["agy login"];
   return status.provider === "cursor" && /[\\/]cursor-agent(?:\.\w+)?$/.test(status.path ?? "")
     ? ["cursor-agent login"]
     : steps;
@@ -71,11 +74,13 @@ export function signInSteps(status: Pick<ProviderStatus, "provider" | "path">): 
 /** The one command Klein may run for this step here; undefined when it's for a terminal. */
 export function setupCommand(
   action: SetupAction,
-  status: Pick<ProviderStatus, "provider" | "path">,
+  status: Pick<ProviderStatus, "provider" | "path" | "version">,
   platform: string | undefined,
 ): string | undefined {
   if (action === "install") return installCommand(status.provider, platform);
-  return AGENT_SETUP[status.provider].signInHosts === undefined ? undefined : signInSteps(status)[0];
+  const [step] = signInSteps(status);
+  // Started without a terminal, `agy` alone has nowhere to ask.
+  return AGENT_SETUP[status.provider].signInHosts === undefined || step === "agy" ? undefined : step;
 }
 
 export interface AgentSetupRequest {

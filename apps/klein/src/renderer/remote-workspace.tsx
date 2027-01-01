@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { ChevronDown, CircleStop, Gauge, Monitor, MonitorSmartphone, Network, Smartphone, type KleinIcon } from "./icons/index.js";
+import { ChevronDown, CircleStop, Monitor, MonitorSmartphone, Network, Smartphone, type KleinIcon } from "./icons/index.js";
 import { ItemButton } from "./controls.js";
 import {
   LOCAL_CONNECTION_ID,
@@ -14,7 +14,7 @@ import {
 } from "../shared/ipc.js";
 import type { MachineView } from "../shared/machines.js";
 import { ContextMenu, MENU_SEPARATOR, type MenuEntry } from "./menu.js";
-import { machineLabel, machineState, showMachines, useMachines } from "./machine-status.js";
+import { machineLabel, machineState, showMoveChat, useMachines } from "./machine-status.js";
 import { mobileAttention, mobileStatusText } from "./mobile.js";
 import { coldTab, connectionStatusText, sortProjects, type Tab } from "./state.js";
 
@@ -178,14 +178,14 @@ export function buildRemoteWorkspaceView({
       updatedAt: Math.max(adoptedChat?.updatedAt ?? 0, session.updatedAt),
       messageCount: adoptedChat?.messageCount ?? 1,
       ...(session.pinned === true ? { pinned: true } : {}),
-      ...(session.archived === true ? { archived: true } : {}),
+      ...(session.archived === true || adoptedChat?.archived === true ? { archived: true } : {}),
     };
     chatsById.set(chatId, summary);
     if (openTab === undefined) {
       sessionByChatId.set(chatId, session.sessionId);
     }
 
-    if (session.archived === true || openTab !== undefined) continue;
+    if (summary.archived === true || openTab !== undefined) continue;
 
     const tabId = `${REMOTE_TAB_PREFIX}${connectionId}:${session.sessionId}`;
     const waiting = (session.pendingPermissions ?? 0) > 0;
@@ -241,7 +241,7 @@ export function buildRemoteWorkspaceView({
   };
 }
 
-const TROUBLE = new Set(["Under load", "Paused", "Unavailable"]);
+const TROUBLE = new Set(["Under load", "Unavailable"]);
 
 /** A computer to choose: its name over its state, and its load in a column that lines up down the list. */
 function computerEntry(connection: ConnectionInfo, view: MachineView | undefined, checked: boolean, onSelect: () => void): MenuEntry {
@@ -308,7 +308,7 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher({
   machineId,
   chatId,
 }: {
-  /** The machine and chat on screen, for its load, transfers and details. */
+  /** The machine and chat on screen, for its load and whether it is about to move. */
   machineId?: string | undefined;
   chatId?: string | undefined;
   connections: ConnectionInfo[];
@@ -329,8 +329,7 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher({
   const machine = machines?.machines.find((entry) => entry.connection.id === (machineId ?? scope)) ?? machines?.machines[0];
   const transfer = machines?.pending.find((entry) => entry.chatId === chatId);
   const overloaded = machine?.health?.pressure === "overloaded";
-  const jobs = machines?.jobs.filter((job) => job.summary?.status === "running").length ?? 0;
-  const label = transfer ? transfer.error ? "Transfer paused" : "Move queued" : isRemote ? current.label : "Local";
+  const label = transfer ? transfer.error ? "Move stopped" : "Moving soon" : isRemote ? current.label : "Local";
   const offline = isRemote && current.status !== "connected";
   const state = [
     offline ? connectionStatusText(current) : "",
@@ -357,13 +356,8 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher({
     ),
     ...remotes.map((remote) => computerEntry(remote, view(remote.id), scope === remote.id, () => onSelect(remote.id))),
     MENU_SEPARATOR,
-    ...(machine ? [commandEntry(
-      transfer ? MonitorSmartphone : Gauge,
-      transfer ? "Show transfer…" : "Machine details…",
-      () => showMachines({ ...(machineId !== undefined && { id: machineId }), ...(transfer && { section: "Transfer" as const }) }),
-      transfer ? transfer.error ? "Paused" : "Queued" : jobs > 0 ? `${jobs} ${jobs === 1 ? "job" : "jobs"} running` : "",
-    )] : []),
-    commandEntry(Network, "Manage connections…", onManageConnections),
+    ...(transfer ? [commandEntry(MonitorSmartphone, "Show move…", () => showMoveChat(transfer.chatId), transfer.error ? "Stopped" : "Waiting")] : []),
+    commandEntry(Network, "Manage computers…", onManageConnections),
   ];
   if (mobileActive) {
     const attention = mobileAttention(mobile);

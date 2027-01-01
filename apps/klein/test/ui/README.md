@@ -28,7 +28,7 @@ and whether the telemetry opt-out survives until the first chat. Add
 
 - `seed.mjs` reads the projects, chats, layout and appearance from one JSON
   snapshot. Chat text and paths are private. Server configuration, mobile
-  pairing, workflows, provider homes and browser storage are excluded.
+  pairing, provider homes and browser storage are excluded.
 - `run.sh` builds in a fresh directory and launches Electron with a private
   home, display and network namespace. The checkout is mounted read-only.
   The temporary profile, build and screenshots are removed on exit.
@@ -90,6 +90,10 @@ Run `bash test/ui/restart.sh handoff` after the build to test switching from Pi 
 
 Run `bash test/ui/restart.sh idle` after the build to check that Klein ends an agent that sits idle and off screen, and only that one: the chat on screen, one with a server its agent started and one with a wake-up set keep theirs. Nothing in the sidebar may change, a draft must stay, and the chat must go on when it is opened, when another chat's agent sends to it, and when prompts arrive just as the agent ends. Claude Code is simulated.
 
+Run `bash test/ui/restart.sh accounts` after the build to use up a plan, add another account from the chat, label it and go on with it. It covers a browser still signed in to the first account, cancelling, a switch in the middle of a chat, manual switching with a turn that stops halfway, picking an account in the model picker, and the sign-in of every provider. Klein, its engine and its account store are real. The agents and their sign-ins are simulated. Add `UI_CAPTURE=1 UI_FILM=1` to keep numbered frames for a video.
+
+Run `bash test/ui/restart.sh remove` after the build to check that removing a project ends its agents, one at work and one that waits for an answer, that none of their last words bring a chat back, and that Reopen Closed Tab returns the project with every chat. Claude Code is simulated.
+
 Run `bash test/ui/restart.sh history` after the build to check the move into the databases: a chat saved by an older Klein is read in without being written back, a folded row and a diff show their whole text once opened, find reaches text inside folded rows, and a new turn is saved beside the old rows and is there after a restart.
 
 Run `bash test/ui/restart.sh projectless` after the build to start from an empty workspace, send messages in two chats without a project, reload the window, restart the app, and check that each chat keeps its own folder.
@@ -101,10 +105,12 @@ To exercise a rolling upgrade, set `KLEIN_TEST_OLD_HOST` to a previous build's `
 Run `pnpm build && bash test/ui/machines.sh` from the app directory. This
 starts a disposable Electron profile with a fake Pi adapter, a real Git
 project and a loopback Klein server in a private network namespace. The test
-opens Settings → Machines and checks all nine views at normal size and
-200% zoom. It covers keyboard navigation, search, pasting a pairing link,
-command targets and history, sharing, review, apply, undo, file browsing,
-queued moves, a remote turn, a local fork and the overload suggestion.
+starts from a profile saved by an older Klein, opens Settings → Machines at
+normal size, in a narrow window and at 200% zoom, and pairs a second local
+server through the page. It covers search, pasting a pairing link, what the
+paired computer may do, a refused screen, queued moves, a remote turn, a
+local fork, the moved chat's Files, Changes (apply and undo) and Terminal in
+the side panel, and moving it back through the dialog.
 The terminal checks run Bash with a throwaway home, exercise a paired
 and a local PTY, verify working directories, paste, Ctrl+C, keyboard
 focus, exit and restart, and compare the shell's grid before and after
@@ -113,6 +119,11 @@ also opens a sample file, edits and saves it, then checks that the shell
 screen was restored.
 Use `UI_THEME=light` or `UI_THEME=dark` to choose the appearance and
 `UI_CAPTURE=1` to keep screenshots in the temporary test directory.
+
+Run `bash test/ui/machines.sh remote-media` after the build to check media in
+a chat on a paired computer: images its agent reads open in their rows while
+the turn runs and show under the reply, a picture and a page the agent shows
+are fetched once, and a computer that allows chats only leaves no broken tiles.
 
 ## Packaged privacy check on Linux
 

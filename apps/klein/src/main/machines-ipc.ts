@@ -1,9 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { KleinClient } from "@klein-kit/client";
-import type { MachineTerminals, TerminalOps } from "@klein-kit/server";
-import { LOCAL_CONNECTION_ID, type DirTarget } from "../shared/ipc.js";
+import type { MachineTerminals, TerminalOps, WorkspaceReview } from "@klein-kit/server";
+import { LOCAL_CONNECTION_ID, type DirTarget, type FileDiff } from "../shared/ipc.js";
 import type { MachineCalls } from "../shared/machines.js";
+import { parseUnifiedDiff } from "./git.js";
 import type { Machines } from "./machines.js";
+
+/** The files as the Changes panel lists them. The patch is cut at a size, so the last ones may only have a name. */
+export function reviewRows({ patch, files, truncated }: WorkspaceReview): FileDiff[] {
+  const rows = parseUnifiedDiff(patch);
+  const last = rows.at(-1);
+  if (truncated && last) last.truncated = true;
+  const shown = new Set(rows.map((row) => row.path));
+  return [
+    ...rows,
+    ...files.filter((path) => !shown.has(path)).map((path): FileDiff => ({ path, status: "modified", additions: 0, deletions: 0, patch: "", truncated: true })),
+  ];
+}
 
 type Handlers = { [K in keyof MachineCalls]: (params: MachineCalls[K]["params"]) => Promise<MachineCalls[K]["result"]> };
 
@@ -36,12 +49,13 @@ function terminalHandlers(machines: Machines, dirFor: ResolveFolder): Pick<Handl
         local = machines.panelTerminals;
         cwd = await dirFor(request.target);
       } else {
-        const { connectionId, projectId } = request;
-        const project = projectId ? machines.options.store.project(projectId) : undefined;
-        if (projectId && (!project || (project.connectionId ?? LOCAL_CONNECTION_ID) !== connectionId)) {
-          throw new Error("Choose a project on this computer.");
+        const { connectionId, chatId } = request;
+        if (chatId !== undefined) {
+          const chat = machines.options.store.chat(chatId);
+          if (chat?.connectionId !== connectionId) throw new Error("That chat no longer runs on this computer.");
+          machines.assertChat(chat);
+          cwd = machines.source(chat.projectId, chatId).cwd;
         }
-        cwd = project?.path;
         if (connectionId !== LOCAL_CONNECTION_ID) {
           remote = await machines.client(connectionId);
           if (!remote.serverCapabilities.has("terminal")) {
@@ -94,20 +108,21 @@ export function machineHandlers(
     ...terminalHandlers(machines, dirFor),
     snapshot: async () => machines.snapshot(),
     refresh: () => machines.refresh(true),
-    preview: async (params) => machines.preview(params),
-    configure: (params) => machines.configure(params),
-    wake: ({ connectionId }) => machines.wake(connectionId),
-    inspect: (params) => machines.inspect(params),
+    preview: async ({ chatId }) => machines.preview(chatId),
+    secrets: ({ id, send }) => machines.answerSecrets(id, send),
+    "forget-secrets": ({ projectId }) => machines.configure({ secrets: { ...machines.settings.secrets, [projectId]: {} } }),
     files: (params) => machines.files(params),
     file: (params) => machines.previewFile(params),
-    run: (params) => machines.run(params),
     job: (params) => machines.job(params),
-    review: ({ id }) => machines.review(id),
+    review: async ({ id }) => {
+      const review = await machines.review(id);
+      return { ...review, rows: reviewRows(review) };
+    },
     apply: (params) => machines.apply(params),
     discard: ({ id, connectionId }) => machines.discard(id, connectionId),
   };
   return <K extends keyof MachineCalls>(_: unknown, action: K, params: MachineCalls[K]["params"]) => {
-    if (!Object.hasOwn(handlers, action)) throw new Error("Unknown Machines action.");
+    if (!Object.hasOwn(handlers, action)) throw new Error("Unknown computers action.");
     return handlers[action](params);
   };
 }

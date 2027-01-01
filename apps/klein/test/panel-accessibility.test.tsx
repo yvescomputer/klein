@@ -7,9 +7,21 @@ import { ComputerPane } from "../src/renderer/computer-pane.js";
 import { FilesSurface } from "../src/renderer/panel-files.js";
 import { PanelLauncher } from "../src/renderer/panel-launcher.js";
 import { PanelShell } from "../src/renderer/panel-shell.js";
-import { EMPTY_PANEL } from "../src/renderer/panel-surfaces.js";
+import { EMPTY_PANEL, restorePanel } from "../src/renderer/panel-surfaces.js";
 import { radioKeys } from "../src/renderer/radio-keys.js";
 import { SiteCard, SitesSection } from "../src/renderer/sites.js";
+
+it("ignores an obsolete panel tab without losing its neighbours or opening a blank panel", () => {
+  const old = { id: "custom", kind: "custom" };
+  const files = { id: "files", kind: "files" };
+  const saved = { ...EMPTY_PANEL, open: true, active: old.id, surfaces: [old] };
+  expect(restorePanel(saved)).toEqual(EMPTY_PANEL);
+  expect(restorePanel({ ...saved, surfaces: [old, files], stacked: files.id })).toEqual({
+    ...EMPTY_PANEL, open: true, active: files.id, surfaces: [files],
+  });
+  expect(restorePanel({ ...saved, surfaces: [files, old], active: files.id, stacked: old.id })?.stacked).toBeNull();
+  expect(restorePanel({ ...EMPTY_PANEL, open: true })?.open).toBe(true);
+});
 
 let host: HTMLDivElement;
 let root: Root;
@@ -239,54 +251,58 @@ it("lists exact daily totals and never echoes a malformed credential in a valida
   const { UsageSection } = await import("../src/renderer/usage.js");
   const now = new Date();
   const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((value) => String(value).padStart(2, "0")).join("-");
-  const remove = vi.fn();
   vi.stubGlobal("klein", {
     fetchUsage: async () => [{
       provider: "claude", installed: true,
       plan: { state: "ok", windows: [], spend: [] },
       activity: { days: [{ day, input: 12345, output: 321, cacheRead: 2, cacheWrite: 10 }], sessions: 2, hasCost: false },
     }],
-    listProviderAccounts: async () => [{ id: "example", name: "Demo", enabled: true, provider: "claude" }],
-    removeProviderAccount: remove,
     onUsageUpdate: () => () => {},
   });
   await act(async () => root.render(<UsageSection />));
   const table = host.querySelector("details table")!;
   expect(table.querySelectorAll("tbody tr")).toHaveLength(30);
   expect(table.querySelector("tbody tr td:last-child")?.textContent).toBe((12678).toLocaleString());
-  click('.provider-accounts [aria-haspopup="dialog"]');
+});
+
+it("never echoes a malformed credential, and asks before an account is removed", async () => {
+  const { AccountsSection } = await import("../src/renderer/provider-accounts.js");
+  const remove = vi.fn(async () => {});
+  const claude = [
+    { id: "default", name: "sam@example.com", email: "sam@example.com", enabled: true, provider: "claude", signedIn: true },
+    { id: "example", name: "Demo", label: "Demo", enabled: true, provider: "claude", signedIn: true },
+  ];
+  vi.stubGlobal("klein", { accounts: {
+    list: async (provider: string) => (provider === "claude" ? claude : []),
+    signingIn: async () => null, subscribe: () => () => {}, remove,
+  } });
+  await act(async () => root.render(<AccountsSection agents={[{ provider: "claude", installed: true }]} />));
+  click('[aria-label="More for Demo"]');
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Remove")!.click());
+  expect(document.activeElement?.textContent).toBe("Cancel");
   expect(remove).not.toHaveBeenCalled();
-  click('[role="alertdialog"] .btn');
-  expect(remove).not.toHaveBeenCalled();
-  click(".provider-accounts button[aria-expanded]");
-  click('.usage-account-form input[type="checkbox"]');
+  await act(async () => document.querySelector<HTMLButtonElement>('[role="alertdialog"] .danger')!.click());
+  expect(remove).toHaveBeenCalledWith("claude", "example");
+  await act(async () => host.querySelector<HTMLElement>('.account-form input[type="checkbox"]')!.click());
   const field = host.querySelector("textarea")!;
-  const form = host.querySelector("form")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "private-value");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("valid JSON");
+  await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("as JSON");
   expect(host.querySelector('[role="alert"]')?.textContent).not.toContain("private-value");
-  field.focus();
-  expect(key("Escape").defaultPrevented).toBe(true);
-  expect(host.querySelector("form")).toBeNull();
 });
 
-it("can skip a long machine file list and return to the same file after previewing it", async () => {
-  const { MachineFiles } = await import("../src/renderer/machine-files.js");
-  const { DEFAULT_MACHINE_SETTINGS } = await import("../src/shared/machines.js");
+it("can skip a long list of files on another computer and return to the same file after previewing it", async () => {
+  const { RemoteFiles } = await import("../src/renderer/remote-files.js");
   const entries = Array.from({ length: 40 }, (_, n) => ({ name: "File " + n, folder: false }));
   vi.stubGlobal("klein", { machines: { call: async (action: string) => {
-    if (action === "inspect") return { projects: [{ name: "Example", path: "/example" }], workspaces: [] };
     if (action === "files") return { entries, truncated: false };
     return { size: 10, text: "Example", truncated: false };
   } } });
   await act(async () => root.render(
-    <MachineFiles view={{ connection: { id: "local", kind: "local", label: "Test", status: "connected" },
-      history: [], agents: [], commands: [] }} data={{ machines: [], settings: DEFAULT_MACHINE_SETTINGS,
-      jobs: [], workspaces: [], pending: [] }} workspace={undefined} run={vi.fn()} />,
+    <RemoteFiles chatId="chat" refreshKey={0} />,
   ));
   const tabbable = '.mc-file[tabindex="0"]';
   expect(host.querySelectorAll(tabbable)).toHaveLength(1);

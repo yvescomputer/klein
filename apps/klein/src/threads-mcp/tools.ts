@@ -61,7 +61,6 @@ const REQUIREMENTS = {
   machine: MACHINE,
   platform: { type: "string", enum: ["darwin", "linux", "win32"] },
   tools: { type: "array", items: { type: "string" } },
-  specialty: { type: "string" },
   gpu_mb: { type: "integer", minimum: 1 },
 } as const;
 
@@ -76,7 +75,7 @@ export const THREAD_TOOLS: readonly ToolDefinition<ThreadToolName>[] = [
   },
   {
     name: "run_remote", title: "Run remote command",
-    description: "Run `command` on remote host copy (no local fallback). Returns `job_id`.",
+    description: "Run `command` in a new worktree on another computer (no local fallback). Returns `job_id`.",
     inputSchema: { type: "object", properties: {
       ...REQUIREMENTS, command: { type: "string" }, timeout_seconds: { type: "integer", minimum: 1, maximum: 86400 },
       artifacts: { type: "array", items: { type: "string" } }, request_id: { type: "string" },

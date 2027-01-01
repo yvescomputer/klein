@@ -6,8 +6,8 @@
 // every frame as it happens.
 
 import { iconMarkup, Maximize2, X } from "./icons/index.js";
-import { frameTheme } from "./frame-theme.js";
-import type { VizFrameMessage, VizHostMessage, VizTheme } from "../shared/visualizations.js";
+import { currentVizTheme } from "./viz-theme.js";
+import type { VizFrameMessage, VizHostMessage } from "../shared/visualizations.js";
 
 /** Fired on a frame (bubbling) when its visualization asks a follow-up question: detail.prompt. */
 export const VIZ_FOLLOWUP_EVENT = "klein-viz-followup";
@@ -18,10 +18,6 @@ export const VIZ_MISSING_EVENT = "klein-viz-missing";
 /** Tall enough for a dashboard; past it the frame scrolls inside. */
 const MAX_HEIGHT = 1400;
 const MIN_HEIGHT = 24;
-
-export function currentVizTheme(): VizTheme {
-  return frameTheme("visualization");
-}
 
 function frameOf(source: MessageEventSource | null): HTMLIFrameElement | undefined {
   if (source === null) return undefined;

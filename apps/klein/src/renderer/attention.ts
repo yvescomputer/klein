@@ -2,7 +2,6 @@ import type { PermissionRequest } from "@klein-kit/core";
 import type { NotifyKind, PendingApproval } from "../shared/ipc.js";
 import type { Tab } from "./state.js";
 import { getTimelineMeta, pendingPermission } from "./timeline.js";
-import { pendingApprovalIds, pendingApprovals } from "./workflow-state.js";
 
 const EXCERPT_LENGTH = 140;
 
@@ -29,50 +28,27 @@ export function notificationExcerpt(text: string, limit = EXCERPT_LENGTH): strin
   return `${words.replace(/[\s.,;:!?…-]+$/, "")}…`;
 }
 
-/**
- * The chat is blocked on the user: a turn is running and an approval or
- * question is open. Gated on `running` because a turn that fails while a card
- * is open leaves it unanswered in the timeline.
- */
+/** A follow-up question stays answerable after a successful turn. */
 export function awaitingApproval(tab: Tab): boolean {
-  if (!tab.running) return false;
-  if (tab.workflow !== undefined) return pendingApprovals(tab.workflow) > 0;
-  return pendingPermission(tab.items) !== undefined;
+  const pending = pendingPermission(tab.items);
+  return pending !== undefined && (tab.running || pending.replyViaPrompt === true);
 }
 
-/** The chat is stopped on a question only the user can answer. */
-export function awaitingAnswer(tab: Tab): boolean {
-  if (tab.workflow !== undefined) return tab.workflow.phase === "running" && pendingApprovals(tab.workflow) > 0;
-  return tab.running && getTimelineMeta(tab.items).pendingPermission !== undefined;
-}
+export const awaitingAnswer = awaitingApproval;
 
-/**
- * Whether any tab shows a question the user can still answer: a chat's open
- * permission card (as PermissionCard draws it, cold tabs and Klein Computer's
- * prompts included) or a workflow step's approval. Custom UI stands aside then.
- */
-export function askingUser(tabs: readonly Tab[]): boolean {
-  return tabs.some((tab) =>
-    tab.workflow !== undefined
-      ? pendingApprovals(tab.workflow) > 0
-      : getTimelineMeta(tab.items).pendingPermission !== undefined,
-  );
-}
-
-/** Every approval the chats and workflows are still waiting on. */
+/** Every approval the chats are still waiting on. */
 export function openApprovals(tabs: readonly Tab[]): PendingApproval[] {
   const approvals: PendingApproval[] = [];
   for (const tab of tabs) {
-    const owner = tab.workflow !== undefined ? tab.workflow.runId : tab.sessionId;
+    const owner = tab.sessionId;
     if (owner === undefined || !awaitingAnswer(tab)) continue;
     for (const requestId of openRequestIds(tab)) approvals.push({ owner, requestId });
   }
   return approvals;
 }
 
-/** The ids of the requests a chat (or each step of its workflow) has left unanswered. */
+/** The ids of the requests a chat has left unanswered. */
 export function openRequestIds(tab: Tab): string[] {
-  if (tab.workflow !== undefined) return pendingApprovalIds(tab.workflow);
   const ids = getTimelineMeta(tab.items).openPermissionIds;
   return ids.length === 0 ? [] : [...ids];
 }
@@ -125,7 +101,6 @@ export function interrupts(kind: NotifyKind, asked: { finished: boolean; watched
 
 export function attentionOf(tab: Tab): Attention | undefined {
   if (awaitingApproval(tab)) {
-    // A workflow's steps ask questions too: read-only ones ask nothing else.
     return openRequest(tab)?.kind === "question" ? "question" : "approval";
   }
   // `unread` is set when a background turn ends and cleared when the tab is shown.
@@ -150,10 +125,9 @@ function errorLine(message: string): string | undefined {
   return (first || text).slice(0, LINE_LENGTH) || undefined;
 }
 
-/** The request a chat (or a step of its workflow) is stopped on. */
+/** The request a chat is stopped on. */
 export function openRequest(tab: Tab): PermissionRequest | undefined {
-  const items = tab.workflow !== undefined ? tab.workflow.steps.flatMap((step) => step.items) : tab.items;
-  return pendingPermission(items)?.request;
+  return pendingPermission(tab.items)?.request;
 }
 
 /**
@@ -175,12 +149,8 @@ export function attentionLine(tab: Tab, kind: Attention | undefined = attentionO
   return undefined;
 }
 
-/** How the last turn (or the workflow) ended, in the chat's own words: Failed, Stopped, or done. */
+/** How the last turn ended, in the chat's own words: Failed, Stopped, or done. */
 export function lastTurnEnd(tab: Tab): "done" | "failed" | "stopped" {
-  if (tab.workflow !== undefined) {
-    const status = tab.workflow.finished?.status;
-    return status === "failed" ? "failed" : status === "canceled" ? "stopped" : "done";
-  }
   // Its agent didn't start, so nothing said before is the news.
   if (tab.status === "error") return "failed";
   if (!tab.items.length && tab.unreadEnd) return tab.unreadEnd;

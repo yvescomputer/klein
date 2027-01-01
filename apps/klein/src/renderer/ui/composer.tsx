@@ -61,7 +61,6 @@ export function ComposerLayout(p: ComposerLayoutProps) {
             <div className="pearl-leading">
               {p.attach}
               {p.model}
-              {p.liveUi}
             </div>
             <div className="pearl-trailing">
               {p.permission}

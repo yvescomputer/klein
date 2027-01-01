@@ -1,19 +1,15 @@
-import { memo, useState } from "react";
-import { AlertCircle, Archive, ArchiveRestore, ChevronRight, GitBranch, Loader2, Trash2 } from "./icons/index.js";
+import { memo } from "react";
+import { AlertCircle, GitBranch, Loader2 } from "./icons/index.js";
 import type { PermissionMode, ProviderId, ProviderStatus, ReasoningEffort } from "@klein-kit/core";
-import { IconButton, ItemButton } from "./controls.js";
 import { allowedMode, allowsMore } from "../shared/ipc.js";
 import { canDelegate } from "../shared/model-names.js";
 import { LOCAL_CONNECTION_ID, NO_PROJECT } from "../shared/ipc.js";
-import type { ChatSummary, ConnectionInfo, Project, PromptInput, ProviderModels, ServerFolder } from "../shared/ipc.js";
-import { BrandIcon, PROVIDER_BRANDS } from "./brand-icons.js";
+import type { ConnectionInfo, Project, PromptInput, ProviderModels, ServerFolder } from "../shared/ipc.js";
 import { AgentHelp } from "./agent-setup.js";
 import { Composer } from "./composer.js";
 import type { ComposerContextDraft, ComposerContextItem } from "./composer-context.js";
 import type { BuiltinCommand } from "./composer-extras.js";
-import { useMinuteClock } from "./hooks.js";
-import { groupOf } from "./project-groups.js";
-import { formatAge, PROVIDER_LABELS, type AgentChoice, type Prefill } from "./state.js";
+import { PROVIDER_LABELS, type AgentChoice, type Prefill } from "./state.js";
 import { isBrief } from "./problems.js";
 import { agentStartProblem, Recovery, type RecoveryAgent } from "./recovery.js";
 import { StartLayout } from "./ui/start.js";
@@ -35,7 +31,6 @@ export const StartPage = memo(
   connectionId,
   projects,
   connections,
-  chats,
   providers,
   provider,
   cached,
@@ -71,10 +66,12 @@ export const StartPage = memo(
   onAddServerFolder,
   onPickConnection,
   onManageServers,
-  machineIsolate,
-  onMachineIsolate,
+  worktreeKnown,
+  onWorktree,
   onPickProvider,
   onModelChange,
+  account,
+  onAccountChange,
   onEffortChange,
   onFastModeChange,
   onModeChange,
@@ -83,9 +80,6 @@ export const StartPage = memo(
   onBuiltin,
   onSend,
   onSentAway,
-  onResume,
-  onUnarchive,
-  onDeleteChat,
   onPrefillApplied,
   onTypedChange,
 }: {
@@ -98,7 +92,6 @@ export const StartPage = memo(
   connectionId: string;
   projects: Project[];
   connections: ConnectionInfo[];
-  chats: ChatSummary[];
   providers: ProviderStatus[] | null;
   /** The agent the first message will start; undefined until one is found. */
   provider: ProviderId | undefined;
@@ -142,10 +135,14 @@ export const StartPage = memo(
   onAddServerFolder: (path: string) => void;
   onPickConnection: (connectionId: string) => void;
   onManageServers: () => void;
-  machineIsolate?: boolean;
-  onMachineIsolate?: (isolate: boolean) => void;
+  /** Whether this folder has been looked at yet. */
+  worktreeKnown: boolean;
+  onWorktree: (on: boolean) => void;
   onPickProvider: (provider: ProviderId, choice?: AgentChoice) => void;
   onModelChange: (model: string) => void;
+  /** The provider account picked for this chat. */
+  account?: string | undefined;
+  onAccountChange?: ((account: string) => void) | undefined;
   onEffortChange: (effort: ReasoningEffort | null) => void;
   onFastModeChange: (enabled: boolean) => void;
   onModeChange: (mode: PermissionMode) => void;
@@ -163,11 +160,6 @@ export const StartPage = memo(
   onRemoveContext: (id: string) => void;
   onSend: (input: PromptInput) => Promise<void | false>;
   onSentAway: () => void;
-  onResume: (chat: ChatSummary) => void;
-  /** An archived chat back into the lists. */
-  onUnarchive?: (chat: ChatSummary) => void;
-  /** Delete an archived chat for good (asks first). */
-  onDeleteChat?: (chat: ChatSummary) => void;
   onPrefillApplied: () => void;
   onTypedChange: (typed: boolean) => void;
 }) {
@@ -189,14 +181,6 @@ export const StartPage = memo(
     (entry) => entry.id === projectId && entry.connectionId === (local ? undefined : connectionId),
   );
   const projectless = connectionId === LOCAL_CONNECTION_ID && projectId === NO_PROJECT;
-  const now = useMinuteClock();
-  // Include archived chats from clones of this project on other machines.
-  const group = projectId === "" ? undefined : groupOf(projectId);
-  const archived = chats.filter((chat) => chat.archived === true && (
-    chat.projectId === projectId ? chat.connectionId === connectionId : group !== undefined && groupOf(chat.projectId) === group
-  ));
-  const [archiveOpen, setArchiveOpen] = useState(false);
-
   // A server that limits modes runs a stricter one, never one with more access than was picked.
   const runsIn = allowedMode(connection?.permissionModes, mode);
   const raised = allowsMore(runsIn, mode);
@@ -217,6 +201,7 @@ export const StartPage = memo(
           agents={{
             providers,
             onPick: onPickProvider,
+            ...(local && onAccountChange !== undefined ? { account, onAccount: onAccountChange } : {}),
             connectionId,
             projectId,
             onOpen: onCheckAgents,
@@ -269,7 +254,8 @@ export const StartPage = memo(
             onAddServerFolder,
             onPickConnection,
             onManageServers,
-            machineIsolate, onMachineIsolate,
+            worktree,
+            ...(!local || (worktreeKnown && worktreeBlocked === undefined) ? { onWorktree } : {}),
           }}
           variant="hero"
           onAddContext={onAddContext}
@@ -316,42 +302,6 @@ export const StartPage = memo(
             <GitBranch size={14} />
             {uncommitted === 1 ? "1 uncommitted change stays" : `${uncommitted} uncommitted changes stay`} behind: the
             worktree starts from the last commit.
-          </div>
-        )}
-      archived={archived.length > 0 && (
-          <div className="start-archive" data-scrim>
-            <ItemButton
-              kind="row"
-              aria-expanded={archiveOpen}
-              className="recent-row archive-toggle"
-              onClick={() => setArchiveOpen((open) => !open)}
-            >
-              <Archive size={16} />
-              <span className="recent-title">Archived</span>
-              <span className="recent-meta">{archived.length}</span>
-              <ChevronRight className="archive-chevron" size={14} />
-            </ItemButton>
-            {archiveOpen && archived.map((chat) => (
-              <div className="recent-row archived-row" key={chat.id} role="group" aria-label={chat.title}>
-                <ItemButton kind="row" className="archived-open" onClick={() => onResume(chat)} title={`Open “${chat.title}”`}>
-                  <BrandIcon brand={PROVIDER_BRANDS[chat.provider]} size={16} title={PROVIDER_LABELS[chat.provider]} />
-                  <span className="recent-title">{chat.title}</span>
-                  <span className="recent-meta" title={new Date(chat.updatedAt).toLocaleString()}>
-                    {formatAge(now - chat.updatedAt, true)}
-                  </span>
-                </ItemButton>
-                {onUnarchive !== undefined && (
-                  <IconButton size="sm" aria-label={`Unarchive “${chat.title}”`} className="archived-action" onClick={() => onUnarchive(chat)} title="Unarchive">
-                    <ArchiveRestore size={14} />
-                  </IconButton>
-                )}
-                {onDeleteChat !== undefined && (
-                  <IconButton danger size="sm" aria-label={`Delete chat “${chat.title}”`} className="archived-action" onClick={() => onDeleteChat(chat)} title="Delete…">
-                    <Trash2 size={14} />
-                  </IconButton>
-                )}
-              </div>
-            ))}
           </div>
         )}
     />

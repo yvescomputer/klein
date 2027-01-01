@@ -8,7 +8,7 @@ Klein targets WCAG 2.2 AA. This review covers the desktop changes and records th
 | --- | --- | --- | --- |
 | App shell | Reaching the conversation could require crossing many navigation controls. | A keyboard skip button moves to a named workspace landmark. Startup and chat state changes have short announcements. | Inspect the first keyboard stop, then verify focus moves to the main region. |
 | Search | Arrow selection was visible without an accessible relationship to the search field. | The combobox points to the current result and named list. It announces empty and pending states. | Keyboard tests verify the active option, Enter and Tab. |
-| Dialogs | Escape could fire twice during rename or close Settings behind a stop-key prompt. | Shared dialog handling ignores active input composition, skips hidden and inert controls, returns focus and defaults the stop-key confirmation to Cancel. | Stacked dialog, rename and Live UI shield tests. |
+| Dialogs | Escape could fire twice during rename or close Settings behind a stop-key prompt. | Shared dialog handling ignores active input composition, skips hidden and inert controls, returns focus and defaults the stop-key confirmation to Cancel. | Stacked dialog, rename and remote control confirmation tests. |
 | Menus | Project color choices were outside arrow navigation and long menus could extend off screen. | Color choices expose checked state. Menus stay within the viewport and scroll. Select triggers identify their active option. | Arrow navigation, disabled rows and Escape in a nested picker. |
 | Settings | Repeated permission groups lacked context. At high zoom, two columns left little room for controls. | Permission groups identify the app or site. Errors announce themselves. Compact navigation moves above the section. | All sections checked in the isolated desktop at 200% zoom, including horizontal overflow. |
 | Contrast | Dark popup hints and light metadata were too faint on tinted surfaces. | Shared palette computation checks foreground, muted and semantic colors on multiple surfaces. Keyboard controls share a high contrast focus outline. | Theme and stylesheet tests plus axe-core in both modes. |
@@ -19,7 +19,7 @@ Klein targets WCAG 2.2 AA. This review covers the desktop changes and records th
 Run from `apps/klein` after following the [UI test setup](../../apps/klein/test/ui/README.md). The default fixture is synthetic. The UI runner builds a disposable app in a private Linux display and network namespace.
 
 ```sh
-pnpm exec vitest run test/accessible-controls.test.tsx test/settings-search.test.tsx test/themes.test.ts test/styles.test.ts test/live-ui-renderer.test.tsx test/panel-accessibility.test.tsx
+pnpm exec vitest run test/accessible-controls.test.tsx test/settings-search.test.tsx test/themes.test.ts test/styles.test.ts test/remote-screen.test.tsx test/panel-accessibility.test.tsx
 UI_THEME=light pnpm test:ui
 UI_THEME=dark pnpm test:ui
 UI_ONBOARDING=1 pnpm test:ui

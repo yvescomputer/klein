@@ -1,30 +1,26 @@
-// Where each chat belongs (needs you, pinned, working, the rest, snoozed,
-// settled) and every way to move it. The rules and the storage are Klein's own
-// (sidebar-shelves, chat-visits); only the drawing is the list's own.
+// Where each chat belongs (needs you, pinned, working, the rest, snoozed) and
+// every way to move it. The rules and the storage are Klein's own
+// (sidebar-shelves); only the drawing is the list's own.
 
 import { useEffect, useRef, useState } from "react";
 import { attentionOf, attentionQueue, isWaiting, lastTurnEnd, ATTENTION_LABELS, type Attention } from "../../attention.js";
 import { holdOrder, shownTab, sortSidebarTabs } from "../../chat-sort.js";
-import { hasOwnCopy, noteVisits, readyToSettle, useVisits } from "../../chat-visits.js";
-import { focusAfterTriage, REOPEN_SETTLED_EVENT, SETTLE_CHAT_EVENT } from "../../sidebar-navigation.js";
+import { ARCHIVE_EVENT, focusAfterTriage, UNDO_EVENT, type Undo } from "../../sidebar-navigation.js";
 import { groupOf } from "../../project-groups.js";
 import { REMOTE_TAB_PREFIX } from "../../remote-workspace.js";
-import { deferChat, familyShelf, loadDeferred, PUT_AWAY_SHELVES, SHELF_KEY, shelfOf, type DeferredChat, type Shelf } from "../../sidebar-shelves.js";
-import { branchKey } from "../../tab-sidebar.js";
+import { familyShelf, loadSnoozed, saveSnoozed, shelfOf, snoozeChat, wakeNote, type Shelf, type SnoozedChat } from "../../sidebar-shelves.js";
 import { awaitingApproval, isCold, subthreadGroups, withSubthreads, type Tab } from "../../state.js";
 import { NO_PROJECT, type ChatFilter, type ChatSummary } from "../../../shared/ipc.js";
+import { snoozeChoice, type SnoozeFor } from "../../../shared/put-away.js";
 
-export type Destination = "Pinned" | "Active" | "Snoozed" | "Settled";
-/** How long what git said about a chat's own copy of the files holds. */
-const LOOKED_FOR = 3_600_000;
-export type Undo = { label: string; run: () => void; unasked?: boolean };
+export type Destination = "Pinned" | "Active" | "Snoozed" | "Archived";
 
 export function useShelves({
-  tabs, saved, chats, scope, activeTabId, openThreads, filter, hold, busy, now, visibleOrder,
-  onActivate, onNew, onResume, onPin, onToggleSubthreads,
+  tabs, saved, chats, scope, activeTabId, openThreads, filter, hold, busy, now, archiveStops, snoozeFor, visibleOrder,
+  onActivate, onArchive, onMarkUnread, onNew, onResume, onPin, onToggleSubthreads,
 }: {
   tabs: readonly Tab[];
-  /** Closed chats, by the id of the row that stands for them. */
+  /** Chats without a tab, by the id of the row that stands for them. */
   saved: ReadonlyMap<string, ChatSummary>;
   chats: ReadonlyMap<string, ChatSummary>;
   scope: string | undefined;
@@ -33,26 +29,25 @@ export function useShelves({
   filter: ChatFilter;
   /** Keep the order as drawn. */
   hold: boolean;
-  /** A drag or a menu is open: nothing leaves the list by itself. */
+  /** A drag is under way: nothing leaves the list from the keyboard. */
   busy: boolean;
   now: number;
+  /** The background service is from before an update: it ends the agent of a chat it archives. */
+  archiveStops: boolean;
+  snoozeFor: SnoozeFor;
   /** The rows on screen, top to bottom, to pick what to open after putting one away. */
   visibleOrder: () => string[];
   onActivate: (id: string) => void;
+  /** Archive a chat with its subthreads, or bring them back. */
+  onArchive: (chatId: string, archived: boolean) => void;
+  onMarkUnread: (id: string, savedChatId?: string) => void;
   onNew: (projectId: string | undefined) => void;
   onResume: (chat: ChatSummary) => void;
   onPin: (tab: Tab, saved: ChatSummary | undefined, pinned: boolean) => void;
   onToggleSubthreads: (id: string) => void;
 }) {
-  const [deferred, setDeferred] = useState(loadDeferred);
-  const [woken, setWoken] = useState<ReadonlySet<string>>(new Set());
+  const [snoozed, setSnoozed] = useState(loadSnoozed);
   const [undo, setUndo] = useState<Undo | null>(null);
-  /** Chats settled by hand, the latest last, for Ctrl+Shift+T. */
-  const settledByHand = useRef<{ chatId: string; at: number; run: () => void }[]>([]);
-  const visits = useVisits();
-  /** Whether a chat's own copy of the files had uncommitted changes, and when git was asked, by folder. */
-  const [copies, setCopies] = useState<ReadonlyMap<string, { at: number; uncommitted: boolean }>>(new Map());
-  const asking = useRef(false);
   const byId = new Map(tabs.map((tab) => [tab.id, tab]));
 
   // Opening a chat reads it, which would pull its row out from under the
@@ -67,35 +62,28 @@ export function useShelves({
   const shelfById = new Map<string, Shelf>();
   const expired = new Set<string>();
   const waking = new Set<string>();
-  /** Rows a long group always lists: something just brought them back. */
-  const fresh = new Set(woken);
   const finished: Tab[] = [];
   for (const tab of tabs) {
     const chat = tab.chatId ? chats.get(tab.chatId) : undefined;
-    const entry = tab.chatId ? deferred.get(tab.chatId) : undefined;
+    const entry = tab.chatId ? snoozed.get(tab.chatId) : undefined;
     const current = shelfOf(tab, chat, entry, now);
     if (tab.id === activeTabId && current !== "Active" && current !== reading.current.shelf) delete reading.current.shelf;
     const shelf = tab.id === activeTabId ? reading.current.shelf ?? current : current;
     if (entry && tab.chatId) {
-      // For a closed chat the expired reminder is what tells it from ordinary
-      // history. It is used up only when the chat reopens.
-      if (saved.has(tab.id) && shelf === "Active") fresh.add(tab.chatId);
-      else if (shelf !== "Snoozed" && shelf !== "Settled") {
+      if (shelf !== "Snoozed") {
         expired.add(tab.chatId);
-        fresh.add(tab.chatId);
         waking.add(tab.startedBy ?? tab.chatId);
       } else if (entry.running && !tab.running) finished.push(tab);
     }
-    // Closed chats stay findable without swelling the list.
-    const history = saved.has(tab.id) && !entry && !tab.pinned && !woken.has(tab.chatId!);
-    shelfById.set(tab.id, history ? "Settled" : shelf);
+    shelfById.set(tab.id, shelf);
   }
   lastShelves.current = new Map(shelfById);
 
-  const selectedChat = activeTabId ? byId.get(activeTabId)?.chatId : undefined;
+  // Archived in any way there is, a chat keeps no time to come back at.
+  const archived = [...snoozed.keys()].filter((id) => chats.get(id)?.archived);
   useEffect(() => {
-    if (!expired.size && !finished.length) return;
-    const next = new Map(deferred);
+    if (!expired.size && !finished.length && !archived.length) return;
+    const next = new Map(snoozed);
     // A request in one member wakes the whole family, so an old reminder
     // can't put the parent back to sleep when that child closes.
     for (const tab of tabs) {
@@ -105,39 +93,33 @@ export function useShelves({
     for (const tab of finished) {
       const id = tab.chatId!;
       const entry = next.get(id)!;
-      next.set(id, { ...deferChat(tab, chats.get(id), entry.until), at: entry.at });
+      next.set(id, { ...snoozeChat(tab, chats.get(id), entry.until), at: entry.at });
     }
-    for (const id of expired) next.delete(id);
-    setDeferred(next);
-    noteVisits([...expired].map((id) => [id, { seen: Date.now() }] as const));
-    if (expired.size) setWoken((current) => new Set([...current, ...expired]));
-  }, [tabs, chats, now, deferred, saved]);
-  useEffect(() => {
-    if (selectedChat && woken.has(selectedChat)) {
-      const next = new Set(woken);
-      next.delete(selectedChat);
-      setWoken(next);
+    for (const id of [...expired, ...archived]) next.delete(id);
+    setSnoozed(next);
+    // One whose time is up is unread again: it comes back where new replies do.
+    for (const tab of tabs) {
+      if (tab.chatId && expired.has(tab.chatId) && snoozed.get(tab.chatId)!.until <= now && tab.id !== activeTabId && !nested(tab)) {
+        onMarkUnread(tab.id, saved.has(tab.id) ? tab.chatId : undefined);
+      }
     }
-  }, [selectedChat, woken]);
-  useEffect(() => {
-    try { localStorage.setItem(SHELF_KEY, JSON.stringify(Object.fromEntries(deferred))); }
-    catch { /* Keep changes in memory if storage is unavailable. */ }
-  }, [deferred]);
+  }, [tabs, chats, now, snoozed, saved]);
+  useEffect(() => saveSnoozed(snoozed), [snoozed]);
   useEffect(() => {
     if (!undo) return;
-    const timer = window.setTimeout(() => setUndo(null), undo.unasked ? 20_000 : 6000);
+    const timer = window.setTimeout(() => setUndo(null), 6000);
     return () => window.clearTimeout(timer);
   }, [undo]);
 
   // Families before shelves, and filters match a whole conversation: a chat
   // that matches always comes with the one that started it.
   const drawn = useRef<{ filter: ChatFilter; ids: string[] } | null>(null);
-  const scoped = scope === undefined ? tabs : tabs.filter((tab) => groupOf(tab.projectId) === scope);
-  const ids = sortSidebarTabs(scoped, chats).map((tab) => tab.id);
+  const ids = sortSidebarTabs(tabs, chats).map((tab) => tab.id);
   const order = hold && drawn.current?.filter === filter ? holdOrder(ids, drawn.current.ids) : ids;
   drawn.current = { filter, ids: order };
-  const ordered = withSubthreads(order.map((id) => byId.get(id)!));
-  const children = subthreadGroups(ordered);
+  const everything = withSubthreads(order.map((id) => byId.get(id)!));
+  const children = subthreadGroups(everything);
+  const ordered = scope === undefined ? everything : everything.filter((tab) => groupOf(tab.projectId) === scope);
   const agents = (tab: Tab) => (tab.chatId ? children.get(tab.chatId) ?? [] : []);
   const family = (tab: Tab) => [tab, ...agents(tab)];
   const nested = (tab: Tab) => tab.startedBy !== undefined && children.get(tab.startedBy)?.includes(tab);
@@ -149,7 +131,7 @@ export function useShelves({
     return list;
   };
   const read = new Set<string>();
-  /** The put-away chat on screen: it keeps a row in the open list while it is there. */
+  /** The snoozed chat on screen: it keeps a row in the open list while it is there. */
   let visiting: Tab | undefined;
   for (let i = 0; i < ordered.length;) {
     const parent = ordered[i]!;
@@ -165,72 +147,9 @@ export function useShelves({
         && (tab.completedTurnId || tab.ended || isCold(tab)) && lastTurnEnd(tab) === "done",
       )) read.add(parent.chatId);
     }
-    if (PUT_AWAY_SHELVES.includes(shelf) && members.some((tab) => tab.id === activeTabId)) visiting = parent;
+    if (shelf === "Snoozed" && members.some((tab) => tab.id === activeTabId)) visiting = parent;
     on(shelf).push(parent);
   }
-  const settledAt = (tab: Tab) => (tab.chatId ? deferred.get(tab.chatId)?.at ?? chats.get(tab.chatId)?.updatedAt ?? 0 : 0);
-  on("Settled").sort((a, b) => settledAt(b) - settledAt(a));
-
-  /** Settle several conversations at once, with one way back. */
-  function settleTogether(parents: readonly Tab[], label: string) {
-    const members = parents.flatMap(family).filter((tab) => tab.chatId !== undefined);
-    setDeferred((current) => {
-      const next = new Map(current);
-      for (const member of members) next.set(member.chatId!, deferChat(member, chats.get(member.chatId!)));
-      return next;
-    });
-    setUndo({
-      label,
-      unasked: true,
-      run: () => {
-        noteVisits(members.map((member) => [member.chatId!, { seen: Date.now() }] as const));
-        setDeferred((current) => {
-          const next = new Map(current);
-          for (const member of members) next.delete(member.chatId!);
-          return next;
-        });
-      },
-    });
-  }
-
-  // Quiet chats leave by themselves, a whole conversation at a time, and only
-  // while someone is there to see it and take it back.
-  const listed = new Set(ordered.map((tab) => tab.chatId));
-  const due = busy ? [] : ordered.filter((tab) => {
-    if (tab.chatId === undefined || (tab.startedBy !== undefined && listed.has(tab.startedBy))) return false;
-    return family(tab).every((member) => member.id !== activeTabId && !saved.has(member.id)
-      && shelfById.get(member.id) === "Active"
-      && readyToSettle(member, chats.get(member.chatId!), visits.get(member.chatId!), now));
-  });
-  // Uncommitted changes in a chat's own copy are easily forgotten with the
-  // chat, so it stays. All of them are asked about before any chat leaves:
-  // one note has to take the whole lot back.
-  const ownCopies = new Map(due.flatMap(family).filter((tab) => tab.local && hasOwnCopy(tab)).map((tab) => [branchKey(tab), tab]));
-  const unasked = [...ownCopies].filter(([folder]) => now - (copies.get(folder)?.at ?? 0) >= LOOKED_FOR);
-  const unaskedKey = unasked.map(([folder]) => folder).join("\n");
-  useEffect(() => {
-    if (unaskedKey === "" || asking.current || !document.hasFocus()) return;
-    asking.current = true;
-    void (async () => {
-      const answers = new Map<string, { at: number; uncommitted: boolean }>();
-      for (const [folder, tab] of unasked) {
-        let uncommitted = true;
-        try {
-          uncommitted = await window.klein.gitUncommitted({ projectId: tab.projectId, chatId: tab.chatId! });
-        } catch { /* It can't be told, so the chat stays. */ }
-        answers.set(folder, { at: Date.now(), uncommitted });
-      }
-      asking.current = false;
-      setCopies((current) => new Map([...current, ...answers]));
-    })();
-  }, [unaskedKey, now]);
-  const quiet = unasked.length > 0 ? [] : due.filter((tab) =>
-    !family(tab).some((member) => ownCopies.has(branchKey(member)) && copies.get(branchKey(member))!.uncommitted));
-  const quietKey = quiet.map((tab) => tab.id).join();
-  useEffect(() => {
-    if (quietKey === "" || !document.hasFocus()) return;
-    settleTogether(quiet, `Settled ${quiet.length} quiet ${quiet.length === 1 ? "chat" : "chats"}`);
-  }, [quietKey, now]);
 
   // Fold a family once its last result has been read; opening it again by hand
   // lasts until another turn finishes.
@@ -242,138 +161,150 @@ export function useShelves({
     previousRead.current = read;
   });
 
+  const waits = (tab: Tab) => family(tab).some(awaitingApproval);
+  const kept = (tab: Tab) => archiveStops && family(tab).some((item) => item.running);
+
   function canGo(tab: Tab, target: Destination): boolean {
     const shelf = shelfById.get(tab.id);
     if (shelf === target) return false;
+    // One on another computer that was never opened here is that computer's to archive.
+    if (target === "Archived") return tab.chatId !== undefined && !tab.id.startsWith(REMOTE_TAB_PREFIX) && !waits(tab) && !kept(tab);
     const pinned = family(tab).some((item) => item.pinned);
     // A synthesized remote row has no local tab to pin or unpin yet.
     if (tab.id.startsWith(REMOTE_TAB_PREFIX) && (target === "Pinned" || tab.pinned)) return false;
-    if (target === "Active") return pinned || PUT_AWAY_SHELVES.includes(shelf!);
+    if (target === "Active") return pinned || shelf === "Snoozed";
     if (target === "Pinned") return !pinned;
-    return tab.chatId !== undefined && !family(tab).some(awaitingApproval);
+    return tab.chatId !== undefined && !waits(tab);
   }
 
+  /** Open a row's chat, which may have no tab yet. */
+  function show(tab: Tab) {
+    const chat = saved.get(tab.id);
+    if (chat) onResume(chat);
+    else onActivate(tab.id);
+  }
   /** From a chat that was put away to the next one worth opening, if there is any. */
-  function goOn(tab: Tab, target: Destination): boolean {
-    const members = family(tab);
+  function goOn(tab: Tab, target: Destination, members = family(tab)): boolean {
     const rows = visibleOrder().map((id) => byId.get(id));
     const index = rows.indexOf(tab);
     const after = rows.slice(index + 1);
     const before = rows.slice(0, Math.max(0, index));
     const available = (item: Tab | undefined): item is Tab =>
-      !!item && !members.includes(item) && !PUT_AWAY_SHELVES.includes(shelfById.get(item.id)!);
-    // Only deliberately settling the open chat reads the next reply. Follow
+      !!item && !members.includes(item) && shelfById.get(item.id) !== "Snoozed";
+    // Only deliberately archiving the open chat reads the next reply. Follow
     // the visible order and wrap, skipping requests and agents' own replies.
-    const reply = target === "Settled" && [...after, ...before].find((item) =>
+    const reply = target === "Archived" && [...after, ...before].find((item) =>
       available(item) && item.unread && !item.running && !nested(item));
     const other = reply || [...after, ...before.reverse()].find((item) => available(item) && !attentionOf(item));
-    if (other) onActivate(other.id);
+    if (other) show(other);
     return !!other;
   }
-  const leave = (tab: Tab) => { if (!goOn(tab, "Settled")) onNew(tab.projectId === NO_PROJECT ? undefined : tab.projectId); };
-
-  function move(tab: Tab, target: Destination, until?: number, leaving = false) {
-    if (!canGo(tab, target)) return;
-    // A menu from the keyboard restores focus to the opener before committing.
+  /** A menu from the keyboard restores focus to the opener before committing. */
+  function keepFocus(tab: Tab) {
     const focused = document.activeElement;
-    if ((target === "Snoozed" || target === "Settled") && focused instanceof HTMLElement && focused.dataset["shelfId"] === tab.id) {
-      focusAfterTriage(focused, true);
+    if (focused instanceof HTMLElement && focused.dataset["shelfId"] === tab.id) focusAfterTriage(focused, true);
+  }
+  /** Take snoozes back to how they were. */
+  const restoreSnoozes = (before: ReadonlyMap<string, SnoozedChat | undefined>) => setSnoozed((current) => {
+    const restored = new Map(current);
+    for (const [id, old] of before) {
+      if (old) restored.set(id, old);
+      else restored.delete(id);
     }
-    const closed = saved.get(tab.id);
+    return restored;
+  });
+
+  function move(tab: Tab, target: Exclude<Destination, "Archived">) {
+    if (!canGo(tab, target)) return;
+    const snoozing = target === "Snoozed";
+    if (snoozing) keepFocus(tab);
     const from = shelfById.get(tab.id)!;
     const members = family(tab);
     const pins = target === "Pinned" ? [tab] : members.filter((item) => item.pinned);
-    const puttingAway = target === "Settled" || target === "Snoozed";
     const unpinning = target === "Active" && pins.length > 0;
-    if (!puttingAway) noteVisits(members.flatMap((item) => (item.chatId ? [[item.chatId, { seen: Date.now() }] as const] : [])));
-    const next = new Map(deferred);
-    const before = new Map<string, DeferredChat | undefined>();
+    const until = Date.now() + snoozeChoice(snoozeFor).ms;
+    const next = new Map(snoozed);
+    const before = new Map<string, SnoozedChat | undefined>();
     for (const member of members) {
       const id = member.chatId;
       if (!id) continue;
-      const history = saved.get(member.id);
-      before.set(id, deferred.get(id) ?? (history && from === "Settled" ? deferChat(member, history) : undefined));
-      if (puttingAway) next.set(id, deferChat(member, chats.get(id), until));
+      before.set(id, snoozed.get(id));
+      if (snoozing) next.set(id, snoozeChat(member, chats.get(id), until));
       else next.delete(id);
     }
-    setDeferred(next);
+    setSnoozed(next);
     for (const item of pins) onPin(item, saved.get(item.id), target === "Pinned");
     const selected = members.find((item) => item.id === activeTabId);
-    if (!puttingAway) {
-      if (target === "Active") {
-        if (closed && tab.pinned) setWoken((current) => new Set([...current, closed.id]));
-        else if (closed) onResume(closed);
-        else if (!unpinning) onActivate(tab.id);
-      }
-    } else if (selected) {
-      if (leaving) leave(tab);
-      else goOn(tab, target);
+    if (snoozing) {
+      if (selected) goOn(tab, target);
+    } else if (target === "Active" && !unpinning) {
+      show(tab);
     }
-    const forget = () => {
-      settledByHand.current = settledByHand.current.filter((entry) => !members.some((member) => member.chatId === entry.chatId));
-    };
-    forget();
-    const note: Undo = {
-      label: target === "Settled" && members.some((member) => member.running) ? "Settled, still working"
-        : target !== "Active" ? `Chat ${target.toLowerCase()}` : unpinning ? "Unpinned" : from === "Snoozed" ? "Awake" : "Reopened",
+    setUndo({
+      label: snoozing ? wakeNote(until, Date.now()) : target === "Pinned" ? "Chat pinned" : unpinning ? "Unpinned" : from === "Snoozed" ? "Awake" : "Reopened",
       run: () => {
-        forget();
-        setDeferred((current) => {
-          const restored = new Map(current);
-          for (const [id, old] of before) {
-            if (old) restored.set(id, old);
-            else restored.delete(id);
-          }
-          return restored;
-        });
+        restoreSnoozes(before);
         for (const item of pins) onPin(item, saved.get(item.id), !!item.pinned);
-        if (selected && puttingAway) onActivate(selected.id);
+        if (selected && snoozing) onActivate(selected.id);
       },
-    };
-    setUndo(note);
-    if (target === "Settled") settledByHand.current.push({ chatId: tab.chatId!, at: Date.now(), run: note.run });
+    });
   }
 
-  /** Settle a chat, or say that this one can't be: one not sent yet, a subthread, one that waits for an answer. `leaving` also goes on from one that is away already. */
-  function settle(id: string | undefined, leaving = false): boolean {
-    const tab = id === undefined ? undefined : byId.get(id);
-    if (!tab || nested(tab)) return false;
-    if (PUT_AWAY_SHELVES.includes(shelfById.get(tab.id)!)) {
-      if (leaving) leave(tab);
-      return leaving;
+  /** Archive whole conversations, or a subthread by itself, with one way back. */
+  function archive(parents: readonly Tab[], label?: string): void {
+    const members = parents.flatMap(family);
+    const [only] = parents;
+    if (parents.length === 1) keepFocus(only!);
+    const selected = members.find((item) => item.id === activeTabId);
+    const before = new Map(members.map((member) => [member.chatId!, snoozed.get(member.chatId!)]));
+    if (selected && !goOn(parents.find((tab) => family(tab).includes(selected))!, "Archived", members)) {
+      onNew(selected.projectId === NO_PROJECT ? undefined : selected.projectId);
     }
-    if (!canGo(tab, "Settled")) return false;
-    move(tab, "Settled", undefined, leaving);
+    for (const parent of parents) onArchive(parent.chatId!, true);
+    setUndo({
+      label: label ?? (members.some((member) => member.running) ? "Archived, still working" : "Chat archived"),
+      run: () => {
+        for (const parent of parents) onArchive(parent.chatId!, false);
+        restoreSnoozes(before);
+        if (selected) onActivate(selected.id);
+      },
+    });
+  }
+
+  /** False for a page that isn't a chat yet. One that can't go says why. */
+  function put(id: string | undefined): boolean {
+    const tab = id === undefined ? undefined : byId.get(id);
+    if (tab?.chatId === undefined) return false;
+    if (canGo(tab, "Archived")) archive([tab]);
+    else if (waits(tab)) setUndo({ label: "It waits for your answer first" });
+    else if (kept(tab)) setUndo({ label: "Archive it when its agent is done" });
     return true;
   }
 
   // The list stays mounted when hidden. Keep the command on the same family,
   // permissions and Undo path as a click, even when the composer has focus.
   useEffect(() => {
-    const settleOpen = (event: Event) => {
-      // Mid-drag or with the snooze times open nothing moves, and nothing closes instead.
-      if (busy || settle(activeTabId, event instanceof CustomEvent)) event.preventDefault();
-    };
-    const reopen = (event: Event) => {
-      for (let last = settledByHand.current.at(-1); last && last.at > (event as CustomEvent<number>).detail; last = settledByHand.current.at(-1)) {
-        settledByHand.current.pop();
-        const tab = tabs.find((item) => item.chatId === last!.chatId);
-        // Back by itself since, archived or deleted: on to the one before it.
-        if (!tab || shelfById.get(tab.id) !== "Settled") continue;
-        event.preventDefault();
-        last.run();
-        setUndo(null);
-        const closed = saved.get(tab.id);
-        if (closed) onResume(closed);
-        else onActivate(tab.id);
+    const onArchiveEvent = (event: Event) => {
+      const project = (event as CustomEvent<string | null>).detail;
+      if (project === null) {
+        // Mid-drag nothing moves, and nothing closes instead.
+        if (busy || put(activeTabId)) event.preventDefault();
         return;
       }
+      const due = everything.filter((tab) => groupOf(tab.projectId) === project && !nested(tab)
+        && !family(tab).some((item) => item.pinned) && canGo(tab, "Archived"));
+      if (due.length > 0) archive(due, `Archived ${due.length} ${due.length === 1 ? "chat" : "chats"}`);
     };
-    window.addEventListener(SETTLE_CHAT_EVENT, settleOpen);
-    window.addEventListener(REOPEN_SETTLED_EVENT, reopen);
+    const onUndoEvent = (event: Event) => {
+      const { chats: gone, run, ...note } = (event as CustomEvent<Undo>).detail;
+      const before = new Map([...snoozed].filter(([id]) => gone?.has(id)));
+      setUndo({ ...note, ...(run ? { run: () => { run(); restoreSnoozes(before); } } : {}) });
+    };
+    window.addEventListener(ARCHIVE_EVENT, onArchiveEvent);
+    window.addEventListener(UNDO_EVENT, onUndoEvent);
     return () => {
-      window.removeEventListener(SETTLE_CHAT_EVENT, settleOpen);
-      window.removeEventListener(REOPEN_SETTLED_EVENT, reopen);
+      window.removeEventListener(ARCHIVE_EVENT, onArchiveEvent);
+      window.removeEventListener(UNDO_EVENT, onUndoEvent);
     };
   });
 
@@ -391,9 +322,9 @@ export function useShelves({
   }
 
   return {
-    byId, shelfById, deferred, fresh, children, family, agents, visiting,
+    byId, shelfById, snoozed, children, family, agents, visiting,
     on: (shelf: Shelf): readonly Tab[] => shelves.get(shelf) ?? [],
-    canGo, move, settle, nested, jump,
+    canGo, move, archive: put, nested, jump,
     undo, dismissUndo: () => setUndo(null),
   };
 }

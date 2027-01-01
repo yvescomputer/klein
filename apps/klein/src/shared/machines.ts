@@ -1,69 +1,64 @@
-import type { CommandResult, CommandSummary, IsolatedWorkspace, MachineBudget, MachineHealth, MachineLimit, TerminalOps, TerminalSize, WorkspaceReview, WorkingCopyInfo } from "@klein-kit/server";
+import type { CommandResult, CommandSummary, IsolatedWorkspace, MachineHealth, TerminalOps, TerminalSize, WorkspaceReview } from "@klein-kit/server";
 import type { ProviderId, ProviderStatus } from "@klein-kit/core";
-import type { ConnectionInfo, DirTarget, StartSessionResult } from "./ipc.js";
-
-export function taskSlotLabel(slots: number) {
-  if (slots === Number.MAX_SAFE_INTEGER) return "No task limit";
-  return slots + (slots === 1 ? " task slot free" : " task slots free");
-}
+import type { ConnectionInfo, DirTarget, FileDiff, StartSessionResult, WorktreeSetupReport } from "./ipc.js";
 
 /** "local" or a saved connection id. Work without one stays on the computer it started on. */
 export type ExecutionTarget = string;
-/** Klein once placed work by load under these names. Saved ones now mean no pick. */
+/** Klein once placed work by load under these names. An agent that still uses them names no computer. */
 export const pickedMachine = (name: string | undefined): ExecutionTarget | undefined =>
   name === "auto" || name === "prefer-remote" ? undefined : name || undefined;
 export interface ExecutionHint {
   machine?: ExecutionTarget;
   platform?: string;
   tools?: string[];
-  specialty?: string;
   gpuMB?: number;
 }
-export interface ProjectRouting {
-  target?: ExecutionTarget;
-  /** Explicit per-project consent to send files and task prompts to these computers. */
-  shareWith: string[];
-  extras: string[];
-  /** Per-project setup command typed by the owner. Never read from an incoming checkout. */
-  setup?: string;
+
+/**
+ * What devices paired with this computer may do here. They share one token,
+ * so it holds for all of them. Chatting is always possible while Remote
+ * Access is on.
+ */
+export interface PairedAccess {
+  /** Terminals, commands and project files. */
+  work: boolean;
+  /** This computer's own screen. */
+  screen: boolean;
+  /** Their agents may ask to use apps here. Each one is still approved at this computer. */
+  agents: boolean;
 }
-export interface WakeSettings { mac: string; automatic: boolean }
-export interface MachineSettings {
-  target?: ExecutionTarget;
-  hostCompute: boolean;
-  budget: MachineBudget;
-  specialties: string[];
-  notifyPressure: boolean;
-  projects: Record<string, ProjectRouting>;
-  chats: Record<string, ExecutionTarget>;
-  wake: Record<string, WakeSettings>;
-}
-export const DEFAULT_MACHINE_SETTINGS: MachineSettings = {
-  hostCompute: false, budget: {}, specialties: [],
-  notifyPressure: true, projects: {}, chats: {}, wake: {},
+export type AccessLevel = "chat" | "work" | "screen";
+export const ACCESS_LEVELS: Record<AccessLevel, PairedAccess> = {
+  chat: { work: false, screen: false, agents: false },
+  work: { work: true, screen: false, agents: false },
+  screen: { work: true, screen: true, agents: true },
 };
-export interface MachineActivity {
-  id: string;
-  title: string;
-  provider: ProviderId;
-  chatId?: string;
-  approvals?: number;
+/** Undefined for a mix from before there was one choice, which stays as it was. */
+export const accessLevel = (access: PairedAccess) => (Object.keys(ACCESS_LEVELS) as AccessLevel[]).find((level) => {
+  const { work, screen, agents } = ACCESS_LEVELS[level];
+  return work === access.work && screen === access.screen && agents === access.agents;
+});
+
+export interface MachineSettings {
+  hostCompute: boolean;
+  /**
+   * Whether a project's files that look like secrets may go to a computer, by
+   * project and then by the computer's identity, so a replaced one is asked
+   * about again. Nothing means not asked yet.
+   */
+  secrets: Record<string, Record<string, boolean>>;
 }
+export const DEFAULT_MACHINE_SETTINGS: MachineSettings = { hostCompute: false, secrets: {} };
 export interface MachineView {
   connection: ConnectionInfo;
   health?: MachineHealth;
   sampledAt?: number;
-  latencyMs?: number;
-  throughputMBs?: number;
   providers?: Pick<ProviderStatus, "provider" | "authenticated" | "version">[];
-  limits?: MachineLimit[];
-  history: { at: number; cpu?: number; ram: number }[];
-  agents: MachineActivity[];
-  commands: CommandSummary[];
+  latencyMs?: number;
   error?: string;
 }
 
-/** Links an isolated checkout to the working directory its patch belongs to. */
+/** Links a worktree to the working directory its patch belongs to. */
 export interface WorkspaceLink {
   id: string;
   connectionId: string;
@@ -81,6 +76,8 @@ export interface WorkspaceLink {
   undo?: { from: string; to: string };
   checkpoint?: { tree: string; savedAt: number };
   checkpointError?: string;
+  /** Files that look like secrets and stayed in `cwd`, until the user answers. */
+  withheld?: { cwd: string; files: string[] };
 }
 export interface MachineJob {
   id: string;
@@ -91,11 +88,9 @@ export interface MachineJob {
   projectId: string;
   chatId?: string;
   workspaceId?: string;
+  /** The project's setup command for a new worktree: its chat says how it went. */
+  setup?: true;
   startedAt: number;
-  /** Hash only. Never persist the command line as a scheduling key. */
-  timingKey: string;
-  setupMs?: number;
-  estimatedMs?: number;
   summary?: CommandSummary;
   error?: string;
 }
@@ -116,18 +111,18 @@ export interface MachineRun extends ExecutionHint {
   artifacts?: string[];
   timeoutMs?: number;
   requestId?: string;
-  isolate?: boolean;
 }
-export interface MachineResult { job: MachineJob; result: CommandResult }
+export interface MachineResult { job: MachineJob; result: CommandResult; report?: WorktreeSetupReport }
 export interface MachineMove {
   chatId: string;
   connectionId: string;
   action: "move" | "fork" | "after" | "cancel" | "recover";
   resume?: boolean;
 }
-export interface BrowseLocation { connectionId: string; cwd: string; path: string }
-/** Chat folders are resolved by the desktop. Other machines receive only their own project paths. */
-export type TerminalDestination = { connectionId: string; projectId?: string } | { target: DirTarget };
+/** A path in the folder a chat works in. */
+export interface BrowseLocation { chatId: string; path: string }
+/** Chat folders are resolved by the desktop. Other computers receive only their own project or chat folder. */
+export type TerminalDestination = { connectionId: string; chatId?: string } | { target: DirTarget };
 
 export interface MachineCalls extends Omit<TerminalOps, "terminal.open"> {
   "terminal.open": {
@@ -139,14 +134,15 @@ export interface MachineCalls extends Omit<TerminalOps, "terminal.open"> {
   download: { params: BrowseLocation; result: string | undefined };
   snapshot: { params: {}; result: MachineSnapshot };
   refresh: { params: {}; result: MachineSnapshot };
-  preview: { params: Omit<MachineRun, "command"> & { command?: string; provider?: ProviderId; anywhere?: boolean }; result: { id: string; reason: string; blocked?: string; estimateMs?: number }[] };
-  configure: { params: Partial<MachineSettings>; result: MachineSnapshot };
-  wake: { params: { connectionId: string }; result: void };
-  inspect: { params: { connectionId: string; projectId?: string; limits?: boolean }; result: { projects: { name: string; path: string; state?: WorkingCopyInfo }[]; workspaces: IsolatedWorkspace[]; limits?: MachineLimit[] } };
-  run: { params: MachineRun; result: MachineResult };
+  /** Where a chat's work could go, and why it couldn't. */
+  preview: { params: { chatId: string }; result: { id: string; blocked?: string }[] };
+  /** Answers for a worktree's withheld files, and for this project on that computer from now on. */
+  secrets: { params: { id: string; send: boolean }; result: { files: string[]; error?: string } };
+  /** Ask again about a project's files that look like secrets. */
+  "forget-secrets": { params: { projectId: string }; result: MachineSnapshot };
   job: { params: { connectionId: string; id: string; cancel?: boolean; waitMs?: number }; result: CommandResult };
   artifact: { params: { connectionId: string; id: string; name: string }; result: string | undefined };
-  review: { params: { id: string }; result: WorkspaceReview };
+  review: { params: { id: string }; result: WorkspaceReview & { rows: FileDiff[] } };
   apply: { params: { id: string; from: string; to: string; undo?: boolean }; result: WorkspaceReview };
   discard: { params: { id: string; connectionId?: string }; result: void };
   move: { params: MachineMove; result: { chatId: string; result?: StartSessionResult } };

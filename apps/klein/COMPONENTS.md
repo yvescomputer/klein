@@ -62,7 +62,7 @@ The even line heights keep the text baseline centered at each size. Keep local
 CSS for layout and positioning. Make size, color and interaction changes in
 the shared controls. Sandboxed HTML and exported pages use the portable
 [frame styles](src/main/frame-controls.ts), with active colors supplied by
-[frame-theme.ts](src/renderer/frame-theme.ts) when hosted in Klein.
+[viz-theme.ts](src/renderer/viz-theme.ts) when hosted in Klein.
 
 ## Spacing, motion and depth
 

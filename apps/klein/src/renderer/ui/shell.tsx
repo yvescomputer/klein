@@ -7,6 +7,7 @@ import { Button, IconButton, ItemButton } from "../controls.js";
 import { useWindowWidth } from "../hooks.js";
 import type { PaneResizer } from "../pane-resizer.js";
 import { keysFor } from "../shortcuts.js";
+import { UpdateNews } from "../update-status.js";
 import { ASIDE_FROM, AsideHost, useContextCard } from "./aside-host.js";
 import type { ShellProps, ToolbarProps } from "./layout-props.js";
 import { Sidebar } from "./list/sidebar.js";
@@ -41,7 +42,7 @@ const renewed = () => ({ onTouchCancel: () => undefined });
 
 export function Shell({
   settled, paneWidths, chatsShown, sidebarOverlay, onToggleSidebar, sidebar, sidebarResizer, toolbar, activeTab, activeDraft, panes,
-  backdrop, access, bannersTop, bannersBottom, floating, sidePanel, panelState, overlays,
+  backdrop, access, sidePanel, panelState, overlays,
 }: ShellProps) {
   const [host, setHost] = useState<HTMLElement | null>(null);
   const roomy = useWindowWidth() >= ASIDE_FROM;
@@ -68,35 +69,30 @@ export function Shell({
         <Sidebar {...sidebar} onDismissOverlay={sidebarOverlay ? onToggleSidebar : undefined} />
         {listResizer(sidebarResizer)}
         <Toolbar {...toolbar} />
-        <div className="live-ui-stage" {...renewed()}>
-          {access}
-          {bannersTop}
-          <main
-            aria-label={activeDraft || !activeTab ? "New chat" : activeTab.title}
-            className="panes"
-            id="workspace"
-            tabIndex={-1}
-            data-backdrop={backdrop.shown ? "true" : "false"}
-            data-backdrop-blur={backdrop.blur}
-            {...renewed()}
+        {access}
+        <main
+          aria-label={activeDraft || !activeTab ? "New chat" : activeTab.title}
+          className="panes"
+          id="workspace"
+          tabIndex={-1}
+          data-backdrop={backdrop.shown ? "true" : "false"}
+          data-backdrop-blur={backdrop.blur}
+          {...renewed()}
+        >
+          {backdrop.node}
+          {panes}
+          {/* The chat's context (aside-host.ts); its parts draw into it, seen or not. */}
+          <aside
+            aria-label="Chat context"
+            className="aside"
+            data-place={context.docked ? "margin" : "over"}
+            data-shown={context.shown ? "true" : "false"}
+            hidden={activeTab === undefined}
+            {...(!context.shown ? { inert: "" } : {})}
           >
-            {backdrop.node}
-            {panes}
-            {floating}
-            {/* The chat's context (aside-host.ts); its parts draw into it, seen or not. */}
-            <aside
-              aria-label="Chat context"
-              className="aside"
-              data-place={context.docked ? "margin" : "over"}
-              data-shown={context.shown ? "true" : "false"}
-              hidden={activeTab === undefined}
-              {...(!context.shown ? { inert: "" } : {})}
-            >
-              <div className="aside-parts" ref={setHost} />
-            </aside>
-          </main>
-          {bannersBottom}
-        </div>
+            <div className="aside-parts" ref={setHost} />
+          </aside>
+        </main>
         {sidePanel}
         {overlays}
         {/* Last so window drag regions cannot swallow the toggle's clicks. */}
@@ -118,7 +114,7 @@ export function Shell({
 /** Project, then title: the grey says which is which. */
 export function Toolbar({
   chatsShown, onNewChat, workspaceSwitcher, project, projectTitle, tab, draft, remote, storeError, launchError,
-  onDismissLaunchError, update, onInstallUpdate, liveUi, details, panel,
+  onDismissLaunchError, update, onInstallUpdate, onShowUpdates, details, panel,
 }: ToolbarProps) {
   return (
     <div className="toolbar" role="group" aria-label="Workspace actions">
@@ -172,7 +168,7 @@ export function Toolbar({
             </ItemButton>
           )}
         </div>
-        {update !== null && (
+        {update === null ? <UpdateNews onShow={onShowUpdates} /> : (
           <Button size="sm" variant="ghost" className="bar-update" aria-label="Restart to update" onClick={onInstallUpdate} title={`Klein ${update.version} is downloaded. Restart to install it.`}>
             <RefreshCw aria-hidden="true" size={14} />
             <span>Restart to update</span>
@@ -181,7 +177,6 @@ export function Toolbar({
       </div>
       <div className="bar-tools" {...renewed()}>
         {workspaceSwitcher}
-        {liveUi}
         {details}
         {panel !== null && (
           <IconButton

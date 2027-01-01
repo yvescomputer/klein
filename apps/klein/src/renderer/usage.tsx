@@ -12,8 +12,8 @@ import type {
   UsageWindow,
 } from "@klein-kit/core";
 import { Facts } from "./facts.js";
-import { IconButton } from "./controls.js";
-import { ProviderAccounts } from "./provider-accounts.js";
+import { Button, IconButton } from "./controls.js";
+import { openAccounts } from "./open-accounts.js";
 import { BrandIcon, PROVIDER_BRANDS } from "./brand-icons.js";
 import { compact } from "./composer-extras.js";
 import { useMinuteClock } from "./hooks.js";
@@ -455,9 +455,8 @@ export function UsageSection() {
 
   return (
     <section className="settings-section usage-section">
-      <ProviderAccounts onChange={load} />
       <div className="usage-toolbar">
-        <p className="settings-blurb">Provider limits and local token counts.</p>
+        <p className="settings-blurb">Provider limits and local token counts. <Button variant="link" onClick={() => openAccounts()}>Manage accounts</Button></p>
         <span aria-live="polite" className="usage-updated">
           {loading ? "Checking…" : fetchedAt !== undefined ? ago(fetchedAt, Math.max(now, fetchedAt)) : ""}
         </span>

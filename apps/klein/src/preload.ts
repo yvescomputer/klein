@@ -13,7 +13,6 @@ import type {
   ComputerWatch,
   ConnectionInfo,
   ChatChange,
-  ChatSummary,
   LinkedChat,
   DirTarget,
   EventEnvelope,
@@ -52,14 +51,14 @@ import type {
   WallhavenSearch,
   WallhavenWallpaper,
   WarmSessionRequest,
-  WorkflowUpdate,
+  WorkspaceChange,
   WorktreeSetup,
 } from "./shared/ipc.js";
+import type { AccessLevel } from "./shared/machines.js";
 import type { RemoteClientMessage, RemoteEvent, RemoteFrame, RemoteOpenRequest } from "./shared/remote.js";
 import type { ThemeInfo } from "./shared/themes.js";
 import type { PetInfo } from "./shared/pets.js";
 import type { SitesEvent } from "./shared/sites.js";
-import type { LiveUiConfirmRequest, LiveUiState, UiSurfaceInput, UiSurfaceKind } from "./shared/live-ui.js";
 import type {
   ChecklistChangeEvent,
   ChecklistStatus,
@@ -103,6 +102,19 @@ const api: KleinApi = {
     signedIn: (provider) => invoke("agent-setup:signed-in", { provider }),
     forget: () => invoke("agent-setup:forget"),
   },
+  accounts: {
+    list: (provider) => invoke("accounts:list", { provider }),
+    standing: (provider) => invoke("accounts:standing", { provider }),
+    setSwitching: (switching) => invoke("accounts:set-switching", { switching }),
+    prefer: (provider, id) => invoke("accounts:prefer", { provider, id }),
+    signIn: (provider, id) => invoke("accounts:sign-in", { provider, id }),
+    signingIn: () => invoke("accounts:signing-in"),
+    stop: () => invoke("accounts:stop"),
+    add: (input) => invoke("accounts:add", input),
+    change: (provider, id, change) => invoke("accounts:change", { provider, id, change }),
+    remove: (provider, id) => invoke("accounts:remove", { provider, id }),
+    subscribe: (listener) => subscribe("klein:accounts", listener),
+  },
   bootstrap: () => invoke("app:bootstrap"),
   restart: () => invoke("window:restart"),
   windowReady: () => invoke("window:ready"),
@@ -135,7 +147,8 @@ const api: KleinApi = {
   updateProject: (id: string, changes: ProjectChanges) => invoke("projects:update", { id, changes }),
   pickFolder: () => invoke("folders:pick"),
   pickProjectImage: () => invoke("projects:pick-image"),
-  deleteProject: (id: string) => invoke("projects:delete", { id }),
+  // Its name from when it deleted the chats: a background service from before an update still answers to it.
+  removeProject: (id: string) => invoke("projects:delete", { id }),
   restoreProject: (id: string) => invoke("projects:restore", { id }),
   projectAvatar: (id: string, file?: string) =>
     invoke("projects:avatar", { id, ...(file !== undefined ? { file } : {}) }),
@@ -228,6 +241,9 @@ const api: KleinApi = {
   releaseSession: (sessionId: string, agreed: boolean) => invoke("session:release", { sessionId, agreed }),
   setPermissionMode: (sessionId: string, mode: PermissionMode) =>
     invoke("session:set-mode", { sessionId, mode }),
+  setAccount: (sessionId: string, account: string) => invoke("session:set-account", { sessionId, account }),
+  continueWith: (sessionId: string, account: string, turnId: string, effort?: ReasoningEffort | null, fastMode?: boolean) =>
+    invoke("session:continue-with", { sessionId, account, turnId, effort, fastMode }),
   setModel: (sessionId: string, model: string) =>
     invoke("session:set-model", { sessionId, model }),
   listModels: (sessionId: string) => invoke("session:list-models", { sessionId }),
@@ -291,40 +307,19 @@ const api: KleinApi = {
   openFileLink: (target: DirTarget, path: string, action?: FileLinkAction) =>
     invoke("open:file-link", { target, path, action }),
   readToolImage: (target: DirTarget, path: string) => invoke("files:tool-image", { target, path }),
+  loadRemoteMedia: (chatId: string, id: string) => invoke("media:load-remote", { chatId, id }),
   readDocument: (target: DirTarget | null, path: string) => invoke("documents:read", { target, path }),
   listDocuments: (target: DirTarget) => invoke("documents:list", { target }),
   pickDocument: () => invoke("documents:pick"),
   vizState: (key: string) => invoke("viz:state", { key }),
   setVizState: (key: string, state: unknown) => invoke("viz:set-state", { key, state }),
   openTerminal: (target: DirTarget) => invoke("open:terminal", { target }),
-  runCommand: (
-    target: DirTarget,
-    command: string,
-    expectedDir?: string,
-    liveUiPauseEpoch?: number,
-    expectedIdentity?: { dev: number; ino: number },
-  ) =>
-    invoke("run:start", {
-      target,
-      command,
-      ...(expectedDir !== undefined ? { expectedDir } : {}),
-      ...(liveUiPauseEpoch !== undefined ? { liveUiPauseEpoch } : {}),
-      ...(expectedIdentity !== undefined ? { expectedIdentity } : {}),
-    }),
+  runCommand: (target: DirTarget, command: string) => invoke("run:start", { target, command }),
   killRun: (runId: string) => invoke("run:kill", { runId }),
   currentRun: (target: DirTarget) => invoke("run:current", { target }),
   clearRun: (runId: string) => invoke("run:clear", { runId }),
   liveRunProjects: () => invoke("run:live"),
 
-  cancelWorkflow: (runId: string) => invoke("workflow:cancel", { runId }),
-  respondWorkflow: (runId: string, stepId: string, requestId: string, response: PermissionResponse) =>
-    invoke("workflow:respond", { runId, stepId, requestId, response }),
-  saveWorkflow: (runId: string, state: unknown) => invoke("workflow:save", { runId, state }),
-  listWorkflowRuns: () => invoke("workflow:list"),
-  openWorkflowRun: (runId: string) => invoke("workflow:open", { runId }),
-  resumeWorkflow: (runId: string) => invoke("workflow:resume", { runId }),
-  closeWorkflow: (runId: string) => invoke("workflow:close", { runId }),
-  forgetWorkflow: (runId: string) => invoke("workflow:forget", { runId }),
 
   computerOverview: () => invoke("computer:overview"),
   respondComputer: (promptId: string, answer: PromptAnswer) => invoke("computer:respond", { promptId, answer }),
@@ -369,15 +364,11 @@ const api: KleinApi = {
   fetchUsage: () => invoke("usage:fetch"),
   fetchPlans: () => invoke("usage:plans"),
   mcpStanding: () => invoke("mcp:standing"),
-  listProviderAccounts: () => invoke("accounts:list"),
-  addProviderAccount: (input) => invoke("accounts:add", input),
-  updateProviderAccount: (id, enabled) => invoke("accounts:update", { id, enabled }),
-  removeProviderAccount: (id) => invoke("accounts:remove", { id }),
   checkForUpdates: () => invoke("update:check"),
   quit: () => invoke("app:quit"),
 
-  onWorkspaceChanged: (listener: (workspace: { projects: Project[]; chats: ChatSummary[] }) => void) =>
-    subscribe<{ projects: Project[]; chats: ChatSummary[] }>("klein:workspace", listener),
+  onWorkspaceChanged: (listener: (workspace: WorkspaceChange) => void) =>
+    subscribe<WorkspaceChange>("klein:workspace", listener),
   onEvent: (listener: (envelope: EventEnvelope) => void) =>
     subscribe<EventEnvelope>("klein:event", listener),
   onEvents: (listener: (envelopes: EventEnvelope[]) => void) =>
@@ -428,12 +419,7 @@ const api: KleinApi = {
   onComputer: (listener: (event: ComputerEvent) => void) => subscribe("klein:computer", listener),
   onComputerFrame: (listener: (frame: ComputerFrame) => void) => subscribe("klein:computer-frame", listener),
   onRunStarted: (listener: (runId: string) => void) => subscribe<string>("klein:run-started", listener),
-  onWorkflowUpdate: (listener: (update: WorkflowUpdate) => void) =>
-    subscribe<WorkflowUpdate>("klein:workflow", listener),
-  onWorkflowUpdates: (listener: (updates: WorkflowUpdate[]) => void) =>
-    subscribe<WorkflowUpdate[]>("klein:workflows", listener),
   onChatChanged: (listener: (change: ChatChange) => void) => subscribe<ChatChange>("klein:chat-changed", listener),
-  onKept: (listener: (notes: string[]) => void) => subscribe<string[]>("klein:kept", listener),
 
   onSettingsChanged: (listener: (settings: Settings) => void) => subscribe<Settings>("klein:settings", listener),
 
@@ -446,32 +432,9 @@ const api: KleinApi = {
     onEvent: (listener: (event: SitesEvent) => void) => subscribe<SitesEvent>("klein:sites", listener),
   },
 
-  ui: {
-    getState: () => invoke("ui:state"),
-    upsert: (surface: UiSurfaceInput) => invoke("ui:upsert", { surface }),
-    applyBundle: (surfaces: UiSurfaceInput[]) => invoke("ui:bundle", { surfaces }),
-    remove: (id: string) => invoke("ui:remove", { id }),
-    toggle: (id: string, enabled?: boolean) => invoke("ui:toggle", { id, ...(enabled !== undefined ? { enabled } : {}) }),
-    setCollapsed: (id: string, collapsed: boolean) => invoke("ui:collapse", { id, collapsed }),
-    setSuspended: (suspended: boolean) => invoke("ui:suspend", { suspended }),
-    openModal: (modalId: string) => invoke("ui:open-modal", { modalId }),
-    closeModal: () => invoke("ui:close-modal"),
-    undo: () => invoke("ui:undo"),
-    reset: (kind?: UiSurfaceKind) => invoke("ui:reset", { ...(kind !== undefined ? { kind } : {}) }),
-    reorder: (ids: string[]) => invoke("ui:reorder", { ids }),
-    surfaceState: (id: string, instance?: number) =>
-      invoke("ui:surface-state", { id, ...(instance !== undefined ? { instance } : {}) }),
-    setSurfaceState: (id: string, state: unknown, instance?: number) =>
-      invoke("ui:set-surface-state", { id, state, ...(instance !== undefined ? { instance } : {}) }),
-    confirmAction: (request: LiveUiConfirmRequest) => invoke("ui:confirm-action", request),
-    resolveRunDir: (target: DirTarget) => invoke("ui:resolve-run-dir", { target }),
-    openFolder: () => invoke("ui:open-folder"),
-    onChange: (listener: (state: LiveUiState) => void) => subscribe<LiveUiState>("klein:ui", listener),
-  },
-
   remote: {
     overview: () => invoke("remote:overview"),
-    setEnabled: (enabled: boolean) => invoke("remote:set-enabled", { enabled }),
+    setAccess: (level: AccessLevel) => invoke("remote:set-access", { level }),
     requestPermissions: () => invoke("remote:permissions"),
     stop: (id?: string) => invoke("remote:stop", id !== undefined ? { id } : {}),
     computers: () => invoke("remote:computers"),

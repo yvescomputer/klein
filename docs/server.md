@@ -28,15 +28,13 @@ Run `klein serve --help` for network, TLS and attachment options.
 
 ### Offloading work
 
-Open **Settings → Machines** on desktop to check computer health and route
-agents, commands and workflows to approved computers. Start a trusted worker with
-`klein serve --compute` or turn on background compute in the desktop app.
-This grants shell access to paired devices with **Full access**.
-Open **Terminal** for an interactive shell on the selected computer or
-**More → Background jobs** for a command with retained output. See
-[Running work on other computers](remote-compute.md) for limits,
-project sharing, patch review and recovery. **Screen** shows a computer's
-display and lets you use it; see [Remote control](remote-control.md).
+Start a trusted worker with `klein serve --compute`, or set **Paired devices
+may** to **Chat and work** under **Settings → Machines** in the desktop app.
+This grants shell access to paired devices with **Full access**. The desktop
+then offers that computer to every project. See
+[Running work on other computers](remote-compute.md) for where work runs, patch
+review and recovery, and [Remote control](remote-control.md) for using a
+desktop's screen.
 
 ## Klein MCP
 

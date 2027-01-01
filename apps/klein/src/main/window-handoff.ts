@@ -6,7 +6,7 @@ type Deliver = (channel: string, payload: unknown) => void;
 // Rebuilt from bootstrap. A disconnected window should never retain video
 // frames or accumulate workspace snapshots while a long turn streams.
 const snapshots = new Set([
-  "klein:workspace", "klein:themes", "klein:pets", "klein:settings", "klein:ui",
+  "klein:workspace", "klein:themes", "klein:pets", "klein:settings",
   "klein:checklist", "klein:mobile", "klein:connection", "klein:machines",
 ]);
 

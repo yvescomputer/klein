@@ -35,7 +35,7 @@ function show(patch: Partial<ComposerSetup> = {}) {
     projects: [project("atlas"), project("harbor"), project("notes")], projectId: NO_PROJECT,
     connections: [{ id: "local", kind: "local", label: "Desktop", status: "connected" }], connectionId: "local", homeDir: "/home/me",
     recentProjectIds: () => ["notes", "atlas", "harbor"],
-    onPickProject, onAddProject, serverFolders: [], onAddServerFolder: vi.fn(), onPickConnection: vi.fn(), onManageServers,
+    onPickProject, onAddProject, serverFolders: [], onAddServerFolder: vi.fn(), onPickConnection: vi.fn(), onManageServers, worktree: false,
     ...patch,
   };
   act(() => root.render(<ComposerTray setup={setup} onPicked={onPicked} />));
@@ -168,4 +168,20 @@ it("shows the computer once there are two, and marks a chat that goes to the oth
 it("keeps the computer in sight when the chat's own is no longer known", () => {
   show({ connectionId: "gone", projectId: "" });
   expect(pickers()).toHaveLength(2);
+});
+
+it("has one worktree control, there whenever the folder can have one", () => {
+  const onWorktree = vi.fn();
+  const control = () => [...host.querySelectorAll("button")].find((button) => /worktree/i.test(button.textContent ?? ""));
+  show({ projectId: "atlas", onWorktree });
+  expect(control()?.textContent).toBe("No worktree");
+  click(control());
+  expect(onWorktree).toHaveBeenCalledWith(true);
+  show({ projectId: "atlas", onWorktree, worktree: true });
+  expect(control()?.getAttribute("aria-pressed")).toBe("true");
+  // Not a repository, or no folder at all.
+  show({ projectId: "atlas" });
+  expect(control()).toBeUndefined();
+  show({ onWorktree });
+  expect(control()).toBeUndefined();
 });

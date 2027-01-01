@@ -10,17 +10,14 @@
   --aside-need: 240px;
   --aside-room: 0px;
   background: var(--background);
-  grid-template-rows: var(--bar) minmax(0, 1fr);
+  /* Paired access and remote control can both be active above the chat. */
+  grid-template-rows: var(--bar) auto auto minmax(0, 1fr);
   /* Its own layer, so that a wallpaper or the start line can lie under everything in it. */
   z-index: 0;
 }
 
 .app[data-aside="true"] {
   --aside-room: max(0px, min(var(--aside-need), 2 * var(--aside-need) - (100vw - var(--chat-left) - var(--column))));
-}
-
-.app > .live-ui-stage {
-  min-height: 0;
 }
 
 /* The toolbar and the panel can each reach the window controls. */
@@ -201,6 +198,11 @@ body:not([data-platform="darwin"]) .app:not([data-panel]) .toolbar {
   color: var(--computer-accent-text);
   flex: none;
   white-space: nowrap;
+}
+
+.bar-update[data-quiet] {
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar-toggle:not(:hover) {

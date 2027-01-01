@@ -1,12 +1,14 @@
 // The agent and its model, and how hard it thinks: a logo and two words on the composer's
-// line, each with a short menu. The pinned models are in it, and every agent's
-// open beside its name, so picking a model picks its agent.
+// line, each with a short menu. The model's opens with the ones to pick from, whichever
+// agent runs them; the agents' logos at its foot list all of theirs in the same place.
 
 import { useMemo, useState, type ReactNode } from "react";
 import type { ModelInfo, ProviderId, ReasoningEffort } from "@klein-kit/core";
 import { LOCAL_CONNECTION_ID } from "../../shared/ipc.js";
+import { accountInUse } from "../../shared/provider-accounts.js";
 import { modelVersion, shortModelName } from "../../shared/model-names.js";
 import { useAgentModels } from "../agent-models.js";
+import { heldUp, useStanding } from "../account-standing.js";
 import { agentReady } from "../agent-setup.js";
 import { agentBrand, BrandIcon } from "../brand-icons.js";
 import type { ComposerAgents } from "../composer.js";
@@ -15,15 +17,16 @@ import { ItemButton } from "../controls.js";
 import { RefreshCw, Zap } from "../icons/index.js";
 import { AGENT_ORDER } from "../mention-catalog.js";
 import { effortLevels, fastModeEnabled, findModel, modelName } from "../model-list.js";
-import { catalog, modelFacts, modelsOf, recentModels, searchModels, type AgentCatalog, type ModelChoice } from "../model-picker.js";
+import { catalog, modelFacts, modelsOf, recentModels, searchModels, usualModels, type AgentCatalog, type ModelChoice } from "../model-picker.js";
 import { agentLimit, modelLimit, usePlanWindows } from "../plan-limits.js";
+import { openAccounts } from "../open-accounts.js";
 import { isPinned, usePinnedModels } from "../pinned-models.js";
 import { formatModelName, PROVIDER_LABELS } from "../state.js";
 import { threadSource } from "../thread-mentions.js";
-import { ChoiceMenu, useChoice, type Choice } from "./choice-menu.js";
+import { ChoiceMenu, useChoice, type Choice, type ChoiceTab } from "./choice-menu.js";
 
 interface Props {
-  /** One button for both: the reasoning opens from a row of the model's menu. */
+  /** One button for both: the reasoning is a tab of the model's menu. */
   compact?: boolean;
   provider: ProviderId | undefined;
   disabled: boolean;
@@ -43,9 +46,10 @@ interface Props {
   hiddenIds?: readonly string[];
 }
 
-const RECENT = 12;
 const MATCHES = 30;
 const TONES = { low: undefined, mid: "warning", high: "error" } as const;
+/** Tabs beside the agents', which go by their ids. */
+const ACCOUNTS = "account", LEVELS = "level";
 
 /** The name people use, then which one it is. */
 const nameParts = (name: string): [string, string] => {
@@ -64,18 +68,28 @@ const briefly = (reason: string) => (reason.startsWith("Wait for this chat to fi
 
 const logo = (agent: ProviderId) => <BrandIcon brand={agentBrand(agent)} color size={14} />;
 
+/** Said only when it matters: a plan that is running out. */
+function runningOut(limit: ReturnType<typeof agentLimit>) {
+  const tone = limit !== undefined ? TONES[usageLevel(limit.usedPercent / 100)] : undefined;
+  if (limit === undefined || tone === undefined) return undefined;
+  const resets = limit.resetsAt !== undefined ? resetLabel({ name: limit.id, resetsAt: limit.resetsAt }) : undefined;
+  return { tone, label: limit.label, text: limit.usedPercent >= 100 ? resets ?? "Limit reached" : `${Math.round(limit.usedPercent)}% used` };
+}
+
 export function ModelMenu(p: Props) {
   const { provider, agents, model, models, effort } = p;
   const { wrapRef, open: choosing, show, close } = useChoice();
   const thinking = useChoice();
   const pins = usePinnedModels();
   const [query, setQuery] = useState("");
-  const showModels = () => {
+  const [tab, setTab] = useState<string | null>(null);
+  const toggleModels = () => {
+    if (choosing) return close();
     setQuery("");
+    setTab(null);
     show();
     agents?.onOpen?.();
   };
-  const toggleModels = () => (choosing ? close() : showModels());
   useChooseModel(wrapRef, p.disabled, toggleModels);
 
   // ---- what there is to choose from ----
@@ -90,13 +104,16 @@ export function ModelMenu(p: Props) {
     if (!choosing) return [];
     const hidden = threadSource()?.hiddenModels?.() ?? {};
     const ready = (agents?.providers ?? []).filter(agentReady).map((status) => status.provider);
-    // Include the current agent even when it cannot start another chat.
-    // Always in one order, so an agent is where it was in the last chat.
-    return AGENT_ORDER.flatMap((agent) => (agent === provider ? (own !== undefined ? [own] : [])
-      : ready.includes(agent) ? [catalog(agent, known.agents[agent] ?? [], hidden[agent])] : []));
+    // The chat's own agent too, even when it couldn't start another one. Always in
+    // one order, so an agent is where it was in the last chat.
+    return AGENT_ORDER
+      .flatMap((agent) => (agent === provider ? (own !== undefined ? [own] : [])
+        : ready.includes(agent) ? [catalog(agent, known.agents[agent] ?? [], hidden[agent])] : []))
+      // One whose models are all hidden isn't wanted. One that names none runs on its default.
+      .filter((entry) => modelsOf(entry).length > 0 || entry.offered.primary.length === 0);
   }, [choosing, agents?.providers, provider, own, known]);
   const recent = useMemo(
-    () => (choosing && connectionId !== undefined ? recentModels([...(threadSource()?.chats?.() ?? [])], connectionId, catalogs, RECENT) : []),
+    () => (choosing && connectionId !== undefined ? recentModels([...(threadSource()?.chats?.() ?? [])], connectionId, catalogs, MATCHES) : []),
     [choosing, connectionId, catalogs],
   );
 
@@ -110,75 +127,111 @@ export function ModelMenu(p: Props) {
   const fast = provider === "codex" && fastModeEnabled(p.fastMode, shown);
   const canGoFast = provider === "codex" && shown?.supportsFastMode !== false;
   const providers = agents?.providers ?? null;
+  const switchable = agents?.blockedReason === undefined;
   const label = selected !== undefined ? modelName(selected)
     : provider !== undefined ? PROVIDER_LABELS[provider]
       : providers === null ? "Finding agents…" : "Choose an agent";
 
   // ---- models ----
-  const shownId = selected?.id;
-
   const choose = ({ agent, model: next, effort: nextEffort }: ModelChoice) => {
     if (agent === provider) {
       if (next.id !== model && !(model === null && next === shown)) p.onModelChange(next.id);
       if (nextEffort !== undefined && nextEffort !== effort) p.onEffortChange(nextEffort);
       return;
     }
+    // At the level it last ran at, unless one was asked for.
+    const level = nextEffort ?? recent.find((choice) => choice.agent === agent && choice.model.id === next.id)?.effort;
     const offers = known.agents[agent];
     agents?.onPick(agent, {
       model: next.id,
-      ...(nextEffort !== undefined ? { effort: nextEffort } : {}),
+      ...(level !== undefined ? { effort: level } : {}),
       ...(offers !== undefined && offers.length > 0 ? { models: [...offers] } : {}),
     });
   };
-
-  const switchable = agents?.blockedReason === undefined;
-  /** Said only when it matters: a plan that is running out. */
-  const runningOut = (limit: ReturnType<typeof agentLimit>): ReactNode => {
-    const tone = limit !== undefined ? TONES[usageLevel(limit.usedPercent / 100)] : undefined;
-    if (limit === undefined || tone === undefined) return undefined;
-    const resets = limit.resetsAt !== undefined ? resetLabel({ name: limit.id, resetsAt: limit.resetsAt }) : undefined;
-    return (
-      <span data-tone={tone} title={limit.label}>
-        {limit.usedPercent >= 100 ? resets ?? "Limit reached" : `${Math.round(limit.usedPercent)}% used`}
-      </span>
-    );
-  };
-
+  const limitHint = (limit: ReturnType<typeof runningOut>) => (limit !== undefined ? { hint: <span data-tone={limit.tone} title={limit.label}>{limit.text}</span> } : {});
   const modelItem = (choice: ModelChoice): Choice => {
     const { agent, model: option } = choice;
     const name = modelName(option);
-    const selected = agent === provider && option.id === shownId;
-    const hint = runningOut(modelLimit(plans[agent], name));
+    const inUse = agent === provider && option.id === selected?.id;
     return {
       key: `${agent}:${option.id}`,
       text: name,
       name: <Name name={name} />,
       title: modelFacts(choice) || undefined,
-      ...(hint !== undefined ? { hint } : {}),
-      selected,
+      ...limitHint(runningOut(modelLimit(plans[agent], name))),
+      selected: inUse,
       pin: { on: isPinned(pins.pinned, agent, option.id), toggle: () => pins.toggle(agent, option.id) },
-      disabled: agent === provider ? !p.modelChangeSupported && !selected : !switchable,
+      disabled: agent === provider ? !p.modelChangeSupported && !inUse : !switchable,
       run: () => choose(choice),
     };
   };
-  /** Its models, each at the level it last ran at. */
-  const itemsOf = (entry: AgentCatalog, models: readonly ModelInfo[]): Choice[] =>
-    models.map((option) => modelItem(
-      (entry.agent !== provider ? recent.find((choice) => choice.agent === entry.agent && choice.model.id === option.id) : undefined)
-        ?? { agent: entry.agent, model: option },
-    ));
+  /** Among other agents' models, each says whose it is, and what that agent's plan has left. */
+  const mixed = (item: Choice, agent: ProviderId): Choice =>
+    ({ ...limitHint(runningOut(agentLimit(plans[agent]))), ...item, lead: logo(agent), by: PROVIDER_LABELS[agent] });
+  /** An agent that hasn't said what it runs. */
+  const agentItem = (agent: ProviderId): Choice => ({
+    key: agent, text: PROVIDER_LABELS[agent], name: PROVIDER_LABELS[agent], lead: logo(agent),
+    title: agent !== provider && known.asking.includes(agent) ? "Loading its models" : "Runs on its default model",
+    selected: agent === provider && selected === undefined,
+    disabled: agent !== provider && !switchable,
+    run: () => { if (agent !== provider) agents?.onPick(agent); },
+  });
+
+  /** All of one agent's, the older ones apart. */
+  const allOf = (entry: AgentCatalog): Choice[] => {
+    const { agent, list } = entry;
+    // A custom ID stays there to pick, but a hidden model isn't offered again.
+    const unlisted = agent === provider && selected !== undefined && shown === undefined && p.hiddenIds?.includes(selected.id) !== true ? [selected] : [];
+    const items = [...unlisted, ...modelsOf(entry)].map((option) => modelItem({ agent, model: option }));
+    const older = items.at(-list.more.length);
+    if (list.more.length > 0 && items.length > list.more.length) older!.apart = true;
+    if (items.length === 0) items.push(agentItem(agent));
+    if (agent === provider && modelsOf(entry).length === 0 && models !== null && p.discoveryError !== undefined && p.onRetryModels !== undefined) {
+      items.push({ key: "retry", text: "Load models again", name: "Load models again", title: p.discoveryError, stay: true, run: p.onRetryModels });
+    }
+    return items;
+  };
+
+  /** What it opens with. */
+  const usual = (): Choice[] => {
+    // With one agent there is nothing to choose between first.
+    if (catalogs.length === 1) return allOf(catalogs[0]!);
+    const current = provider !== undefined && selected !== undefined ? { agent: provider, id: selected.id } : undefined;
+    const { pins: pinned, others } = usualModels(catalogs, pins.pinned, recent, current);
+    const items = pinned.map((choice): Choice => {
+      const item = mixed(modelItem(choice), choice.agent);
+      return { ...item, pin: { ...item.pin!, unmarked: true } };
+    });
+    for (const entry of catalogs) {
+      const { agent } = entry;
+      if (modelsOf(entry).length === 0) items.push(...allOf(entry).map((item) => (item.key === "retry" ? item : mixed(item, agent))));
+      else items.push(...others.filter((choice) => choice.agent === agent).map((choice) => mixed(modelItem(choice), agent)));
+    }
+    if (agents?.onRecheck !== undefined && providers !== null && !providers.some(agentReady)) {
+      const { onRecheck } = agents;
+      items.push({
+        key: "recheck", lead: <RefreshCw aria-hidden="true" size={14} />, text: "Check again", name: "Check again",
+        apart: items.length > 0, stay: true, run: () => void onRecheck(),
+      });
+    }
+    return items;
+  };
 
   const found = (needle: string): Choice[] => {
-    const items = searchModels(catalogs, needle, recent).slice(0, MATCHES).map((choice): Choice => ({
+    const items = searchModels(catalogs, needle, recent).slice(0, MATCHES).map((choice): Choice => mixed({
       ...modelItem(choice),
+      // At another level it isn't what runs now.
+      ...(choice.effort != null && choice.effort !== (level ?? fallback) ? { selected: false } : {}),
       name: (
         <>
           <Name name={modelName(choice.model)} />
           {choice.effort != null && <> <span className="choice-quiet">{effortLabel(choice.effort)}</span></>}
         </>
       ),
-      hint: PROVIDER_LABELS[choice.agent],
-    }));
+    }, choice.agent));
+    if (severalAccounts) {
+      items.push(...accountItems().filter(({ text }) => text.toLowerCase().includes(needle.toLowerCase())).map((item) => ({ ...item, hint: item.hint ?? "Account" })));
+    }
     if (provider !== undefined && p.modelChangeSupported && !/\s/.test(needle)
       && ![...offered.primary, ...offered.more].some((option) => option.id.toLowerCase() === needle.toLowerCase())) {
       items.push({
@@ -189,67 +242,26 @@ export function ModelMenu(p: Props) {
     return items;
   };
 
-  /** Keep custom IDs selectable, but never add a hidden model back to the menu. */
-  const offers = (entry: AgentCatalog): Choice[] => {
-    const mine = entry.agent === provider;
-    const older = itemsOf(entry, entry.list.more);
-    if (older[0] !== undefined && entry.list.primary.length > 0) older[0].apart = true;
-    const unlisted = mine && selected !== undefined && shown === undefined && !p.hiddenIds?.includes(selected.id) ? [selected] : [];
-    const items = [...itemsOf(entry, [...unlisted, ...entry.list.primary]), ...older];
-    if (mine && modelsOf(entry).length === 0 && models !== null && p.discoveryError !== undefined && p.onRetryModels !== undefined) {
-      items.push({ key: "retry", text: "Load models again", name: "Load models again", title: p.discoveryError, stay: true, run: p.onRetryModels });
-    }
-    return items;
-  };
-
-  const listed = (): Choice[] => {
-    const items = pins.pinned.flatMap(({ provider: agent, model: id }): Choice[] => {
-      const entry = catalogs.find((other) => other.agent === agent);
-      const option = entry && modelsOf(entry).find((other) => other.id === id);
-      return option === undefined ? [] : itemsOf(entry!, [option]).map((item) => ({ ...item, key: `pinned:${item.key}`, lead: logo(agent), pin: { ...item.pin!, unmarked: true } }));
-    });
-    const inSight = items.some((item) => item.selected === true);
-    const apart = (group: Choice[]) => {
-      if (group[0] !== undefined) items.push({ ...group[0], apart: items.length > 0 }, ...group.slice(1));
+  // ---- accounts ----
+  const { onAccount } = agents ?? {};
+  const standing = useStanding(onAccount !== undefined ? provider : undefined);
+  const accounts = standing?.accounts.filter((account) => account.enabled) ?? [];
+  const severalAccounts = onAccount !== undefined && accounts.length > 1;
+  const now = Date.now();
+  const account = severalAccounts ? accounts.find(({ id }) => id === agents?.account) ?? accountInUse(accounts, now, standing!.switching) : undefined;
+  const accountItems = (): Choice[] => accounts.map((entry) => {
+    const held = heldUp(entry, now);
+    return {
+      key: `account:${entry.id}`,
+      text: entry.label !== undefined && entry.email !== undefined ? `${entry.name}, ${entry.email}` : entry.name,
+      name: <span className="choice-long">{entry.name}</span>,
+      title: entry.email ?? entry.name,
+      ...(held !== undefined ? { hint: held } : {}),
+      selected: entry === account,
+      disabled: entry.signedIn === false,
+      run: () => { if (entry !== account) onAccount!(entry.id); },
     };
-    const rows = catalogs.filter(({ list, offered }) =>
-      list.primary.length || list.more.length || (!offered.primary.length && !offered.more.length)
-    ).map((entry): Choice => {
-      const { agent } = entry;
-      const list = offers(entry);
-      const hint = runningOut(agentLimit(plans[agent]));
-      return {
-        key: agent,
-        lead: logo(agent),
-        text: PROVIDER_LABELS[agent],
-        name: PROVIDER_LABELS[agent],
-        ...(hint !== undefined ? { hint } : {}),
-        // Where the menu starts when the model in use isn't pinned.
-        selected: agent === provider && !inSight,
-        disabled: agent !== provider && !switchable,
-        // One that names no models runs on its default.
-        ...(list.length > 0 ? { items: list } : { run: () => { if (agent !== provider) agents?.onPick(agent); } }),
-      };
-    });
-    // With one agent and nothing pinned, its name would be a door to the only room.
-    if (items.length === 0 && rows.length === 1 && rows[0]!.items !== undefined) items.push(...rows[0]!.items);
-    else apart(rows);
-    const rest: Choice[] = [];
-    if (agents?.onRecheck !== undefined && providers !== null && !providers.some(agentReady)) {
-      const { onRecheck } = agents;
-      rest.push({ key: "recheck", lead: <RefreshCw aria-hidden="true" size={14} />, text: "Check again", name: "Check again", stay: true, run: () => void onRecheck() });
-    }
-    apart(rest);
-    if (joined) {
-      apart([{
-        key: "level", text: showEffort ? `Reasoning: ${levelLabel}` : "Speed", name: showEffort ? "Reasoning" : "Speed",
-        hint: showEffort ? `${levelLabel}${fast ? ", Fast" : ""}` : fast ? "Fast" : "Standard", items: levelItems(),
-      }]);
-    }
-    return items;
-  };
-  const note = !p.modelChangeSupported && provider !== undefined ? "The model can’t change in a running chat"
-    : !switchable ? briefly(agents!.blockedReason!) : undefined;
+  });
 
   // ---- levels ----
   // Not "Auto": that is what the agent may do, right beside it.
@@ -271,11 +283,60 @@ export function ModelMenu(p: Props) {
       ? [{ key: "fast", text: "Fast", name: "Fast", title: "May use more credits", apart: showEffort, stay: true, selected: fast, run: () => p.onFastModeChange(!fast) }]
       : []),
   ];
-
   const hasLevels = showEffort || canGoFast;
   const joined = p.compact === true && hasLevels;
   const levelText = showEffort ? `Reasoning: ${levelLabel}${fast ? ", Fast mode" : ""}` : `Speed: ${fast ? "Fast" : "Standard"}`;
   const fastMark = fast && <Zap aria-hidden="true" className="model-trigger-fast" size={12} />;
+
+  // ---- the menu's foot ----
+  const inTab = catalogs.find(({ agent }) => agent === tab);
+  const tabs = (): ChoiceTab[] => {
+    const all: ChoiceTab[] = catalogs.length < 2 ? [] : catalogs.map(({ agent }) => {
+      const limit = runningOut(agentLimit(plans[agent]));
+      return {
+        key: agent, name: logo(agent), text: PROVIDER_LABELS[agent], quiet: agent !== provider && !switchable, tone: limit?.tone,
+        ...(limit !== undefined ? { title: `${PROVIDER_LABELS[agent]}\n${limit.label}: ${limit.text}` } : {}),
+      };
+    });
+    // These are the chat's, not of another agent being looked at.
+    const away = query.trim() === "" && inTab !== undefined && inTab.agent !== provider;
+    if (severalAccounts) {
+      const held = account && heldUp(account, now);
+      const name = account?.name ?? "No account";
+      all.push({ key: ACCOUNTS, name: <span>{name}</span>, text: `Account: ${name}`, end: true, away, ...(held !== undefined ? { tone: "warning", title: `Account: ${name}\n${held}` } : {}) });
+    }
+    if (joined) {
+      all.push({ key: LEVELS, name: <><span>{showEffort ? levelLabel : "Speed"}</span>{fastMark}</>, text: levelText, end: true, away });
+    }
+    return all;
+  };
+  const listed = (): { items: Choice[]; heading: string } => {
+    if (tab === ACCOUNTS && severalAccounts) {
+      return {
+        heading: `${PROVIDER_LABELS[provider!]} account`,
+        items: [...accountItems(), { key: "add-account", text: "Add account", name: "Add account", apart: true, run: () => openAccounts(provider) }],
+      };
+    }
+    if (tab === LEVELS && joined) return { heading: showEffort ? "Reasoning" : "Speed", items: levelItems() };
+    return inTab !== undefined ? { heading: PROVIDER_LABELS[inTab.agent], items: allOf(inTab) } : { heading: "Search models", items: usual() };
+  };
+  const menu = (): ReactNode => {
+    const { items, heading } = listed();
+    const foot = tabs();
+    const needle = query.trim();
+    return (
+      <ChoiceMenu
+        wrapRef={wrapRef}
+        label="Model"
+        close={close}
+        items={needle !== "" ? found(needle) : items}
+        note={!p.modelChangeSupported && provider !== undefined ? "The model can’t change in a running chat"
+          : !switchable ? briefly(agents!.blockedReason!) : undefined}
+        search={{ placeholder: heading, empty: known.loading ? "Loading models…" : "No model matches", onQuery: setQuery }}
+        tabs={foot.length > 0 ? { label: "Show", tabs: foot, at: tab, onChange: setTab } : undefined}
+      />
+    );
+  };
 
   return (
     <>
@@ -288,23 +349,14 @@ export function ModelMenu(p: Props) {
           className="mode-trigger model-trigger"
           disabled={p.disabled}
           onClick={toggleModels}
-          title={[provider && PROVIDER_LABELS[provider], shown?.description ?? model].filter(Boolean).join("\n")}
+          title={[provider && PROVIDER_LABELS[provider], account && `Account: ${account.name}`, shown?.description ?? model].filter(Boolean).join("\n")}
         >
           {provider !== undefined && logo(provider)}
           <span className="model-trigger-label">{selected !== undefined ? <Name name={label} /> : label}</span>
           {joined && showEffort && <span className="model-trigger-level">{levelLabel}</span>}
           {joined && fastMark}
         </ItemButton>
-        {choosing && (
-          <ChoiceMenu
-            wrapRef={wrapRef}
-            label="Model"
-            close={close}
-            items={query.trim() !== "" ? found(query.trim()) : listed()}
-            note={note}
-            search={{ placeholder: "Search models", empty: known.loading ? "Loading models…" : "No model matches", onQuery: setQuery }}
-          />
-        )}
+        {choosing && menu()}
       </div>
       {hasLevels && !joined && (
         <div className="mode-wrap" ref={thinking.wrapRef}>

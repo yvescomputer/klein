@@ -1,11 +1,12 @@
-// The composer's menus: a short list by the word it changes. A row that holds
-// more opens beside it. The focus stays in one field, so typing always finds.
+// The composer's menus: a short list by the word it changes. One that holds
+// more than a list has tabs at its foot, which change what it lists in place.
+// The focus stays in one field, so typing always finds.
 
 import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useMenuPlacement } from "../composer-extras.js";
 import { ItemButton, TextField } from "../controls.js";
 import { focusComposer, useDismiss } from "../hooks.js";
-import { Check, ChevronRight, Pin, PinOff } from "../icons/index.js";
+import { Check, Pin, PinOff } from "../icons/index.js";
 import { shortcutLabel } from "../shortcuts.js";
 
 export interface Choice {
@@ -26,9 +27,33 @@ export interface Choice {
   stay?: boolean;
   /** Can be kept at the top of the list: a pin at the row's end does it, and Alt+P. */
   pin?: { on: boolean; toggle: () => void; /** Among the pinned, where a mark would say nothing. */ unmarked?: boolean } | undefined;
-  /** Opens beside the row instead of being picked. */
-  items?: readonly Choice[];
+  /** Whose it is, where the mark before the name says so. */
+  by?: string | undefined;
   run?: () => void;
+}
+
+/** What else the menu can list, as a word or a mark at its foot. */
+export interface ChoiceTab {
+  key: string;
+  name: ReactNode;
+  /** The name as plain text. */
+  text: string;
+  title?: string | undefined;
+  tone?: "warning" | "error" | undefined;
+  /** Nothing in it can be picked now. */
+  quiet?: boolean;
+  /** Stands at the far end: about the chat, not one more list of the same. */
+  end?: boolean;
+  /** Not seen beside what is listed now, but the arrows still get to it. */
+  away?: boolean;
+}
+
+export interface ChoiceTabs {
+  label: string;
+  tabs: readonly ChoiceTab[];
+  /** The one listed; null for what the menu opens with. */
+  at: string | null;
+  onChange: (key: string | null) => void;
 }
 
 type CloseTo = "prompt" | "back" | "nowhere";
@@ -58,14 +83,9 @@ export function useChoice() {
   return { wrapRef, open, show, close };
 }
 
-/** Where the pointer is heading for what opened beside a row, crossing others on the way. */
-const HEADING_THERE = 160;
-const GAP = 4;
-const EDGE = 12;
+const startAt = (items: readonly Choice[]) => items.find((item) => item.selected === true) ?? items.find((item) => item.disabled !== true) ?? items[0];
 
-const startAt = (items: readonly Choice[]) => (items.find((item) => item.selected === true) ?? items.find((item) => item.disabled !== true))?.key ?? null;
-
-export function ChoiceMenu({ wrapRef, label, items, close, align = "start", search, note }: {
+export function ChoiceMenu({ wrapRef, label, items, close, align = "start", search, tabs, note }: {
   wrapRef: RefObject<HTMLDivElement>;
   label: string;
   items: readonly Choice[];
@@ -74,38 +94,25 @@ export function ChoiceMenu({ wrapRef, label, items, close, align = "start", sear
   align?: "start" | "end";
   /** Shows the field, and finds the rows for what's typed. Without it, typing jumps to a row. */
   search?: { placeholder: string; empty: string; onQuery: (query: string) => void } | undefined;
+  tabs?: ChoiceTabs | undefined;
   /** A line under the rows, when something keeps them from being picked. */
   note?: string | undefined;
 }) {
   const id = useId();
   const menuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const besideRef = useRef<HTMLDivElement>(null);
   const placement = useMenuPlacement(true, wrapRef, menuRef, align);
   const [query, setQuery] = useState("");
-  const [cursor, setCursor] = useState(() => startAt(items));
-  // The row that is open, and the current one inside it once the keyboard or pointer is there.
-  const [parent, setParent] = useState<string | null>(null);
-  const [inner, setInner] = useState<string | null>(null);
+  // Null until something moves it: then it is the row in use, also once that is listed a moment later.
+  const [cursor, setCursor] = useState<string | null>(null);
   const [height, setHeight] = useState<number>();
   const pointer = useRef<{ x: number; y: number }>();
-  const waiting = useRef<ReturnType<typeof setTimeout>>();
 
-  const at = Math.max(0, items.findIndex((item) => item.key === cursor));
-  const current = items[at];
-  const opened = items.find((item) => item.key === parent && item.disabled !== true)?.items;
-  const innerAt = opened?.findIndex((item) => item.key === inner) ?? -1;
-  const active = opened !== undefined && innerAt >= 0 ? opened[innerAt] : current;
+  const finding = search !== undefined && query !== "";
+  const active = items.find((item) => item.key === cursor) ?? (finding ? items[0] : startAt(items));
 
-  const enter = (item: Choice, inside: boolean) => {
-    clearTimeout(waiting.current);
-    setCursor(item.key);
-    setParent(item.items !== undefined ? item.key : null);
-    setInner(inside && item.items !== undefined ? startAt(item.items) : null);
-  };
   const pick = (item: Choice | undefined) => {
     if (item === undefined || item.disabled === true) return;
-    if (item.items !== undefined) return enter(item, true);
     if (item.stay !== true) close("prompt");
     item.run?.();
   };
@@ -121,45 +128,46 @@ export function ChoiceMenu({ wrapRef, label, items, close, align = "start", sear
     }
     // The field stays under the eye while rows come and go.
     if (query === "") setHeight(listRef.current?.offsetHeight);
+    else if (next === "") setHeight(undefined);
     setQuery(next);
-    setParent(null);
-    setInner(null);
     setCursor(null);
     search.onQuery(next);
     listRef.current?.scrollTo({ top: 0 });
   };
   const step = (by: number) => {
-    const list = innerAt >= 0 ? opened! : items;
-    const from = innerAt >= 0 ? innerAt : at;
-    for (let tried = 1; tried <= list.length; tried++) {
-      const next = list[(((from + by * tried) % list.length) + list.length) % list.length]!;
+    const from = active === undefined ? -1 : items.indexOf(active);
+    for (let tried = 1; tried <= items.length; tried++) {
+      const next = items[(((from + by * tried) % items.length) + items.length) % items.length]!;
       if (next.disabled === true) continue;
-      if (innerAt >= 0) setInner(next.key);
-      else enter(next, false);
+      setCursor(next.key);
       return;
     }
   };
+  const turnTo = (key: string | null) => {
+    if (finding) type("");
+    setCursor(null);
+    tabs?.onChange(key);
+  };
+  const turn = (by: number) => {
+    const all = [null, ...tabs!.tabs.map(({ key }) => key)];
+    turnTo(all[(all.indexOf(tabs!.at) + by + all.length) % all.length]!);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
-    const plain = query === "" || search === undefined;
     if (event.key === "ArrowDown") step(1);
     else if (event.key === "ArrowUp") step(-1);
-    else if (event.key === "ArrowRight" && innerAt < 0 && current?.items !== undefined && current.disabled !== true) enter(current, true);
-    else if (event.key === "ArrowLeft" && innerAt >= 0) setInner(null);
-    else if (event.key === "Enter" || (event.key === " " && plain)) pick(active);
+    else if (tabs !== undefined && query === "" && (event.key === "ArrowRight" || event.key === "ArrowLeft")) turn(event.key === "ArrowRight" ? 1 : -1);
+    else if (event.key === "Enter" || (event.key === " " && !finding)) pick(active);
     // With Option held a Mac types "π" there, so then it goes by the key's place.
     else if (event.altKey && active?.pin !== undefined && (event.key.toLowerCase() === "p" || (event.code === "KeyP" && !/^[a-z]$/i.test(event.key)))) active.pin.toggle();
     else if (event.key === "Tab") close();
-    else if (event.key === "Escape" && query !== "" && search !== undefined) {
+    else if (event.key === "Escape" && finding) {
       event.stopPropagation();
       type("");
-      setHeight(undefined);
-      setCursor(null);
     } else return;
     event.preventDefault();
   };
 
-  useLayoutEffect(() => () => clearTimeout(waiting.current), []);
   // Where the pointer last was, on its way here too: noted after the rows have compared with it.
   useLayoutEffect(() => {
     const note = (event: globalThis.PointerEvent) => { pointer.current = { x: event.clientX, y: event.clientY }; };
@@ -167,70 +175,36 @@ export function ChoiceMenu({ wrapRef, label, items, close, align = "start", sear
     return () => window.removeEventListener("pointermove", note);
   }, []);
   useLayoutEffect(() => {
-    menuRef.current?.querySelectorAll('[data-active="true"]').forEach((row) => row.scrollIntoView({ block: "nearest" }));
+    menuRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
   }, [active?.key]);
 
-  // Beside its row, moved only as far as it takes to stay in the pane.
-  useLayoutEffect(() => {
-    const menu = menuRef.current;
-    const beside = besideRef.current;
-    const row = menu?.querySelector('[data-open="true"]');
-    if (menu == null || beside === null || row == null) return;
-    const pane = menu.closest(".panes")?.getBoundingClientRect() ?? { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight };
-    const box = menu.getBoundingClientRect();
-    beside.style.maxHeight = `${pane.bottom - pane.top - 2 * EDGE}px`;
-    const { offsetWidth: width, offsetHeight: tall } = beside;
-    const right = box.right + GAP;
-    const left = box.left - GAP - width;
-    const x = right + width <= pane.right - EDGE ? right : left >= pane.left + EDGE ? left : pane.right - EDGE - width;
-    const lowest = Math.min(box.bottom, pane.bottom - EDGE) - tall;
-    const y = Math.max(pane.top + EDGE, Math.min(row.getBoundingClientRect().top - 5, lowest));
-    beside.style.left = `${x - box.left}px`;
-    beside.style.top = `${y - box.top}px`;
-  }, [parent, opened, placement]);
-
-  const row = (item: Choice, inside: boolean) => (
+  const row = (item: Choice) => (
     <ItemButton
       kind="row"
-      aria-description={item.pin?.on === true ? "Pinned" : undefined}
+      aria-description={[item.by, item.pin?.on === true && "Pinned"].filter(Boolean).join(", ") || undefined}
       aria-disabled={item.disabled}
       aria-keyshortcuts={item.pin !== undefined ? "Alt+P" : undefined}
-      aria-label={item.items !== undefined ? `${item.text}, opens a list` : undefined}
       aria-selected={item.selected === true}
       className="menu-item choice"
       data-active={item === active}
       data-apart={item.apart}
-      data-open={!inside && item.key === parent && opened !== undefined}
       id={`${id}-${item.key}`}
       key={item.key}
       role="option"
       tabIndex={-1}
-      title={item.title}
+      title={[item.by, item.title].filter(Boolean).join("\n") || undefined}
       onClick={() => pick(item)}
       onPointerMove={(event: PointerEvent) => {
         // Rows that slide under a resting pointer don't take the cursor.
         const was = pointer.current;
         if (was === undefined || (was.x === event.clientX && was.y === event.clientY)) return;
-        if (inside) {
-          clearTimeout(waiting.current);
-          if (item.disabled !== true) setInner(item.key);
-          return;
-        }
-        if (item.key === parent) {
-          clearTimeout(waiting.current);
-          return setInner(null);
-        }
-        if (item.disabled === true || item === current) return;
-        if (opened === undefined) return enter(item, false);
-        clearTimeout(waiting.current);
-        waiting.current = setTimeout(() => enter(item, false), event.clientX > was.x ? HEADING_THERE : 0);
+        if (item.disabled !== true) setCursor(item.key);
       }}
     >
       {item.lead !== undefined && <span className="choice-lead">{item.lead}</span>}
       <span className="choice-name">{item.name}</span>
       {item.hint !== undefined && <span className="choice-hint">{item.hint}</span>}
-      {item.items !== undefined && <ChevronRight aria-hidden="true" className="choice-more" size={12} />}
-      {item.pin === undefined ? item.selected === true && item.items === undefined && <Check aria-hidden="true" className="choice-check" size={14} /> : (
+      {item.pin === undefined ? item.selected === true && <Check aria-hidden="true" className="choice-check" size={14} /> : (
         // One place for both: the tick, or that it's pinned, and under the pointer the pin to press.
         <span
           aria-hidden="true"
@@ -267,7 +241,7 @@ export function ChoiceMenu({ wrapRef, label, items, close, align = "start", sear
           inline
           aria-activedescendant={active !== undefined ? `${id}-${active.key}` : undefined}
           aria-autocomplete="list"
-          aria-controls={opened !== undefined ? `${id} ${id}-beside` : id}
+          aria-controls={id}
           aria-expanded="true"
           aria-label={label}
           autoFocus
@@ -278,17 +252,40 @@ export function ChoiceMenu({ wrapRef, label, items, close, align = "start", sear
           onChange={(event) => type(event.target.value)}
           onKeyDown={onKeyDown}
         />
-        <div aria-label={label} className="choice-list" id={id} ref={listRef} role="listbox" style={query !== "" ? { height } : undefined} tabIndex={-1}>
-          {items.map((item) => row(item, false))}
+        <div aria-label={label} className="choice-list" id={id} ref={listRef} role="listbox" style={finding ? { height } : undefined} tabIndex={-1}>
+          {items.map(row)}
           {items.length === 0 && <span className="choice-note" role="status">{search?.empty}</span>}
         </div>
         {note !== undefined && <span className="choice-note" role="note">{note}</span>}
+        {tabs !== undefined && (
+          <div aria-label={tabs.label} className="choice-tabs" data-at={tabs.at !== null && !finding ? "" : undefined} role="tablist">
+            {tabs.tabs.map((tab) => {
+              const on = tab.key === tabs.at && !finding;
+              return (
+                <ItemButton
+                  kind="tile"
+                  aria-controls={id}
+                  aria-label={tab.text}
+                  aria-selected={on}
+                  className="choice-tab"
+                  data-away={tab.away || undefined}
+                  data-end={tab.end || undefined}
+                  data-quiet={tab.quiet || undefined}
+                  data-tone={tab.tone}
+                  key={tab.key}
+                  role="tab"
+                  tabIndex={-1}
+                  title={tab.title ?? tab.text}
+                  // Pressed again, it goes back to what the menu opened with.
+                  onClick={() => turnTo(on ? null : tab.key)}
+                >
+                  {tab.name}
+                </ItemButton>
+              );
+            })}
+          </div>
+        )}
       </div>
-      {opened !== undefined && (
-        <div aria-label={current?.text} className="menu choice-panel choice-beside choice-list" id={`${id}-beside`} key={parent} ref={besideRef} role="listbox" tabIndex={-1}>
-          {opened.map((item) => row(item, true))}
-        </div>
-      )}
     </div>
   );
 }

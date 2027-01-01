@@ -26,7 +26,7 @@ module.exports = async ({ win, web, js, ready, click, key, type, shot, menu, wai
   const openSettings = async () => {
     await menu("settings");
     await ready("[role=dialog]");
-    return mark("[role=dialog] button", "New chats");
+    return mark("[role=dialog] button", "Chats");
   };
   const permissionSelect = async () => {
     await until(`[...document.querySelectorAll("[role=dialog] *")].some((e) => e.children.length === 0 && e.textContent === "Permission for new chats")`);

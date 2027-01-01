@@ -1,18 +1,17 @@
 /**
  * Recently closed tabs, for Reopen Closed Tab (Ctrl+Shift+T) and the
  * palette's "Recently closed" section. Kept apart from the app so the stack's
- * rules can be tested: one close is one batch, so Close these chats or Remove
- * project comes back whole, newest first.
+ * rules can be tested: one close is one batch, so Remove project comes back
+ * whole, newest first.
  */
 import type { PermissionMode, ProviderId, ReasoningEffort } from "@klein-kit/core";
-import { LOCAL_CONNECTION_ID, NO_PROJECT, type ChatSummary, type Project, type WorkflowUpdate } from "../shared/ipc.js";
+import { LOCAL_CONNECTION_ID, NO_PROJECT, type ChatSummary, type Project } from "../shared/ipc.js";
 import { draftTab, type ReopenedView, type Tab } from "./state.js";
 import { referenceText, type Reference } from "../shared/references.js";
 import { itemReferences } from "./composer-context.js";
 import { titleFrom } from "../shared/title.js";
-import { applyWorkflowUpdate, type WorkflowState } from "./workflow-state.js";
 
-/** Closes Ctrl+Shift+T can undo; a removed project's batch is kept past this, until Klein quits. */
+/** Closes Ctrl+Shift+T can undo. */
 export const MAX_CLOSED = 20;
 
 /** What a chat's pane held as it closed: the unsent prompt, its quoted replies, and where it was read. */
@@ -35,13 +34,12 @@ export interface ClosedTab {
   /** A new chat's page: the agent, model and settings picked on it. */
   draft?: {
     model: string | null;
+    account?: string;
     effort: ReasoningEffort | null;
     fastMode?: boolean;
     mode?: PermissionMode;
     isolate?: boolean;
   };
-  /** A saved workflow run to reopen. */
-  workflow?: WorkflowState;
   view?: ReopenedView;
   /** It was the selected tab: reopening the batch selects it again. */
   active: boolean;
@@ -54,10 +52,12 @@ export interface ClosedBatch {
   id: string;
   closedAt: number;
   tabs: ClosedTab[];
-  /** What closed them, when it was more than closing a tab: "Closed Atlas", say. */
-  cause?: string;
   /** The project removed with these tabs; reopening adds it back first. */
   removedProject?: Project;
+  /** The chat of that project that was open: it opens again. */
+  front?: string;
+  /** Chats of that project with a reply not read yet. */
+  unread?: string[];
 }
 
 let keyCounter = 0;
@@ -66,9 +66,6 @@ function closedKey(): string {
   keyCounter += 1;
   return `closed-${keyCounter}`;
 }
-
-/** Why a running workflow is shown stopped when its tab comes back. */
-export const CLOSED_WHILE_RUNNING = "Stopped when the chat was closed.";
 
 /**
  * A tab as it closes, or undefined when nothing about it is worth bringing
@@ -91,10 +88,6 @@ export function closedTab(
     ...(tab.pinned === true ? { pinned: true } : {}),
   };
   const view = viewOf(snapshot);
-  if (tab.workflow !== undefined) {
-    const workflow = settledWorkflow(tab.workflow);
-    return workflow === undefined ? undefined : { ...base, workflow };
-  }
   if (tab.chatId !== undefined) {
     return { ...base, chatId: tab.chatId, ...(view !== undefined ? { view } : {}) };
   }
@@ -109,6 +102,7 @@ export function closedTab(
     title: titleFrom(typed) || (references[0] !== undefined ? referenceText(references[0]).slice(0, 80) : "") || tab.title,
     draft: {
       model: tab.model,
+      ...(tab.account !== undefined ? { account: tab.account } : {}),
       effort: tab.effort,
       ...(tab.fastMode !== undefined ? { fastMode: tab.fastMode } : {}),
       ...(tab.draftMode !== undefined ? { mode: tab.draftMode } : {}),
@@ -128,64 +122,33 @@ function viewOf(snapshot: PaneSnapshot | undefined): ReopenedView | undefined {
   return Object.keys(view).length > 0 ? view : undefined;
 }
 
-/** Closing a running workflow stops it. Reopen the stopped run. */
-function settledWorkflow(workflow: WorkflowState): WorkflowState | undefined {
-  if (workflow.runId === undefined) return undefined;
-  if (workflow.phase === "done" && workflow.finished !== undefined) return workflow;
-  return applyWorkflowUpdate(workflow, {
-    runId: workflow.runId,
-    finished: { status: "canceled", error: CLOSED_WHILE_RUNNING },
-  });
-}
-
-/**
- * The stack with a new close on top, and the batches that fell off its
- * bottom. A removed project's batch never falls off: it is the only way back
- * to its chats until Klein quits.
- */
+/** The stack with a new close on top, without what fell off its bottom. */
 export function pushClosed(
   stack: readonly ClosedBatch[],
   batch: ClosedBatch,
   max = MAX_CLOSED,
-): { stack: ClosedBatch[]; dropped: ClosedBatch[] } {
-  if (batch.tabs.length === 0 && batch.removedProject === undefined) return { stack: [...stack], dropped: [] };
-  const next = [...stack, batch];
-  const dropped: ClosedBatch[] = [];
-  let excess = next.filter((entry) => entry.removedProject === undefined).length - max;
-  for (let index = 0; excess > 0 && index < next.length; ) {
-    const entry = next[index]!;
-    if (entry.removedProject !== undefined) {
-      index += 1;
-      continue;
-    }
-    next.splice(index, 1);
-    dropped.push(entry);
-    excess -= 1;
-  }
-  return { stack: next, dropped };
+): ClosedBatch[] {
+  if (batch.tabs.length === 0 && batch.removedProject === undefined) return [...stack];
+  return [...stack, batch].slice(-max);
 }
 
 /**
  * The newest close that still has something to bring back, cut to the tabs
  * `reopenable` allows, and the stack without it. Batches passed over on the
- * way (every tab in them open again, or gone) are dropped and returned.
+ * way (every tab in them open again, or gone) go.
  */
 export function takeLatest(
   stack: readonly ClosedBatch[],
   reopenable: (tab: ClosedTab, batch: ClosedBatch) => boolean,
-): { batch?: ClosedBatch; stack: ClosedBatch[]; dropped: ClosedBatch[] } {
+): { batch?: ClosedBatch; stack: ClosedBatch[] } {
   const next = [...stack];
-  const dropped: ClosedBatch[] = [];
   for (let batch = next.pop(); batch !== undefined; batch = next.pop()) {
     const tabs = batch.tabs.filter((tab) => reopenable(tab, batch!));
     if (tabs.length > 0 || batch.removedProject !== undefined) {
-      const skipped = batch.tabs.filter((tab) => !tabs.includes(tab));
-      if (skipped.length > 0) dropped.push({ ...batch, tabs: skipped });
-      return { batch: { ...batch, tabs }, stack: next, dropped };
+      return { batch: { ...batch, tabs }, stack: next };
     }
-    dropped.push(batch);
   }
-  return { stack: next, dropped };
+  return { stack: next };
 }
 
 /** One batch, by id, out of the stack. */
@@ -228,31 +191,16 @@ export function forgetChats(stack: readonly ClosedBatch[], chatIds: ReadonlySet<
   });
 }
 
-/**
- * The stack with a stopped run's late report (the files it changed, a note
- * for its log) folded into its closed tab, so reopened it shows them.
- */
-export function foldClosedWorkflow(stack: readonly ClosedBatch[], update: WorkflowUpdate): ClosedBatch[] {
-  return stack.map((batch) => {
-    if (!batch.tabs.some((tab) => tab.workflow?.runId === update.runId)) return batch;
-    return {
-      ...batch,
-      tabs: batch.tabs.map((tab) =>
-        tab.workflow?.runId === update.runId ? { ...tab, workflow: applyWorkflowUpdate(tab.workflow, update) } : tab),
-    };
-  });
-}
-
-/** A project removed this session, as the close Reopen Closed Tab brings it back from: after a reload, its tabs are gone. */
+/** A removed project with nothing else to bring back: after a restart, say. */
 export function removedBatch(project: Project, removedAt: number): ClosedBatch {
-  return { id: `removed-${project.id}`, closedAt: removedAt, tabs: [], cause: "Removed project", removedProject: project };
+  return { id: `removed-${project.id}`, closedAt: removedAt, tabs: [], removedProject: project };
 }
 
 /** The stack once a removed project is back: its batch is an ordinary close from then on. */
 export function projectRestored(stack: readonly ClosedBatch[], projectId: string): ClosedBatch[] {
   return stack.flatMap((batch) => {
     if (batch.removedProject?.id !== projectId) return [batch];
-    const { removedProject: _back, ...rest } = batch;
+    const { removedProject: _back, front: _front, unread: _unread, ...rest } = batch;
     return rest.tabs.length > 0 ? [rest] : [];
   });
 }
@@ -269,14 +217,6 @@ export function reopenedTab(entry: ClosedTab, now = Date.now()): Tab {
     ...(entry.pinned === true ? { pinned: true } : {}),
   };
   const provider = entry.provider !== undefined ? { provider: entry.provider } : {};
-  if (entry.workflow !== undefined) {
-    return {
-      ...base,
-      status: "live",
-      workflow: entry.workflow,
-      ...(entry.workflow.worktreeInfo !== undefined ? { worktree: entry.workflow.worktreeInfo } : {}),
-    };
-  }
   if (entry.chatId !== undefined) {
     return {
       ...base,
@@ -293,6 +233,7 @@ export function reopenedTab(entry: ClosedTab, now = Date.now()): Tab {
     ...provider,
     title: "New chat",
     model: draft?.model ?? null,
+    ...(draft?.account !== undefined ? { account: draft.account } : {}),
     effort: draft?.effort ?? null,
     fastMode: draft?.fastMode,
     ...(draft?.mode !== undefined ? { draftMode: draft.mode } : {}),
@@ -351,11 +292,8 @@ export function placeReopened(
   return next;
 }
 
-/**
- * How a batch reads as one row: the project it removed, or its tabs' titles.
- */
+/** How a batch reads as one row: its tabs' titles. */
 export function batchLabel(batch: ClosedBatch): string {
-  if (batch.removedProject !== undefined) return batch.removedProject.name;
   const [first, ...rest] = batch.tabs;
   if (first === undefined) return "";
   if (rest.length === 0) return first.title;
@@ -376,8 +314,6 @@ export interface ReopenWorld {
  */
 export function reopenable(entry: ClosedTab, batch: ClosedBatch, world: ReopenWorld): boolean {
   if (entry.chatId !== undefined && world.tabs.some((tab) => tab.chatId === entry.chatId)) return false;
-  const runId = entry.workflow?.runId;
-  if (runId !== undefined && world.tabs.some((tab) => tab.workflow?.runId === runId)) return false;
   if (entry.connectionId !== LOCAL_CONNECTION_ID && !world.connectionIds.includes(entry.connectionId)) return false;
   if (entry.projectId === NO_PROJECT) return entry.connectionId === LOCAL_CONNECTION_ID;
   return batch.removedProject?.id === entry.projectId || world.projects.some((project) => project.id === entry.projectId);

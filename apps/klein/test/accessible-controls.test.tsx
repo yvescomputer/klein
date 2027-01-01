@@ -92,6 +92,20 @@ describe("desktop keyboard and assistive controls", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it("highlights a permission by typing but waits for confirmation before changing it", () => {
+    const change = vi.fn();
+    act(() => root.render(
+      <Select aria-label="Permission mode" value="ask" confirmSelection onChange={change}
+        options={[{ value: "ask", label: "Ask" }, { value: "full-auto", label: "Full access" }]} />,
+    ));
+    mount.querySelector("button")!.focus();
+    key("f");
+    expect(activeOption().textContent).toBe("Full access");
+    expect(change).not.toHaveBeenCalled();
+    key("Enter");
+    expect(change).toHaveBeenCalledWith("full-auto");
+  });
+
   it("ignores queued focus scrolling until the trigger actually moves", () => {
     act(() => root.render(
       <Select aria-label="Model" value="a" onChange={vi.fn()} options={[{ value: "a", label: "A" }]} />,

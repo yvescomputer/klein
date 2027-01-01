@@ -1,21 +1,26 @@
 import type { KeyboardEvent } from "react";
 import type { MenuEntry } from "./menu.js";
 
-/** Menu and palette share the same action as the list's Settle button. */
-export const SETTLE_CHAT_EVENT = "klein:settle-chat";
-export function settleActiveChat(): void {
-  window.dispatchEvent(new Event(SETTLE_CHAT_EVENT));
+/** The window's own ways to archive go through the list, for the same next chat and the same Undo as its button. */
+export const ARCHIVE_EVENT = "klein:archive";
+/** Ctrl+W: archive the open chat and go on to another. False for a page that isn't a chat yet. */
+export function archiveActiveChat(): boolean {
+  return !window.dispatchEvent(new CustomEvent(ARCHIVE_EVENT, { cancelable: true }));
+}
+export function archiveProjectChats(projectId: string): void {
+  window.dispatchEvent(new CustomEvent(ARCHIVE_EVENT, { cancelable: true, detail: projectId }));
 }
 
-/** Ctrl+W: settle the open chat and leave it, for a new one if nothing else is open. False when it can't be settled. */
-export function putAwayActiveChat(): boolean {
-  return !window.dispatchEvent(new CustomEvent(SETTLE_CHAT_EVENT, { cancelable: true, detail: "leave" }));
+/** Something the list's note can take back. */
+export interface Undo {
+  label: string;
+  run?: () => void;
+  /** The chats that went: taking it back snoozes the ones that were snoozed again. */
+  chats?: ReadonlySet<string>;
 }
-
-/** Bring back the chat last settled by hand. False when none was settled since `after`. */
-export const REOPEN_SETTLED_EVENT = "klein:reopen-settled";
-export function reopenSettled(after: number): boolean {
-  return !window.dispatchEvent(new CustomEvent(REOPEN_SETTLED_EVENT, { cancelable: true, detail: after }));
+export const UNDO_EVENT = "klein:undo-note";
+export function offerUndo(undo: Undo): void {
+  window.dispatchEvent(new CustomEvent(UNDO_EVENT, { detail: undo }));
 }
 
 /** On to the next chat in the list that waits for the user, or has something to read. */
@@ -38,7 +43,7 @@ export interface TabMenuTarget {
   tabId: string;
   /** A history row with no open tab. */
   savedChatId?: string;
-  /** Settle and Snooze, or the way back from them. None for a row that can't be put away by itself. */
+  /** Snooze, or the way back from it, and Archive. None for a page that isn't a chat yet. */
   shelving?: MenuEntry[];
   x: number;
   y: number;
@@ -84,8 +89,8 @@ export function revealActive(list: HTMLElement, activeTabId: string | undefined,
 /**
  * Keyboard for a chat in the sidebar:
  * arrows and Home/End move focus along the list, Enter or Space opens the
- * chat, Delete puts it away, and Shift+F10 or the menu key opens its context
- * menu under the row. E settles, S snoozes and U marks unread when available.
+ * chat, Delete or E archives it, and Shift+F10 or the menu key opens its
+ * context menu under the row. S snoozes and U marks unread when available.
  */
 export function onTabKey(
   event: KeyboardEvent<HTMLElement>,
@@ -94,7 +99,7 @@ export function onTabKey(
     onActivate: (tabId: string) => void;
     onClose: (tabId: string) => void;
     onMenu: (target: TabMenuTarget) => void;
-    onSettle?: (() => void) | undefined;
+    onArchive?: (() => void) | undefined;
     onSnooze?: (() => void) | undefined;
     onMarkUnread?: (() => void) | undefined;
   },
@@ -104,12 +109,11 @@ export function onTabKey(
   if (!event.defaultPrevented && !event.nativeEvent.isComposing && !event.repeat
     && !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
     const key = event.key.toLowerCase();
-    const act = key === "e" ? actions.onSettle : key === "s" ? actions.onSnooze : key === "u" ? actions.onMarkUnread : undefined;
+    const act = key === "e" ? actions.onArchive : key === "s" ? actions.onSnooze : key === "u" ? actions.onMarkUnread : undefined;
     if (act) {
       event.preventDefault();
-      // A snooze moves focus only when a time is chosen. Escape goes back here.
       act();
-      if (key !== "s") focusAfterTriage(row, key === "e");
+      focusAfterTriage(row, key !== "u");
       return;
     }
   }

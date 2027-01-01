@@ -34,6 +34,7 @@ import { normalizePresets } from "../shared/presets.js";
 import { normalizePetSettings } from "../shared/pets.js";
 import { searchSnippet } from "../shared/search-snippet.js";
 import { promptTitle } from "../shared/title.js";
+import { chatsOfProject } from "../shared/put-away.js";
 import type {
   ChatSearchHit,
   ChatSummary,
@@ -95,6 +96,8 @@ export interface ChatRecord {
    * (Cursor's "Claude 4 Sonnet") its CLI won't take back.
    */
   pickedModel?: string;
+  /** The provider account picked in this chat; without one it runs on the preferred one. */
+  account?: string;
   mode?: PermissionMode;
   effort?: ReasoningEffort | null;
   fastMode?: boolean;
@@ -129,12 +132,13 @@ export interface ChatRecord {
    */
   lastRestore?: { snapshot: string; paths: string[]; turnId?: string; result?: string };
   pinned?: boolean;
-  /** Put away: out of the sidebar and tabs, its agent stopped, until unarchived or prompted again. */
+  /** Put away: out of the list, until it is opened, prompted again, or its agent has something to show. */
   archived?: boolean;
+  archivedAt?: number;
 }
 
-/** A removed project and the chats that went with it, kept until the next launch deletes them. */
-export interface RemovedProject {
+/** A project an older Klein removed, with its chats, which its next launch would have deleted. */
+interface RemovedProject {
   project: Project;
   chats: ChatRecord[];
   removedAt: number;
@@ -177,10 +181,7 @@ interface Persisted {
    * chats and folders saved against it are its again.
    */
   removedServers?: Array<{ id: string; url: string }>;
-  /**
-   * Projects removed this session, with their chats: Reopen Closed Tab can
-   * still put them back. The next launch deletes them for good.
-   */
+  /** Only from an older Klein: `#keepRemovedProjects` archives them. */
   removedProjects?: RemovedProject[];
   layout: Layout;
   window?: WindowBounds;
@@ -192,6 +193,8 @@ interface Persisted {
   mobileEnabled?: boolean;
   /** The owner's devices may control this computer's screen. Not one of `settings`: only the window's own switch writes it. */
   remoteControl?: boolean;
+  /** Agents on paired computers may ask to use this one. Kept beside it for the same reason; before, a computer setting. */
+  pairedAgents?: boolean;
   /** Self-signed TLS identity for the mobile server; the key is safeStorage-encrypted. */
   mobileTls?: { cert: string; key: string; encrypted: boolean };
   /** Permission modes paired phones may use; omitted means all four. */
@@ -285,7 +288,6 @@ export class WorkspaceStore {
   /** O(1) lookup indexes kept in sync with #data arrays. */
   #projectsById = new Map<string, Project>();
   #chatsById = new Map<string, ChatRecord>();
-  #removedChatsById = new Map<string, ChatRecord>();
   /** Cached sorted/normalized views, invalidated only when underlying data mutates. */
   #projectsCache: Project[] | undefined;
   #chatsCache: ChatSummary[] | undefined;
@@ -339,6 +341,9 @@ export class WorkspaceStore {
     this.#journalFile = join(userDataDir, "workspace.journal");
     this.#legacyFile = join(userDataDir, "sessions.json");
     this.#data = this.#load();
+    // From here on only the owner's choice counts, not what a later settings patch says.
+    const computer = this.#data.settings?.computer;
+    this.#data.pairedAgents ??= computer?.enabled === true && computer.allowPaired === true;
     this.#openChats();
     let migrated = this.#adoptLegacyFolders();
     const settings = this.#data.settings;
@@ -390,10 +395,6 @@ export class WorkspaceStore {
     for (const project of this.#data.projects) this.#projectsById.set(project.id, project);
     this.#chatsById.clear();
     for (const chat of this.#data.chats) this.#chatsById.set(chat.id, chat);
-    this.#removedChatsById.clear();
-    for (const entry of this.#data.removedProjects ?? []) {
-      for (const chat of entry.chats) this.#removedChatsById.set(chat.id, chat);
-    }
     this.#projectsCache = undefined;
     this.#chatsCache = undefined;
     this.#settingsCache = undefined;
@@ -538,6 +539,36 @@ export class WorkspaceStore {
       }
     }
     this.#importChats(stored);
+    this.#keepRemovedProjects();
+  }
+
+  /**
+   * An older Klein set removed projects aside for its next launch to delete.
+   * They are removed the way this one does it: their chats are archived.
+   */
+  #keepRemovedProjects(): void {
+    const { removedProjects = [], projects, chats } = this.#data;
+    const known = new Set(chats.map((chat) => chat.id));
+    for (const { project, chats: aside, removedAt } of removedProjects) {
+      const at = Number.isFinite(removedAt) ? removedAt : Date.now();
+      let home = projects.find((entry) => entry.id === project.id)
+        ?? projects.find((entry) => entry.path === project.path && entry.connectionId === project.connectionId);
+      if (home === undefined) projects.push((home = { ...project, removedAt: at }));
+      for (const chat of aside) {
+        if (known.has(chat.id)) continue;
+        chat.projectId = home.id;
+        if (chat.archived !== true) Object.assign(chat, { archived: true, archivedAt: at });
+        chats.push(chat);
+        this.#changedChats.add(chat.id);
+      }
+    }
+    // An older Klein lists a removed project again, and may have gone on with its chats.
+    const inUse = new Set(chats.flatMap((chat) => (chat.archived === true ? [] : [chat.projectId])));
+    const back = projects.filter((project) => project.removedAt !== undefined && inUse.has(project.id));
+    for (const project of back) delete project.removedAt;
+    if (removedProjects.length === 0 && back.length === 0) return;
+    delete this.#data.removedProjects;
+    this.save();
   }
 
   #openDatabase(path: string): ReturnType<ChatDatabase["load"]> {
@@ -751,9 +782,10 @@ export class WorkspaceStore {
 
   // ---- projects -------------------------------------------------------------
 
+  /** The listed projects. `project` also knows the removed ones. */
   projects(): Project[] {
     if (this.#projectsCache === undefined) {
-      this.#projectsCache = [...this.#data.projects].sort(
+      this.#projectsCache = this.#data.projects.filter((project) => project.removedAt === undefined).sort(
         (a, b) => Number(b.pinned === true) - Number(a.pinned === true) || b.lastOpenedAt - a.lastOpenedAt,
       );
     }
@@ -795,6 +827,7 @@ export class WorkspaceStore {
       (project) => project.path === path && project.connectionId === connectionId,
     );
     if (existing) {
+      delete existing.removedAt;
       existing.lastOpenedAt = Date.now();
       this.#invalidateProjects();
       this.save();
@@ -846,52 +879,46 @@ export class WorkspaceStore {
   }
 
   /**
-   * Takes the project out of the workspace with its chats and any tabs
-   * pointing at them, but keeps them aside until `takeRemovedProjects` (the
-   * next launch), so `restoreProject` can still put them back.
+   * Takes the project out of the lists and archives its chats, subthreads
+   * included. Nothing is deleted. Returns every chat that went with it.
    */
   removeProject(id: string): ChatRecord[] {
     const project = this.project(id);
-    if (!project) return [];
-    const chats = this.#data.chats.filter((chat) => chat.projectId === id);
-    const kept = (this.#data.removedProjects ?? []).filter((entry) => entry.project.id !== id);
-    this.#data.removedProjects = [...kept, { project, chats, removedAt: Date.now() }];
-    for (const chat of chats) this.#removedChatsById.set(chat.id, chat);
-    this.deleteProject(id);
-    return chats;
-  }
-
-  /**
-   * A removed project back in the workspace, with its chats. If its folder
-   * was added again meanwhile, the chats join that project instead. Undefined
-   * when it is gone for good.
-   */
-  restoreProject(id: string): Project | undefined {
-    const all = this.#data.removedProjects ?? [];
-    const removed = all.find((entry) => entry.project.id === id);
-    if (!removed) return undefined;
-    this.#data.removedProjects = all.filter((entry) => entry !== removed);
-    for (const chat of removed.chats) this.#removedChatsById.delete(chat.id);
-    const again = this.#data.projects.find(
-      (project) => project.path === removed.project.path && project.connectionId === removed.project.connectionId,
-    );
-    const project = again ?? { ...removed.project, lastOpenedAt: Date.now() };
-    if (again === undefined) {
-      this.#data.projects.push(project);
-      this.#projectsById.set(project.id, project);
-    }
-    for (const chat of removed.chats) {
-      if (!this.#chatsById.has(chat.id)) {
-        chat.projectId = project.id;
-        this.#data.chats.push(chat);
-        this.#chatsById.set(chat.id, chat);
-        this.#changedChats.add(chat.id);
-      }
+    if (!project || project.removedAt !== undefined) return [];
+    const chats = chatsOfProject(this.#data.chats, id);
+    // Later than any of them was archived: the time says which ones went with the project.
+    const at = chats.reduce((latest, chat) => Math.max(latest, (chat.archivedAt ?? 0) + 1), Date.now());
+    project.removedAt = at;
+    for (const chat of chats) {
+      if (chat.archived === true) continue;
+      chat.archived = true;
+      chat.archivedAt = at;
+      this.#changedChats.add(chat.id);
     }
     this.#invalidateProjects();
     this.#invalidateChats();
     this.save();
+    return chats;
+  }
+
+  /** A removed project back in the lists, with the chats its removal archived and no others. */
+  restoreProject(id: string): Project | undefined {
+    const project = this.project(id);
+    const at = project?.removedAt;
+    if (!project || at === undefined) return project;
+    for (const chat of this.#data.chats) if (chat.archived === true && chat.archivedAt === at) this.archiveChat(chat.id, false);
+    this.#relist(id);
+    project.lastOpenedAt = Date.now();
     return project;
+  }
+
+  /** A chat in use has its project in the lists. */
+  #relist(projectId: string): void {
+    const project = this.project(projectId);
+    if (project?.removedAt === undefined) return;
+    delete project.removedAt;
+    this.#invalidateProjects();
+    this.save();
   }
 
   /**
@@ -963,58 +990,24 @@ export class WorkspaceStore {
     return changed;
   }
 
-  /** The image files projects use as icons, removed projects still kept aside included. */
+  /** The image files projects use as icons, removed projects included. */
   projectImageFiles(): Set<string> {
-    const all = [...this.#data.projects, ...(this.#data.removedProjects ?? []).map((entry) => entry.project)];
-    return new Set(all.flatMap((project) => (project.icon?.kind === "image" ? [project.icon.file] : [])));
+    return new Set(this.#data.projects.flatMap((project) => (project.icon?.kind === "image" ? [project.icon.file] : [])));
   }
 
-  /** Projects removed and still kept aside, newest last, with when each went. */
+  /** Projects removed, the last one last. Their chats still name them. */
   removedProjects(): Array<{ project: Project; removedAt: number }> {
-    return (this.#data.removedProjects ?? []).map(({ project, removedAt }) => ({ project, removedAt }));
+    return this.#data.projects
+      .flatMap((project) => (project.removedAt !== undefined ? [{ project, removedAt: project.removedAt }] : []))
+      .sort((a, b) => a.removedAt - b.removedAt);
   }
 
-  /**
-   * Removed projects still kept aside, now let go of: their chats' files are
-   * the caller's to delete. Only from a workspace read back intact: a backup
-   * can be a save behind, and still list a project restored since.
-   */
-  takeRemovedProjects(): RemovedProject[] {
-    if (this.#loadState !== "loaded") return [];
-    const removed = this.#data.removedProjects ?? [];
-    if (removed.length === 0) return [];
-    delete this.#data.removedProjects;
-    this.#removedChatsById.clear();
-    this.save();
-    return removed;
-  }
-
-  /** Drops the project, its chats, and any tabs pointing at them. */
-  deleteProject(id: string): void {
-    if (id === NO_PROJECT) return;
-    const removedChats = new Set<string>();
-    const keptChats: ChatRecord[] = [];
-    for (const chat of this.#data.chats) {
-      if (chat.projectId === id) {
-        removedChats.add(chat.id);
-        this.#chatsById.delete(chat.id);
-      } else {
-        keptChats.push(chat);
-      }
-    }
-    this.#projectsById.delete(id);
-    this.#data.projects = this.#data.projects.filter((project) => project.id !== id);
-    this.#data.chats = keptChats;
-    this.#data.layout.tabs = this.#data.layout.tabs.filter((tab) => tab.projectId !== id);
-    if (this.#data.layout.collapsed !== undefined) {
-      this.#data.layout.collapsed = this.#data.layout.collapsed.filter((projectId) => projectId !== id);
-    }
-    if (this.#data.layout.projectOrder !== undefined) {
-      this.#data.layout.projectOrder = this.#data.layout.projectOrder.filter((projectId) => projectId !== id);
-    }
-    this.#invalidateProjects();
-    if (removedChats.size > 0) this.#invalidateChats();
-    this.save();
+  /** The folders of one computer's projects that are in use. A removed project's still is while it has chats. */
+  projectFolders(connectionId?: string): string[] {
+    return this.#data.projects
+      .filter((project) => project.connectionId === connectionId &&
+        (project.removedAt === undefined || this.#data.chats.some((chat) => chat.projectId === project.id)))
+      .map((project) => project.path);
   }
 
   // ---- chats ----------------------------------------------------------------
@@ -1043,7 +1036,7 @@ export class WorkspaceStore {
   }
 
   pinChat(id: string, pinned: boolean): void {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     if (!chat || (chat.pinned === true) === pinned) return;
     if (pinned) chat.pinned = true;
     else delete chat.pinned;
@@ -1051,20 +1044,19 @@ export class WorkspaceStore {
     this.save(chat);
   }
 
-  /** Archiving also closes its tabs: an archived chat is opened from the archive, never restored as a tab. */
   archiveChat(id: string, archived: boolean): void {
-    const chat = this.#writableChat(id);
-    if (!chat) return;
-    if ((chat.archived === true) === archived && (!archived || !this.#data.layout.tabs.some((tab) => tab.chatId === id))) {
-      return;
-    }
+    const chat = this.chat(id);
+    if (!chat || (chat.archived === true) === archived) return;
     if (archived) {
       chat.archived = true;
-      this.#data.layout.tabs = this.#data.layout.tabs.filter((tab) => tab.chatId !== id);
-    } else delete chat.archived;
+      chat.archivedAt = Date.now();
+    } else {
+      delete chat.archived;
+      delete chat.archivedAt;
+      this.#relist(chat.projectId);
+    }
     this.#invalidateChats();
     this.save(chat);
-    this.save();
   }
 
   summary(id: string): ChatSummary | undefined {
@@ -1129,19 +1121,14 @@ export class WorkspaceStore {
     return chat !== undefined ? summarize(chat) : undefined;
   }
 
-  /**
-   * A chat to write to: one in the workspace, or one set aside with its
-   * removed project. A turn still winding down as the project went keeps its
-   * last reply and session that way, for when the project comes back.
-   */
-  #writableChat(id: string): ChatRecord | undefined {
-    return this.#chatsById.get(id) ?? this.#removedChatsById.get(id);
+  /** The folders chats work in inside their worktrees. */
+  chatWorktrees(): string[] {
+    return this.#data.chats.flatMap((chat) => (chat.worktree !== undefined ? [chat.worktree.path] : []));
   }
 
-  /** The folders chats work in inside their worktrees, counting chats set aside with a removed project. */
-  chatWorktrees(): string[] {
-    const aside = (this.#data.removedProjects ?? []).flatMap((entry) => entry.chats);
-    return [...this.#data.chats, ...aside].flatMap((chat) => (chat.worktree !== undefined ? [chat.worktree.path] : []));
+  /** The worktrees chats work in outside a project's own repository, by id. */
+  chatExecutions(): Set<string> {
+    return new Set(this.#data.chats.flatMap((chat) => (chat.execution !== undefined ? [chat.execution.id] : [])));
   }
 
   /** Whether any chat still works in this worktree; a fork shares its source's. */
@@ -1288,12 +1275,13 @@ export class WorkspaceStore {
     this.#data.chats.push(chat);
     this.#chatsById.set(chat.id, chat);
     if (!isEmptyChat(chat)) this.#invalidateChats();
+    this.#relist(chat.projectId);
     this.save(chat);
     return chat;
   }
 
   updateChat(id: string, patch: Partial<Omit<ChatRecord, "id">>): void {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     if (!chat) return;
     let changed = false;
     let summaryChanged = false;
@@ -1306,12 +1294,13 @@ export class WorkspaceStore {
     }
     if (!changed) return;
     if (summaryChanged) this.#invalidateChats();
+    if ("archived" in patch && chat.archived !== true) this.#relist(chat.projectId);
     this.save(chat);
   }
 
   /** A subthread becomes a top-level thread of its own: its starter is only where it came from now. */
   promoteChat(id: string): void {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     if (chat?.startedBy === undefined) return;
     chat.spawnedFrom = chat.startedBy;
     delete chat.startedBy;
@@ -1365,7 +1354,7 @@ export class WorkspaceStore {
   }
 
   appendMessage(id: string, message: TranscriptMessage): void {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     const text = message.text.trim();
     const attachments = message.attachments ?? [];
     const references = message.references ?? [];
@@ -1384,7 +1373,7 @@ export class WorkspaceStore {
 
   /** Media found later for replies saved before they kept it. */
   restoreMedia(id: string, byTurn: ReadonlyMap<string, ReplyMedia[]>): void {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     if (!chat || byTurn.size === 0) return;
     chat.transcript = chat.transcript.map((message) => {
       const media = message.role === "assistant" && message.turnId !== undefined && !message.media ? byTurn.get(message.turnId) : undefined;
@@ -1395,7 +1384,7 @@ export class WorkspaceStore {
 
   /** Keep history, user preferences and project grouping, but no native handles or restore points from the old host. */
   relocateChat(id: string, connectionId: string, context: string): ChatRecord {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     if (!chat) throw new Error("That chat no longer exists.");
     chat.connectionId = connectionId;
     chat.forkContext = context;
@@ -1428,6 +1417,7 @@ export class WorkspaceStore {
       delete chat.sharedSession;
     }
     delete chat.model;
+    delete chat.account;
     delete chat.effort;
     delete chat.fastMode;
     if (model === undefined) delete chat.pickedModel;
@@ -1444,7 +1434,7 @@ export class WorkspaceStore {
    * one, and `forkContext`, when given, goes ahead of its first prompt.
    */
   forgetNativeSession(id: string, forkContext?: string): void {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     if (!chat || chat.nativeSessionId === undefined) return;
     delete chat.nativeSessionId;
     if (forkContext !== undefined) chat.forkContext = forkContext;
@@ -1452,7 +1442,7 @@ export class WorkspaceStore {
   }
 
   clearHostedSession(id: string): void {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     if (!chat || (chat.hostedSessionId === undefined && chat.hostedLastSeq === undefined)) return;
     delete chat.hostedSessionId;
     delete chat.hostedLastSeq;
@@ -1461,7 +1451,7 @@ export class WorkspaceStore {
   }
 
   clearForkContext(id: string): void {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     if (!chat || chat.forkContext === undefined) return;
     delete chat.forkContext;
     if (messageCount(chat) === 0) this.#invalidateChats();
@@ -1470,7 +1460,7 @@ export class WorkspaceStore {
 
   /** Returns the records trimmed to make room, whose snapshots can then be let go. */
   addCheckpoint(id: string, record: CheckpointRecord): CheckpointRecord[] {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     if (!chat) return [];
     const list = (chat.checkpoints ??= []);
     const existing = list.find((entry) => entry.turnId === record.turnId);
@@ -1482,7 +1472,7 @@ export class WorkspaceStore {
   }
 
   setLastRestore(id: string, restore: ChatRecord["lastRestore"]): void {
-    const chat = this.#writableChat(id);
+    const chat = this.chat(id);
     if (!chat || (restore === undefined && chat.lastRestore === undefined)) return;
     if (restore === undefined) delete chat.lastRestore;
     else chat.lastRestore = restore;
@@ -1631,6 +1621,20 @@ export class WorkspaceStore {
 
   setRemoteControl(enabled: boolean): void {
     this.#data.remoteControl = enabled;
+    this.flush();
+  }
+
+  pairedAgents(): boolean {
+    return this.#data.pairedAgents === true;
+  }
+
+  setPairedAgents(allowed: boolean): void {
+    this.#data.pairedAgents = allowed;
+    // An older Klein opening this profile reads it there: taking access away holds for it too.
+    if (!allowed && this.#data.settings?.computer?.allowPaired) {
+      const { allowPaired: _old, ...computer } = this.#data.settings.computer;
+      this.saveSettings({ ...this.settings(), computer });
+    }
     this.flush();
   }
 
@@ -1865,10 +1869,10 @@ export class WorkspaceStore {
 
   /** What changed in the chats, into their database. Throws, and keeps it for the next save, when that fails. */
   #saveChats(): void {
-    const deleted = [...this.#storedChats].filter((id) => !this.#chatsById.has(id) && !this.#removedChatsById.has(id));
+    const deleted = [...this.#storedChats].filter((id) => !this.#chatsById.has(id));
     const saved: ChatRecord[] = [];
     const changed = [...this.#changedChats].flatMap((id): ChatSave[] => {
-      const chat = this.#writableChat(id);
+      const chat = this.chat(id);
       if (chat === undefined) return [];
       const transcript = transcripts.get(chat)!;
       const { unsaved, list = [] } = transcript;
@@ -1903,15 +1907,12 @@ export class WorkspaceStore {
     this.onWriteError?.(failure);
   }
 
-  /** What workspace.json holds: of the chats only which worktrees they work in, and of removed projects which chats they had. */
+  /** What workspace.json holds: of the chats only which worktrees they work in. */
   #fileData() {
-    const { chats, removedProjects, ...rest } = this.#data;
+    const { chats, ...rest } = this.#data;
     return {
       ...rest,
       version: FILE_VERSION,
-      ...(removedProjects !== undefined
-        ? { removedProjects: removedProjects.map(({ chats: aside, ...entry }) => ({ ...entry, chatIds: aside.map((chat) => chat.id) })) }
-        : {}),
       chats: chats.flatMap(({ id, worktree }) => (worktree !== undefined ? [{ id, worktree }] : [])),
     };
   }
@@ -2202,6 +2203,7 @@ const SUMMARY_KEYS = new Set([
   "forkContext",
   "pinned",
   "archived",
+  "archivedAt",
 ]);
 
 function sameStringList(a: readonly string[], b: readonly string[]): boolean {
@@ -2245,6 +2247,7 @@ function summarize(chat: ChatRecord): ChatSummary {
     ...(chat.spawnedFrom !== undefined ? { spawnedFrom: chat.spawnedFrom } : {}),
     ...(chat.pinned === true ? { pinned: true } : {}),
     ...(chat.archived === true ? { archived: true } : {}),
+    ...(chat.archived === true && chat.archivedAt !== undefined ? { archivedAt: chat.archivedAt } : {}),
   };
 }
 
@@ -2292,7 +2295,7 @@ function validProject(project: Project): boolean {
 function checkedLayout(layout: Layout): Layout {
   const tabs = layout.tabs.map((tab) => {
     const { unread, unreadEnd, ...rest } = tab;
-    if (unread !== true || (!tab.chatId && !tab.workflowRunId)) return rest;
+    if (unread !== true || !tab.chatId) return rest;
     return {
       ...rest, unread: true,
       ...(unreadEnd === "failed" || unreadEnd === "stopped" ? { unreadEnd } : {}),

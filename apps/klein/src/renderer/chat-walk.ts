@@ -2,12 +2,12 @@
 // last on screen, Ctrl+PageDown and PageUp down and up the list.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { loadDeferred, type DeferredChat } from "./sidebar-shelves.js";
+import { loadSnoozed, type SnoozedChat } from "./sidebar-shelves.js";
 import { replaceableDraft, type Tab } from "./state.js";
 
 /**
  * The chat in front, then the others by when they were last on screen. One
- * settled or snoozed since then is left out, like an empty new-chat page.
+ * snoozed since then is left out, like an empty new-chat page.
  * `visits` holds when each came on screen while Klein ran; before that the
  * time saved with the tab counts.
  */
@@ -15,7 +15,7 @@ export function recentOrder(
   tabs: readonly Tab[],
   activeId: string | undefined,
   visits: ReadonlyMap<string, number>,
-  away: ReadonlyMap<string, DeferredChat>,
+  away: ReadonlyMap<string, SnoozedChat>,
 ): string[] {
   const seen = (tab: Tab) => (tab.id === activeId ? Infinity : visits.get(tab.id) ?? tab.openedAt ?? 0);
   return tabs
@@ -85,7 +85,7 @@ export function useChatWalk({ activeTabId, activeId, open, listed, activate }: {
     const order = walk.current?.way === way
       ? walk.current.order.filter((id) => known.has(id))
       : way === "recent"
-        ? recentOrder(open(), activeId(), visits.current, loadDeferred())
+        ? recentOrder(open(), activeId(), visits.current, loadSnoozed())
         : listed().map((tab) => tab.id);
     if (order.length === 0) return;
     const index = order.indexOf(activeId() ?? "");

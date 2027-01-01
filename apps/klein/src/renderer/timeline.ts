@@ -1,4 +1,5 @@
 import type {
+  AccountSwitch,
   AgentEvent,
   PermissionRequest,
   ChecklistItemStatus,
@@ -9,7 +10,7 @@ import type {
 import type { Attachment, ComputerPrompt, MessageOrigin, FileDiff, PromptAnswer, ReplySummary, RunEnd, TurnChanges, WorktreeSetupReport } from "../shared/ipc.js";
 import type { Reference } from "../shared/references.js";
 import { sessionGone } from "../shared/sessions.js";
-import { setupMessage } from "../shared/worktree-setup.js";
+import { asksAboutSecrets, setupMessage, type SetupPhase } from "../shared/worktree-setup.js";
 import { isChecklistTool } from "../shared/checklists.js";
 import type { Cut } from "../shared/timeline-rows.js";
 import { keepRow } from "./saved-rows.js";
@@ -126,6 +127,8 @@ export type TimelineItem =
       computer?: ComputerPrompt;
       /** A question Klein itself asks (where to publish a site), answered to Klein rather than the agent. */
       klein?: "sites";
+      /** A non-blocking Codex question. The reply goes through the chat composer. */
+      replyViaPrompt?: boolean;
       /** How a Klein Computer card was answered ("closed": its call ended first). */
       answer?: PromptAnswer | "closed";
       /** How long an allow applies, so the settled card can say. */
@@ -153,12 +156,14 @@ export type TimelineItem =
       key?: string;
       /** An MCP server that didn't connect, by name. Told in this chat only, so it isn't folded away with the turn's work. */
       mcp?: string;
+      /** Klein went on with another account of this provider. Told in sight too. */
+      accountSwitch?: AccountSwitch & { provider: ProviderId };
       /** The turn an error belongs to, so a retry's failure gets its own row. */
       turnId?: string;
       /** The agent's code for an error, which says more surely than its words what would help. */
       code?: string;
       /** A new worktree's setup: what it did, and whether its command still runs. */
-      setup?: { report: WorktreeSetupReport; running: boolean };
+      setup?: { report: WorktreeSetupReport; running: boolean; end?: RunEnd };
     }
   | {
       /** What a turn did to the files, shown under its reply. */
@@ -243,11 +248,10 @@ export function restoreTimeline(saved: unknown[]): TimelineItem[] {
     if ((fresh.kind === "assistant" || fresh.kind === "reasoning") && fresh.streaming) {
       fresh.streaming = false;
     }
-    // A saved approval can no longer be answered.
+    // RPC approvals expire with the session. A message can still get a reply.
     if (fresh.kind === "permission") {
       delete fresh.responding;
-      // Nobody can answer a card from an earlier run of the app: it reads as expired.
-      if (fresh.resolved === undefined) {
+      if (fresh.resolved === undefined && !fresh.replyViaPrompt) {
         fresh.resolved = "deny";
         fresh.expired = true;
       }
@@ -367,13 +371,32 @@ export function startedSetup(
   });
 }
 
+/** The user said whether files that look like secrets may go to `computer`: the notices that asked say so. */
+export function answeredSecrets(
+  items: TimelineItem[],
+  computer: string | undefined,
+  answer: Pick<NonNullable<WorktreeSetupReport["withheld"]>, "answer" | "error">,
+): TimelineItem[] {
+  let changed = false;
+  const next = items.map((item) => {
+    if (item.kind !== "notice" || item.setup === undefined || item.setup.report.computer !== computer || !asksAboutSecrets(item.setup.report)) return item;
+    changed = true;
+    const { running, end } = item.setup;
+    const phase: SetupPhase = running ? { state: "running" } : end ? { state: "ended", end }
+      : { state: item.setup.report.runId !== undefined ? "unknown" : "none" };
+    const report: WorktreeSetupReport = { ...item.setup.report, withheld: { files: item.setup.report.withheld!.files, ...answer } };
+    return { ...item, ...setupMessage(report, phase), setup: { ...item.setup, report } };
+  });
+  return changed ? next : items;
+}
+
 /** A setup command ended: its notice says how, and stops spinning. */
 export function settleSetup(items: TimelineItem[], runId: string, end: RunEnd): TimelineItem[] {
   let changed = false;
   const next = items.map((item) => {
     if (item.kind !== "notice" || item.setup?.report.runId !== runId || !item.setup.running) return item;
     changed = true;
-    const setup = { ...item.setup, running: false };
+    const setup = { ...item.setup, running: false, end };
     return { ...item, ...setupMessage(setup.report, { state: "ended", end }), setup };
   });
   return changed ? next : items;
@@ -429,7 +452,7 @@ function updateStreaming<K extends "assistant" | "reasoning">(
       if (updated === item) return items;
       const next = items.slice();
       next[i] = updated;
-      return recordTransition(items, next, i, true);
+      return recordTransition(items, next, i, updated.kind === kind);
     }
   }
   return undefined;
@@ -626,6 +649,27 @@ function addError(
 
 type PermissionItem = Extract<TimelineItem, { kind: "permission" }>;
 
+/** Replace the plain-text fallback, including any streamed copy, with one question card. */
+export function addCodexQuestions(items: TimelineItem[], request: PermissionRequest): TimelineItem[] {
+  if (items.some((item) => item.kind === "permission" && item.request.id === request.id)) return items;
+  const card: PermissionItem = { kind: "permission", id: nextId(), replyViaPrompt: true, request };
+  return updateStreaming(items, "assistant", () => card) ?? appendItem(items, card, false);
+}
+
+/** Codex's desktop reply format associates each answer with its question, even after more work. */
+export function codexQuestionReply(request: PermissionRequest, answers: Record<string, string[]> | undefined) {
+  const replies = (request.questions ?? []).map(({ id, question }) => {
+    const answer = answers?.[id]?.[0];
+    if (!answer?.trim()) throw new Error("Answer every question before sending.");
+    return { question, answer };
+  });
+  return {
+    text: `<send_user_message_question_reply>\n${JSON.stringify(replies)}\n</send_user_message_question_reply>`,
+    shown: replies.map(({ answer }) => answer).join("\n"),
+    attachments: [],
+  };
+}
+
 /** Stands in for a secret answer: the timeline is saved to disk and copied into forks. */
 export const SECRET_ANSWER = "••••••";
 
@@ -666,14 +710,11 @@ function maskSecrets(item: PermissionItem, answers: Record<string, string[]>): R
   return masked;
 }
 
-/**
- * Close every open card: its turn or session is over, so nobody is waiting on
- * the answer any more (no provider answers a request its turn abandoned).
- */
-export function expirePermissions(items: TimelineItem[]): TimelineItem[] {
+/** Successful turns can leave non-blocking questions open for a follow-up. */
+export function expirePermissions(items: TimelineItem[], keepAsync = false): TimelineItem[] {
   if (!items.some((item) => item.kind === "permission" && item.resolved === undefined)) return items;
   return items.map((item) => {
-    if (item.kind !== "permission" || item.resolved !== undefined) return item;
+    if (item.kind !== "permission" || item.resolved !== undefined || (keepAsync && item.replyViaPrompt)) return item;
     const { responding: _settled, ...rest } = item;
     return { ...rest, resolved: "deny", expired: true };
   });
@@ -1119,7 +1160,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
     case "turn.completed": {
       const { stopReason } = event.result;
       const outcome = stopReason === "interrupted" || stopReason === "limit" ? stopReason : undefined;
-      const ended = endTurn(closeStreams(expirePermissions(items), event.timestamp), event.timestamp, outcome);
+      const ended = endTurn(closeStreams(expirePermissions(items, stopReason === "completed"), event.timestamp), event.timestamp, outcome);
       // Cut short by a limit, the reply can read like a finished one.
       if (stopReason !== "limit") return ended;
       return [
@@ -1166,6 +1207,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         message: event.message,
         ...(event.key !== undefined ? { key: event.key } : {}),
         ...(event.mcp !== undefined ? { mcp: event.mcp.server } : {}),
+        ...(event.accountSwitch !== undefined ? { accountSwitch: { ...event.accountSwitch, provider: event.provider } } : {}),
       };
       // Only within this turn: an older turn's status stays where it was.
       for (let i = items.length - 1; i >= 0 && event.key !== undefined; i -= 1) {

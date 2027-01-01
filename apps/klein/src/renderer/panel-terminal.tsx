@@ -1,17 +1,17 @@
 import { Eraser, ExternalLink, RotateCcw, SquareTerminal } from "./icons/index.js";
 import { useEffect, useRef } from "react";
-import type { DirTarget } from "../shared/ipc.js";
+import type { TerminalDestination } from "../shared/machines.js";
 import { Button, IconButton } from "./controls.js";
 import { cleanMessage } from "./machine-status.js";
 import { useTerminal, type TerminalCache } from "./terminal.js";
 
-export default function PanelTerminal({ target, cache, autoFocus, onError }: {
-  target: DirTarget;
+export default function PanelTerminal({ destination, cache, autoFocus, onError }: {
+  destination: TerminalDestination;
   cache: TerminalCache;
   autoFocus: boolean;
   onError: (message: string) => void;
 }) {
-  const { shell, end, terminal, clear, viewport, events, retry } = useTerminal({ target }, { cache });
+  const { shell, end, terminal, clear, viewport, events, retry } = useTerminal(destination, { cache });
   const focus = useRef(autoFocus);
   useEffect(() => {
     const term = terminal.current;
@@ -48,11 +48,13 @@ export default function PanelTerminal({ target, cache, autoFocus, onError }: {
         }}>
           <Eraser size={14} />
         </IconButton>
-        <IconButton size="sm" aria-label="Open in external terminal" onClick={() => {
-          void window.klein.openTerminal(target).catch((error: unknown) => onError(cleanMessage(error)));
-        }}>
-          <ExternalLink size={14} />
-        </IconButton>
+        {"target" in destination && (
+          <IconButton size="sm" aria-label="Open in external terminal" onClick={() => {
+            void window.klein.openTerminal(destination.target).catch((error: unknown) => onError(cleanMessage(error)));
+          }}>
+            <ExternalLink size={14} />
+          </IconButton>
+        )}
       </div>
     </>
   );

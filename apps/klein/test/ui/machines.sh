@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Use a blank home, a disposable Git project and only loopback networking.
+# Takes the scenario to run: machines (the default) or remote-media.
 set -euo pipefail
+scenario=${1:-machines}
 cd "$(dirname "$0")/../.."
 repo=$(realpath ../..)
 export PATH="$PATH:${XDG_CACHE_HOME:-$HOME/.cache}/klein-ui/usr/bin"
@@ -21,10 +23,12 @@ if [[ ${UI_CAPTURE:-0} == 1 ]]; then
   echo "Private screenshots in $captures"
 fi
 mkdir "$scratch/profile" "$scratch/shots" "$scratch/fixture"
-cp -r dist test/ui/machines.cjs test/ui/axe.cjs "$scratch/"
+cp -r "${KLEIN_TEST_DIST:-dist}" "$scratch/dist"
+cp "test/ui/$scenario.cjs" test/ui/axe.cjs "$scratch/"
 ln -s "$PWD/node_modules" "$scratch/"
-echo '{"name":"klein-machines-test","type":"module","main":"machines.cjs"}' > "$scratch/package.json"
+echo '{"name":"klein-machines-test","type":"module","main":"'"$scenario"'.cjs"}' > "$scratch/package.json"
 node_modules/.bin/esbuild test/fixtures/fake-provider.ts --platform=node --format=esm --outfile="$scratch/fake.mjs"
+node_modules/.bin/esbuild src/main/viz-frame.ts --bundle --platform=node --format=esm --log-level=warning --outfile="$scratch/viz-frame.mjs"
 timeout 90 bwrap --unshare-all --hostname build --die-with-parent --clearenv \
   --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 \
   --dev /dev --proc /proc --tmpfs /tmp --dir /tmp/.X11-unix --tmpfs /run --dir /var/lib/xkb --dir /home/test \

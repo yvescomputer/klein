@@ -9,16 +9,17 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   were before it. Outside git, the changes the agent reports are shown instead.
 - **Review panel** (⇧⌘D / Ctrl+Shift+D): the folder's changes against `HEAD`,
   per-file stage, discard, commit, push, and **Create PR** (via `gh`).
-- **Worktrees.** A new chat, or a workflow, can run in its own branch and
-  working copy (under Klein's data folder). The review panel merges it back.
+- **Worktrees.** A new chat can run in its own branch and
+  working copy (under Klein's data folder), here or on another computer. The
+  review panel brings its changes back.
   A new worktree gets the project's ignored files it needs (`.env*` by
   default) and can run a setup command such as `pnpm install`, its output in
   the Run panel. Set both in a project's settings (right-click its group), or
   commit them for everyone as `.klein/worktree.json`:
   `{ "copy": [".env*"], "setup": "pnpm install" }`. A committed command only
   runs once you allow it in the project's settings, and again after it
-  changes. **Unused worktrees** in ⌘K / Ctrl+K lists the ones no chat or workflow uses
-  any more, to remove.
+  changes. **Unused worktrees** in ⌘K / Ctrl+K lists the ones no chat uses any
+  more, on every computer that is connected, to remove.
 - **Run panel** (⌘J / Ctrl+J): run a command in the chat's folder and watch its
   output. Toolbar buttons open the folder in your editor or a terminal.
 - **Document pane:** read lecture slides and papers beside the chat. PDFs open
@@ -53,8 +54,6 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   server, get a new session handed the conversation. The copy hears what
   the chat says after it opens, can read but never change anything, and is
   saved nowhere; **Quote in chat** brings an answer back into the chat.
-- **Workflows.** Several agents on one task — plan, build, review, test — with
-  review loops and test-driven repair, built on `@klein-kit/orchestrate`.
 - **Usage** (Settings → Usage, or ⌘K → Usage): every agent's plan limits as
   its provider reports them now (Claude's 5-hour and weekly windows, Codex's
   limits and credits, Cursor's included and on-demand spend) and the last 30
@@ -87,7 +86,7 @@ New to Klein? Start with [your first chat](desktop-guide.md).
   once. The Computer pane shows what the agent sees live, and lets you pause
   it or take over; on Omarchy a bar widget, notifications and a
   Super+Shift+Esc stop key go with it. See [Klein Computer](computer-use.md).
-- **Remote control** (off until you turn it on in Settings > Machines > Screen):
+- **Remote control** (off until you allow it in Settings > Machines):
   see and use your own Mac or Linux computer from your iPhone or another Klein,
   to enter a password without going home, say. Agents can hand you a step on
   any of your computers and wait for it, and never see what you type. See

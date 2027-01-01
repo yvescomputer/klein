@@ -133,7 +133,7 @@ function show(tab: Tab, extra: Partial<Props> = {}) {
     active: true, builtins: [], connection: undefined, cwd: "/repo", providers: null, tab, vimMode: false,
     onBuiltin: () => true, onCancelQueued: noop, onCheckAgents: noop, onComputerControl: noop, onEdit: noop,
     onHoldQueued: async () => true, onEditQueued: async () => true, onQueuedEditMissed: noop, onEffortChange: noop, onFastModeChange: noop, onFork: noop, onInterrupt: noop,
-    onModeChange: noop, onModelChange: noop, onPickProvider: noop, onOpenFile: noop, onPrefillApplied: noop,
+    onModeChange: noop, onModelChange: noop, onAccountChange: noop, onContinueWith: noop, onPickProvider: noop, onOpenFile: noop, onPrefillApplied: noop,
     onProjectSettings: noop, onReplySummary: noop, onRespondComputer: noop, onRespondPermission: noop,
     onRestart: noop, onRestoreTurn: noop, onRetry: noop, onRetryModels: noop, onReview: noop,
     onSend: async () => undefined, onSentAway: noop, onShowRun: noop, onSteerQueued: noop, onUndoRestore: noop,
@@ -161,7 +161,7 @@ describe("a failed turn", () => {
     const limits = [{ name: "five_hour", usedPercent: 100, resetsAt: Date.now() + 2 * HOUR }];
     show({ ...failed("You've hit your limit", "rate_limit"), limits }, { onRetry, onModelChange, onPickProvider });
     expect(line()).toBe("Claude Code's 5-hour limit is used up. Resets in 2h.");
-    expect(labels()).toEqual(["Choose a model", "Retry", "Show details"]);
+    expect(labels()).toEqual(["Add another account", "Choose a model", "Retry", "Show details"]);
     expect(notice().textContent).not.toContain("You've hit your limit");
     act(() => button("Choose a model", notice())!.click());
     expect(chooses).toHaveBeenCalledOnce();
@@ -178,6 +178,40 @@ describe("a failed turn", () => {
     expect([onRetry, onModelChange, onPickProvider].map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
     act(() => button("Retry", notice())!.click());
     expect(onRetry).toHaveBeenCalledExactlyOnceWith("tab", undefined);
+  });
+
+  describe("with several accounts", () => {
+    const at = Date.now() + 2 * HOUR;
+    const limits = [{ name: "five_hour", usedPercent: 100, resetsAt: at }];
+    const personal = { id: "default", provider: "claude", name: "Personal", label: "Personal", enabled: true, preferred: true, limitedUntil: at };
+    const work = { id: "work", provider: "claude", name: "Work", label: "Work", enabled: true };
+    const spare = { ...work, id: "spare", name: "Spare", label: "Spare" };
+    const stop = async (accounts: unknown[], account = "default", extra: Partial<Props> = {}) => {
+      vi.stubGlobal("klein", { accounts: { standing: async () => ({ accounts, switching: "manual" }), subscribe: () => noop } });
+      await act(async () => show({ ...failed("You've hit your limit", "rate_limit"), limits, account }, extra));
+    };
+
+    it("goes on with the next one at a press, and keeps the retry in the details", async () => {
+      const onContinueWith = vi.fn(), onRetry = vi.fn();
+      await stop([personal, work, spare], "default", { onContinueWith, onRetry });
+      expect(line()).toBe("Claude Code's 5-hour limit on Personal is used up. Resets in 2h.");
+      expect(labels()).toEqual(["Continue with Work", "Choose a model", "Show details"]);
+      act(() => button("Continue with Work", notice())!.click());
+      expect(onContinueWith).toHaveBeenCalledExactlyOnceWith("tab", "work");
+      act(() => button("Show details", notice())!.click());
+      act(() => button("Retry", notice())!.click());
+      expect(onRetry).toHaveBeenCalledOnce();
+    });
+
+    it("offers the one picked since", async () => {
+      await stop([personal, work, spare], "spare");
+      expect(labels()[0]).toBe("Continue with Spare");
+    });
+
+    it("asks for another one when all are used up", async () => {
+      await stop([personal, { ...work, limitedUntil: at }]);
+      expect(labels()).toEqual(["Add another account", "Choose a model", "Retry", "Show details"]);
+    });
   });
 
   it("has the reset time in the line when only the agent's words do", () => {
@@ -302,13 +336,13 @@ describe("a chat whose server is out of reach", () => {
     expect(bar.querySelector(".recovery-message")!.textContent).toBe("connect ECONNREFUSED 10.0.0.2:4600");
   });
 
-  it("keeps saying so once the session let go, and sends a refused token to Connections", () => {
+  it("keeps saying so once the session let go, and sends a refused token to Machines", () => {
     const opens = heard("klein:machines-open");
     show({ ...working, running: false, ended: true, lost: { reason: "", reattaching: true } }, { connection: { ...server, status: "blocked" }, onReconnect: noop });
     const bar = host.querySelector(".ended-bar")!;
     expect(bar.querySelector(".ended-text")!.textContent).toBe("No access to workshop. Last seen: Running pnpm sync");
-    act(() => button("Open connections", bar)!.click());
-    expect((opens.mock.calls[0]![0] as CustomEvent).detail).toEqual({ section: "Connections" });
+    act(() => button("Open Machines", bar)!.click());
+    expect((opens.mock.calls[0]![0] as CustomEvent).detail).toEqual({});
   });
 
   it("claims nothing about a turn that had finished", () => {

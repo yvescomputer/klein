@@ -699,6 +699,19 @@ button.message-report:hover {
   margin-block: -3px;
 }
 
+/* A question is read in full, with its answers under it. */
+.notice[data-asks] {
+  flex-wrap: wrap;
+}
+
+.notice[data-asks] > .notice-text {
+  flex: 1 0 100%;
+}
+
+.notice[data-asks] > .btn {
+  margin-block: 0;
+}
+
 .notice:is([data-level="error"], [data-level="warning"]) {
   background: none;
   box-shadow: none;
@@ -825,6 +838,11 @@ button.message-report:hover {
 
 .context-handoff-from {
   color: var(--muted);
+}
+
+.account-switch .context-handoff-label {
+  column-gap: 8px;
+  justify-content: flex-start;
 }
 
 /* Rows of 24px: what can be pressed in one is a full target. */

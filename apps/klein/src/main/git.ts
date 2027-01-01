@@ -1007,7 +1007,7 @@ export function parseUnifiedDiff(patch: string): FileDiff[] {
           status = "renamed";
           oldPath = line.slice("rename from ".length);
         } else if (line.startsWith("rename to ")) path = line.slice("rename to ".length);
-        else if (line.startsWith("Binary files")) binary = true;
+        else if (line.startsWith("Binary files") || line === "GIT binary patch") binary = true;
         else if (line.startsWith("@@")) inHunk = true;
         continue;
       }
@@ -1544,38 +1544,12 @@ export async function addWorktree(
   const base = (await git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
   if (base === "HEAD") throw new Error("Check out a branch first: the worktree is cut from it.");
   await mkdir(resolve(directory, ".."), { recursive: true });
-  await git(root, ["worktree", "add", "-b", branch, directory, "HEAD"]);
+  // Files are written side by side, which only pays off for a repository of some size.
+  await git(root, ["-c", "checkout.workers=0", "-c", "checkout.thresholdForParallelism=1000", "worktree", "add", "-b", branch, directory, "HEAD"]);
   // The project may be a folder inside the repository; the chat runs in the
   // same folder inside the worktree.
   const prefix = (await git(cwd, ["rev-parse", "--show-prefix"])).trim();
   return { path: prefix ? join(directory, prefix) : directory, base };
-}
-
-/**
- * A worktree for a branch whose earlier one was deleted: the branch checked
- * out again, commits and all, or cut afresh from HEAD when it is gone too
- * (`fresh`). `base` is the branch it was first cut from, when the branch
- * still exists.
- */
-export async function reopenWorktree(
-  cwd: string,
-  directory: string,
-  branch: string,
-  base: string,
-): Promise<{ path: string; base: string; fresh: boolean }> {
-  const root = await repoRoot(cwd);
-  if (root === undefined) throw new Error("Worktrees need a git repository.");
-  const exists = await git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).then(
-    () => true,
-    () => false,
-  );
-  if (!exists) return { ...(await addWorktree(cwd, directory, branch)), fresh: true };
-  // Git still lists a worktree deleted by hand, and won't check its branch out twice.
-  await git(root, ["worktree", "prune"]).catch(() => undefined);
-  await mkdir(resolve(directory, ".."), { recursive: true });
-  await git(root, ["worktree", "add", directory, branch]);
-  const prefix = (await git(cwd, ["rev-parse", "--show-prefix"])).trim();
-  return { path: prefix ? join(directory, prefix) : directory, base, fresh: false };
 }
 
 /**
