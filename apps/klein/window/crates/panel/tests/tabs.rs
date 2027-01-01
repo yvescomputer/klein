@@ -147,9 +147,12 @@ fn its_edge_is_dragged_keyed_and_reset() {
     let grip = world.el(Role::Separator, "Resize panel");
     world.window.on_screen(grip);
     grip.focus();
+    let edge = world.window.on_screen(grip).x;
     world.key(Key::Left);
-    world.go(400);
+    world.go(20);
     assert!(wide(&world) > before + 50.0);
+    assert!((edge - world.window.on_screen(grip).x - (wide(&world) - before - 50.0) as f32).abs() < 1.0, "at once");
+    world.go(400);
     let place = world.window.on_screen(grip);
     for _ in 0..2 {
         world.window.click_at(place.x + 3.0, 300.0);

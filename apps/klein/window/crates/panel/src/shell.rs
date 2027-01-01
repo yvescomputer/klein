@@ -19,7 +19,7 @@ use klein_model::panel_surfaces::{PanelAction, PanelState, SingletonKind, Surfac
 use crate::files::glyph;
 use crate::launcher::{Launcher, Place, launcher};
 use crate::parts::*;
-use crate::resizer::{Easing, resizer};
+use crate::resizer::resizer;
 
 /// How much of a tab fades at an end of the strip where more wait.
 const STRIP_FADE: f32 = 24.0;
@@ -697,12 +697,8 @@ fn panel_width(app: App) -> f32 {
 /// The side panel, as the last column of the window. It takes its room there, or lies over what is beside it.
 pub fn shell(app: App, parts: Parts) -> El {
     let place = memo(move || app.panel_place());
-    let easing = Easing::new();
-    let wide = memo(move || panel_width(app));
-    // Its edge glides only when it was told to; otherwise it follows the pointer or the window at once.
-    let glide = eased(move || wide.get(), BASE, EASE);
-    let on = easing.on;
-    let width = memo(move || if on.get() { glide.get() } else { wide.get() });
+    // Its edge moves at once, by a key and with the Document tab too: panel.css takes the transition back.
+    let width = memo(move || panel_width(app));
     let outer = row().shrink(0.0);
     effect(move || {
         let beside = place.get() == PanelPlace::Beside;
@@ -713,10 +709,10 @@ pub fn shell(app: App, parts: Parts) -> El {
         });
     });
     let open = memo(move || place.get() != PanelPlace::Shut);
-    outer.child_if(open, move || frame(app, parts.clone(), place, easing.clone(), width))
+    outer.child_if(open, move || frame(app, parts.clone(), place, width))
 }
 
-fn frame(app: App, parts: Parts, place: Signal<PanelPlace>, easing: Easing, width: Signal<f32>) -> El {
+fn frame(app: App, parts: Parts, place: Signal<PanelPlace>, width: Signal<f32>) -> El {
     let panel = app.active_panel;
     let (can, second) = (parts.available.clone(), parts.available.clone());
     let visible = memo({
@@ -772,8 +768,7 @@ fn frame(app: App, parts: Parts, place: Signal<PanelPlace>, easing: Easing, widt
     effect(move || _ = inner.pad_each(if beside.get() { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0));
     aside.child(inner);
     aside.child_if(beside, || col().click_through().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(1.0).bg(|| tokens().hairline));
-    let grip = easing.clone();
-    aside.child_if(beside, move || resizer(app, grip.clone()));
+    aside.child_if(beside, move || resizer(app));
     comes_in(aside, place);
 
     // What flies along with the pointer.
