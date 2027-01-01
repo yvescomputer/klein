@@ -71,6 +71,8 @@ impl Widget for Cells {
         let cursor = self.cursor(&term);
         let k = cx.scale;
         let (left, top) = (cx.rect.x, cx.rect.y);
+        // The ground of the panel may be tinted, that of the letters is not.
+        cx.draw_box(Rect { x: left, y: top, w: cx.rect.w, h: term.screen_lines() as f32 * HIGH * k }, self.palette.ground, 0.0);
         for row in 0..term.screen_lines() as i32 {
             let line = Line(row - back);
             let y = top + row as f32 * HIGH * k;
@@ -136,7 +138,7 @@ impl Widget for Cells {
 impl Cells {
     /// Where the cursor is drawn, and how, if at all.
     fn cursor(&self, term: &Term<Outbox>) -> Option<(Point, CursorShape)> {
-        if !term.mode().contains(TermMode::SHOW_CURSOR) {
+        if !self.screen.met.get() || !term.mode().contains(TermMode::SHOW_CURSOR) {
             return None;
         }
         let mut point = term.grid().cursor.point;

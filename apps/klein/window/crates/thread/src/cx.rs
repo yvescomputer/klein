@@ -3,11 +3,12 @@
 use hayai::*;
 use klein_app::{App, TabSignals};
 use klein_look::motion::{BASE, EASE};
+use klein_panes::Annotator;
 use klein_model::{items::TimelineItem, reveal::RevealRequest, timeline::Timeline, workgroups::*};
 use klein_wire::{DirTarget, TabStatus};
 use std::{cell::RefCell, collections::{HashMap, HashSet}, ops::Deref, rc::Rc, sync::Arc};
 
-use crate::scroll::Scroll;
+use crate::{Quote, scroll::Scroll};
 
 /// Signals by name that outlive the rows they belong to: a row out of reach is taken down, and is to come back as it was.
 pub(crate) struct Kept<T: 'static>(RefCell<HashMap<String, (Signal<T>, Scope)>>);
@@ -75,11 +76,15 @@ pub(crate) struct Inner {
     /// The choices and the page of a question that waits.
     pub picks: Kept<Vec<String>>,
     pub pages: Kept<usize>,
-    pub scroll: Scroll,
+    pub scroll: Rc<Scroll>,
     /// The row lit for a moment after the reader was brought to it.
     pub flash: Signal<Option<String>>,
     seen: RefCell<HashSet<String>>,
     marks: RefCell<HashMap<String, El>>,
+    /// Puts something in the chat's message, while there is a composer.
+    pub quote: Signal<Option<Quote>>,
+    /// Comments on passages of the replies.
+    pub notes: Annotator,
     /// How tall the long texts are that fold to their first lines, by the id of their row.
     folds: RefCell<HashMap<String, f32>>,
 }
@@ -94,7 +99,7 @@ impl Deref for Cx {
 }
 
 impl Cx {
-    pub fn new(app: App, id: &str, tab: TabSignals) -> Cx {
+    pub fn new(app: App, id: &str, tab: TabSignals, active: Signal<bool>, quote: Signal<Option<Quote>>) -> Cx {
         let base = memo(move || {
             let tab = tab.head.get();
             app.projects.get();
@@ -113,8 +118,18 @@ impl Cx {
         let turns = memo(move || now.with(|now: &Derived| now.0.iter().flat_map(|now| now.turns.iter().cloned().map(Turn)).collect::<Vec<_>>()));
         let facts = memo(move || tab.head.with(|head| now.with(|now| facts_of(app, head, &tab.items, now.0.as_deref()))));
         Cx(Rc::new(Inner {
-            app, id: id.into(), tab, base, facts, turns, open: Kept::new(), chosen: Kept::new(), texts: Kept::new(), picks: Kept::new(), pages: Kept::new(), scroll: Scroll::new(), flash: signal(None),
+            app, id: id.into(), tab, base, facts, turns, open: Kept::new(), chosen: Kept::new(), texts: Kept::new(), picks: Kept::new(), pages: Kept::new(), scroll: Rc::new(Scroll::new()), flash: signal(None), quote, notes: Annotator::new(active, move |text, note, focus| if let Some(quote) = quote.peek() { quote(text, note, focus) }),
             seen: RefCell::default(), marks: RefCell::default(), folds: RefCell::default(),
+        }))
+    }
+
+    /// The same chat for steps that are drawn somewhere else a second time, over the composer or in a side chat. What is folded
+    /// there is their own affair, and the way to a step still leads into the thread.
+    pub fn elsewhere(&self) -> Cx {
+        let me = &self.0;
+        Cx(Rc::new(Inner {
+            app: me.app, id: me.id.clone(), tab: me.tab, base: me.base, facts: me.facts, turns: me.turns, open: Kept::new(), chosen: Kept::new(), texts: Kept::new(), picks: Kept::new(), pages: Kept::new(),
+            scroll: me.scroll.clone(), flash: signal(None), quote: me.quote, notes: me.notes.clone(), seen: RefCell::default(), marks: RefCell::default(), folds: RefCell::default(),
         }))
     }
 
@@ -171,6 +186,11 @@ impl Cx {
                 self.open.get(&id, false).set(true);
             }
         }
+    }
+
+    /// Goes to an agent, and lights it for a moment.
+    pub fn show_entry(&self, entry: &klein_model::agents::AgentEntry) {
+        self.show(&RevealRequest { chain: entry.chain.clone(), segment: entry.row().id().to_owned(), start: 0, length: 0 }, true);
     }
 
     /// Brings a row into view near the top and holds it there while the folds around it ease open.

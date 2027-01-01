@@ -142,8 +142,25 @@ fn computer() -> ComputerOverview {
     }
 }
 
+/// This computer, idle. Of the others the pictures of Electron know nothing.
+fn machines(connections: &[ConnectionInfo]) -> MachineSnapshot {
+    let here = connections
+        .iter()
+        .filter(|connection| connection.kind == ConnectionInfoKind::Local);
+    MachineSnapshot {
+        machines: here
+            .map(|connection| MachineView {
+                connection: connection.clone(),
+                health: Some(MachineHealth::default()),
+                ..MachineView::default()
+            })
+            .collect(),
+        ..MachineSnapshot::default()
+    }
+}
+
 impl Bridge for DemoBridge {
-    fn call(&self, channel: &str, _args: Args, done: Done) {
+    fn call(&self, channel: &str, args: Args, done: Done) {
         match channel {
             "providers:detect" => done(Ok(Payload::of(&providers()))),
             "providers:models" => done(Ok(Payload::of(&ProviderModels {
@@ -171,6 +188,15 @@ impl Bridge for DemoBridge {
             "files:list" | "commands:list" => done(Err(WireError::Service(
                 "That project no longer exists.".to_owned(),
             ))),
+            "documents:list" => done(Ok(Payload::of(&Vec::<String>::new()))),
+            // There is no folder to start a shell in either.
+            "machines:call"
+                if args.read::<String>(0).is_ok_and(|method| method == "terminal.open") =>
+            {
+                done(Err(WireError::Service(
+                    "That project no longer exists.".to_owned(),
+                )));
+            }
             "backdrops:list" => done(Ok(Payload::of(&Vec::<BackdropEntry>::new()))),
             "backdrops:search" => done(Ok(Payload::of(&WallhavenPage {
                 page: 1.0,
@@ -281,6 +307,7 @@ impl App {
         hayai::untrack(|| {
             self.projects.set(Arc::new(demo.projects));
             self.chats.set(Arc::new(demo.chats));
+            self.machines.set(Arc::new(machines(&demo.connections)));
             self.connections.set(Arc::new(demo.connections));
             self.home_dir.set(demo.home_dir);
             self.checklists.set(HashMap::new());

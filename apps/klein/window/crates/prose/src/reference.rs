@@ -1,7 +1,7 @@
 //! Holds what is drawn here against what Electron made of the same texts: where each piece of text is, line by line, and
 //! the size of it all. `tools/reference.sh` and `tools/trim.mjs` make the file.
 
-use crate::{ChangedFile, DiffLook, FileRow, FileStatus, diff_view, file_diff, fonts, view::{Hooks, Look, markdown}};
+use crate::{ChangedFile, DiffLook, FileRow, FileStatus, diff_view, file_diff, view::{Hooks, Look, markdown}};
 use hayai::{testing::TestApp, *};
 use serde_json::Value;
 use std::{cell::RefCell, rc::Rc};
@@ -73,7 +73,7 @@ pub(crate) fn pieces(app: &TestApp) -> Vec<Piece> {
                 }
                 let (Some(first), Some(last)) = (laid.selection(range.clone()).first().copied(), laid.selection(range.clone()).last().copied()) else { continue };
                 let size = span.style.size.unwrap_or(base.size);
-                let above = fonts::extent(size, SCALE).0;
+                let above = klein_look::extent(size * SCALE, SCALE).0;
                 all.push(Piece {
                     text: text[range].trim().to_owned(), x: at.x + first.x / SCALE, w: (last.x + last.w - first.x) / SCALE,
                     y: at.y + (laid.line_baseline(line) - above) / SCALE - span.style.rise * size,

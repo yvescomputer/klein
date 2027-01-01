@@ -105,6 +105,21 @@ fn content(n: &Value) -> String {
     kids(n).for_each(|k| s += &content(k));
     s
 }
+/// What a control is called by what is in it: pictures and short words with a name of their own say that, and what is hidden from
+/// people who listen says nothing.
+fn heard(n: &Value) -> String {
+    fn plain(n: &Value) -> bool {
+        n["aria-hidden"] != "true" && n["aria-label"].is_null() && kids(n).all(plain)
+    }
+    if kids(n).all(plain) {
+        return content(n);
+    }
+    let mut s = string(&n["text"]);
+    for k in kids(n).filter(|k| k["aria-hidden"] != "true") {
+        s += &k["aria-label"].as_str().map_or_else(|| heard(k), String::from);
+    }
+    s
+}
 /// What `tour.cjs` finds a control by.
 pub fn spoken(n: &Value) -> String {
     n["aria-label"].as_str().map_or_else(|| content(n).trim().to_string(), String::from)
@@ -154,7 +169,7 @@ fn walk(n: &Value, up: &Around, out: &mut Vec<(Item, Vec<i32>)>, over: &mut Vec<
     let mut z = up.z.clone();
     z.extend(style["zIndex"].as_str().and_then(|z| z.parse::<i32>().ok()));
     let item = |kind, role: &str, name: String| Item {
-        kind, role: role.into(), name, holes: vec![], rect: r, seen, ink: seen, others: vec![], class: if class.is_empty() { tag.into() } else { class.clone() }, hidden, covered: false, field: false, moving, css: None,
+        kind, role: role.into(), name, holes: vec![], rect: r, seen, ink: seen, others: vec![], class: if class.is_empty() { tag.into() } else { class.clone() }, hidden, covered: false, field: false, moving, css: None, labelled: false,
     };
 
     let role = role(n);
@@ -163,11 +178,11 @@ fn walk(n: &Value, up: &Around, out: &mut Vec<(Item, Vec<i32>)>, over: &mut Vec<
         over.len() - 1
     });
     if is_control(role) {
-        let name = [n["aria-label"].as_str().map(String::from), (tag != "textarea").then(|| content(n)), n["placeholder"].as_str().map(String::from), n["title"].as_str().map(String::from)];
+        let name = [n["aria-label"].as_str().map(String::from), (tag != "textarea").then(|| heard(n)), n["placeholder"].as_str().map(String::from), n["title"].as_str().map(String::from)];
         let mut faint = vec![];
         each(n, &mut |k| if k["style"]["opacity"] == "0" { faint.push(content(k)) });
         faint.retain(|s| !s.trim().is_empty());
-        out.push((Item { holes: faint, ..item(Kind::Control, role, name.into_iter().flatten().find(|s| !s.trim().is_empty()).unwrap_or_default()) }, z.clone()));
+        out.push((Item { holes: faint, labelled: n["aria-label"].is_null() && matches!(role, "textbox" | "searchbox" | "combobox" | "switch" | "checkbox" | "slider"), ..item(Kind::Control, role, name.into_iter().flatten().find(|s| !s.trim().is_empty()).unwrap_or_default()) }, z.clone()));
     } else if let Some(name) = n["aria-label"].as_str().filter(|_| !role.is_empty() && !matches!(role, "img" | "presentation" | "none")) {
         out.push((item(Kind::Group, role, name.into()), z.clone()));
     }
@@ -214,7 +229,8 @@ fn walk(n: &Value, up: &Around, out: &mut Vec<(Item, Vec<i32>)>, over: &mut Vec<
             (_, Some(t)) => (t.to_string(), kids(n).map(content).filter(|s| !s.trim().is_empty()).collect()),
         };
         if typed.is_some() && n["value"].is_null() {
-            others.push(Rect { w: 1.5, ..place });
+            // The caret, which Hayai stands on the edge and Chromium beside it.
+            others.push(Rect { x: place.x - 1.0, w: 2.5, ..place });
         }
         let first = if own.is_some() || typed.is_some() { n } else { parts[0] };
         out.push((Item { holes, rect: place, seen: cut(place, clip), ink: cut(place, clip), others, field: typed.is_some(), css: css(&first["style"], opacity).filter(|_| typed.is_none() || n["value"].is_string()), ..item(Kind::Text, "", name) }, z.clone()));
@@ -256,15 +272,16 @@ mod tests {
             {"tag": "p", "box": [0, 0, 100, 20], "text": "Added  in time.", "style": {"display": "block", "color": "rgb(0, 0, 0)", "fontSize": "14px"}, "kids": [
                 {"tag": "code", "box": [30, 0, 20, 20], "text": "backoff()", "style": {"display": "inline", "backgroundColor": "rgb(9, 9, 9)"}}]},
             {"tag": "button", "box": [0, 20, 100, 20], "text": "Save", "style": {"display": "flex"}, "kids": [
-                {"tag": "span", "box": [60, 20, 40, 20], "text": "Ctrl+S", "style": {"display": "block"}}]},
+                {"tag": "span", "box": [60, 20, 40, 20], "text": "Ctrl+S", "aria-hidden": "true", "style": {"display": "block"}},
+                {"tag": "span", "box": [30, 20, 20, 20], "text": "Done", "aria-label": "as a copy", "style": {"display": "block"}}]},
             {"tag": "div", "box": [0, 45, 100, 20], "text": "cut off", "style": {"display": "block", "overflowY": "hidden"}},
         ]}});
         let shot = shot(&layout, Picture { w: 1, h: 1, rgba: vec![0; 4] }).unwrap();
         let texts: Vec<_> = shot.items.iter().filter(|i| i.kind == Kind::Text).map(|i| i.name.as_str()).collect();
-        assert_eq!(texts, ["Added  in time.", "Save", "Ctrl+S", "cut off"]);
+        assert_eq!(texts, ["Added  in time.", "Save", "Ctrl+S", "Done", "cut off"]);
         assert_eq!(shot.items.iter().find(|i| i.name.starts_with("Added")).unwrap().holes, ["backoff()"]);
         let save = shot.items.iter().find(|i| i.kind == Kind::Control).unwrap();
-        assert_eq!((save.role.as_str(), save.name.as_str()), ("button", "SaveCtrl+S"));
+        assert_eq!((save.role.as_str(), save.name.as_str()), ("button", "Saveas a copy"));
         assert_eq!(shot.items.iter().find(|i| i.name == "cut off").unwrap().seen.h, 5.0);
     }
 }

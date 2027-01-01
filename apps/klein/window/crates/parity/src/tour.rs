@@ -213,6 +213,8 @@ pub fn walk(reference: &Reference, part: &str, state: &str, dark: bool, build: &
     let app = TestApp::with(options, scale, || build(&stage));
     let mut w = Walk { app, stage, reference, before: None, after: layout, problems: vec![] };
     w.app.set_frame(Duration::from_millis(50));
+    // On Electron's screen the pointer never left the middle, and lit what it was on.
+    w.middle();
     w.rest(1500);
 
     for (i, step) in all.iter().enumerate().take(last + 1) {
@@ -349,12 +351,25 @@ impl Walk<'_> {
 
     fn context(&mut self, el: El) {
         let b = self.app.on_screen(el);
-        self.app.move_to(b.x + 20.0, b.y + 8.0);
+        // Electron's menu was asked of the element itself, wherever it was. Here the pointer has to hit it, and only the end of a
+        // tab may stick out of the strip.
+        let over = el.hovered();
+        let x = [b.x + 20.0, b.x + b.w / 2.0, b.x + b.w - 8.0].into_iter().find(|x| {
+            self.app.move_to(*x, b.y + 8.0);
+            self.app.update();
+            over.peek()
+        });
+        self.app.move_to(x.unwrap_or(b.x + 20.0), b.y + 8.0);
         for down in [true, false] {
             self.app.input(Input::Button { button: PointerButton::Right, down });
         }
-        self.app.input(Input::Pointer(None));
+        self.middle();
         self.rest(250);
+    }
+
+    fn middle(&mut self) {
+        let size = &self.after["size"];
+        self.app.move_to(size[0].as_f64().unwrap_or(1440.0) as f32 / 2.0, size[1].as_f64().unwrap_or(900.0) as f32 / 2.0);
     }
 
     fn focus(&mut self, within: Within, name: Option<&str>) -> Option<String> {

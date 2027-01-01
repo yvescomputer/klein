@@ -583,7 +583,7 @@ fn notice_row(notice: &Notice) -> El {
     let e = row().shrink(0.0).wrap().pad_each(EDGE, 8.0, 14.0, 8.0).role(Role::Status).live(Say::Polite).label(format!("{text} {label}"));
     let (link, _) = bare(size::RADIUS_SM, 1.0, {
         let url = url.clone();
-        move || request(Request::OpenUrl(url.clone()))
+        move || klein_kit::open_link(&url)
     });
     let ink = eased_color(foreground);
     link.role(Role::Link).label(label.clone()).title(url).cursor(Cursor::Hand).child(underlined(label, Type::META, ink, 2.0, || true));

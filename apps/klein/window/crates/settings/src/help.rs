@@ -132,7 +132,7 @@ pub fn about(app: App) -> El {
     })
 }
 fn releases(url: String) -> El {
-    Button::new("Releases").icon(icons::EXTERNAL_LINK, 14.0).on_click(move || _ = request(Request::OpenUrl(url.clone()))).el()
+    Button::new("Releases").icon(icons::EXTERNAL_LINK, 14.0).on_click(move || klein_kit::open_link(&url)).el()
 }
 
 // ---- Help ----

@@ -142,6 +142,12 @@ fn fits_holes(want: &Item, got: &str) -> bool {
     !want.holes.is_empty() && cut(&want.name) == cut(got)
 }
 
+/// Whether that is what stands over the control or before it.
+fn by_label(want: &Shot, control: &Item, name: &str) -> bool {
+    let middle = |r: Rect| r.y + r.h / 2.0;
+    want.items.iter().any(|i| i.kind == Kind::Text && key(&i.name) == key(name) && i.rect.x <= control.rect.x + 1.0 && (-10.0..=40.0).contains(&(middle(control.rect) - middle(i.rect))))
+}
+
 /// Pairs what belongs together, the closest first. Each is used once.
 fn pair(want: &[usize], got: &[usize], like: impl Fn(usize, usize) -> Option<f32>) -> Vec<(usize, usize)> {
     let mut all: Vec<(f32, usize, usize)> = want.iter().flat_map(|w| got.iter().map(move |g| (*w, *g))).filter_map(|(w, g)| Some((like(w, g)?, w, g))).collect();
@@ -206,7 +212,7 @@ pub fn compare(want: &Shot, got: &Shot, region: Rect, near: f32) -> (Report, pix
         };
         for (x, y) in &placed {
             let (i, j) = (&want.items[*x], &got.items[*y]);
-            if key(&i.name).is_empty() || !seen(i) {
+            if key(&i.name).is_empty() || !seen(i) || i.labelled && by_label(want, i, &j.name) {
                 continue;
             }
             w.notes.add("name", 30.0, String::new(), format!("{} at {} is called \"{}\"", called(i), place(i.rect), short(&j.name)), i.rect);

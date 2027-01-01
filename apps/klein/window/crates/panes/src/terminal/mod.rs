@@ -70,6 +70,7 @@ fn view(app: App, screen: Rc<Screen>, name: String, controls: impl Fn() + 'stati
     let has = memo(move || focused.get() && app.focused.get());
     effect(move || {
         let (palette, wide, focused, lit, link) = (own.look.palette(), wide.get(), has.get(), lit.get(), link.get());
+        own.met.set(own.met.get() || focused);
         cells.with_widget(|all: &mut Cells| {
             let same = all.palette == palette && all.wide == wide && all.focused == focused && all.lit == lit && all.link == link;
             (all.palette, all.wide, all.focused, all.lit, all.link) = (palette, wide, focused, lit, link);

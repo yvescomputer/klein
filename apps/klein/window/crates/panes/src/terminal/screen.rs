@@ -121,6 +121,8 @@ pub struct Screen {
     shell: RefCell<Option<Shell>>,
     /// Goes up with everything that changes what is seen.
     pub changed: Signal<u64>,
+    /// It has had the keyboard. Before that xterm.js shows no cursor.
+    pub met: Cell<bool>,
     /// Goes up when the cursor has to be seen again.
     pub woken: Signal<u64>,
     /// Ends an update that a program began and left open.
@@ -141,6 +143,7 @@ impl Screen {
         };
         let ((changed, woken), owns) = scope(|| (signal(0), signal(0)));
         Rc::new(Screen {
+            met: Cell::new(false),
             look,
             term: RefCell::new(Term::new(config, &Size { cols: 80, rows: 24 }, outbox.clone())),
             reader: RefCell::default(),
@@ -382,7 +385,7 @@ pub fn follow(app: App, address: &str) {
     app.confirm.set(Some(Confirm {
         confirm_label: "Open link".to_owned(),
         acknowledge: false,
-        run: Rc::new(move |_| request(Request::OpenUrl(address.clone()))),
+        run: Rc::new(move |_| klein_kit::open_link(&address)),
         ..Confirm::notice(title, "This link could potentially be dangerous.")
     }));
 }

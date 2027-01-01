@@ -79,7 +79,7 @@ impl Type {
     /// For a part of a `rich` text set otherwise. Only its font, size, weight, slant and spacing: lines belong to the whole.
     pub fn span(&self) -> SpanStyle {
         SpanStyle {
-            font: Some(fonts::font_for(self.face, self.size, self.size * 1.3, 1.0)), size: Some(self.size), weight: Some(self.weight), italic: Some(self.italic),
+            font: Some(fonts::font_for(self.face, self.size, 20.0, 1.0)), size: Some(self.size), weight: Some(self.weight), italic: Some(self.italic),
             tracking: Some(self.tracking), ..Default::default()
         }
     }
@@ -95,8 +95,9 @@ impl Type {
 /// builds the window: Hayai runs that on a thread of its own, and how text is smoothed is kept there.
 pub fn install() {
     set_ui_font(Type::UI.font(scale().peek()));
-    Type::CODE.font(scale().peek());
     set_text_smoothing(Some(Smoothing::Gray));
+    // Chromium's box behind selected text.
+    set_selection_look(SelectionLook { radius: Some(0.0), tight: true });
 }
 
 // ---- Pixels ----
@@ -170,6 +171,15 @@ impl Typed for El {
 /// A text, set.
 pub fn words<M>(s: impl Prop<String, M>, t: Type) -> El {
     crate::found::found(s).typed(t)
+}
+
+/// Parts of one line with room between them, `first` after the first and 10 after the others. `between` is heard there.
+pub fn parted<'a>(parts: impl IntoIterator<Item = &'a str>, (between, first): (&str, f32), t: Type, ink: impl Fn() -> Color + Copy + 'static) -> El {
+    let line = parts.into_iter().enumerate().fold(Rich::new(), |line, (i, part)| {
+        let room = SpanStyle { object: Some((if i == 1 { first } else { 10.0 }, 1.0)), ..SpanStyle::default() };
+        if i == 0 { line } else { line.span(between, room) }.span(part, SpanStyle::default())
+    });
+    rich(line).typed(t).color(ink).one_line().ellipsis(Ellipsis::End).min_w(0.0)
 }
 
 #[cfg(test)]

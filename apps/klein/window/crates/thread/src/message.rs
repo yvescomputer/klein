@@ -8,7 +8,7 @@ use klein_model::{
     document_links::{is_pdf_path, pdf_mentions}, item_words, shared::{mentions::{find_mentions, mentions_in}, passages::{SHORT, plain_prompt, short_passage}, references::{is_inline_reference, mention_label, reference_note, reference_text}},
 };
 use klein_prose::{Hooks, Look, markdown};
-use klein_wire::{Attachment, AttachmentKind, ComposerContextItem, FileLinkAction, Mention, MessageOrigin, MessageReferenceContextItem, Reference};
+use klein_wire::{Attachment, AttachmentKind, FileLinkAction, Mention, MessageOrigin, Reference};
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 use crate::{bits::*, cx::{Cx, It, Turn}, images, summary};
@@ -16,9 +16,7 @@ use crate::{bits::*, cx::{Cx, It, Turn}, images, summary};
 impl Cx {
     /// Quotes something in the next message.
     pub fn reply(&self, text: &str) {
-        self.app.add_draft_context(&self.id, ComposerContextItem::MessageReference(MessageReferenceContextItem { id: format!("quote-{}", klein_model::time::now()), text: text.to_owned(), ..Default::default() }));
-        self.scroll.to_end(false);
-        self.app.focus_composer.update(|asked| *asked += 1);
+        self.app.refer_to(&self.id, text);
     }
     /// Opens a file of the chat: as a link in a reply where `link` says what for, otherwise in the editor.
     pub fn open_file(&self, path: &str, link: Option<FileLinkAction>) {
@@ -52,20 +50,26 @@ fn file_menu(cx: &Cx, path: &str, at: (f32, f32)) {
     ]).open();
 }
 
-/// Markdown of this chat, with what its links, pictures and pages do.
-pub(crate) fn prose(cx: &Cx, text: impl Fn() -> Rc<str> + 'static, streaming: impl Fn() -> bool + 'static, look: Look) -> El {
+/// What links, pictures and pages in this chat's texts do. `tip` is told what the link under the pointer says.
+pub(crate) fn hooks(cx: &Cx, tip: Signal<String>) -> Hooks {
     let local = cx.is(|facts| facts.local);
     let (app, tab) = (cx.app, cx.id.clone());
-    let tip = signal(String::new());
     let (open, menu) = (cx.clone(), cx.clone());
-    let hooks = Hooks {
+    Hooks {
         open_file: local.then(|| Rc::new(move |path: &str| open.open_file(path, Some(FileLinkAction::Open))) as Rc<dyn Fn(&str)>),
         file_menu: local.then(|| Rc::new(move |path: &str, at| file_menu(&menu, path, at)) as Rc<dyn Fn(&str, (f32, f32))>),
         view_image: Some(Rc::new(move |name, source| if let Some(image) = klein_prose::data_picture(source) { images::view(app, name, image) })),
         viz: local.then(|| Rc::new(move |viz: &klein_prose::Viz| klein_web::visualization(app, &tab, &viz.source)) as Rc<dyn Fn(&klein_prose::Viz) -> El>),
         link_tip: Some(Rc::new(move |words, _| tip.set(words.unwrap_or_default()))),
+        open_web: Rc::new(klein_kit::open_link),
         ..Hooks::default()
-    };
+    }
+}
+
+/// Markdown of this chat.
+pub(crate) fn prose(cx: &Cx, text: impl Fn() -> Rc<str> + 'static, streaming: impl Fn() -> bool + 'static, look: Look) -> El {
+    let tip = signal(String::new());
+    let hooks = hooks(cx, tip);
     klein_kit::Tip::title(col().min_w(0.0).child(markdown(text, streaming, look, hooks)), tip)
 }
 
@@ -87,7 +91,10 @@ pub(crate) fn assistant(cx: &Cx, row: Signal<It>, with: Reply) -> El {
     let ask = summary::Asking::new(cx, &id);
     let kept = memo(move || row.with(|item| item.assistant().and_then(|reply| reply.summary.clone())));
     let summing = memo(move || !streaming.get() && (kept.with(Option::is_some) || !ask.now.with(String::is_empty)));
-    let all = col().role(Role::Group).label("Assistant reply").child(prose(cx, move || text.get(), move || streaming.get(), Look::REPLY));
+    // Without a composer there is nowhere for a comment to go.
+    let quote = cx.quote;
+    let said = cx.notes.reply(&id, prose(cx, move || text.get(), move || streaming.get(), Look::REPLY), memo(move || !streaming.get() && quote.with(Option::is_some)));
+    let all = col().role(Role::Group).label("Assistant reply").child(said);
     effect(move || {
         let busy = streaming.get();
         all.semantics(|s| s.busy = busy);

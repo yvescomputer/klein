@@ -23,7 +23,6 @@ mod base;
 mod data;
 mod drawer;
 mod menus;
-mod pet;
 mod project;
 mod row;
 mod strips;

@@ -19,7 +19,6 @@ mod context_stack;
 mod controls;
 mod dock;
 mod errors;
-mod facts;
 mod field;
 mod line;
 mod passage;
@@ -30,9 +29,8 @@ mod suggest;
 mod tray;
 mod vim;
 
-pub use around::{Around, Quote, Steps};
+pub use around::{Around, Edge, Quote, Steps};
 pub use errors::{install_command, sign_in_steps};
-pub use facts::{ContextAction, ContextCard, context};
 pub use line::start_line;
 use state::*;
 
@@ -115,7 +113,7 @@ fn docks(c: Ctx, around: &Rc<Around>, tabbed: Signal<bool>) -> El {
     let docked = around.docked.unwrap_or_else(|| signal(false));
     let mut all = vec![queue::connection(c)];
     if !c.hero {
-        let (tasks, list) = (dock::Tasks::new(c.app, c.tab, || false), checklist::List::new(c.app, c.tab));
+        let (tasks, list) = (dock::Tasks::new(c.app, c.tab), checklist::List::new(c.app, c.tab));
         let around = around.clone();
         all.push(col().child_if(move || !docked.get(), move || dock::dock(tasks, around.clone())));
         all.push(col().child_if(move || !docked.get(), move || checklist::dock(list)));
@@ -149,12 +147,13 @@ fn docks(c: Ctx, around: &Rc<Around>, tabbed: Signal<bool>) -> El {
     };
     let tray = c.hero.then(|| {
         let e = col();
-        let glass = col().fill();
+        // Hayai rounds all corners of glass alike, so the lower ones are cut off below the edge.
+        let glass = col().pin(Some(0.0), Some(0.0), Some(0.0), Some(-size::PEARL_RADIUS));
         effect(move || {
             tab(glass, !some.get());
             glass.material(Frost { blur: 22.0, saturation: 1.4 }.material(tab_ground()));
         });
-        e.child(glass).child(tray::tray(c))
+        e.child(col().fill().clip().click_through().child(glass)).child(tray::tray(c))
     });
     col().pad(16.0, 0.0)
         .child(tab(line, true).bg(move || if some.get() { tab_ground() } else { Color::CLEAR }))
@@ -164,11 +163,20 @@ fn docks(c: Ctx, around: &Rc<Around>, tabbed: Signal<bool>) -> El {
 /// The column everything stands in, and the keys that are the composer's wherever in it the keyboard is.
 fn shell(c: Ctx, around: Around) -> El {
     c.pane.set(around.pane);
+    c.first.update(|k| *k = around.first.clone());
     c.thread_keys.update(|k| *k = around.keys.clone());
     let around = Rc::new(around);
     let tabbed = signal(c.hero);
     let docks = docks(c, &around, tabbed);
     let badge = stash::badge(c, tabbed);
+    // Beside the stash the pet stands on the tab, or on the box where there is none.
+    let pet = around.pet.as_ref().map(|pet| {
+        let stashed = memo(move || c.stash.with(|s| !s.is_empty()));
+        pet(Edge {
+            beside: memo(move || if !stashed.get() { 0.0 } else if tabbed.get() { 96.0 } else { 80.0 }),
+            down: memo(move || if stashed.get() && !c.hero { 28.0 } else { 0.0 }),
+        })
+    });
     let content = col().max_w(size::COLUMN + 2.0 * size::COLUMN_GUTTER).w(Len::Part(1.0));
     let window = window_size(this_window());
     effect(move || _ = content.pad_each(size::COLUMN_GUTTER, 0.0, size::COLUMN_GUTTER, if c.hero { 0.0 } else if window.get().1 < 480.0 { 10.0 } else { 20.0 }));
@@ -178,19 +186,25 @@ fn shell(c: Ctx, around: Around) -> El {
     } else {
         content.child(badge);
     }
-    content.child(docks).child(pearl(c));
+    content.children(pet).child(docks).child(pearl(c));
     let outer = col().align(Align::Center).w(Len::Part(1.0)).on_key(move |k| k.down && c.drawer_press(k));
     if !c.hero {
-        // What scrolls under it goes out of focus, more and more.
+        // What scrolls under it goes out of focus, more and more. The scrollbar stays as it is.
         let blurred = |blur: f32, from: f32| {
-            let e = col().pin(Some(0.0), Some(from - 40.0), Some(0.0), Some(0.0)).click_through().fade_edges(28.0, 0.0, 0.0, 0.0);
+            let e = col().pin(Some(0.0), Some(from - 40.0), Some(size::SCROLLBAR), Some(0.0)).click_through().fade_edges(28.0, 0.0, 0.0, 0.0);
             effect(move || _ = e.material(Frost::blur(if tokens().solid { 0.0 } else { blur }).material(Color::CLEAR)));
             e
         };
         outer.child(blurred(1.5, 0.0)).child(blurred(9.0, 12.0));
     }
     // Beside a side panel a little room stays at the sides, as wide as a scrollbar.
-    outer.child(if c.hero { content } else { col().align(Align::Center).w(Len::Part(1.0)).pad(10.0, 0.0).child(content) });
+    outer.child(if c.hero { content } else {
+        // The blur goes on under the pinned context, which would show its end otherwise.
+        let held = col().align(Align::Center).w(Len::Part(1.0)).child(content);
+        let aside = around.aside;
+        effect(move || _ = held.pad_each(size::SCROLLBAR, 0.0, size::SCROLLBAR + aside.map_or(0.0, Signal::get), 0.0));
+        held
+    });
     // Escape throws a recording away from wherever the keyboard is.
     outer.child_if(move || c.dictating(), move || col().shortcut("escape", move || c.app.cancel_dictation()));
     effect(move || if !c.can_dictate() && c.dictating() {
@@ -210,7 +224,10 @@ fn shell(c: Ctx, around: Around) -> El {
 
 /// Files dropped anywhere on the page are for its composer: the box is a small target.
 fn drop_zone(c: Ctx, zone: El) -> El {
+    // The page may outlive the composer, which goes when its chat ends.
+    let alive = c.alive.peek();
     zone.on_event(move |e| match e {
+        _ if !alive.get() => false,
         Event::DragOver(d) if d.files => {
             // Even a blocked drop is taken, so that it can say why nothing was attached.
             c.dragging.set(if untrack(|| c.block_reason()).is_some() { Dragging::Blocked } else { Dragging::Yes });
@@ -236,7 +253,13 @@ pub fn composer(app: App, tab: &str) -> El {
 /// The same on a page that gives it more to do.
 pub fn composer_in(app: App, tab: &str, around: Around) -> El {
     let Some(c) = Ctx::new(app, tab, false) else { return col() };
-    drop_zone(c, shell(c, around))
+    let pane = around.pane;
+    let shell = shell(c, around);
+    match pane {
+        Some(pane) => _ = drop_zone(c, pane),
+        None => _ = drop_zone(c, shell),
+    }
+    shell
 }
 /// A chat's page with its composer floating at the foot. Files dropped anywhere on it are for the composer.
 pub fn page(app: App, tab: &str, thread: El, around: Around) -> El {
@@ -246,6 +269,10 @@ pub fn page(app: App, tab: &str, thread: El, around: Around) -> El {
 
 /// A new chat: the time of day, the composer, and nothing else until there is something to say.
 pub fn start(app: App, tab: &str) -> El {
+    start_in(app, tab, Around::default())
+}
+/// The same with what stands around it.
+pub fn start_in(app: App, tab: &str, around: Around) -> El {
     let Some(c) = Ctx::new(app, tab, true) else { return col() };
     let window = window_size(this_window());
     let low = memo(move || window.get().1 <= 460.0);
@@ -254,7 +281,7 @@ pub fn start(app: App, tab: &str) -> El {
         let ty = if low { Type::new(size::TEXT_TITLE, 24.0) } else { Type::new(size::TEXT_DISPLAY, 32.0) };
         words(hello, ty.weight(size::MEDIUM).tracking(-0.02)).color(|| tokens().foreground).text_align(0.5).role(Role::Heading)
     });
-    let inner = col().child(hello).child(shell(c, Around::default())).child(after_box(c));
+    let inner = col().child(hello).child(shell(c, around)).child(after_box(c));
     effect(move || {
         let (tall, low) = (window.get().1, low.get());
         inner.pad_each(0.0, if low { (0.24 * tall - 64.0).max(8.0) } else { (0.32 * tall - 64.0).max(32.0) }, 0.0, if low { 16.0 } else { 48.0 });
