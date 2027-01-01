@@ -111,7 +111,7 @@ impl Stage {
 fn hold(s: &Value, name: &str, theme: &str, a: &Args) -> Result<(klein_parity::Report, Vec<String>), String> {
     let reference = Reference::open(&a.dir, theme)?;
     let layout = reference.layout("settings", name)?;
-    let (base, now) = (layout["clock"]["base"].as_f64().unwrap(), layout["clock"]["now"].as_f64().unwrap());
+    let (base, now) = (layout["clock"]["base"].as_f64().or(layout["clock"]["loaded"].as_f64()).unwrap(), layout["clock"]["now"].as_f64().unwrap());
     klein_model::time::pin_clock(Some(now));
     klein_look::set_scale(2.0);
     klein_look::choose(|c| *c = klein_look::Choice::klein(theme == "dark"));
