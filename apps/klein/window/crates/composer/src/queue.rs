@@ -139,6 +139,8 @@ fn editor_of(q: Queue, edit: Edit) -> El {
     let entry = edit.entry.peek();
     let field = TextField::area(edit.text, 1).inline().typed(ROW).label("Edit queued message").autofocus().el();
     field.max_h(120.0).read_only(edit.saving);
+    let end = entry.text.len();
+    field.editing().select(end..end);
     let (entry_cancel, keys) = (entry.clone(), entry.clone());
     field.on_key(move |k| {
         if !k.down { return false }

@@ -93,12 +93,20 @@ fn drawer(c: Ctx, anchor: El) -> Overlay {
         ((right - w).clamp(12.0, (r.window.0 - 12.0 - w).max(12.0)), if up { high - 6.0 - h } else { a.y + a.h + 6.0 })
     };
     Popover::new(At::El(anchor), place).no_focus().keeps(move || anchor.hovered().peek()).on_close(move || c.stash_at.set(None)).open(move |window| {
+        // It goes as it was: what is restored leaves the list once the list is gone.
+        let listed = signal(c.stash.peek());
+        effect(move || {
+            let all = c.stash.get();
+            if c.stash_at.with(Option::is_some) {
+                listed.set(all);
+            }
+        });
         let content = col().pad_each(0.0, 0.0, 6.0, 0.0)
-            .child_if(move || c.stash.with(Vec::is_empty), || words(format!("Press {} to stash a draft", keys("CmdOrCtrl+S")), UI).color(|| tokens().muted).pad(8.0, 6.0))
-            .each(memo(move || c.stash.get()), |m| m.id.clone(), move |m| {
+            .child_if(move || listed.with(Vec::is_empty), || words(format!("Press {} to stash a draft", keys("CmdOrCtrl+S")), UI).color(|| tokens().muted).pad(8.0, 6.0))
+            .each(listed, |m| m.id.clone(), move |m| {
                 let message = m.peek();
                 let id = message.id.clone();
-                let at = memo(move || c.stash.with(|s| s.iter().position(|x| x.id == id)));
+                let at = memo(move || listed.with(|s| s.iter().position(|x| x.id == id)));
                 let on = memo(move || at.get().is_some() && c.stash_at.get() == at.get());
                 let off = memo(move || c.stash_disabled());
                 let snippet = preview(&message);

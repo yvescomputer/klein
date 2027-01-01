@@ -149,6 +149,8 @@ fn rows(c: Ctx, all: Signal<Vec<Suggestion>>, stale: Signal<bool>) -> El {
 pub(crate) fn follow(c: Ctx, anchor: El) {
     let open = memo(move || c.menu_open.get() && c.active.get());
     let now: Signal<Option<Overlay>> = signal(None);
+    // They outlive one menu, which is still seen while it goes.
+    let (natural, most) = (signal(0.0f32), signal(MOST));
     on_cleanup(move || if let Some(o) = now.peek() { o.close() });
     effect(move || {
         let want = open.get();
@@ -158,15 +160,13 @@ pub(crate) fn follow(c: Ctx, anchor: El) {
                 o.close();
             }
             if want {
-                now.set(Some(menu(c, anchor)));
+                now.set(Some(menu(c, anchor, natural, most)));
             }
         });
     });
 }
 
-fn menu(c: Ctx, anchor: El) -> Overlay {
-    let natural = signal(0.0f32);
-    let most = signal(MOST);
+fn menu(c: Ctx, anchor: El, natural: Signal<f32>, most: Signal<f32>) -> Overlay {
     let place = move |r: Room| {
         let (a, h) = (r.anchor, r.size.1);
         let pane = c.pane.get().map_or(Rect { x: 0.0, y: 0.0, w: r.window.0, h: r.window.1 }, |p| p.placed().get());

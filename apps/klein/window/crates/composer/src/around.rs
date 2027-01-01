@@ -8,6 +8,9 @@ use std::rc::Rc;
 /// Draws an agent's steps as the thread does.
 pub type Steps = Rc<dyn Fn(Vec<Item>, bool) -> El>;
 
+/// Puts a passage of the conversation in the message: its words, a note on it, and whether to go to the field.
+pub type Quote = Rc<dyn Fn(&str, Option<&str>, bool)>;
+
 #[derive(Clone, Default)]
 pub struct Around {
     /// Menus stay inside it; without one, inside the window.
@@ -19,6 +22,8 @@ pub struct Around {
     pub steps: Option<Steps>,
     /// The context card is pinned beside the column, and lists the agents and the checklist there instead of here.
     pub docked: Option<Signal<bool>>,
+    /// Given the way to quote a passage, while there is a composer to put it in.
+    pub quote: Option<Signal<Option<Quote>>>,
     /// Told how high the composer is, for the thread to leave as much free under its last line.
     pub height: Option<Signal<f32>>,
 }

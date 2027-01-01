@@ -48,7 +48,7 @@ fn name_parts(name: &str) -> (String, String) {
     })
 }
 fn brand(agent: &ProviderId, size: f32) -> El {
-    agent_brand(agent.as_str()).and_then(|brand| brand_icon_in_color(brand, size)).unwrap_or_else(|| col().size(size, size)).shrink(0.0)
+    agent_brand(agent.as_str()).and_then(|brand| brand_icon_in_color(brand, size)).unwrap_or_else(|| col().size(size, size)).shrink(0.0).semantics(|s| s.hidden = true)
 }
 fn logo(agent: &ProviderId) -> El {
     brand(agent, 14.0)

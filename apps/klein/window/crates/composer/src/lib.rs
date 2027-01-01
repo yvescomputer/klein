@@ -30,7 +30,7 @@ mod suggest;
 mod tray;
 mod vim;
 
-pub use around::{Around, Steps};
+pub use around::{Around, Quote, Steps};
 pub use errors::{install_command, sign_in_steps};
 pub use facts::{ContextAction, ContextCard, context};
 pub use line::start_line;
@@ -179,7 +179,7 @@ fn shell(c: Ctx, around: Around) -> El {
         content.child(badge);
     }
     content.child(docks).child(pearl(c));
-    let outer = col().align(Align::Center).w(Len::Part(1.0)).on_key(move |k| c.drawer_press(k));
+    let outer = col().align(Align::Center).w(Len::Part(1.0)).on_key(move |k| k.down && c.drawer_press(k));
     if !c.hero {
         // What scrolls under it goes out of focus, more and more.
         let blurred = |blur: f32, from: f32| {
@@ -189,7 +189,8 @@ fn shell(c: Ctx, around: Around) -> El {
         };
         outer.child(blurred(1.5, 0.0)).child(blurred(9.0, 12.0));
     }
-    outer.child(content);
+    // Beside a side panel a little room stays at the sides, as wide as a scrollbar.
+    outer.child(if c.hero { content } else { col().align(Align::Center).w(Len::Part(1.0)).pad(10.0, 0.0).child(content) });
     // Escape throws a recording away from wherever the keyboard is.
     outer.child_if(move || c.dictating(), move || col().shortcut("escape", move || c.app.cancel_dictation()));
     effect(move || if !c.can_dictate() && c.dictating() {
@@ -198,6 +199,10 @@ fn shell(c: Ctx, around: Around) -> El {
     if let Some(height) = around.height {
         let high = outer.measured();
         effect(move || height.set(high.get().1));
+    }
+    if let Some(quote) = around.quote {
+        quote.update(|q| *q = Some(Rc::new(move |text, note, focus| c.quote_passage(text, note, focus))));
+        on_cleanup(move || quote.update(|q| *q = None));
     }
     c.shell.set(Some(outer));
     outer
