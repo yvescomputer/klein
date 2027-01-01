@@ -121,7 +121,7 @@ import { DEEP_LINK_SCHEME, findLinkedChat, findLinkedServer, historyTranscript, 
 import type { HostedSessionInfo } from "./connections.js";
 import { AgentSetup } from "./agent-setup.js";
 import { AccountSignIns } from "./provider-accounts.js";
-import type { AccountsUpdate } from "../shared/provider-accounts.js";
+import type { AccountsStanding, AccountsUpdate } from "../shared/provider-accounts.js";
 import type { AgentSetupRequest } from "../shared/agent-setup.js";
 import { describeInstall, installCli, systemIo } from "./cli-install.js";
 import { MobileGateway } from "./mobile.js";
@@ -1146,7 +1146,7 @@ async function startIn(
     ...(vizServer ? { [CODEX_VISUALIZE_PLUGIN]: false } : {}),
   };
   const initialModel = source ? request.model : existing?.pickedModel ?? request.model;
-  const account = !local || source ? undefined
+  const account = source || relocation ? undefined
     : existing?.account ?? (existing === undefined && typeof request.account === "string" ? request.account : undefined);
   const options = {
     cwd,
@@ -1388,7 +1388,7 @@ async function startedSessionResult(
     ...(timelineRead ? { timelineRead } : {}),
     ...(timeline !== undefined && timeline.userOffset > 0 ? { timelineOffset: timeline.userOffset } : {}),
     ...(chat.model !== undefined ? { model: chat.model } : {}),
-    ...(local && session.account !== undefined ? { account: session.account } : {}),
+    ...(session.account !== undefined ? { account: session.account } : {}),
     modelChangeSupported: session.capabilities.midSessionModelChange !== "none",
     modelDiscoverySupported: session.capabilities.modelDiscovery !== "none",
     attachmentsSupported: acceptsAttachments(session),
@@ -3466,22 +3466,51 @@ function tellAccounts(moved?: { sessionIds: string[]; account: string }): void {
 }
 
 /** This chat's agent runs on that account from its next message on. */
-async function useAccount(entry: Live, account: string): Promise<void> {
+async function runOnAccount(entry: Live, account: string): Promise<void> {
   if (entry.session.useAccount === undefined) throw new Error("This chat started before the account was added. Try again in a moment.");
   await entry.session.useAccount(account);
 }
 
+/** The user chose that account for this chat, which keeps it. */
+async function pickAccount(entry: Live, account: string): Promise<void> {
+  await runOnAccount(entry, account);
+  store.updateChat(entry.chatId, { account });
+}
+
 /** The account chats of this provider run on, but for those with one picked in them. */
-async function preferAccount(provider: ProviderId, account: string): Promise<void> {
-  await core.preferProviderAccount(provider, account);
+async function preferAccount(provider: ProviderId, account: string, at = LOCAL_CONNECTION_ID): Promise<void> {
+  const local = at === LOCAL_CONNECTION_ID;
+  if (local) await core.preferProviderAccount(provider, account);
+  else {
+    const connection = connections.get(at);
+    if (connection.preferAccount === undefined) throw new Error(`${connection.info.label} can't switch accounts.`);
+    await connection.preferAccount(provider, account);
+  }
   const sessionIds: string[] = [];
   for (const { session, chatId, connectionId } of live.values()) {
-    if (session.provider !== provider || connectionId !== LOCAL_CONNECTION_ID || store.chat(chatId)?.account !== undefined) continue;
-    if (session.useAccount === undefined) continue;
-    await session.useAccount(account);
+    if (session.provider !== provider || connectionId !== at || store.chat(chatId)?.account !== undefined) continue;
+    // The other computer moved its own over already.
+    if (local) {
+      if (session.useAccount === undefined) continue;
+      await session.useAccount(account);
+    }
     sessionIds.push(session.id);
   }
   tellAccounts({ sessionIds, account });
+}
+
+/** The provider's accounts on that computer, at once. None while it is out of reach, or too old to say. */
+async function accountsStanding(provider: ProviderId, connectionId = LOCAL_CONNECTION_ID): Promise<AccountsStanding> {
+  if (connectionId !== LOCAL_CONNECTION_ID) {
+    const connection = connections.get(connectionId);
+    const found = connection.info.status === "connected" ? await connection.accounts?.(provider) : undefined;
+    return found ?? { accounts: [], switching: "automatic" };
+  }
+  const [accounts, { switching }] = await Promise.all([
+    core.describeProviderAccounts(provider, { ask: false }),
+    core.accountPreferences(),
+  ]);
+  return { accounts, switching };
 }
 
 /** Chats the window was asked to let go of, for their agents to start again on the accounts there are now. */
@@ -5168,9 +5197,7 @@ function registerIpc(): void {
   );
 
   ipcMain.handle("session:set-account", async (_event, { sessionId, account }: { sessionId: string; account: string }) => {
-    const entry = requireLive(sessionId);
-    await useAccount(entry, account);
-    store.updateChat(entry.chatId, { account });
+    await pickAccount(requireLive(sessionId), account);
   });
 
   /** A turn that stopped at a limit goes on with another account, from where it stopped. */
@@ -5183,10 +5210,10 @@ function registerIpc(): void {
       const { session, chatId } = entry;
       const chat = store.chat(chatId);
       if (working(entry)) throw new Error("This chat is already going on.");
-      await useAccount(entry, account);
+      await runOnAccount(entry, account);
       if (chat?.account !== undefined) store.updateChat(chatId, { account });
       // Chosen by hand, it holds for the other chats too: theirs is used up just the same.
-      else if ((await core.accountPreferences()).switching === "manual") await preferAccount(session.provider, account);
+      else if ((await accountsStanding(session.provider, entry.connectionId)).switching === "manual") await preferAccount(session.provider, account, entry.connectionId);
       const { input, begun, turnId: _before, ...before }: RetryPrompt = entry.retryPrompt ?? entry.lastPrompt ?? { input: core.CONTINUE_AFTER_LIMIT };
       const next = begun === true ? core.CONTINUE_AFTER_LIMIT : input;
       entry.lastPrompt = { input: next, turnId, ...before };
@@ -5350,18 +5377,14 @@ function registerIpc(): void {
     renewAgents(provider);
     tellAccounts();
   };
-  ipcMain.handle("accounts:standing", async (_event, { provider }: { provider: ProviderId }) => {
-    const [accounts, { switching }] = await Promise.all([
-      core.describeProviderAccounts(accountProvider(provider), { ask: false }),
-      core.accountPreferences(),
-    ]);
-    return { accounts, switching };
-  });
+  ipcMain.handle("accounts:standing", (_event, { provider, connectionId }: { provider: ProviderId; connectionId?: string }) =>
+    accountsStanding(accountProvider(provider), connectionId));
   ipcMain.handle("accounts:set-switching", async (_event, { switching }: { switching: AccountSwitching }) => {
     await core.setAccountSwitching(switching);
     tellAccounts();
   });
-  ipcMain.handle("accounts:prefer", (_event, { provider, id }: { provider: ProviderId; id: string }) => preferAccount(accountProvider(provider), id));
+  ipcMain.handle("accounts:prefer", (_event, { provider, id, connectionId }: { provider: ProviderId; id: string; connectionId?: string }) =>
+    preferAccount(accountProvider(provider), id, connectionId));
   ipcMain.handle("accounts:list", async (_event, { provider }: { provider: ProviderId }) => {
     await loginEnv;
     return core.describeProviderAccounts(accountProvider(provider));
@@ -5991,7 +6014,8 @@ async function startUp(): Promise<void> {
       // checkout. Do not run local routing again or bounce it to another host.
       const result = await openSession({ projectId: project.id, connectionId: LOCAL_CONNECTION_ID, provider,
         ...(options.permissionMode !== undefined ? { mode: options.permissionMode } : {}),
-        ...(options.model !== undefined ? { model: options.model } : {}) },
+        ...(options.model !== undefined ? { model: options.model } : {}),
+        ...(options.account !== undefined ? { account: options.account } : {}) },
         undefined, received ? { id: received.id, workspace: { ...received, cwd: path } } : undefined);
       const entry = requireLive(result.sessionId);
       const chat = store.chat(result.chatId)!;
@@ -6024,6 +6048,12 @@ async function startUp(): Promise<void> {
       threads.setMode(session.id, mode);
       store.updateChat(host.id, { mode });
     },
+    // A paired computer picks one, as the model picker here does.
+    setAccount: async (host, account) => {
+      await pickAccount(requireLive(host.session.id), account);
+      tellAccounts({ sessionIds: [host.session.id], account });
+    },
+    preferAccount,
     answerComputerPrompt: (chatId, promptId, answer) => computer.respond(promptId, answer, chatId),
     // Phones get the menu the desktop has, down to the same code; the window follows each change.
     threadActions: ["rename", "pin", "archive", "fork", "handoff"],

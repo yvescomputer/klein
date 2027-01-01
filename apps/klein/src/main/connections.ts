@@ -28,6 +28,7 @@ import {
 import type { KleinClient, WebSocketInit, WebSocketLike } from "@klein-kit/client";
 import { discoverTailscaleStatus, repoIdentity } from "@klein-kit/server";
 import { isSecureServerUrl, LOCAL_CONNECTION_ID } from "../shared/ipc.js";
+import type { AccountsStanding } from "../shared/provider-accounts.js";
 import type {
   AddServerRequest,
   ConnectionInfo,
@@ -154,6 +155,10 @@ export interface Connection {
    * it, so an offline close isn't lost with the agent left running. Remote only.
    */
   closeHosted(sessionId: string): Promise<void>;
+  /** The provider's accounts on the machine; undefined when its Klein is too old to say. Remote only. */
+  accounts?(provider: ProviderId): Promise<AccountsStanding | undefined>;
+  /** The account that provider's chats there run on, but for those with one picked in them. Remote only. */
+  preferAccount?(provider: ProviderId, account: string): Promise<void>;
   /** The permission modes the machine allows, connecting first; undefined means all. */
   permissionModes(): Promise<readonly PermissionMode[] | undefined>;
   /** Folders the machine offers for new chats (its projects or recent folders). Remote only. */
@@ -667,6 +672,16 @@ class RemoteConnection implements Connection {
 
   async permissionModes(): Promise<readonly PermissionMode[] | undefined> {
     return (await this.#ensure()).permissionModes;
+  }
+
+  async accounts(provider: ProviderId): Promise<AccountsStanding | undefined> {
+    const found = await (await this.#ensure()).accounts(provider);
+    // Only those in use there are told.
+    return found && { switching: found.switching, accounts: found.accounts.map((account) => ({ ...account, provider, enabled: true })) };
+  }
+
+  async preferAccount(provider: ProviderId, account: string): Promise<void> {
+    await (await this.#ensure()).preferAccount(provider, account);
   }
 
   async listSessions(): Promise<HostedSessionInfo[]> {

@@ -1397,6 +1397,8 @@ export class WorkspaceStore {
     delete chat.lastRestore;
     delete chat.worktree;
     delete chat.branch;
+    // Each computer has accounts of its own.
+    delete chat.account;
     for (const tab of this.#data.layout.tabs) if (tab.chatId === id) tab.connectionId = connectionId;
     this.#invalidateChats();
     this.save(chat);

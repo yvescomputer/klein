@@ -110,6 +110,7 @@ function workspace(withHandoff = false, timeline?: SavedTimeline, restoreMedia?:
     } : {}),
     setModel: async (host, model) => host.session.setModel(model),
     setPermissionMode: async (host, mode) => host.session.setPermissionMode(mode),
+    setAccount: async () => undefined, preferAccount: async () => undefined,
   });
   return { source, chats, projects, running, start, bind, pending, answerComputerPrompt };
 }
@@ -422,7 +423,7 @@ describe("desktop/mobile shared sessions", () => {
       chats: () => state.chats, projects: () => state.projects, start: state.start, used,
       create: async () => { throw new Error("unused"); },
       prompt: async (host, params) => host.prompt(params.turnId, params.input, params.options),
-      setModel: async () => undefined, setPermissionMode: async () => undefined,
+      setModel: async () => undefined, setPermissionMode: async () => undefined, setAccount: async () => undefined, preferAccount: async () => undefined,
     });
     const first = await source.open("saved-chat");
     expect(used).not.toHaveBeenCalled();
@@ -538,7 +539,7 @@ describe("thread actions from a phone", () => {
       chats: () => state.chats, projects: () => state.projects, start: state.start,
       create: async () => { throw new Error("unused"); },
       prompt: async () => { throw new Error("unused"); },
-      setModel: async () => undefined, setPermissionMode: async () => undefined,
+      setModel: async () => undefined, setPermissionMode: async () => undefined, setAccount: async () => undefined, preferAccount: async () => undefined,
       threadActions: ["rename", "pin", "archive", "fork"],
       update, fork,
     });

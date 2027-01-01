@@ -104,9 +104,9 @@ const api: KleinApi = {
   },
   accounts: {
     list: (provider) => invoke("accounts:list", { provider }),
-    standing: (provider) => invoke("accounts:standing", { provider }),
+    standing: (provider, connectionId) => invoke("accounts:standing", { provider, connectionId }),
     setSwitching: (switching) => invoke("accounts:set-switching", { switching }),
-    prefer: (provider, id) => invoke("accounts:prefer", { provider, id }),
+    prefer: (provider, id, connectionId) => invoke("accounts:prefer", { provider, id, connectionId }),
     signIn: (provider, id) => invoke("accounts:sign-in", { provider, id }),
     signingIn: () => invoke("accounts:signing-in"),
     stop: () => invoke("accounts:stop"),

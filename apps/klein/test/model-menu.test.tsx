@@ -184,6 +184,24 @@ describe("Model menu", () => {
       expect(tab("Account")!.dataset["away"]).toBe("true");
     });
 
+    it("shows another computer's own accounts, asks again each time it opens, and leaves signing in to it", async () => {
+      const here = vi.fn(async () => ({ ...standing, accounts: standing.accounts }));
+      const there = [{ ...account, id: "default", name: "Studio", preferred: true }, { ...account, id: "w2", name: "Studio work" }];
+      const ask = vi.fn(async (_provider: string, connectionId?: string) => (connectionId === "amadeus" ? { ...standing, accounts: there } : here()));
+      const onAccount = vi.fn();
+      Object.assign(window.klein, { accounts: { standing: ask, subscribe: () => () => {} } });
+      await open({}, { connectionId: "amadeus", machine: "Amadeus", onAccount });
+      expect(tabs().at(-1)).toBe("Account: Studio");
+      press("ArrowLeft");
+      expect(words()).toEqual(["Studio", "Studio work"]);
+      press("ArrowDown"); press("Enter");
+      expect(onAccount).toHaveBeenCalledExactlyOnceWith("w2");
+      expect(here).not.toHaveBeenCalled();
+      const before = ask.mock.calls.length;
+      await act(async () => container.querySelector<HTMLElement>(".model-trigger")!.click());
+      expect(ask.mock.calls.length).toBeGreaterThan(before);
+    });
+
     it("says nothing with only one, or where there is nothing to pick", async () => {
       await withAccounts({ onAccount: vi.fn() }, standing.accounts.slice(1));
       expect(tab("Account")).toBeNull();

@@ -31,6 +31,8 @@ export interface RecoveryAgent {
   status: ProviderStatus | undefined;
   /** The server it runs on; undefined on this computer. */
   machine: string | undefined;
+  /** The same as its connection; left out, this computer. */
+  connectionId?: string | undefined;
   /** That server is out of reach now. */
   offline?: boolean;
   model: string | null;
@@ -187,7 +189,7 @@ export function Recovery({ problem, agent, message, findId, before, title, child
   const shown = problem === "busy" && spent !== undefined ? "limit" : problem;
   const setup = shown === "install" || shown === "sign-in" ? shown : undefined;
   const byAccount = shown === "limit" || shown === "credits" || shown === "sign-in";
-  const standing = useStanding(byAccount && agent.machine === undefined && children !== undefined && agent.onContinueWith !== undefined ? agent.provider : undefined, { anew: true });
+  const standing = useStanding(byAccount && children !== undefined && agent.onContinueWith !== undefined ? agent.provider : undefined, { anew: true, connectionId: agent.connectionId });
   const accounts = (standing?.accounts.length ?? 0) > 1 ? standing!.accounts : [];
   const current = accounts.find((account) => account.id === agent.account) ?? accounts.find((account) => account.preferred);
   const now = Date.now();

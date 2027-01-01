@@ -49,11 +49,13 @@ If you have two plans with a provider, such as your own Claude and one from work
 
 To change accounts yourself, open the model picker in the message box and press the account’s name at the bottom right. Your choice applies to that chat, from your next message. To use one for all chats, choose **⋯ → Use this account** in the settings.
 
+A chat on another computer uses the accounts signed in there, and the picker and **Continue with** offer those. Under **Settings → Accounts**, each connected computer with two or more accounts has a list of its own: press **Use** beside the one its chats should run on. To add an account there, open Klein on that computer. If its accounts are missing, update Klein on it first.
+
 Each added account keeps its sign-in in a folder of its own, and your chats, instructions and skills work under all of them.
 
 If a limit stops a chat before you have a second account, choose **Add another account** in its message. Once you have signed in, the button becomes **Continue with** that account.
 
-Under **⋯** you can also turn an account off, sign in again or remove it. Removing one from Klein doesn’t delete chats. For an API key or a profile you already have, open **Use an API key or another profile**. Accounts apply to chats on this computer. A paired computer uses its own. Check your provider’s terms on using several accounts.
+Under **⋯** you can also turn an account off, sign in again or remove it. Removing one from Klein doesn’t delete chats. For an API key or a profile you already have, open **Use an API key or another profile**. Check your provider’s terms on using several accounts.
 
 ## Choose a folder and a computer
 

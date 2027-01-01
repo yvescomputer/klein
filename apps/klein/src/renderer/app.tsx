@@ -332,6 +332,15 @@ function withoutError({ error: _stale, ...tab }: Tab): Tab {
   return tab;
 }
 
+/** A draft on that computer. Each has accounts of its own, so one picked before is let go. */
+function onConnection(tab: Tab, connectionId: string): Tab {
+  const { account, ...rest } = tab;
+  return {
+    ...rest, connectionId, local: connectionId === LOCAL_CONNECTION_ID,
+    ...(account !== undefined && connectionId === tab.connectionId ? { account } : {}),
+  };
+}
+
 /** IPC failures arrive with their own words: the preload strips Electron's prefix. */
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -3933,9 +3942,9 @@ export function App() {
       const target = tabsRef.current.find((tab) => tab.id === tabId);
       if (target?.status !== "draft") return;
       const rest = tabsRef.current.filter((tab) => tab.id !== target.id);
-      const { executionHint: _prior, ...next } = withoutError(target);
       const connectionId = projectsRef.current.find((p) => p.id === projectId)?.connectionId ?? LOCAL_CONNECTION_ID;
-      commitTabs(insertTab(rest, { ...next, projectId, connectionId, local: connectionId === LOCAL_CONNECTION_ID }, undefined, pinnedProjectIds()));
+      const { executionHint: _prior, ...next } = onConnection(withoutError(target), connectionId);
+      commitTabs(insertTab(rest, { ...next, projectId }, undefined, pinnedProjectIds()));
       expandGroup(projectId);
     },
     [commitTabs, expandGroup, pinnedProjectIds],
@@ -4030,7 +4039,7 @@ export function App() {
               completedTurnId: _completed,
               startedBy,
               ...rest
-            } = existing;
+            } = onConnection(existing, LOCAL_CONNECTION_ID);
             const updated: Tab = {
               ...rest,
               ...(result.promoted && movedId === chatId ? {} : startedBy !== undefined ? { startedBy } : {}),
@@ -4480,7 +4489,7 @@ export function App() {
                   .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)[0]));
       if (tab === undefined) return;
       // Where it runs decides what the toolbar can reach (editor, terminal, git).
-      const moved = { ...withoutError(tab), connectionId, local: connectionId === LOCAL_CONNECTION_ID };
+      const moved = onConnection(withoutError(tab), connectionId);
       if (fallback !== undefined && fallback.id !== tab.projectId) {
         // Moving to another project regroups the tab, as picking one does.
         const rest = tabsRef.current.filter((entry) => entry.id !== tabId);
@@ -4561,8 +4570,7 @@ export function App() {
       let next = tabsRef.current;
       for (const tab of next.filter((entry) => entry.connectionId === id && entry.status === "draft")) {
         const moved: Tab = {
-          ...withoutError(tab),
-          connectionId: LOCAL_CONNECTION_ID,
+          ...onConnection(withoutError(tab), LOCAL_CONNECTION_ID),
           local: true,
           projectId: here?.id ?? NO_PROJECT,
         };

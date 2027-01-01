@@ -244,7 +244,8 @@ export function ModelMenu(p: Props) {
 
   // ---- accounts ----
   const { onAccount } = agents ?? {};
-  const standing = useStanding(onAccount !== undefined ? provider : undefined);
+  const elsewhere = connectionId !== undefined && connectionId !== LOCAL_CONNECTION_ID;
+  const standing = useStanding(onAccount !== undefined && !(elsewhere && agents?.offline === true) ? provider : undefined, { connectionId, again: elsewhere && choosing });
   const accounts = standing?.accounts.filter((account) => account.enabled) ?? [];
   const severalAccounts = onAccount !== undefined && accounts.length > 1;
   const now = Date.now();
@@ -314,7 +315,8 @@ export function ModelMenu(p: Props) {
     if (tab === ACCOUNTS && severalAccounts) {
       return {
         heading: `${PROVIDER_LABELS[provider!]} account`,
-        items: [...accountItems(), { key: "add-account", text: "Add account", name: "Add account", apart: true, run: () => openAccounts(provider) }],
+        // Signing in to one more happens at the computer it is for.
+        items: [...accountItems(), ...(elsewhere ? [] : [{ key: "add-account", text: "Add account", name: "Add account", apart: true, run: () => openAccounts(provider) }])],
       };
     }
     if (tab === LEVELS && joined) return { heading: showEffort ? "Reasoning" : "Speed", items: levelItems() };
