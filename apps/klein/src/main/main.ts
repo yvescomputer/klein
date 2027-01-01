@@ -124,6 +124,7 @@ import { AccountSignIns } from "./provider-accounts.js";
 import type { AccountsUpdate } from "../shared/provider-accounts.js";
 import type { AgentSetupRequest } from "../shared/agent-setup.js";
 import { describeInstall, installCli, systemIo } from "./cli-install.js";
+import { missedOutput } from "./missed-output.js";
 import { MobileGateway } from "./mobile.js";
 import { RemoteControls } from "./remote-control.js";
 import { loadScreenHost, registerRemoteIpc, remoteLog, RemoteViewers } from "./remote-ipc.js";
@@ -1328,7 +1329,7 @@ async function startIn(
     keepTimeline: source !== undefined,
     timelineAs: request.timeline,
     isNew: existing === undefined,
-    missedOutput: hosted !== undefined && (existing?.hostedLastSeq === undefined || caughtUp(hosted) === "snapshot"),
+    missedOutput: hosted !== undefined && missedOutput(hosted, existing?.transcript ?? [], existing?.hostedLastSeq),
   });
 }
 
@@ -1422,11 +1423,6 @@ async function startedSessionResult(
  */
 function forgetSession(chat: ChatRecord): void {
   store.forgetNativeSession(chat.id, chat.transcript.length > 0 ? handoffText(chat.transcript) : undefined);
-}
-
-/** How a remote attach with a cursor caught up; "snapshot" skipped what came between. */
-function caughtUp(session: AgentSession): "cursor" | "snapshot" | undefined {
-  return (session as AgentSession & { replay?: "cursor" | "snapshot" }).replay;
 }
 
 /** Mid-turn as last seen: a remote session picked up while its agent works. */
