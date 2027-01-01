@@ -175,7 +175,7 @@ fn drawing() -> El {
     shader(SHADER).fill().params(move || {
         let (p, t) = (pose_at(time.get()), tokens());
         let of = |c: Color| {
-            let [_, r, g, b] = c.0.to_be_bytes();
+            let [r, g, b, _] = c.0.to_le_bytes();
             [r, g, b].map(|v| f32::from(v) / 255.0)
         };
         let (ground, text, tint) = (of(t.background), of(t.foreground), of(t.accent));
@@ -203,6 +203,21 @@ mod tests {
         let ways: Vec<f32> = (0..5).map(|i| pose_at(CYCLE * f64::from(i) + 6.0).way).collect();
         assert_eq!(ways, [1.0, -1.0, 1.0, -1.0, 1.0]);
         assert!((pose_at(CYCLE).angle - PASSES[1].angle.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn it_never_jumps_while_it_can_be_seen() {
+        let mut t = 0.0;
+        while t < 4.0 * CYCLE {
+            let (a, b) = (pose_at(t), pose_at(t + 1.0 / 60.0));
+            t += 1.0 / 60.0;
+            if a.level == 0.0 || b.level == 0.0 {
+                continue;
+            }
+            for (a, b) in [(a.angle, b.angle), (a.offset, b.offset), (a.bend, b.bend), (a.head, b.head), (a.swell, b.swell)] {
+                assert!((a - b).abs() < 0.01, "at {t}");
+            }
+        }
     }
 
     #[test]

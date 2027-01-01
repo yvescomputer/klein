@@ -37,7 +37,7 @@ pub fn open_set(change: impl FnOnce(&mut Value)) -> World {
     open_with(service(&w), WIDE)
 }
 pub fn vim() -> World {
-    open_set(|s| s["vimMode"] = json!(true))
+    open_set(|s| s["composerVimMode"] = json!(true))
 }
 
 /// What the composer's hands do and see, in words.

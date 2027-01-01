@@ -340,10 +340,6 @@ impl Vim {
     pub fn line(&self) -> Option<String> {
         self.0.borrow().line.clone()
     }
-    /// Part of a command was typed.
-    pub fn waits(&self) -> bool {
-        !self.0.borrow().keys.is_empty()
-    }
     /// Back to where it starts, as when the field is made.
     pub fn reset(&self) {
         let mut s = self.0.borrow_mut();
@@ -465,6 +461,8 @@ impl State {
         } else if let Some(rest) = line.strip_prefix("'<,'>") {
             let (a, b) = (self.anchor.min(self.head).min(t.len()), self.anchor.max(self.head).min(t.len()));
             (line_start(t, a)..line_end(t, b), rest)
+        } else if let Some((first, last, rest)) = addressed(t, h.at, line).filter(|a| !a.2.is_empty()) {
+            (first..line_end(t, last.max(first)), rest)
         } else {
             (line_start(t, h.at)..line_end(t, h.at), line)
         };
@@ -1193,6 +1191,25 @@ impl State {
                 }
             },
         }
+    }
+}
+
+/// The lines a command starts with, as `2`, `.,$` or `1,3`: where the first and the last begin, and the rest.
+fn addressed<'a>(t: &str, at: usize, line: &'a str) -> Option<(usize, usize, &'a str)> {
+    let one = |s: &'a str| -> Option<(usize, &'a str)> {
+        if let Some(rest) = s.strip_prefix('.') {
+            return Some((line_start(t, at), rest));
+        }
+        if let Some(rest) = s.strip_prefix('$') {
+            return Some((line_start(t, t.len()), rest));
+        }
+        let digits = s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        Some((nth_line(t, s[..digits].parse().ok()?), &s[digits..]))
+    };
+    let (first, rest) = one(line)?;
+    match rest.strip_prefix(',') {
+        Some(rest) => one(rest).map(|(last, rest)| (first, last, rest)),
+        None => Some((first, first, rest)),
     }
 }
 

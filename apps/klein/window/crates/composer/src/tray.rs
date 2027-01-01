@@ -90,6 +90,9 @@ fn picker(c: Ctx, p: Pick) -> El {
     let toggle = {
         let p = p.clone();
         move || {
+            if opener.spent() {
+                return;
+            }
             if open.peek() {
                 return opener.close();
             }
@@ -108,6 +111,7 @@ fn picker(c: Ctx, p: Pick) -> El {
         ]
     });
     anchor.set(Some(e));
+    opener.watch(e);
     // Chosen some other way: the list has nothing left to answer.
     let (picked, first) = (p.picked, Cell::new(true));
     effect(move || {
@@ -142,7 +146,7 @@ fn list(c: Ctx, anchor: El, opener: Opener, p: Rc<Pick>) -> Overlay {
         most.set(if up { above } else { under }.max(0.0).floor());
         (a.x.min(r.window.0 - 12.0 - w).max(12.0), if up { a.y - 6.0 - h } else { a.y + a.h + 6.0 })
     };
-    Popover::new(At::El(anchor), place).no_focus().keeps(move || anchor.hovered().peek()).on_close(move || {
+    Popover::new(At::El(anchor), place).no_focus().on_close(move || {
         opener.gone();
         if !anchor.is_focused() && !c.field.is_focused() {
             anchor.focus();

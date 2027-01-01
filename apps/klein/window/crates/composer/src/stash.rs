@@ -10,7 +10,7 @@ use klein_model::state::format_age;
 use klein_model::time::now;
 use klein_wire::*;
 
-use crate::controls::keys;
+use crate::controls::{Presses, keys};
 use crate::state::*;
 
 const UI: Type = Type::new(size::TEXT_UI, 20.0).body();
@@ -37,6 +37,7 @@ pub(crate) fn badge(c: Ctx, tabbed: Signal<bool>) -> El {
     let open = memo(move || c.stash_at.get().is_some());
     let slot = row().justify(Justify::End).pad(16.0, 0.0);
     effect(move || _ = slot.pad(if tabbed.get() { 32.0 } else { 16.0 }, 0.0));
+    let presses = Presses::new();
     let now_open: Signal<Option<Overlay>> = signal(None);
     on_cleanup(move || if let Some(o) = now_open.peek() { o.close() });
     effect(move || {
@@ -47,7 +48,7 @@ pub(crate) fn badge(c: Ctx, tabbed: Signal<bool>) -> El {
                 o.close();
             }
             if want {
-                now_open.set(Some(drawer(c, slot)));
+                now_open.set(Some(drawer(c, slot, presses)));
             }
         });
     });
@@ -61,7 +62,7 @@ pub(crate) fn badge(c: Ctx, tabbed: Signal<bool>) -> El {
             if tokens().dark { x.foreground.mix(0.05, x.shade).fade(0.903).into() } else { x.foreground.mix(0.064, x.background).into() }
         };
         let count = move || c.stash.with(Vec::len);
-        item_button(Kind::Trigger, off, move || c.stash_at.set(if c.stash_at.peek().is_some() { None } else { Some(0) }), move |feel| {
+        let e = item_button(Kind::Trigger, off, move || if !presses.spent() { c.stash_at.set(if c.stash_at.peek().is_some() { None } else { Some(0) }) }, move |feel| {
             let ink = move || if feel.hover() || open.get() { tokens().foreground } else { tokens().muted };
             let newest = memo(move || c.stash.with(|s| s.first().map(|m| m.id.clone())));
             vec![
@@ -78,11 +79,13 @@ pub(crate) fn badge(c: Ctx, tabbed: Signal<bool>) -> El {
         }).h(28.0).gap(6.0).pad(12.0, 0.0).radius_each(size::TAB_ROW_RADIUS, size::TAB_ROW_RADIUS, 0.0, 0.0).bg(fill).keep_focus().expanded(open)
             .label(move || format!("Stashed messages, {}", count()))
             .title(move || if count() == 1 { "1 stashed message".into() } else { format!("{} stashed messages", count()) })
-            .appear(Appear::In, BASE)
+            .appear(Appear::In, BASE);
+        presses.watch(e, move || open.get());
+        e
     })
 }
 
-fn drawer(c: Ctx, anchor: El) -> Overlay {
+fn drawer(c: Ctx, anchor: El, presses: Presses) -> Overlay {
     let place = move |r: Room| {
         let (a, (w, h)) = (r.anchor, r.size);
         // The badge, when there is one, is at the right end of its line.
@@ -92,7 +95,10 @@ fn drawer(c: Ctx, anchor: El) -> Overlay {
         let up = above >= h || above >= below;
         ((right - w).clamp(12.0, (r.window.0 - 12.0 - w).max(12.0)), if up { high - 6.0 - h } else { a.y + a.h + 6.0 })
     };
-    Popover::new(At::El(anchor), place).no_focus().keeps(move || anchor.hovered().peek()).on_close(move || c.stash_at.set(None)).open(move |window| {
+    Popover::new(At::El(anchor), place).no_focus().on_close(move || {
+        presses.gone();
+        c.stash_at.set(None);
+    }).open(move |window| {
         // It goes as it was: what is restored leaves the list once the list is gone.
         let listed = signal(c.stash.peek());
         effect(move || {

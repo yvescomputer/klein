@@ -71,15 +71,53 @@ fn trigger(off: impl Fn() -> bool + 'static, act: impl Fn() + 'static, open: Sig
     })
 }
 
+/// A press on the button of an open menu closes the menu before the click comes, which must not open it again.
+#[derive(Clone, Copy)]
+pub(crate) struct Presses {
+    closed: Signal<bool>,
+    skip: Signal<bool>,
+}
+impl Presses {
+    pub fn new() -> Presses {
+        Presses { closed: signal(false), skip: signal(false) }
+    }
+    /// The menu closed, whatever closed it.
+    pub fn gone(self) {
+        self.closed.set(true);
+        after(std::time::Duration::ZERO, move || self.closed.set(false));
+    }
+    pub fn watch(self, button: El, open: impl Fn() -> bool + 'static) {
+        button.on_event(move |e| {
+            if let Event::Down(_) = e {
+                self.skip.set(self.closed.peek() || untrack(&open));
+            }
+            false
+        });
+    }
+    /// Whether this click was only for closing.
+    pub fn spent(self) -> bool {
+        let skip = self.skip.peek();
+        self.skip.set(false);
+        skip
+    }
+}
+
 /// Opens one menu at a time from a button that also closes it.
 #[derive(Clone, Copy)]
 pub(crate) struct Opener {
     pub open: Signal<bool>,
     at: Signal<Option<Overlay>>,
+    presses: Presses,
 }
 impl Opener {
     pub fn new() -> Opener {
-        Opener { open: signal(false), at: signal(None) }
+        Opener { open: signal(false), at: signal(None), presses: Presses::new() }
+    }
+    pub fn watch(self, button: El) {
+        self.presses.watch(button, move || self.open.get());
+    }
+    pub fn spent(self) -> bool {
+        self.presses.spent()
     }
     pub fn close(self) {
         if let Some(o) = self.at.peek() {
@@ -88,6 +126,7 @@ impl Opener {
         self.gone();
     }
     pub fn gone(self) {
+        self.presses.gone();
         self.at.set(None);
         self.open.set(false);
     }
@@ -133,6 +172,9 @@ pub(crate) fn permission(c: Ctx) -> El {
     let opener = Opener::new();
     let anchor: Signal<Option<El>> = signal(None);
     let toggle = move || {
+        if opener.spent() {
+            return;
+        }
         if opener.open.peek() {
             return opener.close();
         }
@@ -152,7 +194,7 @@ pub(crate) fn permission(c: Ctx) -> El {
             }).collect()
         };
         let note = move || c.view.with(|v| mode_note(v.modes.as_deref(), v.provider.as_ref(), v.remote).map(str::to_owned));
-        opener.shown(menu_in(c, ChoiceMenu::new(anchor, "Permissions", items)).align_end().note(note).keeps(move || anchor.hovered().peek()).on_close(move |how| closed(c, opener, how)).open());
+        opener.shown(menu_in(c, ChoiceMenu::new(anchor, "Permissions", items)).align_end().note(note).on_close(move |how| closed(c, opener, how)).open());
     };
     let e = trigger(shut, toggle, opener.open, move |feel| {
         let ink = memo(move || {
@@ -171,6 +213,7 @@ pub(crate) fn permission(c: Ctx) -> El {
         e.pad(p, 0.0).min_w(28.0);
     });
     anchor.set(Some(e));
+    opener.watch(e);
     e.label(move || c.view.with(|v| if v.mode_choose { format!("Choose a permission: {} isn\u{2019}t allowed on this computer", label()) } else if v.mode_unknown { "Permissions".into() } else { format!("Permissions: {}", label()) }))
         .title(move || c.view.with(|v| {
             if v.mode_choose {
@@ -607,7 +650,6 @@ impl Models {
             .search(move || tab.with(|t| self.heading(t.as_deref())), empty, query)
             .note(note)
             .tabs("Show", move || self.tabs(tab), tab)
-            .keeps(move || anchor.hovered().peek())
             .on_close(move |how| {
                 self.choosing.set(false);
                 closed(c, opener, how);
@@ -653,6 +695,9 @@ pub(crate) fn model(c: Ctx) -> El {
     let opener = Opener::new();
     let anchor: Signal<Option<El>> = signal(None);
     let toggle = move || {
+        if opener.spent() {
+            return;
+        }
         if opener.open.peek() {
             opener.close();
         } else if let Some(e) = anchor.peek() {
@@ -675,6 +720,7 @@ pub(crate) fn model(c: Ctx) -> El {
         ]
     });
     anchor.set(Some(chosen));
+    opener.watch(chosen);
     chosen
         .label(move || {
             let name = label.get();
@@ -699,11 +745,14 @@ pub(crate) fn model(c: Ctx) -> El {
     let level = move || {
         let at: Signal<Option<El>> = signal(None);
         let e = trigger(shut, move || {
+            if thinking.spent() {
+                return;
+            }
             if thinking.open.peek() {
                 return thinking.close();
             }
             let Some(anchor) = at.peek() else { return };
-            thinking.shown(menu_in(c, ChoiceMenu::new(anchor, "Reasoning", move || m.levels(false))).keeps(move || anchor.hovered().peek()).on_close(move |how| closed(c, thinking, how)).open());
+            thinking.shown(menu_in(c, ChoiceMenu::new(anchor, "Reasoning", move || m.levels(false))).on_close(move |how| closed(c, thinking, how)).open());
         }, thinking.open, move |feel| {
             let ink = move || if feel.hover() { tokens().foreground } else { tokens().muted };
             vec![
@@ -712,6 +761,7 @@ pub(crate) fn model(c: Ctx) -> El {
             ]
         });
         at.set(Some(e));
+        thinking.watch(e);
         e.label(move || picked.with(|p| p.says()))
     };
     row().align(Align::Center).min_w(0.0).child(chosen).child_if(move || picked.with(|p| p.has_levels()) && !c.compact.get(), level)

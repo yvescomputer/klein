@@ -458,6 +458,18 @@ impl Ctx {
                 c.passage.set(None);
             }
         });
+        // Its shortcut only starts and stops dictating. Pressed again while it gets ready or writes, it would throw the
+        // words away: Escape and the button do that.
+        let first = Cell::new(true);
+        effect(move || {
+            c.app.dictate_nudge.get();
+            if !first.replace(false) && untrack(|| c.can_dictate()) {
+                match c.app.dictation.peek().phase {
+                    klein_app::DictationPhase::Idle => c.dictate(),
+                    _ => c.app.finish_dictation(),
+                }
+            }
+        });
         // `/model`, its shortcut and the palette open the menu of the chat in front.
         let seen = Cell::new(c.app.model_nudge.peek().map(|n| n.nonce));
         effect(move || {
