@@ -45,10 +45,11 @@ pub struct Select<T: 'static> {
     pick: Rc<dyn Fn(T)>,
     confirm: bool,
     name: Option<Signal<String>>,
+    off: Signal<bool>,
 }
 impl<T: PartialEq + Clone + 'static> Select<T> {
     pub fn new<M>(options: impl Prop<Vec<(T, String)>, M>, value: impl Fn() -> T + 'static, pick: impl Fn(T) + 'static) -> Select<T> {
-        Select { options: live(options, vec![]), value: Rc::new(value), pick: Rc::new(pick), confirm: false, name: None }
+        Select { options: live(options, vec![]), value: Rc::new(value), pick: Rc::new(pick), confirm: false, name: None, off: signal(false) }
     }
     /// Typing only lights a choice, and Enter takes it: for permissions.
     pub fn confirm(self) -> Select<T> {
@@ -58,16 +59,19 @@ impl<T: PartialEq + Clone + 'static> Select<T> {
     pub fn label<M>(self, v: impl Prop<String, M>) -> Select<T> {
         Select { name: Some(live(v, String::new())), ..self }
     }
+    pub fn disabled<M>(self, v: impl Prop<bool, M>) -> Select<T> {
+        Select { off: live(v, false), ..self }
+    }
 
     pub fn el(self) -> El {
-        let Select { options, value, pick, confirm, name } = self;
+        let Select { options, value, pick, confirm, name, off: shut } = self;
         let chosen = memo(move || {
             let v = value();
             options.with(|o| o.iter().position(|x| x.0 == v).unwrap_or(0))
         });
         let (active, open) = (signal(0usize), Opened::new());
         let e = row().align(Align::Center).gap(8.0).h(size::CONTROL_HEIGHT).pad(11.0, 0.0).radius(size::CONTROL_RADIUS).bg(|| tokens().well);
-        let off = memo(move || options.with(Vec::is_empty));
+        let off = memo(move || shut.get() || options.with(Vec::is_empty));
         let feel = Feel::of(e, off);
         let label = move || options.with(|o| o.get(chosen.get()).map_or(String::new(), |x| x.1.clone()));
         let focus = e.focused();
@@ -92,7 +96,7 @@ impl<T: PartialEq + Clone + 'static> Select<T> {
         let show = {
             let take = take.clone();
             Rc::new(move |at: usize| {
-                if options.with(Vec::is_empty) || open.peek() {
+                if off.peek() || open.peek() {
                     return;
                 }
                 active.set(at);
