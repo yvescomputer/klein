@@ -122,6 +122,8 @@ pub(crate) struct Ctx {
     pub field: El,
     /// The composer as a whole, and the box with the field and the buttons.
     pub shell: Signal<Option<El>>,
+    /// The page menus must not leave.
+    pub pane: Signal<Option<El>>,
     pub pearl: Signal<Option<El>>,
     pub value: Signal<String>,
     pub caret: Signal<usize>,
@@ -168,6 +170,13 @@ pub(crate) struct Ctx {
     pub elsewhere: Signal<Option<Elsewhere>>,
     /// An Up that came before the other chats' prompts did: the text and place it was pressed at.
     pub up_waits: Signal<Option<(String, Option<usize>)>>,
+    pub vim_line: Signal<Option<String>>,
+    /// The key that did something in the drawer and is still down.
+    pub held_key: Signal<Option<Key>>,
+    /// Scrolls the conversation with the keys the field has no use for.
+    pub thread_keys: Signal<Option<Rc<dyn Fn(Key)>>>,
+    /// The text last set by Klein itself, which is no typing of the user's.
+    pub put: Signal<Option<String>>,
     /// The reasoning or model menu was asked for from outside.
     pub choose_model: Signal<u64>,
 }
@@ -388,15 +397,18 @@ impl Ctx {
         on_cleanup(move || gone.set(false));
         let ctx = Ctx {
             app, hero, id: signal(tab_id.to_owned()), alive: signal(alive), tab, view, active, field,
-            shell: signal(None), pearl: signal(None), value, caret, vim: signal(Rc::new(Vim::new())), vim_on, insert_mode, vim_label: signal("Normal".into()),
+            shell: signal(None), pane: signal(None), pearl: signal(None), value, caret, vim: signal(Rc::new(Vim::new())), vim_on, insert_mode, vim_label: signal("Normal".into()),
             held, context, picked, mention_models, machines, mentions, chips, token, menu_open, selected, dismissed,
             found: signal(None), finding: signal(false), commands: signal(None),
             busy: signal(false), picking: signal(false), submitting: signal(false), expanding: signal(false),
             attach_note: signal(None), send_note: signal(None), hidden_image: signal(None), dragging: signal(Dragging::No), operation: signal(0),
             compact: signal(false), names_mode: signal(true), stash: signal(app.stash(tab_id)), stash_at, passage: signal(None),
-            prediction: signal(None), completion: signal(String::new()), recall: signal(None), elsewhere: signal(None), up_waits: signal(None), choose_model: signal(0),
+            prediction: signal(None), completion: signal(String::new()), recall: signal(None), elsewhere: signal(None), up_waits: signal(None), vim_line: signal(None), held_key: signal(None), thread_keys: signal(None), put: signal(Some(initial)), choose_model: signal(0),
         };
         ctx.follow();
+        ctx.follow_menu();
+        ctx.follow_completion();
+        ctx.follow_prefill();
         Some(ctx)
     }
 
@@ -409,6 +421,15 @@ impl Ctx {
             let text = c.value.get();
             if !first.replace(false) {
                 untrack(|| c.app.keep_draft_text(&c.id(), &text));
+            }
+            // Typing puts away what was said about the message before.
+            if c.put.peek().as_ref() != Some(&text) {
+                c.put.set(None);
+                c.stash_at.set(None);
+                c.recall.set(None);
+                c.attach_note.set(None);
+                c.send_note.set(None);
+                untrack(|| c.app.dismiss_dictation_error());
             }
         });
         let session = memo(move || c.view.with(|v| v.session_id.clone()));
@@ -566,4 +587,14 @@ pub(crate) fn floor(text: &str, at: usize) -> usize {
 
 pub(crate) fn agent_label(provider: Option<&ProviderId>, or: &str) -> String {
     provider.map_or_else(|| or.to_owned(), |p| agent_name(p).to_owned())
+}
+
+/// Reads a signal without following it.
+pub(crate) trait Quiet<T> {
+    fn with_peek<R>(self, f: impl FnOnce(&T) -> R) -> R;
+}
+impl<T: 'static> Quiet<T> for Signal<T> {
+    fn with_peek<R>(self, f: impl FnOnce(&T) -> R) -> R {
+        untrack(|| self.with(f))
+    }
 }
