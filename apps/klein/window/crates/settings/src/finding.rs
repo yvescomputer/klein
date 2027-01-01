@@ -128,7 +128,7 @@ impl Finding {
     }
     /// Escape empties the field first. True when it did.
     pub fn escape(&self) -> bool {
-        let here = self.input.peek().is_some_and(|e| e.focused().peek());
+        let here = self.input.peek().is_some_and(|e| e.is_focused());
         if here && !self.query.peek().is_empty() {
             self.clear();
             return true;

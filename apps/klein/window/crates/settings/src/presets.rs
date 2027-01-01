@@ -64,7 +64,7 @@ fn one(app: App, p: Signal<AppearancePreset>, library: Signal<HashMap<String, St
     let about = move || p.with(|p| theme.with(|t| meta(p, t)));
     let line = row().align(Align::Center).children([
         row().child_if(memo(move || thumb.with(Option::is_some)), move || match thumb.peek().and_then(|t| data_picture(&t)) {
-            Some(pic) => row().pad_each(0.0, 0.0, 4.0, 0.0).child(image(pic).size(12.0, 12.0).radius(2.0).fit(Fit::Cover)),
+            Some(pic) => row().pad_each(0.0, 0.0, 4.0, 0.0).child(image(pic).size(12.0, 12.0).radius(2.0).fit(Fit::Cover).semantics(|s| s.hidden = true)),
             None => col(),
         }),
         facts(about, Type::new(size::TEXT_MICRO, 16.0), || tokens().muted),

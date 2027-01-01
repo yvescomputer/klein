@@ -560,7 +560,7 @@ fn confirm_bind(file: String, lines: String, gone: impl Fn() + 'static, act: imp
     let title = "Add the stop key to your Hyprland bindings?";
     Dialog::new(title).compact().alert(format!("Klein backs up {file} and adds these lines. Hyprland reloads automatically.")).on_close(gone).open(move |close| {
         let (no, yes) = (close.act(), close.act());
-        col().children([
+        col().gap(12.0).children([
             dialog_title(title),
             col().gap(10.0).pad_each(0.0, 0.0, 0.0, 2.0).children([
                 found::pieces(move || vec![Piece::plain("Klein backs up "), code(&file), Piece::plain(" and adds these lines. Hyprland reloads automatically.")]).typed(Type::UI.line(20.0)).color(|| tokens().muted),

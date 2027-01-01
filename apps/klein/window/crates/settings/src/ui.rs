@@ -66,7 +66,7 @@ fn spin(i: Icon) -> El {
     if reduced_motion() { e } else { e.rotate(move || ((t.get() / 0.9).fract() * 360.0) as f32) }
 }
 
-/// A setting in the workspace. Each change is on screen at once and saved a moment later; `App` takes it back if that fails.
+/// A setting in the workspace. Each change is on screen at once and saved a moment later; what fails waits for the next save, and every page says so.
 pub fn put(app: App, name: &str, value: impl serde::Serialize) {
     app.set_setting(name, value);
 }

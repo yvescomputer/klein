@@ -50,6 +50,8 @@ struct Picking {
     /// Counts what was picked: a slow download applies only if nothing was picked since.
     token: Rc<Cell<u32>>,
     starring: Rc<RefCell<HashSet<String>>>,
+    /// The last key was Tab.
+    tabbed: Rc<Cell<bool>>,
     alive: Alive,
 }
 
@@ -57,7 +59,7 @@ impl Picking {
     fn new(app: App) -> Picking {
         let me = Picking {
             app, view: signal(View::Search), query: signal(String::new()), random: signal(false), page: signal(1), found: signal((vec![], 1)), loading: signal(false), library: signal(vec![]), busy: signal(None),
-            error: signal(None), token: Rc::default(), starring: Rc::default(), alive: Alive::here(),
+            error: signal(None), token: Rc::default(), starring: Rc::default(), tabbed: Rc::default(), alive: Alive::here(),
         };
         // Closing also cancels what is on its way, which could otherwise switch the background back on later.
         let token = me.token.clone();
@@ -276,7 +278,7 @@ fn tile(p: &Picking, key: &str, t: Signal<Tile>) -> El {
         titled(use_it, first.resolution.clone());
     }
     let dim = eased(move || if lit() { 0.85 } else { 1.0 }, BASE, EASE);
-    let cover = move |source: Picture| image(source).fit(Fit::Cover).fill().opacity(dim);
+    let cover = move |source: Picture| image(source).fit(Fit::Cover).fill().opacity(dim).semantics(|s| s.hidden = true);
     if let Some(small) = klein_prose::data_picture(&first.thumb) {
         use_it.child(cover(small));
     } else if let Some(e) = &first.entry {
@@ -323,7 +325,10 @@ fn head(p: &Picking, close: Close) -> El {
         typed.view.set(View::Search);
     }).el().grow().min_w(0.0);
     let (me, turn) = (p.clone(), p.clone());
-    field.on_focus(move |on| if on && me.view.peek() != View::Search { me.switch(View::Search) });
+    let whole = row();
+    let over = whole.hovered();
+    // Not when it only got the keyboard because what had it is gone, such as a tile.
+    field.on_focus(move |on| if on && me.view.peek() != View::Search && (over.peek() || me.tabbed.get()) { me.switch(View::Search) });
     // The arrows belong to the text once there is some.
     field.on_key(move |k| untrack(|| turn.query.with(String::is_empty)) && turn.arrow(k));
     field.color(fading(move || if view.get() == View::Search { tokens().foreground } else { tokens().muted }));
@@ -331,7 +336,7 @@ fn head(p: &Picking, close: Close) -> El {
     let (saves, none) = (p.clone(), p.clone());
     let active = p.backdrop(backdrop_active);
     row().align(Align::Center).gap(4.0).shrink(0.0).children([
-        row().align(Align::Center).gap(8.0).h(32.0).grow().min_w(0.0).color(|| tokens().muted).on_event(move |e| matches!(e, Event::Down(_)) && { field.focus(); true }).children([
+        whole.align(Align::Center).gap(8.0).h(32.0).grow().min_w(0.0).color(|| tokens().muted).on_event(move |e| matches!(e, Event::Down(_)) && { field.focus(); true }).children([
             klein_look::icon(icons::SEARCH, 14.0).color(|| tokens().muted).shrink(0.0),
             field,
             when(move || loading.get(), || turning(icons::LOADER_CIRCLE, || true, fading(|| tokens().muted))),
@@ -353,7 +358,11 @@ fn head(p: &Picking, close: Close) -> El {
 
 fn wall(p: &Picking) -> El {
     let (loading, error, view) = (p.loading, p.error, p.view);
-    let g = grid(Columns::Tracks(vec![Track::MinFr(0.0, 1.0); 6])).rows(vec![Track::MinFr(0.0, 1.0); 4]).gap(8.0).aspect(2.22).shrink(1.0).min_h(0.0);
+    let g = grid(Columns::Tracks(vec![Track::MinFr(0.0, 1.0); 6])).gap(8.0).pin(Some(0.0), Some(0.0), Some(0.0), None);
+    // Four rows, also when there is less in them: shares would only go to the rows that are used.
+    let whole = col().aspect(2.22).shrink(1.0).min_h(0.0);
+    let room = whole.measured();
+    effect(move || _ = g.auto_rows(Track::Px(((room.get().1 - 3.0 * 8.0) / 4.0).max(0.0))));
     g.opacity(eased(move || if loading.get() { 0.45 } else { 1.0 }, BASE, EASE));
     let (all, build) = (p.clone(), p.clone());
     let tiles = memo(move || all.tiles());
@@ -366,8 +375,8 @@ fn wall(p: &Picking) -> El {
     let adds = memo(move || adds.adds());
     g.child_if(adds, move || add_tile(&builds));
     let empty = memo(move || !none.loading.get() && tiles.with(Vec::is_empty) && !adds.get());
-    g.child_if(empty, move || {
-        words(move || error.get().unwrap_or_else(|| if view.get() == View::Library { "Nothing saved yet." } else { "Nothing found." }.into()), Type::UI).color(|| tokens().muted).align_self(Align::Start).cell(0, 0).span(6, 4)
+    whole.child(g).child_if(empty, move || {
+        words(move || error.get().unwrap_or_else(|| if view.get() == View::Library { "Nothing saved yet." } else { "Nothing found." }.into()), Type::UI).color(|| tokens().muted).align_self(Align::Start)
     })
 }
 
@@ -437,10 +446,17 @@ impl Picking {
 }
 
 pub fn backgrounds(app: App) -> Overlay {
-    Dialog::new("Background").width(1112.0).bare().on_close(move || app.backgrounds_open.set(false)).open(move |close| {
+    // 32 stay free at both sides.
+    let all = window_size(this_window()).peek().0;
+    Dialog::new("Background").width(1112f32.min(all - 64.0)).bare().on_close(move || app.backgrounds_open.set(false)).open(move |close| {
         let p = Picking::new(app);
         let e = col().pad_each(INSET, 16.0, INSET, INSET).gap(16.0).children([head(&p, close), wall(&p), foot(&p)]);
         // To the sliders and the choices first, which use the arrows themselves.
-        e.on_key(move |k| p.arrow(k))
+        e.on_key(move |k| {
+            if k.down {
+                p.tabbed.set(k.key == Key::Tab);
+            }
+            p.arrow(k)
+        })
     })
 }
