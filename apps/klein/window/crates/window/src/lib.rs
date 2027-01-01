@@ -163,7 +163,7 @@ fn window(app: App, root: El) -> El {
         goes
     });
     effect(move || if over.get() {
-        after(Duration::ZERO, move || klein_list::take_focus(list));
+        after(Duration::ZERO, move || klein_list::take_focus());
     });
 
     let place = row().fill();
@@ -187,7 +187,7 @@ fn window(app: App, root: El) -> El {
     // How far the bar, and who else is here, reach down over a chat.
     let bar = memo(move || (high.get().y - top.get().y).max(0.0));
     main.each(move || app.panes_mounted(), |id| id.clone(), move |id| pane(app, id.peek(), bar));
-    main.child(context.card().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).z(10));
+    main.child(context.card(main).z(10));
     column.child(main);
     place.child(column).child(klein_panel::side_panel(app));
     body.child(place);

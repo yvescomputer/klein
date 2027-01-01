@@ -51,6 +51,7 @@ pub struct Context {
     /// Pinning would put it in the margin.
     can_dock: Signal<bool>,
     at_edge: Signal<bool>,
+    near: Signal<bool>,
     over_button: Signal<bool>,
     /// The button, which gets the keyboard back.
     button: Signal<Option<El>>,
@@ -73,7 +74,7 @@ impl Context {
             app, card, can_dock, margins: signal(HashMap::new()), high: signal(0.0),
             docked: memo(move || card.with(ContextCard::docked)),
             shown: memo(move || card.with(ContextCard::shown)),
-            at_edge: signal(false), over_button: signal(false), button: signal(None), first: signal(None),
+            at_edge: signal(false), near: signal(false), over_button: signal(false), button: signal(None), first: signal(None),
         };
         // What the card waits for before it comes or goes.
         effect(move || {
@@ -113,6 +114,9 @@ impl Context {
     pub fn pointer(self, at: (f32, f32), chat: bool) {
         let edge = self.app.window_width.peek() - EDGE;
         self.at_edge.set(chat && f64::from(at.0) >= edge && untrack(|| self.app.panel_place() == PanelPlace::Shut));
+        if self.app.focused.peek() && (self.at_edge.peek() || self.near.peek()) {
+            self.go(true);
+        }
     }
     pub fn pointer_left(self) {
         self.at_edge.set(false);
@@ -126,8 +130,8 @@ impl Context {
             col().swap(docked, move |docked| icon(if docked { icons::PANEL_CARD_PINNED } else { icons::PANEL_CARD }, 16.0).color(ink))
         });
         let e = button.on(move || if can_dock.get() { docked.get() } else { shown.get() }).tip(move || tip().to_owned()).on_click(move || {
-            let keyed = self.button.peek().is_some_and(|button| button.focused_by_key().peek());
-            self.press(keyed);
+            // A press of a key has no pointer on it.
+            self.press(!self.over_button.peek());
         }).el().shrink(0.0);
         e.semantics(|s| s.role = Role::Button);
         effect(move || {
@@ -141,18 +145,18 @@ impl Context {
         e
     }
 
-    /// The card, in the chat's room.
-    pub fn card(self) -> El {
+    /// The card. `place` is the chat's room, which it is pinned in.
+    pub fn card(self, place: El) -> El {
         let app = self.app;
         let (docked, shown) = (self.docked, self.shown);
         let room = signal(0.0_f32);
         let e = col().scroll().scrollbars(Bars::Never).radius(size::RADIUS_LG).role(Role::Group).label("Chat context").pin(None, Some(8.0), Some(10.0), None);
         let (over, keyed) = (e.hovered(), e.focused_by_key());
         let near = memo(move || over.get() || keyed.get() || self.at_edge.get() || self.over_button.get());
-        effect(move || {
-            let near = near.get() && app.focused.get();
-            untrack(|| self.go(near));
-        });
+        // It comes only to a pointer that moves, not when it happens to open up under one.
+        effect(move || if !near.get() || !app.focused.get() { self.go(false) });
+        effect(move || if keyed.get() { self.go(true) });
+        effect(move || self.near.set(near.get()));
         effect(move || {
             let panes = app.panes();
             let list = if panes.chats_shown && !panes.chats_over { panes.layout.sidebar.width as f32 + size::LIST_MORE } else { 0.0 };
@@ -200,23 +204,21 @@ impl Context {
             if !key.down || key.key != Key::Escape {
                 return false;
             }
-            let inside = e.focused_by_key().peek() || e.hovered().peek();
             let mut goes = false;
-            self.card.update(|card| goes = card.escape(inside));
+            self.card.update(|card| goes = card.escape(true));
             if goes && let Some(button) = self.button.peek() {
                 button.focus();
             }
             goes
         });
-        let whole = col().fill().click_through().child(e);
-        let measured = whole.measured();
+        let measured = place.measured();
         effect(move || {
             let (w, h) = measured.get();
             room.set(w);
             self.high.set(h + size::BAR);
             e.max_h((h - 24.0).max(0.0));
         });
-        whole
+        e
     }
 
     /// Escape, or a press of the pointer, anywhere else in the window.

@@ -3,6 +3,7 @@
 use hayai::*;
 use klein_app::{App, MobileDialog};
 use klein_kit::{At, Conn, Entry, Kind, Menu, MenuItem, Tip, conn_dot, item_button};
+use klein_list::Shutting;
 use klein_look::icons::Icon;
 use klein_look::{Type, icon, icons, size, tokens, words};
 use klein_model::item_words::{mobile_attention, mobile_status_text};
@@ -95,15 +96,22 @@ pub fn switcher(app: App, narrow: impl Fn() -> f32 + 'static, tight: impl Fn() -
     let now = memo(move || now(app));
     let open = signal(None::<Overlay>);
     let own = signal(None::<El>);
+    let shutting = Shutting::default();
+    let (closes, click) = (shutting.clone(), shutting.clone());
+    let at = signal(false);
     let button = item_button(Kind::Trigger, false, move || {
-        if let Some(menu) = open.peek() {
-            return menu.close();
+        if click.take() {
+            return;
         }
         let Some(button) = own.peek() else { return };
-        let over = button.hovered();
-        let keyboard = button.focused_by_key().peek();
+        // A press of a key has no pointer on the button.
+        let keyboard = !at.peek();
         let menu = Menu::new(At::El(button), untrack(|| entries(app))).name("Computers").width(WIDE).keyboard(keyboard);
-        open.set(Some(menu.keeps(move || over.peek()).on_close(move || open.set(None)).open()));
+        let closes = closes.clone();
+        open.set(Some(menu.on_close(move || {
+            closes.closed();
+            open.set(None);
+        }).open()));
     }, move |feel| {
         let lit = move || feel.hover() || open.get().is_some();
         let ink = move || if lit() { tokens().foreground } else { tokens().secondary };
@@ -124,6 +132,8 @@ pub fn switcher(app: App, narrow: impl Fn() -> f32 + 'static, tight: impl Fn() -
             icon(icons::CHEVRON_DOWN, 12.0).color(quiet).shrink(0.0),
         ]
     });
+    shutting.watch(button);
+    button.on_hover(move |on| at.set(on));
     own.set(Some(button));
     effect(move || _ = button.max_w(narrow()));
     effect(move || {

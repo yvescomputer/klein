@@ -2,11 +2,12 @@
 
 use hayai::*;
 use klein_app::App;
-use klein_wire::{Klein, WindowCommand, WindowState};
+use klein_wire::{WindowCommand, WindowState};
 
 /// Keeps the service told of the window `root` is in, and does what the service asks of it. `maximized`: as it was when
 /// the window last closed.
-pub fn host(app: App, klein: Klein, root: El, maximized: bool) {
+pub fn host(app: App, root: El, maximized: bool) {
+    let klein = app.klein().clone();
     let size = root.measured();
     let states = signal(None::<WindowState>);
     let said = klein.clone();

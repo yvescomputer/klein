@@ -48,9 +48,9 @@ fn main() {
     run(window, move || {
         klein_look::choose(|choice| *choice = klein_look::Choice::klein(dark));
         let keep = std::env::var_os(KEEP).map_or_else(Keep::in_memory, Keep::in_file);
-        let app = App::new(klein.clone(), keep);
+        let app = App::new(klein, keep);
         let root = klein_window::root(app);
-        klein_window::host(app, klein, root, maximized);
+        klein_window::host(app, root, maximized);
         app.start();
         root
     });
