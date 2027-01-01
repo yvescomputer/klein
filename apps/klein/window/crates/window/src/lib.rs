@@ -21,8 +21,6 @@ use klein_kit::{Button, IconButton, Variant};
 use klein_look::motion::{BASE, Curve, EASE, eased};
 use klein_look::surface::{Surfaces, WALLPAPER};
 use klein_look::{icons, size, tokens};
-use klein_model::closed_tabs::PaneSnapshot;
-use klein_model::composer_context::{item_references, reference_item};
 use klein_model::pane_widths::EASE_MS;
 use klein_model::state::on_start_page;
 use klein_panel::SideHooks;
@@ -301,7 +299,6 @@ fn chat(app: App, id: &str, active: Signal<bool>, rise: Signal<f32>, pet: Rc<dyn
     });
     let Some(thread) = thread else { return col().fill() };
     // The thread has read where it was left: now what was being written there is the chat's again.
-    restore(app, id);
     let e = col().fill();
     if let Some(own) = app.tab_signals(id) {
         let stands = memo(move || over_wall() && own.items.with(|items| !items.is_empty()));
@@ -337,27 +334,6 @@ fn chat(app: App, id: &str, active: Signal<bool>, rise: Signal<f32>, pet: Rc<dyn
         klein_panel::side_chat(app, id, room, hooks);
         room.z(6)
     }))
-}
-
-/// Brings back what was being written in a chat as it was closed, and has the app read it again when it closes.
-fn restore(app: App, id: &str) {
-    let view = app.tab_now(id).and_then(|tab| tab.reopened.clone());
-    if let Some(view) = view {
-        if let Some(draft) = view.draft.filter(|draft| !draft.is_empty() && app.draft_text(id).is_empty()) {
-            app.keep_draft_text(id, &draft);
-        }
-        for item in view.context.unwrap_or_else(|| view.references.iter().flatten().map(reference_item).collect()) {
-            app.add_draft_context(id, item);
-        }
-        app.clear_reopened(id);
-    }
-    let own = id.to_owned();
-    app.register_pane(id, Some(Rc::new(move || {
-        let context = app.tab_now(&own).and_then(|tab| tab.draft_context.clone()).unwrap_or_default();
-        PaneSnapshot { draft: app.draft_text(&own), references: item_references(&context), context: Some(context), scroll: None }
-    })));
-    let own = id.to_owned();
-    on_cleanup(move || app.register_pane(&own, None));
 }
 
 /// What the desktop's bars and switchers show for the window.

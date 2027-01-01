@@ -12,7 +12,7 @@ use hayai::{Mailbox, Scope, Signal, Timer, after, mailbox, scope, signal};
 use klein_model::branch_lookups::{BranchLookups, Branches};
 use klein_model::chat_visits::{ChatVisits, Return, Returns, WatchedChats};
 use klein_model::chat_walk::ChatWalk;
-use klein_model::closed_tabs::{ClosedBatch, PaneSnapshot};
+use klein_model::closed_tabs::ClosedBatch;
 use klein_model::inbox::Sections;
 use klein_model::panel_surfaces::{PanelState, Panels};
 use klein_model::settings_patch::SettingsFlusher;
@@ -496,8 +496,6 @@ pub struct RemoteFile {
     pub path: String,
 }
 
-/// How to read a chat's pane as it closes: its draft, and where it was scrolled to.
-pub type ReadPane = Rc<dyn Fn() -> PaneSnapshot>;
 /// Where a chat is scrolled to as it closes.
 pub type ReadScroll = Rc<dyn Fn() -> klein_wire::ReopenedViewScroll>;
 
@@ -545,14 +543,13 @@ pub struct Core {
     pub(crate) buffered: RefCell<HashMap<String, Vec<EventEnvelope>>>,
     pub(crate) flusher: RefCell<SettingsFlusher>,
 
-    /// What is typed on each new chat's page.
+    /// What is typed in each tab, a chat's or a new one's.
     pub(crate) draft_texts: RefCell<HashMap<String, String>>,
     /// Each tab's stash, which outlives its composer.
     pub(crate) stashes: RefCell<HashMap<String, Vec<SavedDraftStash>>>,
     /// The unsent messages the service holds, as last sent to it.
     pub(crate) saved_drafts: RefCell<HashMap<String, String>>,
     pub(crate) drafts_ready: Cell<bool>,
-    pub(crate) panes: RefCell<HashMap<String, ReadPane>>,
     pub(crate) scrolls: RefCell<HashMap<String, ReadScroll>>,
     /// Worktree setups a chat's notice waits on, by run: the tab it is in.
     pub(crate) setup_runs: RefCell<HashMap<String, String>>,
@@ -676,7 +673,6 @@ impl App {
                 stashes: RefCell::default(),
                 saved_drafts: RefCell::default(),
                 drafts_ready: Cell::new(false),
-                panes: RefCell::default(),
                 scrolls: RefCell::default(),
                 setup_runs: RefCell::default(),
                 ended_runs: RefCell::default(),

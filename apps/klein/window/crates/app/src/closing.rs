@@ -186,7 +186,6 @@ impl App {
         self.draft_texts.borrow_mut().remove(&tab.id);
         self.mount(&tab.id, false);
         self.drop_stash(&tab.id);
-        self.panes.borrow_mut().remove(&tab.id);
     }
 
     /// The tab a removed project's chat leaves when something is typed in it.

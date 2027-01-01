@@ -43,7 +43,7 @@ pub mod presets;
 
 pub use app::{
     App, Confirm, Core, GitRead, KnownModels, LaunchNote, LaunchTone, ListView, MobileDialog,
-    Nudge, Onboarding, PresetDialog, ProjectMenu, ReadPane, Rename, RemoteFile, RunSeed, SettingsNotice,
+    Nudge, Onboarding, PresetDialog, ProjectMenu, Rename, RemoteFile, RunSeed, SettingsNotice,
     SettingsSection, SettingsTarget, Signals, TabMenu, UndoNote, UsageRead,
 };
 pub use ask::{Answer, Ask};

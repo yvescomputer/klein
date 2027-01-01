@@ -322,11 +322,7 @@ fn first(window: &mut Window, commands: &Mutex<Vec<WindowCommand>>) {
         ..WindowState::default()
     };
     klein.window_state(&state);
-    let pane = || klein_model::closed_tabs::PaneSnapshot {
-        draft: format!("Unsent {WORDS}"),
-        ..Default::default()
-    };
-    window.app.register_pane(TAB, Some(std::rc::Rc::new(pane)));
+    window.app.keep_draft_text(TAB, &format!("Unsent {WORDS}"));
 }
 
 fn second(window: &mut Window) {

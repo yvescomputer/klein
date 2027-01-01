@@ -155,15 +155,6 @@ impl App {
                         && previous.project_id == persisted.project_id
                 });
                 if let Some(previous) = previous {
-                    let typed = previous
-                        .reopened
-                        .as_ref()
-                        .and_then(|view| view.draft.clone());
-                    if let Some(draft) = typed.filter(|draft| !draft.is_empty()) {
-                        self.draft_texts
-                            .borrow_mut()
-                            .insert(previous.id.clone(), draft);
-                    }
                     let mut tab = previous.clone();
                     // A handoff or a wake started in the old window has nobody here to finish binding it. Reconnect to
                     // the session the workspace kept.
@@ -443,18 +434,23 @@ impl App {
             untrack(|| self.prune_terminals());
         });
         // The list laid over the chat goes when something else is shown.
+        let front = memo(move || self.active_panel.with(|panel| panel.front()));
+        let compact = memo(move || self.compact());
         effect(move || {
-            self.compact();
+            compact.get();
             self.active_tab_id.with(|_| ());
-            self.active_panel.with(|panel| panel.front());
+            front.with(|_| ());
             untrack(|| self.sidebar_open.set(false));
         });
-        effect(move || {
+        let chat = memo(move || {
             self.active_tab.with(|tab| {
                 tab.as_ref()
                     .map(|tab| (tab.id.clone(), tab.chat_id.clone()))
-            });
-            self.active_panel.with(|panel| panel.front());
+            })
+        });
+        effect(move || {
+            chat.with(|_| ());
+            front.with(|_| ());
             if self.booted.get() {
                 untrack(|| self.recall_document());
             }

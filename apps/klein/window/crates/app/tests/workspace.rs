@@ -97,10 +97,7 @@ fn a_message_that_was_not_sent_is_back_after_a_restart() {
     let mut start = workspace();
     start["drafts"] = json!({ "c2": { "draft": "half a thought", "context": [], "stash": [] } });
     let world = World::of(&start);
-    assert_eq!(
-        world.tab("t2").reopened.as_ref().unwrap().draft.as_deref(),
-        Some("half a thought")
-    );
+    assert_eq!(world.app.draft_text("t2"), "half a thought");
 }
 
 #[test]
