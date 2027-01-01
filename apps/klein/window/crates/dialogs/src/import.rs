@@ -237,7 +237,7 @@ pub fn import(app: App, folder: Option<String>, done: impl Fn() + 'static) -> Ov
         let quiet = move |s: String| words(s, small).color(|| tokens().muted);
         let hint = row().align(Align::Center).grow().min_w(0.0).live(Say::Polite).swap(foot, move |f: Foot| match f {
             Foot::Empty => nothing(),
-            Foot::Busy => row().align(Align::Center).gap(6.0).children([
+            Foot::Busy => row().align(Align::Center).gap(3.0).children([
                 spinner(12.0).color(|| tokens().muted),
                 words(move || progress.get().map_or(String::new(), |(done, all)| format!("Importing {} of {all}\u{2026}", (done + 1).min(all))), small).color(|| tokens().muted),
             ]),
@@ -286,7 +286,7 @@ fn chat(w: &Work, c: Signal<ImportableChat>, close: &Rc<impl Fn() + 'static>) ->
         let c = c.get();
         let folder = scope.with(Option::is_none).then(|| app.home_dir.with(|h| shorten_path(&c.cwd, h)));
         let all: Vec<(String, bool)> = [folder, c.branch, Some(format_age_ago(app.now.get() - c.updated_at))].into_iter().flatten().filter(|s| !s.is_empty()).map(|s| (s, false)).collect();
-        vec![row_facts(all)]
+        vec![row_facts(all, 8.0)]
     };
     let full = format!("{} \u{b7} {}", first.cwd, time::date_and_clock(&time::zoned(first.updated_at, &time::zone())));
     let brand = marks::provider_brand(first.provider.as_str()).and_then(|b| marks::brand_icon(b, 14.0)).unwrap_or_else(nothing).color(|| tokens().muted).shrink(0.0).role(Role::Image).label(agent(&first.provider));

@@ -152,12 +152,12 @@ pub fn row_meta(s: impl Into<String>) -> El {
     words(s.into(), Type::META).color(|| tokens().muted).one_line()
 }
 /// The second line, of several facts. Those that warn are amber. The last is cut off where there is no room.
-pub fn row_facts(all: Vec<(String, bool)>) -> El {
+/// `first` is the gap after the first of them, which not every list draws alike.
+pub fn row_facts(all: Vec<(String, bool)>, first: f32) -> El {
     let last = all.len().saturating_sub(1);
-    // The first two stand a little closer, as in `facts`.
     row().min_w(0.0).clip().children(all.into_iter().enumerate().map(|(i, (s, warn))| {
         let s = words(s, Type::META).color(move || if warn { tokens().amber } else { tokens().muted }).one_line().min_w(0.0);
-        row().min_w(0.0).shrink(if i == last { 1.0 } else { 0.0 }).pad_each([0.0, 8.0, 10.0][i.min(2)], 0.0, 0.0, 0.0).child(s)
+        row().min_w(0.0).shrink(if i == last { 1.0 } else { 0.0 }).pad_each([0.0, first, 10.0][i.min(2)], 0.0, 0.0, 0.0).child(s)
     }))
 }
 

@@ -10,7 +10,7 @@ use std::rc::Rc;
 pub fn watch(app: App) {
     follow(move || app.confirm.get(), move || app.dismiss_confirm(), move |c, done| {
         let run = c.run.clone();
-        let mut d = ConfirmDialog::new(c.title, c.body, c.confirm_label, move || run(app)).list(c.list).cancel_first(c.cancel_default);
+        let mut d = ConfirmDialog::new(c.title, c.body, c.confirm_label, move || run(app)).list(c.list).cancel_first(c.cancel_default || c.danger);
         if c.danger {
             d = d.danger();
         }

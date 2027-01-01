@@ -242,12 +242,13 @@ pub fn folders(app: App, connection: String, server: String, choose: impl Fn(Str
             let b = Button::new(label).variant(Variant::Primary).disabled(off).tip("Open the selected folder  Ctrl+Enter").on_click(move || me.take());
             if on { b.lead(|ink| spinner(14.0).color(ink)) } else { b }.el()
         });
+        let failed = memo(move || error.with(Option::is_some) && listing.with(Option::is_some));
         col().shrink(1.0).min_h(0.0).gap(8.0).pad(0.0, 20.0).children([
             inset(dialog_head(title, Some(icons::SERVER), [], signal(true), close.act())),
             inset(bar(&b)),
             inset(tools(&b)),
             list,
-            col().shrink(0.0).child_if(memo(move || error.with(Option::is_some) && listing.with(Option::is_some)), move || inset(col().pad_each(0.0, 4.0, 0.0, 0.0).child(dialog_error(move || error.get().unwrap_or_default())))),
+            col().shrink(0.0).visible(failed).child_if(failed, move || inset(col().pad_each(0.0, 4.0, 0.0, 0.0).child(dialog_error(move || error.get().unwrap_or_default())))),
             inset(row().align(Align::Center).gap(8.0).pad_each(0.0, 4.0, 0.0, 0.0).children([
                 words(said, Type::META).color(|| tokens().muted).one_line().grow().min_w(0.0).title(move || if hint.get() { String::new() } else { target.get().unwrap_or_default() }),
                 Button::new("Cancel").on_click(close.act()).el(),
@@ -278,7 +279,7 @@ fn bar(b: &Browser) -> El {
             let me = me.clone();
             row().pad_each(0.0, 0.0, 2.0, 0.0).child(small_icon("Home", icons::HOME).on_click(move || me.go(home.peek(), None)).el())
         }),
-        row().grow().min_w(0.0).swap(typing, move |on: bool| if on { path_field(&me2) } else { path_crumbs(&me3) }),
+        row().grow().min_w(0.0).swap(typing, move |on: bool| if on { path_field(&me2) } else { path_crumbs(&me3).offset((-4.0, 0.0)) }),
         row().shrink(0.0).child_if(memo(move || loading.get() && listing.with(Option::is_some)), || row().pad(8.0, 0.0).child(spinner(14.0).color(|| tokens().muted).label("Loading"))),
         row().pad_each(2.0, 0.0, 0.0, 0.0).child(small_icon("Type a path", icons::PENCIL).tip("Go to a path").on_click(move || edit.type_path()).el()),
     ])

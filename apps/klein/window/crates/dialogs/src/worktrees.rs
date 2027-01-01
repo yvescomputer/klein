@@ -195,5 +195,5 @@ fn one(w: &Work, o: OrphanWorktree, buttons: &Buttons) -> El {
         *buttons.borrow_mut().last_mut().unwrap() = b;
     }
     let long = w.app.home_dir.with(|h| shorten_path(&o.path, h));
-    list_row([row_icon(icons::FOLDER_GIT2, 14.0), row_text(row_label(leaf(&o.path)).title(long), Some(row_facts(about(w.app, &o, w.project.is_none())))), button])
+    list_row([row_icon(icons::FOLDER_GIT2, 14.0), row_text(row_label(leaf(&o.path)).title(long), Some(row_facts(about(w.app, &o, w.project.is_none()), 10.0))), button])
 }

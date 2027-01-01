@@ -70,6 +70,7 @@ fn it_cannot_be_closed_while_it_imports() {
     w.service.hold("chats:import");
     w.click("Select all 2");
     w.click("Import 2 chats");
+    w.go(300);
     w.check("import-busy");
     assert!(w.sees("Importing 1 of 2\u{2026}"));
     w.key(Key::Escape);

@@ -365,7 +365,7 @@ fn places(d: &Draft) -> El {
     let (app, folders, remote) = (d.app, d.folders, d.project.connection_id.is_some());
     let main = d.project.path.clone();
     let short = move |p: &str| app.home_dir.with(|h| shorten_path(p, h));
-    let first = list_row([row_icon(icons::FOLDER, 14.0), row_text(row_label(leaf(&main)).one_line(), Some(row_facts(vec![("Main folder".into(), false), (short(&main), false)]).title(main.clone())))]);
+    let first = list_row([row_icon(icons::FOLDER, 14.0), row_text(row_label(leaf(&main)).one_line(), Some(row_facts(vec![("Main folder".into(), false), (short(&main), false)], 8.0).title(main.clone())))]);
     let all = col().role(Role::List).child(first).each(folders, |f| f.clone(), move |f| {
         let f = f.peek();
         let path = if remote { f.clone() } else { short(&f) };
@@ -463,8 +463,8 @@ fn setup_rows(d: &Draft) -> El {
     }
     let me = d.clone();
     let fixed = memo(move || me.following());
-    let of = |e: El| e.read_only(fixed);
-    all.child(stacked("Copy ignored files", "One .gitignore pattern per line. Wildcards match files. Name a folder to copy it whole.", of(TextField::area(d.patterns, 3).mono().hint("Nothing is copied").el())));
+    let of = |e: El| e.read_only(fixed).opacity(move || if fixed.get() { 0.6 } else { 1.0 });
+    all.child(stacked("Copy ignored files", "One .gitignore pattern per line. Wildcards match files. Name a folder to copy it whole.", of(TextField::area(d.patterns, 3).mono().hint("Nothing is copied").el().min_h(74.0))));
     all.child(stacked("Setup command", "Runs in your login shell.", of(TextField::new(d.command).mono().hint("Nothing runs, e.g. pnpm install").el())));
     let (me, me2, allow) = (d.clone(), d.clone(), d.allow);
     let before = i.repo_allowed_before.clone();

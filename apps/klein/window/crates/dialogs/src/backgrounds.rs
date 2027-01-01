@@ -357,7 +357,7 @@ fn tile(w: &Work, t: Signal<Tile>) -> El {
     let feel = Feel::of(take, signal(false));
     let me2 = w.clone();
     let star = IconButton::painted(move || if starred.get() { "Unstar".to_string() } else { "Star".into() }, move |ink| {
-        row().swap(starred, move |on: bool| if on { icons::icon_filled(icons::STAR, 12.0).color(|| tokens().amber) } else { klein_look::icon(icons::STAR, 12.0).color(ink) })
+        row().swap(starred, move |on: bool| if on { icons::icon_filled(icons::STAR, 12.0).color(ink) } else { klein_look::icon(icons::STAR, 12.0).color(ink) })
     }).over_image().size(Size::Xs).tip(move || if starred.get() { "Remove from Saved".to_string() } else { "Save".into() }).on_click(move || me2.star(&t.peek())).el();
     let key = star.focused_by_key();
     let lit = memo(move || over.get() || feel.key() || key.get());

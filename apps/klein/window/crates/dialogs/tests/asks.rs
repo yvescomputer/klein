@@ -9,7 +9,7 @@ use std::{cell::Cell, rc::Rc};
 fn confirm(ran: &Rc<Cell<u32>>) -> Confirm {
     let ran = ran.clone();
     Confirm {
-        title: "Delete this chat?".into(), body: "It can't be brought back.".into(), list: vec!["Old idea".into()], confirm_label: "Delete".into(), danger: true, cancel_default: false, acknowledge: false,
+        title: "Delete this chat?".into(), body: "It can't be brought back.".into(), list: vec!["Old idea".into()], confirm_label: "Delete".into(), danger: false, cancel_default: false, acknowledge: false,
         run: Rc::new(move |_| ran.set(ran.get() + 1)),
     }
 }
@@ -31,7 +31,7 @@ fn yes_or_no() {
     w.key(Key::Enter);
     w.go(500);
     assert_eq!((w.dialogs(), ran.get()), (0, 1));
-    w.app.confirm.set(Some(Confirm { cancel_default: true, ..confirm(&ran) }));
+    w.app.confirm.set(Some(Confirm { danger: true, ..confirm(&ran) }));
     w.go(500);
     w.key(Key::Enter);
     w.go(500);
