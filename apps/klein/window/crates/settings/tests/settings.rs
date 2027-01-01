@@ -253,3 +253,17 @@ fn the_page_under_it_scrolls_and_starts_over_with_each_section() {
     w.go(400);
     assert!(w.named(Role::Switch, "Composer suggestions").bounds().y > low.y);
 }
+
+#[test]
+fn a_page_chosen_with_the_keyboard_has_the_keyboard() {
+    let mut w = World::at(service(&workspace()), S::General);
+    let chats = w.named(Role::Button, "Chats");
+    chats.focus();
+    w.go(60);
+    w.key(Key::Enter);
+    w.go(100);
+    assert_eq!(page(&w), "Chats");
+    assert!(!chats.is_focused(), "it stays on the list");
+    w.press(Role::Button, "Appearance");
+    assert!(w.named(Role::Button, "Appearance").is_focused(), "the pointer took the keyboard away");
+}
