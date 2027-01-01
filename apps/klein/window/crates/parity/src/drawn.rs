@@ -75,7 +75,7 @@ pub fn shot(app: &mut TestApp, size: (f32, f32)) -> Shot {
             items.push(item(Kind::Text, words));
         }
         if crate::dom::is_control(role(f.role)) || f.role == Role::ListItem {
-            items.push(item(Kind::Control, &f.name));
+            items.push(item(Kind::Control, &heard(app, &all, i)));
         } else if is.label.is_some() {
             items.push(item(Kind::Group, &f.name));
         } else if leaf && f.text.is_none() && typed.is_none() && r.w > 2.0 && r.h > 2.0 {
@@ -83,6 +83,28 @@ pub fn shot(app: &mut TestApp, size: (f32, f32)) -> Shot {
         }
     }
     Shot { size, items, picture }
+}
+
+/// What the control at `at` is called, as Hayai tells it to the system: without what is hidden from people who listen, such as words
+/// that are there only to be measured.
+fn heard(app: &TestApp, all: &[Found], at: usize) -> String {
+    let f = &all[at];
+    let inner = inside(all, f);
+    if app.semantics(f.el).label.is_some() || app.semantics(f.el).labelled_by.is_some() || f.text.is_some() || !inner.iter().any(|f| app.semantics(f.el).hidden) {
+        return f.name.clone();
+    }
+    let (mut out, mut skip) = (vec![], None::<usize>);
+    for f in inner {
+        if skip.is_some_and(|depth| f.depth > depth) {
+            continue;
+        }
+        let is = app.semantics(f.el);
+        skip = (is.hidden || is.label.is_some()).then_some(f.depth);
+        if !is.hidden {
+            out.extend(is.label.clone().or_else(|| f.text.clone()));
+        }
+    }
+    if out.is_empty() { f.name.clone() } else { out.join(" ") }
 }
 
 /// The elements in another one, which is not among them.

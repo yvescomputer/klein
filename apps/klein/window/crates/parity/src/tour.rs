@@ -213,6 +213,8 @@ pub fn walk(reference: &Reference, part: &str, state: &str, dark: bool, build: &
     let app = TestApp::with(options, scale, || build(&stage));
     let mut w = Walk { app, stage, reference, before: None, after: layout, problems: vec![] };
     w.app.set_frame(Duration::from_millis(50));
+    // On Electron's screen the pointer never left the middle, and lit what it was on.
+    w.middle();
     w.rest(1500);
 
     for (i, step) in all.iter().enumerate().take(last + 1) {
@@ -353,8 +355,13 @@ impl Walk<'_> {
         for down in [true, false] {
             self.app.input(Input::Button { button: PointerButton::Right, down });
         }
-        self.app.input(Input::Pointer(None));
+        self.middle();
         self.rest(250);
+    }
+
+    fn middle(&mut self) {
+        let size = &self.after["size"];
+        self.app.move_to(size[0].as_f64().unwrap_or(1440.0) as f32 / 2.0, size[1].as_f64().unwrap_or(900.0) as f32 / 2.0);
     }
 
     fn focus(&mut self, within: Within, name: Option<&str>) -> Option<String> {
