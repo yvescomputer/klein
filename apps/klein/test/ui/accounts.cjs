@@ -206,15 +206,15 @@ exports.run = async ({ web, js, visible, pass }) => {
 
   // The model picker has them too, for this chat alone.
   await js(`[...document.querySelectorAll(".model-trigger")].find(e => e.checkVisibility()).click()`);
-  await until(`[...document.querySelectorAll(".choice")].some(e => /^Account/.test(e.textContent))`, "the accounts in the picker");
-  await press("Up");
-  while (!await js(`/^Account/.test(document.querySelector('.choice[data-active="true"]')?.textContent ?? "")`)) await press("Up");
-  await press("Right");
-  await until(`document.querySelectorAll(".choice-beside .choice").length === 5`, "the four accounts");
+  await until(`!!document.querySelector('.choice-tab[aria-label="Account: Team"]')`, "the account in the picker");
   await shot("picker");
   await pause();
+  await press("Left");
+  await until(`document.querySelectorAll(".choices .choice").length === 5`, "the four accounts");
+  await shot("picker-accounts");
+  await pause();
   usedUp({ [OWN]: later, [OTHER]: later });
-  await js(`[...document.querySelectorAll(".choice-beside .choice")].find(e => e.textContent.startsWith("${THIRD}")).click()`);
+  await js(`[...document.querySelectorAll(".choices .choice")].find(e => e.textContent.startsWith("${THIRD}")).click()`);
   await send("Update the changelog");
   await until(`${shown}.includes("Done: Update the changelog")`, "the answer on the picked account");
   assert.equal(agents().at(-1).account, THIRD);

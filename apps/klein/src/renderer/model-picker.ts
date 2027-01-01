@@ -64,11 +64,47 @@ export function recentModels(chats: readonly UsedModel[], connectionId: string, 
   return found;
 }
 
+/** More than this is a list to read, not one to pick from. */
+const USUAL = 5;
+
+/**
+ * What the picker opens with: the pinned models, then the ones in use here
+ * lately, and one of every agent that has none of those. After the pins they
+ * keep the agents' order, not the latest first, so each is where it was. Older
+ * versions are only there when pinned or in use now.
+ */
+export function usualModels(
+  catalogs: readonly AgentCatalog[],
+  pinned: readonly { provider: ProviderId; model: string }[],
+  recent: readonly ModelChoice[],
+  current: { agent: ProviderId; id: string } | undefined,
+): { pins: ModelChoice[]; others: ModelChoice[] } {
+  const pins = pinned.flatMap(({ provider, model: id }): ModelChoice[] => {
+    const entry = catalogs.find(({ agent }) => agent === provider);
+    const model = entry && modelsOf(entry).find((option) => option.id === id);
+    return model === undefined ? [] : [{ agent: provider, model }];
+  });
+  const has = (list: readonly ModelChoice[], agent: ProviderId, id: string) => list.some((choice) => choice.agent === agent && choice.model.id === id);
+  const lately = recent.filter(({ agent, model }) => !has(pins, agent, model.id)
+    && catalogs.some((entry) => entry.agent === agent && entry.list.primary.includes(model))).slice(0, USUAL);
+  const others = catalogs.flatMap((entry) => {
+    const { agent, list, offered } = entry;
+    // Trying another one doesn't take it away: only what is pinned or used stands in for it.
+    const best = [...pins, ...lately].some((choice) => choice.agent === agent) ? undefined
+      : offered.fallback !== undefined && modelsOf(entry).includes(offered.fallback) ? offered.fallback : list.primary[0] ?? list.more[0];
+    return modelsOf(entry)
+      .filter((model) => model === best || (!has(pins, agent, model.id)
+        && (has(lately, agent, model.id) || (current?.agent === agent && current.id === model.id))))
+      .map((model): ModelChoice => ({ agent, model }));
+  });
+  return { pins, others };
+}
+
 const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}.]+/u).filter(Boolean);
 
-/** The level a word asks for: "high", "xhigh", "max". */
+/** The level a word asks for, also while it's being typed: "high", "hi", "xhigh". */
 function effortNamed(word: string): ReasoningEffort | undefined {
-  return EFFORT_LEVELS.find((level) => level === word);
+  return EFFORT_LEVELS.find((level) => level === word) ?? (word.length > 1 ? EFFORT_LEVELS.find((level) => level.startsWith(word)) : undefined);
 }
 
 /** How well a model answers one word: its own name, then its id, its agent, and last what is said about it. */
@@ -104,7 +140,7 @@ export function searchModels(catalogs: readonly AgentCatalog[], query: string, f
         const own = rankWord(word, choice);
         const level = effortNamed(word);
         // "high" is a level before it's a word in some description, but not before a name that has it.
-        if (level !== undefined && (own === undefined || own > 1) && words.length > 1) {
+        if (level !== undefined && (own === undefined || (own > 1 && level === word)) && words.length > 1) {
           if (!levels.includes(level)) return [];
           choice.effort = level;
         } else if (own === undefined) return [];

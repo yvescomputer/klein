@@ -308,7 +308,7 @@ headings, pills or meters; what a model is good for is in its tooltip. (Tried an
 turned down: a wide panel of all agents, a scale for reasoning, options unfolding on the line itself.)
 
 - A box under 400px (`COMPACT_WIDTH`, `data-compact`) has one button for the model and its reasoning, which
-  opens from the last row of the model's menu. Queue is only its keys.
+  is a tab of the model's menu. Queue is only its keys.
 - A box under 600px (`NAMED_MODE_WIDTH`) shows the permission as its icon alone: the model never gives it room.
 - Where the machine only allows more access than was picked, the permission says "Choose access" at every width,
   and nothing starts until the user does.
@@ -323,14 +323,19 @@ turned down: a wide panel of all agents, a scale for reasoning, options unfoldin
   A press does nothing yet. The plain field does it by position (`chipPointer`), Vim's by the chip.
 - A folder dropped on the chat becomes its `@` mention at the cursor, or its full path in quotes when it is outside the
   chat's folder. Only a chat on another machine says no, and why.
-- Models (`model-menu.tsx`): the pinned ones, whichever agent runs them, each with its agent's logo; under
-  them only the agents, always in one order, whose models open beside their names, older ones apart. Nothing
-  else goes above the agents: the model in use is on the composer already. With one agent and nothing pinned
-  its models are the list. A plan is mentioned only when it is running out. An agent that isn't installed or
-  signed in is left out, unless the chat runs on it.
+- Models (`model-menu.tsx`) open as a list to pick from, not as agents to look through: the pinned ones, then those in
+  use here lately, then one of every agent that has none (`usualModels`). Each has its agent's logo. After the pins they
+  keep the agents' order, not the latest first, so a model is where it was last time.
+- The agents' logos are tabs at the menu's foot, right over the button that opened it. One lists all of that agent's
+  models in the same place, older ones apart; pressed again, or with the arrows, it goes back. The foot doesn't move
+  while the list over it changes, and nothing opens beside the menu. The field's placeholder names what is listed.
+- The chat's account is a word at the end of that line once there are several, and so is its reasoning in a narrow box.
+  Both belong to the chat's own agent, so they are out of sight beside another one's models.
+- A plan is mentioned only when it is running out. An agent that isn't installed or signed in is left out, unless the
+  chat runs on it. With one agent its models are the list, and there are no tabs.
 - A model's row ends in one place for its tick, or a small pin when it is pinned; under the pointer that is the
   pin to press. Alt+P does it from the keyboard. Pins are a setting (`pinnedModels`), in the order they were made.
-- The focus stays in the search field, so typing always works. "astra high" sets both.
+- The focus stays in the search field, so typing always works. "astra high" sets both, and "astra hi" is enough.
   Reasoning and permission have no field to see, but a letter jumps to its row.
 - `useChooseModel` answers only in the pane with the focus: hidden panes stay mounted.
 

@@ -30,6 +30,8 @@ Klein can’t always confirm a sign-in in advance. An account marked **sign-in n
 
 In **Settings → Models**, choose a default model and reasoning effort for new chats. **Automatic** follows the last available provider you used. Expand a provider to show or hide individual models. Hiding your default switches it to **Automatic**. Existing chats keep their model.
 
+To change a chat’s model, select its name in the message box. The list opens with the models you pinned, the ones you used lately, and one from each of your other agents. Press an agent’s logo at the bottom to see all of its models, and press it again to go back. You can also just type: **astra high** finds the model and sets its reasoning effort. To keep a model at the top, choose the pin at the end of its row.
+
 The toolbar shows the project and chat names when there’s room. If they disappear, widen the window or close a side pane to bring them back.
 
 ## Use more than one account
@@ -45,7 +47,7 @@ If you have two plans with a provider, such as your own Claude and one from work
 - **Automatic**: Klein goes on with the next account that isn’t used up. A line in the chat says so, for example **Using Work. Personal is used up until 15:00**.
 - **Manual**: the chat stops. Choose **Continue with Work** in its message and the agent goes on from where it stopped, without starting over. Your other chats with that provider use Work from then on too, and queued messages wait until you continue.
 
-To change accounts yourself, open the model picker in the message box and choose one under **Account**. It applies to that chat, from your next message. To use one for all chats, choose **⋯ → Use this account** in the settings.
+To change accounts yourself, open the model picker in the message box and press the account’s name at the bottom right. Your choice applies to that chat, from your next message. To use one for all chats, choose **⋯ → Use this account** in the settings.
 
 Each added account keeps its sign-in in a folder of its own, and your chats, instructions and skills work under all of them.
 
