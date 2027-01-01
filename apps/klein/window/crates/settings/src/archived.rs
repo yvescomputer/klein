@@ -37,6 +37,16 @@ pub fn page(app: App) -> El {
         let project = |c: &ChatSummary| if c.project_id == NO_PROJECT { "No project".into() } else { app.project_look(&c.project_id).map_or(String::new(), |look| look.0) };
         Arc::new(own.into_iter().map(|c| Away { chat: c.clone(), project: project(c), under: under.get(c.id.as_str()).copied().unwrap_or(0) }).collect::<Vec<_>>())
     }));
+    // As one is opened Settings closes, and the list keeps its rows while it goes: Hayai hangs when one leaves a list
+    // in what is closing (ui/mod.rs, layer_node).
+    let kept = signal(all.peek());
+    effect(move || {
+        let now = all.get();
+        if app.settings_open.get() {
+            kept.set(now);
+        }
+    });
+    let all = kept;
     let none = memo(move || all.with(|a| a.is_empty()));
     col().swap(none, move |none| if none { note("Nothing archived. An archived chat waits here until you restore or delete it.") } else { list(app, all) })
 }
