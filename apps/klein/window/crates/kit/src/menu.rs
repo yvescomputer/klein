@@ -194,8 +194,9 @@ fn panel(name: &str, entries: Vec<Entry>, swatches: Vec<Swatch>, keyboard: bool,
             return false;
         }
         match k.key {
-            // The keyboard goes back to where it was, and not on from there.
-            Key::Tab => {
+            // The keyboard goes back to where it was, and not on from there. Escape is taken here because `keeps` would hold the
+            // menu open for it, too, while the pointer rests on the button that opened it.
+            Key::Tab | Key::Escape => {
                 out();
                 true
             }

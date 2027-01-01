@@ -19,6 +19,9 @@ mod qr;
 pub mod project_icon;
 mod worktrees;
 
+mod common;
+pub mod find;
+
 use hayai::*;
 use klein_app::App;
 use klein_wire::WorkspaceLink;

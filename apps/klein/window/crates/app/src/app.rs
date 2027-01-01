@@ -479,6 +479,8 @@ signals! {
 
 /// How to read a chat's pane as it closes: its draft, and where it was scrolled to.
 pub type ReadPane = Rc<dyn Fn() -> PaneSnapshot>;
+/// Where a chat is scrolled to as it closes.
+pub type ReadScroll = Rc<dyn Fn() -> klein_wire::ReopenedViewScroll>;
 
 /// What the list's own way back does, when it isn't only about shelves.
 pub(crate) type Undoing = Rc<dyn Fn(App)>;
@@ -532,6 +534,7 @@ pub struct Core {
     pub(crate) saved_drafts: RefCell<HashMap<String, String>>,
     pub(crate) drafts_ready: Cell<bool>,
     pub(crate) panes: RefCell<HashMap<String, ReadPane>>,
+    pub(crate) scrolls: RefCell<HashMap<String, ReadScroll>>,
     /// Worktree setups a chat's notice waits on, by run: the tab it is in.
     pub(crate) setup_runs: RefCell<HashMap<String, String>>,
     /// Runs that ended before anything waited on them, oldest first.
@@ -654,6 +657,7 @@ impl App {
                 saved_drafts: RefCell::default(),
                 drafts_ready: Cell::new(false),
                 panes: RefCell::default(),
+                scrolls: RefCell::default(),
                 setup_runs: RefCell::default(),
                 ended_runs: RefCell::default(),
                 computer_prompts: RefCell::default(),

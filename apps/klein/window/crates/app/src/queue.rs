@@ -409,7 +409,7 @@ impl App {
         self.prefill_tab(&tab_id, text);
     }
 
-    pub(crate) fn prefill_tab(self, tab_id: &str, text: &str) {
+    pub fn prefill_tab(self, tab_id: &str, text: &str) {
         self.update_tab(tab_id, |tab| {
             tab.prefill = Some(Prefill {
                 text: text.to_owned(),

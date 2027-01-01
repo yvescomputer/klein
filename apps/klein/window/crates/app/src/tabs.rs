@@ -232,9 +232,24 @@ impl App {
         };
     }
 
+    /// The same for where it is scrolled to, which the thread knows and the composer, whose draft it is, does not.
+    pub fn register_scroll(self, tab_id: &str, read: Option<crate::app::ReadScroll>) {
+        let mut scrolls = self.scrolls.borrow_mut();
+        match read {
+            Some(read) => scrolls.insert(tab_id.to_owned(), read),
+            None => scrolls.remove(tab_id),
+        };
+    }
+
     pub(crate) fn pane_snapshot(self, tab_id: &str) -> Option<PaneSnapshot> {
-        let read = self.panes.borrow().get(tab_id).cloned()?;
-        Some(read())
+        let read = self.panes.borrow().get(tab_id).cloned();
+        let scroll = self.scrolls.borrow().get(tab_id).cloned();
+        if read.is_none() && scroll.is_none() {
+            return None;
+        }
+        let mut pane = read.map(|read| read()).unwrap_or_default();
+        pane.scroll = pane.scroll.or_else(|| scroll.map(|read| read()));
+        Some(pane)
     }
 
     /// A pane was opened: from here on it is kept, out of sight or not.

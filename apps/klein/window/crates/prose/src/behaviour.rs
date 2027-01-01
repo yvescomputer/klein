@@ -171,10 +171,10 @@ fn code_has_its_buttons() {
     assert_eq!(app.clipboard, format!("{long}\n{CODE}"));
     let high = |app: &TestApp| app.elements().iter().filter(|found| found.text.is_some()).map(|found| found.bounds.h).fold(0.0, f32::max);
     let before = high(app);
-    app.click(app.get_role(Role::Button, "Wrap long lines"));
+    app.click(app.get_role(Role::Button, "Wrap lines"));
     app.settle();
     assert!(high(app) > before + 20.0);
-    app.click(app.get_role(Role::Button, "Wrap long lines"));
+    app.click(app.get_role(Role::Button, "Wrap lines"));
     app.settle();
     assert_eq!(high(app), before);
 }

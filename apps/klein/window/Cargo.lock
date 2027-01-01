@@ -889,6 +889,7 @@ version = "0.0.0"
 dependencies = [
  "hayai-ui",
  "klein-app",
+ "klein-dialogs",
  "klein-kit",
  "klein-look",
  "klein-model",

@@ -34,7 +34,7 @@ pub use dialog::*;
 pub use field::*;
 pub use menu::*;
 pub use orb::{OrbState, orb};
-pub use place::{At, Popover, Room};
+pub use place::{At, Opened, Popover, Room};
 pub use row::*;
 pub use scroll::*;
 pub use select::*;

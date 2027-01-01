@@ -139,7 +139,7 @@ pub fn code_text(code: Signal<Rc<Code>>, wrapped: Signal<bool>) -> El {
         let text = rich(lines).text_as(style);
         #[cfg(test)]
         crate::reference::note(text, move || chunk.with(|(_, lines)| noted(lines, style())));
-        text
+        crate::found::findable(text, move || crate::found::Set { text: chunk.with(|(_, lines)| lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>().join("\n")), base: style(), spans: vec![] })
     })
 }
 
@@ -199,7 +199,7 @@ pub(crate) fn code_block(element: Signal<Rc<Element>>, env: &Rc<Env>) -> El {
 pub(crate) fn tools(tools: CodeTools) -> Vec<El> {
     let CodeTools { text, wrapped, near } = tools;
     let copied = signal(false);
-    let wrap = tool(icons::WRAP_TEXT, "Wrap", near, wrapped, signal(false)).on_click(move || wrapped.update(|on| *on = !*on)).label("Wrap long lines");
+    let wrap = tool(icons::WRAP_TEXT, "Wrap", near, wrapped, signal(false)).on_click(move || wrapped.update(|on| *on = !*on)).label("Wrap lines");
     let copy = tool_with(move || if copied.get() { icons::CHECK } else { icons::COPY }, move || if copied.get() { "Copied" } else { "Copy" }.to_owned(), near, signal(false), copied)
         .on_click(move || {
             request(Request::CopyText(text()));

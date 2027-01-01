@@ -212,7 +212,8 @@ pub(crate) fn lines(leaf: Signal<Leaf>, env: &Rc<Env>) -> El {
     #[cfg(test)]
     crate::reference::note(words, move || set.with(|set| (set.text.clone(), set.base, set.spans())));
     let boxes = memo(move || set.with(|set| !set.backs.is_empty()));
-    let place = place.child_if(move || boxes.get(), move || canvas(move |painter| backs(&set.get(), painter)).fill().click_through()).child(words);
+    let marked = crate::found::findable(words, move || set.with(|set| crate::found::Set { text: set.text.clone(), base: set.base, spans: set.spans() }));
+    let place = place.child_if(move || boxes.get(), move || canvas(move |painter| backs(&set.get(), painter)).fill().click_through()).child(marked);
 
     let at = move |x: f32, y: f32| -> Option<usize> {
         let set = set.peek();
