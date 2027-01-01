@@ -75,11 +75,11 @@ pub fn underlined<M>(s: impl Prop<String, M>, t: Type, ink: Ink, offset: f32, on
 }
 
 /// Only for screen readers: takes no room and shows nothing.
-pub(crate) fn said<M>(s: impl Prop<String, M>) -> El {
+pub fn said<M>(s: impl Prop<String, M>) -> El {
     col().pin(Some(0.0), Some(0.0), None, None).size(1.0, 1.0).clip().click_through().role(Role::Status).live(Say::Polite).child(text(s).color(Color::CLEAR).one_line())
 }
 
 /// With no modifier that makes it a shortcut.
-pub(crate) fn plain(k: &KeyEvent) -> bool {
+pub fn plain(k: &KeyEvent) -> bool {
     !k.mods.ctrl && !k.mods.alt && !k.mods.meta
 }
