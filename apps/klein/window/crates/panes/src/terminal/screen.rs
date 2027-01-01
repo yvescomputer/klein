@@ -382,7 +382,7 @@ pub fn follow(app: App, address: &str) {
     app.confirm.set(Some(Confirm {
         confirm_label: "Open link".to_owned(),
         acknowledge: false,
-        run: Rc::new(move |_| request(Request::OpenUrl(address.clone()))),
+        run: Rc::new(move |_| klein_kit::open_link(&address)),
         ..Confirm::notice(title, "This link could potentially be dangerous.")
     }));
 }

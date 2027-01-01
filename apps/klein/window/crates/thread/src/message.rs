@@ -61,6 +61,7 @@ pub(crate) fn hooks(cx: &Cx, tip: Signal<String>) -> Hooks {
         view_image: Some(Rc::new(move |name, source| if let Some(image) = klein_prose::data_picture(source) { images::view(app, name, image) })),
         viz: local.then(|| Rc::new(move |viz: &klein_prose::Viz| klein_web::visualization(app, &tab, &viz.source)) as Rc<dyn Fn(&klein_prose::Viz) -> El>),
         link_tip: Some(Rc::new(move |words, _| tip.set(words.unwrap_or_default()))),
+        open_web: Rc::new(klein_kit::open_link),
         ..Hooks::default()
     }
 }

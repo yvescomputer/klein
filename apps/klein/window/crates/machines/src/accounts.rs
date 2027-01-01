@@ -240,7 +240,7 @@ pub fn account_rows(list: AccountList) -> El {
         let line = row().wrap().align(Align::Center).gap_xy(8.0, 4.0).pad(0.0, 7.5)
             .child(row().align(Align::Center).gap(8.0).grow().role(Role::Status).live(Say::Polite).children([spinner(14.0).color(secondary), said]))
             .child_if(memo(move || page.with(Option::is_some)), move || {
-                Button::new("Open page").size(Size::Sm).variant(Variant::Ghost).trail(|ink| klein_look::icon(icons::EXTERNAL_LINK, 14.0).color(ink)).on_click(move || if let Some(url) = page.peek() { request(Request::OpenUrl(url)) }).el().role(Role::Link)
+                Button::new("Open page").size(Size::Sm).variant(Variant::Ghost).trail(|ink| klein_look::icon(icons::EXTERNAL_LINK, 14.0).color(ink)).on_click(move || if let Some(url) = page.peek() { klein_kit::open_link(&url) }).el().role(Role::Link)
             })
             .child(Button::new("Cancel").size(Size::Sm).variant(Variant::Ghost).on_click(move || app.accounts_stop().then(|_| ())).el());
         col().children([col().h(1.0).bg(hairline), line])

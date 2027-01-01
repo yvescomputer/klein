@@ -275,7 +275,7 @@ fn site(app: App, shown: Signal<ShownSite>) -> El {
     let kept = memo(move || current.with(|now| matches!(now, Some(Some(site)) if site.password_kept == Some(true))));
     let icon = move |locked: bool| glyph(if locked { icons::LOCK } else { icons::GLOBE });
     let meta = move || {
-        let address = item_button(Kind::Inline, false, move || request(Request::OpenUrl(url.peek())), |feel| {
+        let address = item_button(Kind::Inline, false, move || klein_kit::open_link(&url.peek()), |feel| {
             let ink = soft(move || if feel.hover() { foreground() } else { muted() });
             vec![klein_kit::underlined(move || url.with(|url| url.trim_start_matches("https://").trim_end_matches('/').to_owned()), Type::META, ink, 2.0, move || feel.hover())]
         });
@@ -291,7 +291,7 @@ fn site(app: App, shown: Signal<ShownSite>) -> El {
             app.sites_password(&shown.with(|site| site.id.clone())).then(move |password| done(password.ok().flatten()));
         }).icon(icons::KEY_ROUND).el())
         .child(CopyButton::new("Copy link", move || Some(url.peek())).el())
-        .child(row().pad_each(4.0, 0.0, 0.0, 0.0).child(Button::new("Open").size(Size::Sm).trail(|ink| klein_look::icon(icons::EXTERNAL_LINK, 12.0).color(ink)).on_click(move || request(Request::OpenUrl(url.peek()))).el().role(Role::Link)));
+        .child(row().pad_each(4.0, 0.0, 0.0, 0.0).child(Button::new("Open").size(Size::Sm).trail(|ink| klein_look::icon(icons::EXTERNAL_LINK, 12.0).color(ink)).on_click(move || klein_kit::open_link(&url.peek())).el().role(Role::Link)));
     row().align(Align::Center).gap(10.0).pad_each(16.0, 12.0, 12.0, 12.0).radius(size::CARD_RADIUS).bg(|| tokens().card).role(Role::Group).label(title).children([
         row().size(20.0, 20.0).center().shrink(0.0).swap(locked, icon),
         col().grow().gap(1.0).min_w(0.0).children([
