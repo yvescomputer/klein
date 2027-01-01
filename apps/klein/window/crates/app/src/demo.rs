@@ -26,7 +26,9 @@ fn model(id: &str, name: &str, is_default: bool) -> ModelInfo {
     ModelInfo {
         id: id.to_owned(),
         display_name: name.to_owned(),
+        description: Some("Most capable.".to_owned()),
         is_default: is_default.then_some(true),
+        default_reasoning_effort: Some("medium".to_owned()),
         reasoning_efforts: Some(
             ["low", "medium", "high", "xhigh", "max"]
                 .map(str::to_owned)
@@ -164,6 +166,10 @@ impl Bridge for DemoBridge {
                     ..UpdateStatus::default()
                 },
             }))),
+            // None of its folders is there.
+            "files:list" | "commands:list" => done(Err(WireError::Service(
+                "That project no longer exists.".to_owned(),
+            ))),
             "backdrops:list" => done(Ok(Payload::of(&Vec::<BackdropEntry>::new()))),
             "backdrops:search" => done(Ok(Payload::of(&WallhavenPage {
                 page: 1.0,
