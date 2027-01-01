@@ -138,6 +138,10 @@ impl Dialog {
         let inside = if self.compact {
             let list = col().pad(pad, pad).gap(12.0).child(build(close));
             let s = scroller(list, Bar::PAGE);
+            // Once it scrolls, the bar has a strip of its own.
+            let (high, whole) = (s.view.measured(), s.view.content_size());
+            let strip = memo(move || if whole.get().1 > high.get().1 + 0.5 { Bar::PAGE.strip } else { 0.0 });
+            effect(move || _ = list.pad_each(pad, pad, pad + strip.get(), pad));
             e.child(s.el.radius(size::RADIUS_XL).clip());
             s.el
         } else {

@@ -85,6 +85,10 @@ pub fn mix(a: Color, part: f32, b: Color) -> Color {
 
 /// `color-mix(in oklab, c part, transparent)`: the same colour, weaker.
 pub fn fade(c: Color, part: f32) -> Color {
+    // A gradient that ends in it is mixed by its colour, which would be black.
+    if part <= 0.0 {
+        return c.a(0.0);
+    }
     Lab::from(c).fade(part as f64).into()
 }
 

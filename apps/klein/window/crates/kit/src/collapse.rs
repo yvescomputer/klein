@@ -62,7 +62,7 @@ fn disclosure_head<M, N>(mark: Option<El>, title: impl Prop<String, M>, hint: im
     let feel = Feel::of(head, signal(false));
     let warm = move || if feel.hover() || feel.key() { tokens().foreground } else { tokens().muted };
     let arrow = klein_look::icon(icons::CHEVRON_RIGHT, 16.0).color(warm).shrink(0.0).rotate(eased(move || if open.get() { 90.0 } else { 0.0 }, FAST, EASE));
-    let said = words(move || hint.get().unwrap_or_default(), Type::UI.sized(size::TEXT_META)).color(|| tokens().muted).shrink(1.0).visible(move || hint.with(Option::is_some));
+    let said = row().shrink(1.0).child_if(memo(move || hint.get().is_some()), move || crate::facts(move || hint.get().unwrap_or_default(), Type::UI.sized(size::TEXT_META), || tokens().muted));
     let name = memo(move || title.with(|t| hint.with(|h| h.as_ref().map_or_else(|| t.clone(), |h| format!("{t} {h}")))));
     let weight = if mark.is_some() { 400.0 } else { 450.0 };
     head.children(mark).role(Role::Button).label(name).expanded(open).on_click(move || open.update(|o| *o = !*o)).children([

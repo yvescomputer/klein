@@ -229,6 +229,7 @@ fn menu_row(item: MenuItem, pictured: bool, close: Act) -> (El, bool) {
     if disabled && !hinted {
         e.opacity(size::DISABLED_OPACITY);
     }
+    let alone = content.is_none() && !hinted && action_icon(&label).is_none();
     let mut said = name.or(hint.as_ref().map(|h| format!("{label} {h}")));
     if let Some(f) = content {
         e.child(f());
@@ -249,7 +250,8 @@ fn menu_row(item: MenuItem, pictured: bool, close: Act) -> (El, bool) {
         }
     }
     if checked == Some(true) {
-        let tick = klein_look::icon(icons::CHECK, 14.0).color(|| tokens().muted).shrink(0.0);
+        // Alone beside plain words it counts as the picture of the row, and those are quiet.
+        let tick = klein_look::icon(icons::CHECK, 14.0).color(move || if alone { tokens().muted } else { tokens().foreground }).shrink(0.0);
         // Beside two lines it is in the middle of both.
         e.child(if hinted { tick.pin(None, None, Some(10.0), None) } else { tick });
     }
