@@ -9,5 +9,13 @@ publish.workspace = true
 
 [dependencies]
 klein-wire = { path = "../wire" }
-serde.workspace = true
-serde_json.workspace = true
+serde = { workspace = true, features = ["rc"] }
+# Numbers keep their value through a save, to the last bit.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+# Names sort as the browser's `localeCompare` sorts them.
+icu_collator = "2"
+# Times as the user's own clock has them.
+indexmap = "2"
+jiff = "1"
+regex = "1"
+url = "2"

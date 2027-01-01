@@ -39,3 +39,7 @@ Electron (src/main)                                   klein-window (this folder)
 `test/ui/parity/reference.sh <dir>` (THEME, SIZE, PARTS) writes Electron's picture and layout of each state.
 `cargo run -p klein-parity -- <dir>` draws the same states here and lists what differs. Both are drawn at twice the size:
 at 1 Chromium on Linux rounds the width of every letter to whole pixels.
+
+`pnpm test:window` (`test/ui/native-window.sh`) starts the real service with `KLEIN_WINDOW=hayai` and a window without a
+picture, `crates/app/examples/service.rs`. It goes through the start, a turn, an approval, bytes both ways, a reload and
+closing, in a few seconds.

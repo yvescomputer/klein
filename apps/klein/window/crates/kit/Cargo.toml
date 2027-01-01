@@ -10,3 +10,6 @@ publish.workspace = true
 [dependencies]
 klein-look = { path = "../look" }
 hayai.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

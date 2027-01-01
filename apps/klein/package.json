@@ -17,6 +17,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:ui": "bash test/ui/run.sh",
+    "test:window": "bash test/ui/native-window.sh",
     "ui:gallery": "node test/ui/gallery/build.mjs",
     "test:gui": "KLEIN_GUI_TESTS=1 vitest run -c vitest.gui.config.ts --silent=false",
     "dist": "pnpm run build && electron-builder",
@@ -165,6 +166,13 @@
         {
           "from": "build/compiled-icon/Assets.car",
           "to": "Assets.car"
+        },
+        {
+          "from": "dist/native",
+          "to": "native",
+          "filter": [
+            "klein-window"
+          ]
         }
       ],
       "extraFiles": [
@@ -187,6 +195,13 @@
         {
           "from": "dist/browser-extension",
           "to": "browser-extension"
+        },
+        {
+          "from": "dist/native",
+          "to": "native",
+          "filter": [
+            "klein-window.exe"
+          ]
         }
       ]
     },
@@ -220,7 +235,8 @@
           "filter": [
             "klein-input",
             "klein-screen",
-            "klein-nnp"
+            "klein-nnp",
+            "klein-window"
           ]
         },
         {

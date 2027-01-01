@@ -12,13 +12,15 @@ import type { WindowBounds } from "./store.js";
 import { exportHistory, readHistory } from "./chat-archive.js";
 import { handleMediaProtocol, MEDIA_SCHEME_PRIVILEGES } from "./media.js";
 import { PanelBrowsers } from "./panel-browser.js";
+import { NativeSurfaces } from "./native-surfaces.js";
+import { NativeIpc, NativeWindow, windowDialogs, windowProgram, windowSocket, type KleinWindow, type WindowIpc } from "./native-window.js";
 import { readPanelFile } from "./panel-files.js";
 import { listFolderFiles } from "./finder.js";
 import {
   app,
   BrowserWindow,
   clipboard,
-  dialog,
+  dialog as electronDialog,
   ipcMain as electronIpc,
   Menu,
   nativeImage,
@@ -281,6 +283,9 @@ if (hosting) {
   app.setPath("userData", isolated);
   app.setPath("sessionData", isolated);
 }
+/** Klein's window is a program of its own (native-window.ts) rather than a page; Electron's stays the default until they match. */
+const nativeIpc = !hosting && process.env["KLEIN_WINDOW"] === "hayai" ? new NativeIpc() : undefined;
+const dialog = windowDialogs(electronDialog);
 const handlers = new WorkspaceHandlers();
 let workspace: WorkspaceLink | undefined;
 let client: WorkspaceLink | undefined;
@@ -486,10 +491,15 @@ let themes: ThemeLibrary;
 let pets: PetLibrary;
 /** The Omarchy theme's accent, which the live view draws the agent's cursor in. */
 let computerAccent: string | undefined;
-let window: BrowserWindow | undefined;
+let window: KleinWindow | undefined;
 const dictationAudio = new DictationAudio();
 /** The side panel's Browser tabs (panel-browser.ts). */
 const panelBrowsers = new PanelBrowsers((state) => send("klein:panel-browser", state));
+/** The pages drawn for a native window. Not through `send`: their frames go at the window's pace. */
+const surfaces = new NativeSurfaces(
+  (channel, payload, sent) => window instanceof NativeWindow && window.send(channel, payload, sent),
+  { appDir: here, scale: () => (window instanceof NativeWindow ? window.scale : 1) },
+);
 /** Shown notifications, kept alive so their click handlers survive garbage collection. */
 const liveNotifications = new Set<Notification>();
 /** Approval notifications by `approvalKey`, withdrawn once nothing waits on them. */
@@ -3335,7 +3345,7 @@ async function projectFolders(project: Project, local: boolean): Promise<string[
  * Parented to the window that asked, so the chooser is modal over it — on
  * Hyprland it floats on Klein instead of tiling beside it as a stray window.
  */
-async function showOpenDialog(parent: BrowserWindow | null | undefined, options: OpenDialogOptions): Promise<string[]> {
+async function showOpenDialog(parent: KleinWindow | null | undefined, options: OpenDialogOptions): Promise<string[]> {
   if (hosting) return requireClient().call("open", options);
   const settings = { defaultPath: lastDialogDir ?? app.getPath("home"), ...options };
   const result =
@@ -3713,24 +3723,22 @@ async function promptSession(
 
 // Keep rich errors visible to the requesting window without sending
 // failures to Electron's default rejected-handler log.
-const windowIpc: Pick<typeof electronIpc, "handle" | "on"> = {
+const windowIpc: WindowIpc = nativeIpc ?? {
   handle: (channel, listener) => electronIpc.handle(channel, (event, ...args) => ipcReply(() => listener(event, ...args))),
   on: electronIpc.on.bind(electronIpc),
+  removeListener: electronIpc.removeListener.bind(electronIpc),
 };
 
-function registerWindowIpc(): void {
-  const ipcMain = windowIpc;
-  const dictation = new Dictation();
-  ipcMain.handle("dictation:prepare", () => dictation.prepare());
-  ipcMain.handle("dictation:transcribe", (_event, samples: unknown) => dictation.transcribe(samples));
-  ipcMain.on("dictation:recording", (event, recording: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
-    void dictationAudio.setRecording(recording === true);
+/** What only a native window asks for: its web pages, and links, which a page opened by itself. */
+function registerNativeIpc(ipc: NativeIpc): void {
+  surfaces.register(ipc);
+  ipc.on("window:open-url", (_event, url: unknown) => {
+    if (typeof url === "string" && /^https?:\/\//i.test(url)) void shell.openExternal(url);
   });
-  ipcMain.on("dictation:cancel", () => dictation.cancel());
-  ipcMain.handle("window:reload", () => refreshWindow("reload"));
-  ipcMain.handle("window:restart", () => refreshWindow("restart"));
-  ipcMain.handle("window:ready", () => workspace ? workspace.call("ready") : handoff.resume());
+}
+
+function registerPanelBrowserIpc(): void {
+  const ipcMain = windowIpc;
   ipcMain.handle("panel-browser:open", (_event, { id, url }: { id: string; url: string }) =>
     panelBrowsers.open(String(id), String(url ?? "")),
   );
@@ -3755,6 +3763,23 @@ function registerWindowIpc(): void {
     },
   );
   ipcMain.on("panel-browser:close", (_event, { id }: { id: string }) => panelBrowsers.close(String(id)));
+}
+
+function registerWindowIpc(): void {
+  const ipcMain = windowIpc;
+  const dictation = new Dictation();
+  ipcMain.handle("dictation:prepare", () => dictation.prepare());
+  ipcMain.handle("dictation:transcribe", (_event, samples: unknown) => dictation.transcribe(samples));
+  ipcMain.on("dictation:recording", (event, recording: unknown) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    void dictationAudio.setRecording(recording === true);
+  });
+  ipcMain.on("dictation:cancel", () => dictation.cancel());
+  ipcMain.handle("window:reload", () => refreshWindow("reload"));
+  ipcMain.handle("window:restart", () => refreshWindow("restart"));
+  ipcMain.handle("window:ready", () => workspace ? workspace.call("ready") : handoff.resume());
+  if (nativeIpc) registerNativeIpc(nativeIpc);
+  else registerPanelBrowserIpc();
   // Menu accelerators are handled before the page sees a key; while the user types into a
   // taken-over agent desktop, ctrl+w is for the app there, not for closing Klein's tab.
   ipcMain.on("computer:capture-keys", (event, { capture }: { capture?: boolean }) =>
@@ -5554,14 +5579,21 @@ function createWindow(): void {
     { width: 1180, height: 820 },
   );
   const dark = nativeTheme.shouldUseDarkColors;
-  window = new BrowserWindow({
+  const size = { ...bounds, minWidth: 720, minHeight: 520 };
+  const background = windowBackground(chromeState?.settings ?? store.settings(), dark);
+  const native = nativeIpc && new NativeWindow({
+    program: windowProgram(app.isPackaged, process.resourcesPath, dirname(here)),
+    socket: windowSocket(profile),
+    ipc: nativeIpc,
+    options: { ...size, background },
+    dark: () => nativeTheme.shouldUseDarkColors,
+  });
+  const electron = native ? undefined : new BrowserWindow({
     ...(!app.isPackaged && process.platform !== "darwin"
       ? { icon: join(here, "../build/icon.png") }
       : {}),
-    ...bounds,
-    minWidth: 720,
-    minHeight: 520,
-    backgroundColor: windowBackground(chromeState?.settings ?? store.settings(), dark),
+    ...size,
+    backgroundColor: background,
     ...(process.platform === "darwin"
       ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 13 } }
       : process.platform === "win32"
@@ -5585,7 +5617,8 @@ function createWindow(): void {
     },
   });
 
-  panelBrowsers.attach(window);
+  window = native ?? electron!;
+  if (electron) panelBrowsers.attach(electron);
 
   // The normal bounds are kept while maximized, so unmaximizing after a
   // relaunch goes back to the size the window had before.
@@ -5620,7 +5653,7 @@ function createWindow(): void {
   window.on("close", (event) => {
     clearTimeout(rememberTimer);
     remember();
-    if (desktop && quitPhase === "running") {
+    if ((desktop || native) && quitPhase === "running") {
       event.preventDefault();
       app.quit();
       return;
@@ -5694,7 +5727,7 @@ function createWindow(): void {
   const checkOnScreen = async () => {
     const signature = (workspace ? await workspace.call<boolean>("watching").catch(() => false) : computer.watching) ? hostInstance() : undefined;
     if (!signature) return;
-    const shown = await new Hypr(signature).windowShown(process.pid).catch(() => undefined);
+    const shown = await new Hypr(signature).windowShown(native?.pid ?? process.pid).catch(() => undefined);
     // Focused again meanwhile: it is seen.
     if (onScreenTimer === undefined) return;
     onScreen = shown ?? true;
@@ -5729,30 +5762,40 @@ function createWindow(): void {
     island = undefined;
   });
 
+  if (native) {
+    native.webContents.on("render-process-gone", () => surfaces.closeAll());
+    native.webContents.on("did-start-navigation", () => surfaces.closeAll());
+    native.on("closed", () => surfaces.closeAll());
+    // Once main is done with it: quitting closes Electron's windows by itself, not this one.
+    app.on("before-quit", () => { if (quitPhase === "done") native.destroy(); });
+    native.start();
+  }
+  if (!electron) return;
+
   // The preload exposes privileged IPC; never let this window leave dist/.
   // External links from rendered markdown open in the system browser instead.
   // Reloads go through window:reload, which doesn't navigate.
-  window.webContents.on("will-navigate", (event, url) => {
+  electron.webContents.on("will-navigate", (event, url) => {
     event.preventDefault();
     if (url.startsWith("https://") || url.startsWith("http://")) void shell.openExternal(url);
   });
   // Keep sandboxed frames confined to the visualization protocol.
-  window.webContents.on("will-frame-navigate", (details) => {
+  electron.webContents.on("will-frame-navigate", (details) => {
     if (!details.isMainFrame && !details.url.startsWith("klein-viz://")) details.preventDefault();
   });
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  electron.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://") || url.startsWith("http://")) void shell.openExternal(url);
     return { action: "deny" };
   });
   // Chromium shows no menu of its own: Cut/Copy/Paste and Copy Link on right-click.
-  window.webContents.on("context-menu", (_event, params) => {
+  electron.webContents.on("context-menu", (_event, params) => {
     const template = contextMenuTemplate(params, (url) => clipboard.writeText(url));
-    if (template.length > 0 && window) Menu.buildFromTemplate(template).popup({ window });
+    if (template.length > 0) Menu.buildFromTemplate(template).popup({ window: electron });
   });
 
   // Held down, ⌘T and ⌘W would repeat their menu accelerators: a burst of
   // new chats, or a row of tabs gone. Each takes one press.
-  window.webContents.on("before-input-event", (event, input) => {
+  electron.webContents.on("before-input-event", (event, input) => {
     const command = process.platform === "darwin" ? input.meta : input.control;
     // On a non-Latin layout the accelerators still fire through the US key, so go by its code.
     const letter = /^[a-z]$/i.test(input.key) ? input.key.toLowerCase() : input.code.replace(/^Key/, "").toLowerCase();
@@ -5762,7 +5805,7 @@ function createWindow(): void {
   });
 
   const fixture = process.env["DEMO_FIXTURE"];
-  void window.loadFile(
+  void electron.loadFile(
     join(here, "index.html"),
     fixture !== undefined && fixture !== ""
       ? {
@@ -5778,10 +5821,10 @@ function createWindow(): void {
   const shot = process.env["DEMO_SCREENSHOT"];
   if (shot !== undefined && shot !== "") {
     const delay = Number(process.env["DEMO_SCREENSHOT_DELAY"] ?? 1200);
-    window.webContents.once("did-finish-load", () => {
+    electron.webContents.once("did-finish-load", () => {
       setTimeout(async () => {
-        const image = await window?.webContents.capturePage();
-        if (image) writeFileSync(shot, image.toPNG());
+        const image = await electron.webContents.capturePage();
+        writeFileSync(shot, image.toPNG());
         app.quit();
       }, delay);
     });
@@ -6502,7 +6545,8 @@ async function startUp(): Promise<void> {
     postPaint.unref?.();
   });
   if (!hosting) app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (window instanceof NativeWindow) showWindow();
+    else if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 }
 
@@ -6529,7 +6573,8 @@ function localLabel(): string {
 }
 
 app.on("window-all-closed", () => {
-  if (!hosting) app.quit();
+  // The last page drawn for a native window is not the window.
+  if (!hosting && !(window instanceof NativeWindow && !window.isDestroyed())) app.quit();
 });
 
 /** Give sessions, connections and the mobile server this long to wind down on quit. */
@@ -6799,11 +6844,11 @@ function collectRenderer(): Promise<void> {
     const done = (event?: IpcMainEvent) => {
       if (event !== undefined && event.sender !== contents) return;
       clearTimeout(timer);
-      electronIpc.removeListener("app:flushed", done);
+      windowIpc.removeListener("app:flushed", done);
       resolve();
     };
     const timer = setTimeout(done, FLUSH_TIMEOUT_MS);
-    electronIpc.on("app:flushed", done);
+    windowIpc.on("app:flushed", done);
     contents.send("klein:flush");
   });
 }
@@ -7010,7 +7055,7 @@ function forwardWorkspaceIpc(info: Welcome): void {
   for (const channel of info.events) {
     if (forwarded.has(channel)) continue;
     forwarded.add(channel);
-    electronIpc.on(channel, (event, ...args) => {
+    windowIpc.on(channel, (event, ...args) => {
       if (event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame) {
         workspace?.send("send", { channel, args });
       }
@@ -7098,14 +7143,14 @@ function readWindow(): Promise<Tab[] | undefined> {
   return new Promise((resolve) => {
     const finish = (tabs?: Tab[]) => {
       clearTimeout(timer);
-      electronIpc.removeListener("app:snapshot", done);
+      windowIpc.removeListener("app:snapshot", done);
       resolve(tabs);
     };
     const done = (event: IpcMainEvent, key: string, tabs: Tab[]) => {
       if (event.sender === contents && key === id) finish(Array.isArray(tabs) ? tabs : undefined);
     };
     const timer = setTimeout(finish, FLUSH_TIMEOUT_MS);
-    electronIpc.on("app:snapshot", done);
+    windowIpc.on("app:snapshot", done);
     contents.send("klein:snapshot", id);
   });
 }

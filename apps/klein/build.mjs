@@ -1,6 +1,8 @@
 import { build } from "esbuild";
-import { cp, mkdir, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { buildIslandBlur, buildNative } from "./native/build-native.mjs";
 
 await mkdir("dist", { recursive: true });
@@ -31,6 +33,16 @@ async function buildBrowserExtension() {
   await cp("resources/browser-extension", out, { recursive: true, preserveTimestamps: true });
   await cp("src/renderer/controls.css", join(out, "controls.css"), { preserveTimestamps: true });
   await cp("font/files/outremer-latin.woff2", join(out, "geist.woff2"), { preserveTimestamps: true });
+}
+
+// Klein's window in Hayai (window/), which KLEIN_WINDOW=hayai opens instead of the page. Until it
+// takes the page's place a build has it only when asked, as it needs Rust.
+async function buildWindow() {
+  if (process.env.KLEIN_BUILD_WINDOW !== "1") return;
+  await promisify(execFile)("cargo", ["build", "--release", "--locked", "-p", "klein-window"], { cwd: "window", maxBuffer: 64 * 1024 * 1024 });
+  const name = process.platform === "win32" ? "klein-window.exe" : "klein-window";
+  await mkdir("dist/native", { recursive: true });
+  await cp(join(process.env.CARGO_TARGET_DIR ?? "window/target", "release", name), join("dist/native", name));
 }
 
 await Promise.all([
@@ -236,6 +248,12 @@ await Promise.all([
   ...["cmaps", "standard_fonts", "wasm"].map((dir) =>
     cp(`node_modules/pdfjs-dist/${dir}`, `dist/pdfjs/${dir}`, { recursive: true }),
   ),
+  // pdf.js again, for a native window, which has no page to run it in (main/native-surfaces.ts).
+  writeFile("dist/pdf.html", `<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src 'self' data:; connect-src 'self'">
+<title>Klein PDF</title>
+`),
   // KaTeX's stylesheet and the fonts it sets formulas in; woff2 is the only kind Chromium asks for.
   cp("node_modules/katex/dist/katex.min.css", "dist/katex/katex.min.css"),
   cp("node_modules/katex/dist/fonts", "dist/katex/fonts", { recursive: true, filter: (path) => !/\.(?:woff|ttf)$/.test(path) }),
@@ -244,6 +262,7 @@ await Promise.all([
   // Contents/Helpers). Each is skipped, with a warning, on other OSes or
   // without its toolchain.
   buildNative("dist/native"),
+  buildWindow(),
   // The island's blur on macOS (main/island.ts), beside main.js which loads it.
   buildIslandBlur("dist/island-blur.node"),
 ]);

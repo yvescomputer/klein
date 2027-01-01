@@ -8,5 +8,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+indexmap = { version = "2", features = ["serde"] }
 serde.workspace = true
-serde_json.workspace = true
+# A tool's output can be nested deeper than serde_json's usual limit of 128.
+serde_json = { workspace = true, features = ["unbounded_depth"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading"] }

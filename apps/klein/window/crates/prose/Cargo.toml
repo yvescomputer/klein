@@ -9,5 +9,8 @@ publish.workspace = true
 
 [dependencies]
 klein-look = { path = "../look" }
-klein-kit = { path = "../kit" }
 hayai.workspace = true
+# The grammars of highlight.js and the rules of marked are regular expressions of JavaScript, look-behind and all.
+regress = "0.10"
+serde.workspace = true
+serde_json.workspace = true
