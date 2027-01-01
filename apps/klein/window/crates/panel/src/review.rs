@@ -729,12 +729,14 @@ fn pr_form(own: &Review, any_busy: Signal<bool>, toggle: Rc<Cell<Option<El>>>) -
     ]);
     let (one, two, near) = (head.focused(), text.focused(), actions.focused_by_key());
     // A field of one line has its text in the middle of its box, whatever its padding is.
-    let line = row().pad_each(14.0, 12.0, 14.0, 4.0).cursor(Cursor::Text).child(head.grow().min_w(0.0)).on_event(move |event| {
+    let line = row().h(33.5).pad_each(14.0, 12.0, 14.0, 4.0).cursor(Cursor::Text).child(head.grow().min_w(0.0)).on_event(move |event| {
         if matches!(event, Event::Up(_)) {
             head.focus();
         }
         false
     });
+    // All of it comes into view with the keyboard, not only the text.
+    head.on_focus(move |on| if on { _ = line.reveal() });
     message_box([line, boxed(text, 4.0, 72.0), actions], move || one.get() || two.get() || near.get()).on_key(move |event| {
         let leave = event.down && event.key == Key::Escape && !making.peek();
         if leave {
