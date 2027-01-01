@@ -296,6 +296,8 @@ impl Line {
         let Line { picture, name, aside, value, tone, stat, tip, says, strong, off, expanded, gone } = self;
         // Under a row with a picture, in line with its words.
         let left = if picture.is_some() { 6.0 } else { 30.0 };
+        // A button does not inherit the letter spacing.
+        let of = if act.is_some() { META } else { META.body() };
         let build = move |hover: Box<dyn Fn() -> bool>| {
             let hover = memo(hover);
             let ink = move || if hover.get() { tokens().foreground } else if strong { tokens().secondary } else { wall::muted(app) };
@@ -306,13 +308,13 @@ impl Line {
                     _ => picture.el(14.0).shrink(0.0),
                 });
             }
-            let what = row().grow().min_w(0.0).shrink(1.0).gap(8.0).align(Align::Baseline).clip().child(words(name, META.body()).color(ink).one_line().min_w(0.0).shrink(1.0));
-            what.children((!aside.is_empty()).then(|| words(aside, META.body()).color(move || wall::muted(app)).one_line().min_w(0.0).shrink(1.0)));
+            let what = row().grow().min_w(0.0).shrink(1.0).gap(8.0).align(Align::Baseline).clip().child(words(name, of).color(ink).one_line().min_w(0.0).shrink(1.0));
+            what.children((!aside.is_empty()).then(|| words(aside, of).color(move || wall::muted(app)).one_line().min_w(0.0).shrink(1.0)));
             parts.push(what);
             if let Some((more, less)) = stat {
                 parts.push(diff_stat(move || more as u32, move || less as u32));
             } else if !value.is_empty() {
-                parts.push(words(value, META.body().tabular()).color(move || tone.ink(app)).one_line().shrink(0.0).max_w(Len::Part(0.6))
+                parts.push(words(value, of.tabular()).color(move || tone.ink(app)).one_line().shrink(0.0).max_w(Len::Part(0.6))
                     .opacity(move || if gone.is_some_and(Signal::get) { 0.0 } else { 1.0 }));
             }
             parts

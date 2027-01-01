@@ -93,6 +93,7 @@ fn paint(app: App) {
             }
         }
     });
+    effect(|| set_selection_color(tokens().exact.accent.fade(0.28).into()));
     effect(move || {
         let accent = app.desktop_accent().and_then(|accent| klein_look::themes::normalize_hex(&accent)).map(|accent| Color::from(klein_look::Lab::hex(u32::from_str_radix(&accent[1..], 16).unwrap_or_default())));
         klein_look::choose(|choice| choice.computer_accent = accent);
@@ -191,8 +192,11 @@ fn window(app: App, root: El) -> El {
     // How far the bar, and who else is here, reach down over a chat.
     let bar = memo(move || (high.get().y - top.get().y).max(0.0));
     let pointer = klein_welcome::pointer_in(root);
-    main.each(move || app.panes_mounted(), |id| id.clone(), move |id| pane(app, id.peek(), bar, pointer));
+    // What looks for words in a chat lies over the context card, which is not the chat's.
+    let finds = signal(Vec::new());
+    main.each(move || app.panes_mounted(), |id| id.clone(), move |id| pane(app, id.peek(), bar, pointer, finds));
     main.child(context.card(main).z(10));
+    main.each(finds, |(id, _)| id.clone(), |find| (find.peek().1.0)().pin(Some(0.0), Some(0.0), Some(0.0), None).z(12));
     column.child(main);
     place.child(column).child(klein_panel::side_panel(app));
     body.child(place);
@@ -241,8 +245,18 @@ fn window(app: App, root: El) -> El {
     body
 }
 
+/// Makes something of a chat's that lies elsewhere in the window.
+#[derive(Clone)]
+struct Make(Rc<dyn Fn() -> El>);
+impl PartialEq for Make {
+    fn eq(&self, other: &Make) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+type Finds = Signal<Vec<(String, Make)>>;
+
 /// A chat, or the page of a new one. It stays once it was opened, so going back finds it where it was.
-fn pane(app: App, id: String, bar: Signal<f32>, pointer: Signal<Option<(f32, f32)>>) -> El {
+fn pane(app: App, id: String, bar: Signal<f32>, pointer: Signal<Option<(f32, f32)>>, finds: Finds) -> El {
     let Some(own) = app.tab_signals(&id) else { return col() };
     let start = memo(move || own.head.with(|tab| on_start_page(tab)));
     let talked = memo(move || own.items.with(|items| !items.is_empty()));
@@ -270,17 +284,20 @@ fn pane(app: App, id: String, bar: Signal<f32>, pointer: Signal<Option<(f32, f32
         if start {
             return klein_composer::start_in(app, &id, Around { first: Some(Rc::new(move |key| app.tab_key(&keys_of(key)))), pet: Some(pet(true)), ..Around::default() }).fill();
         }
-        chat(app, &id, active, rise, pet(false))
+        chat(app, &id, active, rise, pet(false), finds)
     })
 }
 
 /// A chat: its thread over all of it, the composer over the foot, and what floats over both.
-fn chat(app: App, id: &str, active: Signal<bool>, rise: Signal<f32>, pet: Rc<dyn Fn(Edge) -> El>) -> El {
+fn chat(app: App, id: &str, active: Signal<bool>, rise: Signal<f32>, pet: Rc<dyn Fn(Edge) -> El>, finds: Finds) -> El {
     let quote = signal(None);
     let Some(thread) = klein_thread::conversation(app, id, quote) else { return col().fill() };
     // The thread has read where it was left: now what was being written there is the chat's again.
     restore(app, id);
     let e = col().fill().child(thread.el.fill());
+    finds.update(|all| all.push((id.to_owned(), Make(thread.find))));
+    let own = id.to_owned();
+    on_cleanup(move || finds.update(|all| all.retain(|one| one.0 != own)));
     let covers = signal(0.0);
     effect(move || if active.get() { app.composer_room.set(f64::from(covers.get())) });
     let first = {

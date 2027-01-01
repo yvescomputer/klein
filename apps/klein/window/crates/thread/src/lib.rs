@@ -93,6 +93,8 @@ pub type Steps = Rc<dyn Fn(Signal<Vec<Item>>, Signal<bool>) -> El>;
 /// A chat with what its composer and its side chats ask of it.
 pub struct Conversation {
     pub el: El,
+    /// Makes the bar that looks for words in it. Goes over the chat, below the bar of the window, and over all that floats there.
+    pub find: Rc<dyn Fn() -> El>,
     /// Scrolls by the keys a composer has no use for: a page at a time, or to either end.
     pub keys: Rc<dyn Fn(Key)>,
     /// Goes to an agent at its place.
@@ -104,7 +106,9 @@ pub struct Conversation {
 
 /// One chat.
 pub fn transcript(app: App, tab: &str) -> El {
-    conversation(app, tab, signal(None)).map_or_else(col, |chat| chat.el)
+    conversation(app, tab, signal(None)).map_or_else(col, |chat| {
+        chat.el.child((chat.find)().pin(Some(0.0), Some(size::BAR), Some(0.0), None).z(1))
+    })
 }
 
 /// One chat. Passages of its replies go to `quote`, and can be picked while there is one. None when it isn't open.
@@ -112,10 +116,10 @@ pub fn conversation(app: App, id: &str, quote: Signal<Option<Quote>>) -> Option<
     let tab = app.tab_signals(id)?;
     let active = { let id = id.to_owned(); memo(move || app.active_tab_id.with(|active| active.as_ref() == Some(&id))) };
     let cx = Cx::new(app, id, tab, active, quote);
-    let el = chat(&cx, active);
+    let (el, find) = chat(&cx, active);
     let (scroll, shown, beside) = (cx.scroll.clone(), cx.clone(), cx.elsewhere());
     Some(Conversation {
-        el,
+        el, find,
         keys: Rc::new(move |key| scroll.press(&key)),
         show_agent: Rc::new(move |entry| shown.show_entry(entry)),
         prose: message::hooks(&beside, signal(String::new())),
@@ -123,7 +127,7 @@ pub fn conversation(app: App, id: &str, quote: Signal<Option<Quote>>) -> Option<
     })
 }
 
-fn chat(cx: &Cx, active: Signal<bool>) -> El {
+fn chat(cx: &Cx, active: Signal<bool>) -> (El, Rc<dyn Fn() -> El>) {
     let (app, id, tab) = (cx.app, &*cx.id, cx.tab);
     let composed = composer_shown(app, id);
     let has = memo(move || tab.items.with(|items| !items.is_empty()));
@@ -150,15 +154,13 @@ fn chat(cx: &Cx, active: Signal<bool>) -> El {
         effect(move || {
             foot.pad_each(0.0, 0.0, 0.0, (under.get() - FADE).max(0.0));
         });
-        let bar = klein_kit::scrollbar(list, klein_kit::Bar::PAGE);
+        let bar = klein_kit::scrollbar_over(list, klein_kit::Bar::PAGE, move || (under.get() - FADE).max(0.0));
         col().fill().child(foot.child(me.notes.over(list).grow().min_h(0.0))).child(bar)
     });
     let (finder, jumps) = (cx.clone(), cx.clone());
     // A chat with nothing in it does not run up behind the bar.
     floor.child_if(has, move || haze(app, size::BAR)).child_if(move || !has.get(), move || haze(app, 0.0));
-    let (find, bar) = find::bar(&finder, active, has);
-    // Below the bar of the window, which the conversation goes under.
-    floor.child(col().pin(Some(0.0), Some(size::BAR), Some(0.0), None).h(0.0).z(1).child(bar));
+    let find = find::bar(&finder, active, has);
     // Escape only from the thread itself; what steps through the matches works wherever the keyboard is.
     all.on_key(move |key| find.key(key));
     for (keys, way) in [("f3", 1), ("shift+f3", -1), ("ctrl+g", 1), ("ctrl+shift+g", -1)] {
@@ -167,9 +169,13 @@ fn chat(cx: &Cx, active: Signal<bool>) -> El {
     let following = cx.scroll.following;
     floor.child_if(move || has.get() && !following.get(), move || jump(&jumps));
     all.child(floor).child(footer(cx, composed)).child(announce(cx, active));
-    answer_keys(cx, all, active);
+    let answers = answer_keys(cx, all, active);
     follow(cx, active, thread);
-    all
+    let over = Rc::new(move || {
+        let answers = answers.clone();
+        col().h(0.0).visible(active).child(find.el()).on_key(move |key| find.key(key) || answers(key))
+    });
+    (all, over)
 }
 
 // ---- the conversation ----
@@ -452,7 +458,7 @@ fn announce(cx: &Cx, active: Signal<bool>) -> El {
 
 // ---- keys, and following ----
 
-fn answer_keys(cx: &Cx, all: El, active: Signal<bool>) {
+fn answer_keys(cx: &Cx, all: El, active: Signal<bool>) -> Answers {
     let shown = Rc::new(Cell::new(Instant::now()));
     let at = shown.clone();
     effect(move || if active.get() { at.set(Instant::now()) });
@@ -476,7 +482,9 @@ fn answer_keys(cx: &Cx, all: El, active: Signal<bool>) {
     });
     CHATS.with_borrow_mut(|chats| chats.insert(id.to_string(), answers.clone()));
     on_cleanup(move || _ = CHATS.try_with(|chats| chats.borrow_mut().remove(&*id)));
-    all.on_key(move |key| answers(key));
+    let own = answers.clone();
+    all.on_key(move |key| own(key));
+    answers
 }
 
 fn follow(cx: &Cx, active: Signal<bool>, thread: Signal<Option<El>>) {

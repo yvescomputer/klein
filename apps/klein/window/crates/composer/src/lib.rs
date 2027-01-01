@@ -188,9 +188,9 @@ fn shell(c: Ctx, around: Around) -> El {
     content.children(pet).child(docks).child(pearl(c));
     let outer = col().align(Align::Center).w(Len::Part(1.0)).on_key(move |k| k.down && c.drawer_press(k));
     if !c.hero {
-        // What scrolls under it goes out of focus, more and more.
+        // What scrolls under it goes out of focus, more and more. The scrollbar stays as it is.
         let blurred = |blur: f32, from: f32| {
-            let e = col().pin(Some(0.0), Some(from - 40.0), Some(0.0), Some(0.0)).click_through().fade_edges(28.0, 0.0, 0.0, 0.0);
+            let e = col().pin(Some(0.0), Some(from - 40.0), Some(size::SCROLLBAR), Some(0.0)).click_through().fade_edges(28.0, 0.0, 0.0, 0.0);
             effect(move || _ = e.material(Frost::blur(if tokens().solid { 0.0 } else { blur }).material(Color::CLEAR)));
             e
         };

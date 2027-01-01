@@ -153,6 +153,9 @@ fn open_chat(app: App, item: &SubagentItem) {
     }
 }
 
+/// Of the row, which is a button and so has no letter spacing.
+const LINE: Type = ROW.tracking(0.0);
+
 /// One task: the same quiet line as in the thread, with its full report a click away.
 fn dock_row(t: Tasks, around: Rc<Around>, entry: Signal<AgentEntry>, open: Signal<bool>) -> El {
     let needs = memo(move || entry.with(|e| t.needs(e.item())));
@@ -160,12 +163,12 @@ fn dock_row(t: Tasks, around: Rc<Around>, entry: Signal<AgentEntry>, open: Signa
     let task = entry.with_peek(|e| e.item().task.clone().filter(|t| !t.is_empty()));
     let label = entry.with_peek(|e| subagent_label(e.item()).to_owned());
     // Whether the line cuts it short: as wide as it would be, beside as wide as it is.
-    let whole = task.as_ref().map(|t| words(t.clone(), ROW).one_line().shrink(0.0));
-    let task_el = task.as_ref().map(|t| words(t.clone(), ROW).one_line().ellipsis(Ellipsis::End).min_w(0.0));
+    let whole = task.as_ref().map(|t| words(t.clone(), LINE).one_line());
+    let task_el = task.as_ref().map(|t| words(t.clone(), LINE).one_line().ellipsis(Ellipsis::End).min_w(0.0));
     let cut = match (task_el, whole) {
         (Some(e), Some(w)) => {
             let (e, w) = (e.measured(), w.measured());
-            memo(move || w.get().0 > e.get().0 + 0.5)
+            memo(move || e.get().0 > 0.0 && w.get().0 > e.get().0 + 1.0)
         }
         _ => signal(false),
     };
@@ -188,13 +191,13 @@ fn dock_row(t: Tasks, around: Rc<Around>, entry: Signal<AgentEntry>, open: Signa
         let ink = move || if near.get() && body.get() { tokens().foreground } else { tokens().secondary };
         let words_of = row().align(Align::Center).gap(8.0).min_w(0.0).shrink(1.0)
             .opacity(move || if entry.with(|e| e.item().status == RunStatus::Canceled) { 0.6 } else { 1.0 })
-            .child(row().shrink(0.0).swap(move || running.get() && needs.with(Option::is_none), move |busy| if busy { shimmer(name.clone(), ROW) } else { words(name.clone(), ROW).color(ink).one_line() }))
+            .child(row().shrink(0.0).swap(move || running.get() && needs.with(Option::is_none), move |busy| if busy { shimmer(name.clone(), LINE) } else { words(name.clone(), LINE).color(ink).one_line() }))
             .children(task_el.map(|e| e.color(ink)))
-            .child(words(move || meta.get().join("  "), ROW.tabular()).color(ink).one_line().ellipsis(Ellipsis::End).max_w(320.0).min_w(0.0));
-        let turned = eased(move || if shown.get() { 180.0 } else { -90.0 }, FAST, EASE);
+            .child(row().max_w(320.0).min_w(0.0).swap(meta, move |parts: Vec<String>| parted(parts.iter().map(String::as_str), (" ", 10.0), LINE.tabular(), ink)));
+        let turned = eased(move || if shown.get() { 0.0 } else { -90.0 }, FAST, EASE);
         vec![
             glyph(entry, needs), words_of,
-            row().shrink(0.0).child_if(move || state.with(Option::is_some), move || words(move || state.get().map_or_else(String::new, |s| s.0.to_owned()), ROW).color(move || tone(state.get().map(|s| s.1))).one_line()),
+            row().shrink(0.0).child_if(move || state.with(Option::is_some), move || words(move || state.get().map_or_else(String::new, |s| s.0.to_owned()), LINE).color(move || tone(state.get().map(|s| s.1))).one_line()),
             icon(icons::CHEVRON_DOWN, 12.0).color(|| tokens().muted).shrink(0.0).rotate(turned).opacity(move || if body.get() && (over.get() || shown.get()) { 1.0 } else { 0.0 }),
         ]
     }).gap(10.0).min_h(30.0).pad(10.0, 4.0).grow().min_w(0.0).opacity(|| 1.0).bg(|| Color::CLEAR).expanded(shown).title(tip);
@@ -219,7 +222,8 @@ fn dock_row(t: Tasks, around: Rc<Around>, entry: Signal<AgentEntry>, open: Signa
                 }
             })
     };
-    line.children(whole.map(|w| row().pin(Some(0.0), Some(0.0), None, None).size(0.0, 0.0).clip().click_through().semantics(|s| s.hidden = true).child(w)));
+    line.children(whole.map(|w| row().pin(Some(0.0), Some(0.0), None, None).size(0.0, 0.0).opacity(0.0).clip().click_through().semantics(|s| s.hidden = true)
+        .child(col().pin(Some(0.0), Some(0.0), None, None).w(20_000.0).align(Align::Start).child(w))));
     line.bg(move || if near.get() { tokens().hover } else { Color::CLEAR }).child(head).child(acts);
     let detail = move || {
         let brief = task.clone();
@@ -231,7 +235,7 @@ fn dock_row(t: Tasks, around: Rc<Around>, entry: Signal<AgentEntry>, open: Signa
         }));
         let draw = around.steps.clone();
         col().gap(8.0).pad_each(34.0, 4.0, 8.0, 8.0)
-            .child_if(cut, move || words(brief.clone().unwrap_or_default(), if shell { Type::new(size::TEXT_META, 21.0).mono() } else { ROW.line(21.0) }).color(|| tokens().muted).selectable())
+            .child_if(cut, move || words(brief.clone().unwrap_or_default(), if shell { Type::new(size::TEXT_META, 21.0).body().mono() } else { ROW.line(21.0) }).color(|| tokens().muted).selectable())
             .child_if(move || report.with(Option::is_some), move || {
                 let text: Signal<Rc<str>> = memo(move || report.with(|r| r.as_ref().map_or("", |r| r.0.as_str()).into()));
                 folded(klein_prose::markdown(move || text.get(), || false, klein_prose::Look::NARRATION, klein_prose::Hooks::default()).selectable())

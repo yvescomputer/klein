@@ -217,7 +217,7 @@ fn printed(s: String, ty: Type, most: bool) -> El {
     let content = if link {
         let (url, over) = (s.clone(), signal(false));
         let el = klein_kit::underlined(s, ty, memo(foreground), 2.0, || true);
-        col().align(Align::Start).child(el.role(Role::Link).cursor(Cursor::Hand).on_hover(move |on| over.set(on)).on_click(move || request(Request::OpenUrl(url.clone()))))
+        col().align(Align::Start).child(el.role(Role::Link).cursor(Cursor::Hand).on_hover(move |on| over.set(on)).on_click(move || klein_kit::open_link(&url)))
     } else {
         sought(move || s.clone(), ty, false, || tokens().secondary)
     };

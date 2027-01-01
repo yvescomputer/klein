@@ -613,12 +613,17 @@ impl<T: 'static> Quiet<T> for Signal<T> {
     }
 }
 
-/// Facts on one line, told apart by room instead of the dot between them. The last one is cut short.
+/// Facts on one line, told apart by room instead of the dot between them: 8 after the first, 10 after the others, as
+/// `.fact-dot` has it. What doesn't fit is cut off at the end.
 pub(crate) fn facts_line(s: String, t: klein_look::Type, ink: impl Fn() -> Color + Copy + 'static) -> El {
-    let parts: Vec<&str> = s.split(" \u{b7} ").collect();
-    let last = parts.len() - 1;
-    row().gap(10.0).min_w(0.0).label(s.clone()).children(parts.into_iter().enumerate().map(|(i, part)| {
-        let e = klein_look::words(part.to_owned(), t).color(ink).one_line();
-        if i == last { e.ellipsis(Ellipsis::End).min_w(0.0) } else { e.shrink(0.0) }
-    }))
+    parted(s.split(" \u{b7} "), (" \u{b7} ", 8.0), t, ink).label(s.clone())
+}
+/// Parts of one line with room between them, `first` after the first and 10 after the others. `between` is heard there.
+pub(crate) fn parted<'a>(parts: impl IntoIterator<Item = &'a str>, (between, first): (&str, f32), t: klein_look::Type, ink: impl Fn() -> Color + Copy + 'static) -> El {
+    use klein_look::Typed;
+    let line = parts.into_iter().enumerate().fold(Rich::new(), |line, (i, part)| {
+        let room = SpanStyle { object: Some((if i == 1 { first } else { 10.0 }, 1.0)), ..SpanStyle::default() };
+        if i == 0 { line } else { line.span(between, room) }.span(part, SpanStyle::default())
+    });
+    rich(line).typed(t).color(ink).one_line().ellipsis(Ellipsis::End).min_w(0.0)
 }
