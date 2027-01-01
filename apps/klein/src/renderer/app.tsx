@@ -78,7 +78,7 @@ import {
   type ChecklistStepInput,
   type ChecklistStepPatch,
 } from "../shared/checklists.js";
-import { ThreadChatsContext, type ThreadChats } from "./items.js";
+import { copyToClipboard, ThreadChatsContext, type ThreadChats } from "./items.js";
 import { findNamedModel } from "../shared/model-names.js";
 import { archivedUnder, chatsOfProject, withSubthreadsOf } from "../shared/put-away.js";
 import { CHOOSE_MODEL_EVENT, EFFORT_LEVELS, type BuiltinCommand } from "./composer-extras.js";
@@ -124,7 +124,7 @@ import { frontKind, isSingletonKind, reducePanel, usePanels, type PanelAction } 
 import type { TerminalSessions } from "./terminal.js";
 import { runFolder, SidePanel, targetKey, useRunActive, useRunningProjects, type RunSeed, type SidePanelTab } from "./side-panel.js";
 import { useDocumentHost } from "./document-host.js";
-import { withoutPage } from "./document-links.js";
+import { remotePath, withoutPage } from "./document-links.js";
 import { DocumentPane, FIND_DOCUMENT_EVENT } from "./document-pane.js";
 import { requestSide } from "./side-chat.js";
 import { Shell } from "./ui/shell.js";
@@ -3395,10 +3395,27 @@ export function App() {
     shown: booted && sidePanel === "document",
   });
 
+  /** A file a link in a chat on another computer names, until the side panel shows it. */
+  const [remoteFile, setRemoteFile] = useState<{ chatId: string; path: string }>();
+  const remoteFileOpened = useCallback(() => setRemoteFile(undefined), []);
   /** The tab's folder, or a file in it, in the editor; a failure shows in the chat. */
   const openFile = useCallback(
     (tabId: string, path?: string, link?: FileLinkAction) => {
-      const target = targetOf(tabsRef.current.find((entry) => entry.id === tabId));
+      const tab = tabsRef.current.find((entry) => entry.id === tabId);
+      if (tab?.local === false && tab.chatId !== undefined && path !== undefined) {
+        const folder = tab.execution?.cwd ?? tab.worktree?.path
+          ?? projectsRef.current.find((entry) => entry.id === tab.projectId)?.path;
+        const file = remotePath(path, folder);
+        if (link === "copy") {
+          const absolute = /^(?:\/|[a-z]:\/)/i.test(file) || folder === undefined;
+          void copyToClipboard(absolute ? file : `${folder}/${file}`);
+          return;
+        }
+        setRemoteFile({ chatId: tab.chatId, path: file });
+        setSidePanel("files");
+        return;
+      }
+      const target = targetOf(tab);
       if (target === null) return;
       // Local HTML and PDF links open beside the chat. Explicit editor and system actions bypass the pane.
       if (path !== undefined && link === "open" && documents.openLink(path, target)) return;
@@ -3411,7 +3428,7 @@ export function App() {
             : window.klein.openInEditor(target, path);
       void opened.catch(reportLaunch);
     },
-    [reportLaunch, targetOf, documents.openLink],
+    [reportLaunch, targetOf, documents.openLink, setSidePanel],
   );
 
   const openReview = useCallback((tab: SidePanelTab = "review") => {
@@ -6902,6 +6919,8 @@ export function App() {
             executionCwd={activeTab?.execution?.cwd}
             copyId={activeTab?.execution?.id}
             elsewhere={elsewhere}
+            remoteFile={remoteFile?.chatId === elsewhere?.chatId ? remoteFile : undefined}
+            onRemoteFileOpened={remoteFileOpened}
             onClose={handleSidePanelClose}
             onOpenFile={openActiveFile}
             onStatus={handleSidePanelStatus}

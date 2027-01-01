@@ -165,8 +165,14 @@ const SHOW_IN_FOLDER = navigator.platform.startsWith("Mac")
     ? "Show in File Explorer"
     : "Show in folder";
 
-/** A file link's right-click menu. */
-function fileLinkMenu(open: (path: string, action?: FileLinkAction) => void, path: string): MenuEntry[] {
+/** A file link's right-click menu. Programs here can't open a file on another computer. */
+function fileLinkMenu(open: (path: string, action?: FileLinkAction) => void, path: string, remote: boolean): MenuEntry[] {
+  if (remote) {
+    return [
+      { label: "Open", onSelect: () => open(path, "open") },
+      { label: "Copy path", onSelect: () => open(path, "copy") },
+    ];
+  }
   return [
     { label: "Open", onSelect: () => open(path, "open") },
     { label: "Open in editor", onSelect: () => open(path, "editor") },
@@ -522,6 +528,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
   const cache = useRef<BlockCache>({ html: new Map(), streaming });
   const rendered = useRef<RenderedBlock[]>([]);
   const openFile = useContext(OpenFileContext);
+  const remote = useContext(RemoteChatContext) !== undefined;
   const [linkMenu, setLinkMenu] = useState<{ path: string; x: number; y: number; keyboard: boolean } | null>(null);
   const [viewing, setViewing] = useState<{ name: string; src: string } | null>(null);
   // A formula drawn as its source while KaTeX loaded: parse again once it's here.
@@ -703,7 +710,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
       const nodes = sanitizeToNodes(html, !isStreamingTail);
       const hasViz = html.includes("viz-slot");
       if (hasViz) {
-        for (const node of nodes) if (node instanceof Element) mountVizSlots(node, openFile !== undefined);
+        for (const node of nodes) if (node instanceof Element) mountVizSlots(node, openFile !== undefined && !remote);
       }
       // The same block a few words on keeps what it already shows.
       const grown = streaming && !hasViz && old !== undefined && !old.html.includes("viz-slot") && growBlock(old.nodes, nodes);
@@ -773,7 +780,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
     const keyboard = event.clientX === 0 && event.clientY === 0;
     setLinkMenu({ path, x: keyboard ? box.left : event.clientX, y: keyboard ? box.bottom : event.clientY, keyboard });
   };
-  // Where files can't be opened (a remote chat), a file link is just its text.
+  // Where files can't be opened, a file link is just its text.
   return (
     <>
       <div
@@ -789,7 +796,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
         openFile &&
         createPortal(
           <ContextMenu
-            items={fileLinkMenu(openFile, linkMenu.path)}
+            items={fileLinkMenu(openFile, linkMenu.path, remote)}
             keyboard={linkMenu.keyboard}
             x={linkMenu.x}
             y={linkMenu.y}
@@ -854,7 +861,7 @@ function copyMath(event: ClipboardEvent<HTMLDivElement>) {
   event.clipboardData.setData("text/plain", text);
 }
 
-async function copyToClipboard(text: string): Promise<boolean> {
+export async function copyToClipboard(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -1316,7 +1323,8 @@ function MessageAttachments({ attachments }: { attachments: readonly Attachment[
  */
 function MentionedText({ text, references }: { text: string; references: readonly Reference[] }) {
   const openFile = useContext(OpenFileContext);
-  const local = openFile !== undefined;
+  const remote = useContext(RemoteChatContext) !== undefined;
+  const local = openFile !== undefined && !remote;
   const chips = useMemo(() => findMentions(text, references.filter(isInlineReference)), [text, references]);
   const mentions = useMemo(
     () => [
@@ -1349,7 +1357,7 @@ function MentionedText({ text, references }: { text: string; references: readonl
         : reference.mention === "machine"
           ? () => showMachines()
           : reference.mention === "file" && openFile !== undefined
-            ? isPdfPath(reference.path) ? () => openDocument({ path: reference.path }) : () => openFile(reference.path)
+            ? local && isPdfPath(reference.path) ? () => openDocument({ path: reference.path }) : () => openFile(reference.path)
             : undefined;
       parts.push(open === undefined ? (
         <span key={mention.start} title={mentionTitle(reference)}>{chip}</span>
