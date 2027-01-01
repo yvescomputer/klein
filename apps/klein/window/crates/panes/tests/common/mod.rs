@@ -14,6 +14,10 @@ pub struct World {
     pub service: FakeBridge,
     pub app: App,
     pub window: TestApp,
+    /// The writes `typed` has told of.
+    read: usize,
+    /// How many calls about shells have their answer.
+    answered: usize,
 }
 
 impl World {
@@ -35,7 +39,7 @@ impl World {
             let build = build.take().unwrap();
             col().fill().bg(|| klein_look::tokens().background).children([klein_look::watch_scale()]).child_if(app.booted, move || build(app).grow())
         });
-        let mut world = World { service, app: slot.get().unwrap(), window };
+        let mut world = World { service, app: slot.get().unwrap(), window, read: 0, answered: 0 };
         world.app.start();
         world.go(200);
         world
@@ -59,6 +63,50 @@ impl World {
         let args = Args::new().object(|o| o.put("id", id).put("width", size.0).put("height", size.1).put("dirty", dirty).put("pixels", pixels));
         self.service.emit_payload("klein:surface-frame", Payload { value: args.values[0].clone(), blobs: args.blobs });
         self.go(40);
+    }
+
+    /// From now on shells wait for what the test says.
+    pub fn hold_shells(&mut self) {
+        self.service.hold("machines:call");
+        self.answered = self.service.heard_on("machines:call").len();
+    }
+    /// Lets the shell that waits open.
+    pub fn open_shell(&mut self) {
+        self.answer_shell("terminal.open", &json!({ "id": "sh", "shell": "zsh", "cwd": "/home/you/atlas" }));
+    }
+    /// What a shell prints next.
+    pub fn print(&mut self, text: &str) {
+        self.answer_shell("terminal.read", &json!({ "data": text }));
+    }
+    /// Answers the calls that wait: one with `answer`, the others as done.
+    pub fn answer_shell(&mut self, action: &str, answer: &Value) {
+        while let Some(asked) = self.service.heard_on("machines:call").get(self.answered) {
+            let own = asked[0] == action;
+            self.answered += 1;
+            self.service.release("machines:call", Ok(Payload::of(if own { answer } else { &Value::Null })));
+        }
+        self.go(40);
+    }
+    /// The same for one that fails.
+    pub fn fail_shell(&mut self, why: &str) {
+        while self.service.heard_on("machines:call").len() > self.answered {
+            self.answered += 1;
+            self.service.release("machines:call", Err(klein_wire::WireError::Service(why.to_owned())));
+        }
+        self.go(100);
+    }
+    /// What a shell was asked, by the name of the call.
+    pub fn asked(&self, action: &str) -> Vec<Value> {
+        self.service.heard_on("machines:call").into_iter().filter(|args| args[0] == action).map(|args| args[1].clone()).collect()
+    }
+    /// What was typed into it since this was asked last.
+    pub fn typed(&mut self) -> String {
+        self.go(20);
+        // Each write waits for the one before it.
+        let count = self.asked("terminal.write").len();
+        let text = self.asked("terminal.write").iter().skip(self.read).map(|args| args["data"].as_str().unwrap().to_owned()).collect();
+        self.read = count;
+        text
     }
 
     /// The events a surface was given, without what is the same in all of them.

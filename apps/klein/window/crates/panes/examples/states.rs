@@ -22,15 +22,16 @@ thread_local!(static READY: std::cell::Cell<Option<Signal<bool>>> = const { std:
 
 const WINDOW: (f32, f32) = (1440.0, 900.0);
 
-fn world(key: &'static str, left: f32, prepare: impl Fn(&World)) -> World {
+fn world(key: &str, left: f32, prepare: impl Fn(&mut World)) -> World {
+    let key = key.to_owned();
     let mut world = World::at(WINDOW, 2.0, json!({ "connectionId": "local", "items": [] }), move |app| {
         let ready = signal(false);
         READY.set(Some(ready));
         // The glass of the panel over the wallpaper in the pictures.
         let glass = || if klein_look::tokens().dark { Color::CLEAR } else { rgb(0xF5F5F5) };
-        col().fill().child(col().bg(glass).pin(Some(left), Some(48.0), Some(0.0), Some(0.0)).child_if(ready, move || surface(app, key).grow()))
+        col().fill().child(col().bg(glass).pin(Some(left), Some(48.0), Some(0.0), Some(0.0)).child_if(ready, { let key = key.clone(); move || surface(app, &key).grow() }))
     });
-    prepare(&world);
+    prepare(&mut world);
     READY.get().unwrap().set(true);
     world.go(100);
     world
@@ -77,6 +78,25 @@ fn drag(world: &mut World, from: (f32, f32), to: (f32, f32)) {
     settle(world);
 }
 
+/// What the shell in the picture printed.
+fn printed() -> String {
+    let prompt = "\x1b[32myou@studio\x1b[0m:\x1b[34m~/atlas\x1b[0m$ ";
+    let row = |codes: std::ops::Range<u32>, text: &str| codes.map(|code| format!("\x1b[{code}m{text}\x1b[0m")).collect::<Vec<_>>().join(" ");
+    [
+        format!("{prompt}ls"),
+        "\x1b[1;34msrc\x1b[0m  \x1b[1;34mtest\x1b[0m  package.json  \x1b[1;32mrun.sh\x1b[0m".to_owned(),
+        format!("{prompt}pnpm test"),
+        "\x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[4munderlined\x1b[0m \x1b[7minverse\x1b[0m \x1b[2mdim\x1b[0m \x1b[9mstruck\x1b[0m".to_owned(),
+        row(30..38, "###"),
+        row(90..98, "###"),
+        row(40..48, "   "),
+        "\x1b[38;2;255;128;0mtrue colour\x1b[0m \x1b[38;5;99mindexed\x1b[0m \x1b[48;5;24m on blue \x1b[0m".to_owned(),
+        "\u{4f60}\u{597d} wide \u{2502}\u{2500}\u{250c}\u{2510}\u{2514}\u{2518}\u{2588}\u{2591} https://example.com/docs".to_owned(),
+        prompt.to_owned(),
+    ]
+    .join("\r\n")
+}
+
 fn draw(state: &str, refs: &Path) -> Option<World> {
     Some(match state {
         "document-list" => {
@@ -116,6 +136,19 @@ fn draw(state: &str, refs: &Path) -> Option<World> {
             for _ in 0..3 {
                 press(&mut world, "Zoom in");
             }
+            world
+        }
+        "terminal" => {
+            let mut world = world("run", 981.0, World::hold_shells);
+            world.app.focused.set(false);
+            world.open_shell();
+            world.print(&printed());
+            world
+        }
+        "browser-blank" => {
+            let mut world = world("browser:1", 981.0, |_| ());
+            // The press of the pointer that took the picture's states had moved the keyboard on.
+            world.window.click_at(1200.0, 600.0);
             world
         }
         _ => return None,
