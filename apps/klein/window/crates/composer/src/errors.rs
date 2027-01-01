@@ -375,5 +375,6 @@ pub(crate) fn agent_help(c: Ctx) -> El {
     if local {
         actions.child(act("Connect an account", move || app.show_welcome(Onboarding::Account)));
     }
-    e.child(actions.child(Button::new(move || if checking.get() { "Checking\u{2026}" } else { "Check again" }.to_owned()).size(Size::Sm).disabled(checking).on_click(move || app.refresh_providers(&connection)).el()))
+    e.child(actions.child(Button::new(move || if checking.get() { "Checking\u{2026}" } else { "Check again" }.to_owned()).size(Size::Sm).disabled(checking)
+        .lead(move |ink| col().child_if(checking, move || spinner(12.0).color(ink)).visible(checking)).on_click(move || app.refresh_providers(&connection)).el()))
 }

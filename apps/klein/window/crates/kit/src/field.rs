@@ -22,6 +22,7 @@ pub struct TextField {
     lines: Option<u32>,
     ty: Type,
     centred: bool,
+    plain_hint: bool,
     dress: Dress,
     name: Option<Signal<String>>,
     hint: Option<Signal<String>>,
@@ -37,7 +38,7 @@ impl TextField {
     /// One line.
     pub fn new(text: Signal<String>) -> TextField {
         TextField {
-            text, lines: None, ty: Type::new(size::TEXT_UI, 20.0), centred: false, dress: Dress::Box, name: None, hint: None, off: signal(false), invalid: signal(false), password: false, autofocus: false,
+            text, lines: None, ty: Type::new(size::TEXT_UI, 20.0), centred: false, plain_hint: false, dress: Dress::Box, name: None, hint: None, off: signal(false), invalid: signal(false), password: false, autofocus: false,
             selected: false, submit: None, change: None,
         }
     }
@@ -60,6 +61,10 @@ impl TextField {
     /// Chromium centres the letters themselves in a field that is higher than its line, and not the line.
     pub fn centred(self) -> TextField {
         TextField { centred: true, ..self }
+    }
+    /// The stylesheet says nothing of its hint, so that has the one grey Chromium gives it in every theme.
+    pub fn plain_hint(self) -> TextField {
+        TextField { plain_hint: true, ..self }
     }
     /// What a screen reader calls it.
     pub fn label<M>(self, v: impl Prop<String, M>) -> TextField {
@@ -108,9 +113,10 @@ impl TextField {
             e.typed(ty);
         }
         e.color(|| tokens().foreground).caret_jumps().focus_ring(false).disabled(self.off);
+        let plain = self.plain_hint;
         effect(move || {
             let t = tokens();
-            _ = e.caret(t.foreground, 1.0).selection_bg(t.exact.accent.fade(0.28).into()).hint_color(t.muted);
+            _ = e.caret(t.foreground, 1.0).selection_bg(t.exact.accent.fade(0.28).into()).hint_color(if plain { rgb(0x757575) } else { t.muted });
         });
         if let Some(n) = self.name {
             e.label(n);

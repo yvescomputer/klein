@@ -156,7 +156,7 @@ pub fn import(app: App, folder: Option<String>, done: impl Fn() + 'static) -> Ov
             let of = |p: ImportProvider, n| { let l = format!("{} {n}", agent(&p)); Segment::new(Some(p), l) };
             segmented([Segment::new(None, format!("All {all}")), of(ImportProvider::Claude, claude), of(ImportProvider::Codex, codex)], move || shown.get(), false, move |p| shown.set(p)).label("Agent")
         });
-        let search = TextField::new(query).inline().label("Search chats to import").hint("Search").autofocus().el().h(32.0).grow().min_w(0.0);
+        let search = TextField::new(query).inline().label("Search chats to import").hint("Search").plain_hint().autofocus().el().h(32.0).grow().min_w(0.0);
 
         let scope = w.scope;
         let scoped = col().shrink(0.0).swap(scope, move |s: Option<String>| s.map_or_else(nothing, |s| {

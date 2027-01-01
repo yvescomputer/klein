@@ -193,7 +193,7 @@ fn list(c: Ctx, anchor: El, opener: Opener, p: Rc<Pick>) -> Overlay {
         let s = scroller(rows, Bar::MENU);
         let (none, purpose) = (p.none, p.purpose);
         s.el.shrink(1.0).min_h(0.0).role(Role::List).label(purpose);
-        let field = TextField::new(query).inline().typed(UI).label("Search folders").hint("Search folders").el().role(Role::ComboBox);
+        let field = TextField::new(query).inline().typed(UI).label("Search folders").hint("Search folders").plain_hint().el().role(Role::ComboBox);
         // The field stays where it is while rows come and go.
         let (tall, was) = (s.el.measured(), Cell::new(false));
         effect(move || {

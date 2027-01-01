@@ -555,12 +555,12 @@ fn section_label(s: String) -> El {
 fn section_link(s: Section, current: Signal<String>, select: Rc<dyn Fn(String)>, region: Signal<Option<El>>) -> El {
     let id = s.id.clone();
     let on = memo(move || current.with(|c| *c == id));
-    let (key, id) = (Rc::new(Cell::new(false)), s.id.clone());
-    let pressed_by_key = key.clone();
+    let (pointer, id) = (Rc::new(Cell::new(false)), s.id.clone());
+    let (pressed, by_key) = (pointer.clone(), pointer.clone());
     let e = item_button(Kind::Row, false, move || {
         select(id.clone());
-        if key.take() {
-            // Chosen with the keyboard, which then goes on in the page.
+        if !pointer.take() {
+            // Chosen with the keyboard or by assistive technology, which then goes on in the page.
             after(std::time::Duration::ZERO, move || if let Some(r) = region.peek() { _ = r.focus() });
         }
     }, |feel| {
@@ -569,8 +569,14 @@ fn section_link(s: Section, current: Signal<String>, select: Rc<dyn Fn(String)>,
         vec![klein_look::icon(s.icon, 16.0).color(ink).shrink(0.0), words(s.label, Type::new(size::TEXT_UI, 20.0)).color(text).one_line()]
     });
     let over = e.hovered();
-    e.on_key(move |k| {
-        pressed_by_key.set(matches!(k.key, Key::Enter | Key::Space));
+    e.on_event(move |e| {
+        if let Event::Down(_) = e {
+            pressed.set(true);
+        }
+        false
+    });
+    e.on_key(move |_| {
+        by_key.set(false);
         false
     });
     effect(move || if on.get() { _ = e.reveal() });
