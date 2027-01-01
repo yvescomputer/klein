@@ -48,13 +48,14 @@ pub struct Dialog {
     alert: bool,
     closable: Signal<bool>,
     on_escape: Option<Rc<dyn Fn() -> bool>>,
+    on_dismiss: Option<Rc<dyn Fn() -> bool>>,
     on_close: Act,
 }
 impl Dialog {
     /// `label` is its name for a screen reader, usually its title.
     pub fn new<M>(label: impl Prop<String, M>) -> Dialog {
         Dialog {
-            sheet: Sheet::Dialog, label: live(label, String::new()), described: None, compact: false, width: None, height: None, bare: false, alert: false, closable: signal(true), on_escape: None, on_close: Rc::new(|| ()),
+            sheet: Sheet::Dialog, label: live(label, String::new()), described: None, compact: false, width: None, height: None, bare: false, alert: false, closable: signal(true), on_escape: None, on_dismiss: None, on_close: Rc::new(|| ()),
         }
     }
     pub fn sheet(self, sheet: Sheet) -> Dialog {
@@ -88,6 +89,10 @@ impl Dialog {
     pub fn on_escape(self, f: impl Fn() -> bool + 'static) -> Dialog {
         Dialog { on_escape: Some(Rc::new(f)), ..self }
     }
+    /// Asked before Escape or a press beside it closes it. True: it stays, and perhaps asks whether to lose what was typed.
+    pub fn on_dismiss(self, f: impl Fn() -> bool + 'static) -> Dialog {
+        Dialog { on_dismiss: Some(Rc::new(f)), ..self }
+    }
     /// Runs once it is closed, however that came.
     pub fn on_close(self, f: impl Fn() + 'static) -> Dialog {
         Dialog { on_close: Rc::new(f), ..self }
@@ -95,11 +100,11 @@ impl Dialog {
 
     /// Opens it with what `build` makes in it.
     pub fn open(self, build: impl FnOnce(Close) -> El) -> Overlay {
-        let (closable, on_escape, on_close) = (self.closable, self.on_escape.clone(), self.on_close.clone());
+        let (closable, on_escape, on_dismiss, on_close) = (self.closable, self.on_escape.clone(), self.on_dismiss.clone(), self.on_close.clone());
         let close = Close(Rc::default());
         let c = close.clone();
         let o = overlay(Anchor::Window).within(Align::Stretch, Align::Stretch).margin(0.0).modal(Color::CLEAR).motion(None)
-            .may_close(move || !on_escape.as_ref().is_some_and(|f| f()) && closable.peek())
+            .may_close(move || !on_escape.as_ref().is_some_and(|f| f()) && closable.peek() && !on_dismiss.as_ref().is_some_and(|f| f()))
             .on_close(move || on_close())
             .open(move || if self.sheet == Sheet::Workspace { self.window(c, build) } else { klein_look::on_glass(|| self.window(c, build)) });
         close.0.set(Some(o));
@@ -109,7 +114,7 @@ impl Dialog {
     fn window(self, close: Close, build: impl FnOnce(Close) -> El) -> El {
         let root = col().fill();
         let all = root.measured();
-        let (sheet, closable) = (self.sheet, self.closable);
+        let (sheet, closable, on_dismiss) = (self.sheet, self.closable, self.on_dismiss);
         // Only once it was there without the blur can it go out of focus.
         let (pressed, c) = (Cell::new(false), close.clone());
         let back = defocused().keep_focus().on_event(move |e| match e {
@@ -118,7 +123,7 @@ impl Dialog {
                 true
             }
             Event::Up(_) => {
-                if pressed.replace(false) && closable.peek() {
+                if pressed.replace(false) && closable.peek() && !on_dismiss.as_ref().is_some_and(|f| f()) {
                     c.now();
                 }
                 true

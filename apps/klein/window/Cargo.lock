@@ -746,7 +746,6 @@ dependencies = [
  "klein-kit",
  "klein-look",
  "klein-model",
- "klein-prose",
  "klein-wire",
  "serde_json",
 ]

@@ -242,6 +242,12 @@ impl App {
     }
 
     /// Download a wallhaven image to try as the background, without starring it; returns its id.
+    /// A small picture of a wallpaper. The service fetches it, as the window itself has no way to the web.
+    pub fn wallhaven_thumb(self, wallpaper: &WallhavenWallpaper) -> Ask<Bytes> {
+        let source = serde_json::json!({ "source": wallpaper.thumb });
+        self.ask(self.klein.ask("media:read", Args::new().with(source)))
+    }
+
     pub fn preview_wallhaven(self, wallpaper: &WallhavenWallpaper) -> Ask<String> {
         self.ask(self.klein.preview_wallhaven(wallpaper))
     }
