@@ -122,7 +122,8 @@ fn chat(app: App, id: &str, tab: TabSignals) -> El {
         col().fill().child(foot.child(list.grow().min_h(0.0))).child(bar)
     });
     let (finder, jumps) = (cx.clone(), cx.clone());
-    floor.child(haze(app));
+    // A chat with nothing in it does not run up behind the bar.
+    floor.child_if(has, move || haze(app, size::BAR)).child_if(move || !has.get(), move || haze(app, 0.0));
     let (find, bar) = find::bar(&finder, active, has);
     floor.child(bar);
     // Escape only from the thread itself; what steps through the matches works wherever the keyboard is.
@@ -189,7 +190,8 @@ fn list(cx: &Cx) -> El {
     }));
     let wide = list.measured();
     effect(move || gutter.set(if wide.get().0 <= 720.0 { 12.0 } else { size::COLUMN_GUTTER }));
-    list.stick_to_end().scrollbars(Bars::Never).focusable().focus_ring(false).role(Role::Group).label("Conversation");
+    // Words are picked across rows, as on a page.
+    list.stick_to_end().scrollbars(Bars::Never).selectable().focus_ring(false).role(Role::Group).label("Conversation");
     let under = cx.scroll.under;
     effect(move || {
         list.fade_edges(0.0, 0.0, if under.get() > 0.0 { 2.0 * FADE } else { 0.0 }, 0.0);
@@ -223,10 +225,10 @@ fn back(cx: &Cx) -> El {
 
 /// Text going out of focus as it passes under the bar: three steps of blur, each deeper and shorter, and a pool of the ground
 /// over the column that fades out on every side.
-fn haze(app: App) -> El {
-    const TALL: f32 = size::BAR + 44.0;
-    let blur = |by: f32, short: f32, sharp: f32| {
-        let tall = TALL - short;
+fn haze(app: App, rise: f32) -> El {
+    let whole = rise + 44.0;
+    let blur = move |by: f32, short: f32, sharp: f32| {
+        let tall = whole - short;
         col().pin(Some(0.0), Some(0.0), Some(0.0), None).h(tall).material(Material { blur: by, tint: Color::CLEAR, saturation: 1.0, refraction: 0.0, rim: 0.0 }).fade_edges(0.0, 0.0, tall * (1.0 - sharp), 0.0)
     };
     let pool = col().fill();
@@ -236,7 +238,7 @@ fn haze(app: App) -> El {
         let middle = 0.5 - app.aside_room.get() as f32 / 2.0 / width;
         Fill::radial((middle, 0.0), (size::COLUMN * 0.8 / width, 1.0), &[(0.0, klein_look::fade(ground, 0.82)), (0.56, klein_look::fade(ground, 0.82)), (1.0, ground.a(0.0))])
     });
-    col().click_through().pin(Some(0.0), Some(0.0), Some(size::SCROLLBAR), None).h(TALL).children([blur(1.5, 0.0, 0.55), blur(5.0, 16.0, 0.5), blur(14.0, 30.0, 0.45), pool])
+    col().click_through().pin(Some(0.0), Some(size::BAR - rise), Some(size::SCROLLBAR), None).h(whole).children([blur(1.5, 0.0, 0.55), blur(5.0, 16.0, 0.5), blur(14.0, 30.0, 0.45), pool])
 }
 
 // ---- where there is no conversation yet ----
@@ -260,7 +262,14 @@ fn empty(cx: &Cx) -> El {
         Now::New
     }));
     let agent = memo(move || tab.head.with(|tab| tab.provider.clone()));
-    let middle = |gap: f32| col().fill().gap(gap).pad_each(24.0, 0.0, 24.0, 90.0).align(Align::Center).justify(Justify::Center);
+    let middle = move |gap: f32| {
+        let e = col().fill().gap(gap).align(Align::Center).justify(Justify::Center);
+        effect(move || {
+            let side = size::SCROLLBAR + 24.0;
+            e.pad_each(side, size::BAR, side + app.aside_room.get() as f32, 90.0);
+        });
+        e
+    };
     col().swap(now, move |now| match now {
         Now::Nothing => col(),
         Now::Waking => middle(10.0).role(Role::Status).live(Say::Polite).children([
@@ -282,7 +291,7 @@ fn empty(cx: &Cx) -> El {
         }
         // The composer below asks; this only says who's listening.
         Now::New => middle(12.0).children([
-            row().swap(agent, |agent: Option<klein_wire::ProviderId>| agent.and_then(|agent| marks::brand_icon(provider_brand(&agent), 20.0)).map_or_else(row, |mark| mark.opacity(0.55))),
+            row().swap(agent, |agent: Option<klein_wire::ProviderId>| agent.and_then(|agent| marks::brand_icon(provider_brand(&agent), 20.0)).map_or_else(row, |mark| mark.color(muted).opacity(0.5))),
             words(move || format!("New chat with {}", agent.get().as_ref().map_or("your agent", provider_label)), Type::UI).color(muted),
         ]),
     })
@@ -434,7 +443,7 @@ fn answer_keys(cx: &Cx, all: El, active: Signal<bool>) {
         true
     });
     CHATS.with_borrow_mut(|chats| chats.insert(id.to_string(), answers.clone()));
-    on_cleanup(move || _ = CHATS.with_borrow_mut(|chats| chats.remove(&*id)));
+    on_cleanup(move || _ = CHATS.try_with(|chats| chats.borrow_mut().remove(&*id)));
     all.on_key(move |key| answers(key));
 }
 
@@ -447,7 +456,7 @@ fn follow(cx: &Cx, active: Signal<bool>, thread: Signal<Option<El>>) {
     if left.borrow().is_some() {
         me.scroll.let_go();
     }
-    let to = left.clone();
+    let (to, arrived) = (left.clone(), signal(None::<(El, f32)>));
     effect(move || {
         let Some(list) = thread.get() else { return };
         let (view, all) = (list.measured().get().1, list.content_size().get().1);
@@ -460,7 +469,23 @@ fn follow(cx: &Cx, active: Signal<bool>, thread: Signal<Option<El>>) {
         list.scroll_to(None, Some(target.min(end)), false);
         if end >= target || live {
             to.borrow_mut().take();
+            arrived.set(Some((list, target)));
         }
+    });
+    // A new list that sticks to its end goes back there with each layout until it is seen to go up, so it goes a little too
+    // far down first. In an effect of its own, which the sizes do not run again.
+    effect(move || {
+        let Some((list, target)) = arrived.get() else { return };
+        let tries = Cell::new(0);
+        on_frame(move |_| {
+            let to = target.min((list.content_size().peek().1 - list.measured().peek().1).max(0.0));
+            tries.set(tries.get() + 1);
+            if (list.scroll_position().1 - to).abs() > 1.0 && tries.get() < 8 {
+                list.scroll_to(None, Some(to + if tries.get() % 2 == 1 { 4.0 } else { 0.0 }), false);
+            } else if tries.get() > 2 {
+                arrived.set(None);
+            }
+        });
     });
     let (me, id) = (cx.clone(), cx.id.clone());
     app.register_scroll(&id, Some(Rc::new(move || {

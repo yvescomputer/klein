@@ -60,7 +60,7 @@ pub(crate) fn outlived(build: impl FnOnce() -> El) -> El {
         (gone, count)
     }));
     let (el, own) = scope(build);
-    on_cleanup(move || GONE.with(|(gone, count)| {
+    on_cleanup(move || _ = GONE.try_with(|(gone, count)| {
         gone.borrow_mut().push(own);
         count.update(|count| *count += 1);
     }));

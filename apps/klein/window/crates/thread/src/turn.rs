@@ -132,8 +132,8 @@ fn head(cx: &Cx, id: &str, says: Signal<Head>, open: Signal<bool>, body: impl Fn
             whole(alive(move || running.get() && !awaiting.get(), move || label.get(), LINE.tabular(), ink), move || if running.get() { step.get().unwrap_or_default() } else { String::new() }),
             whole(quiet(facts, true), move || facts.get().unwrap_or_default()),
             quiet(elapsed, false),
-            row().shrink(0.0).child_if(move || !off.get(), move || arrow(true, turned).opacity(if feel.key() { 1.0 } else { 0.7 })),
-            row().grow().min_w(24.0).pad_each(8.0, 0.0, 0.0, 0.0).child_if(move || !running.get(), || col().grow().h(1.0).bg(|| tokens().hairline)),
+            row().shrink(0.0).visible(move || !off.get()).child(arrow(true, turned).opacity(move || if feel.key() { 1.0 } else { 0.7 })),
+            row().grow().min_w(24.0).pad_each(8.0, 0.0, 0.0, 0.0).visible(move || !running.get()).child(col().grow().h(1.0).bg(|| tokens().hairline)),
         ]
     }).gap(6.0);
     effect(move || {

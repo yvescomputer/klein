@@ -128,7 +128,7 @@ fn plain(cx: &Cx, id: &str, now: Now, retry: Signal<bool>, undo: Signal<bool>, g
     })));
     let text = {
         let level = level.clone();
-        sought(move || now.with(|(notice, _)| capitalize(&notice.message).into_owned()), Type::UI, false, move || if matches!(level, Level::Error | Level::Warning) { foreground() } else { muted() }).selectable()
+        sought(move || now.with(|(notice, _)| capitalize(&notice.message).into_owned()), Type::UI, false, move || if matches!(level, Level::Error | Level::Warning) { foreground() } else { muted() })
     };
     let icon = hayai::row().shrink(0.0).swap(running, move |running| {
         let drawn = if running { Some(spinner(14.0)) } else { sign.map(|sign| klein_look::icon(sign, 14.0)) };

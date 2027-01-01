@@ -97,7 +97,7 @@ pub(crate) fn card(_cx: &Cx, summary: Signal<Option<ReplySummary>>, ask: Asking,
     });
     let all = anew(col().gap(12.0).pad_each(16.0, 14.0, 16.0, 16.0).radius(size::CARD_RADIUS).bg(|| tokens().card).role(Role::Group).label("Summary").child(head), now, |now| match now {
         Now::Asking => waiting(),
-        Now::Failed(why) => words(why, Type::UI).color(|| tokens().rose).selectable().live(Say::Now),
+        Now::Failed(why) => words(why, Type::UI).color(|| tokens().rose).live(Say::Now),
         Now::Here(summary) => body(&summary),
         Now::Nothing => col(),
     });
@@ -119,7 +119,7 @@ fn waiting() -> El {
 }
 
 fn body(summary: &ReplySummary) -> El {
-    let all = col().gap(12.0).selectable().child(words(summary.tldr.clone(), Type::new(size::TEXT_TITLE, 23.0).body()).color(foreground));
+    let all = col().gap(12.0).child(words(summary.tldr.clone(), Type::new(size::TEXT_TITLE, 23.0).body()).color(foreground));
     if let Some(stats) = &summary.stats {
         all.child(grid(Columns::Fit(112.0)).gap_xy(24.0, 4.0).children(stats.iter().map(|stat| {
             let tone = stat.tone.clone();

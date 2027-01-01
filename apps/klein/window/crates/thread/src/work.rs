@@ -297,7 +297,7 @@ fn entry_body(cx: &Cx, id: &str, item: Signal<(It, bool)>, says: Signal<Said>, o
     let base = cx.base;
     if let Some(plan) = says.with_untracked(|says| says.plan.clone()) {
         let text: Rc<str> = plan.into();
-        let content = col().pad(12.0, 10.0).selectable().child(prose(cx, move || text.clone(), || false, Look::NARRATION));
+        let content = col().pad(12.0, 10.0).child(prose(cx, move || text.clone(), || false, Look::NARRATION));
         return cx.mark(&format!("{id}:plan"), printed(content, 320.0, false));
     }
     let diffs = memo(move || item.with(|(item, _)| item.tool().filter(|tool| tool.tool_kind == ToolKind::FileEdit).and_then(|tool| edit_diffs(&tool.input)).map(|diffs| {
@@ -322,7 +322,7 @@ fn entry_body(cx: &Cx, id: &str, item: Signal<(It, bool)>, says: Signal<Said>, o
     let (me, name) = (cx.clone(), id.to_owned());
     let print = move || {
         let (asked, gave, of, from) = (me.clone(), me.clone(), name.clone(), name.clone());
-        let content = col().pad(12.0, 10.0).selectable()
+        let content = col().pad(12.0, 10.0)
             .child_if(move || says.with(|says| !says.command.is_empty()), move || {
                 let line = rich(move || Rich::new().colored("$ ", muted()).text(&says.with(|says| says.command.clone()))).typed(Type::CODE).color(foreground);
                 let set = move || klein_prose::found::Set { text: format!("$ {}", says.with(|says| says.command.clone())), base: Type::CODE.style(Color::CLEAR), spans: vec![] };
@@ -366,7 +366,7 @@ fn entry_body(cx: &Cx, id: &str, item: Signal<(It, bool)>, says: Signal<Said>, o
                 parts
             }).collect()
         });
-        printed(parts.selectable(), 320.0, false).opacity(move || if failed.get() { 0.55 } else { 1.0 })
+        printed(parts, 320.0, false).opacity(move || if failed.get() { 0.55 } else { 1.0 })
     };
     col().child_if(prints, print).child_if(move || diffs.with(Option::is_some), changes)
 }
@@ -393,7 +393,7 @@ pub(crate) fn thought(cx: &Cx, row: Signal<It>, kept: bool) -> El {
         button.expanded(open);
         let cx = me.clone();
         let body = move || {
-            let words = col().pad_each(24.0, 0.0, 0.0, 4.0).selectable().child(prose(&cx, move || text.get(), || false, Look::THINKING));
+            let words = col().pad_each(24.0, 0.0, 0.0, 4.0).child(prose(&cx, move || text.get(), || false, Look::THINKING));
             let view = col().max_h(200.0).scroll().scrollbars(Bars::Never).focus_ring(false).child(words);
             let (at, size, tall, was) = (view.scrolled(), view.measured(), view.content_size(), std::cell::Cell::new(0.0f32));
             // Along with the newest thought, unless the reader went up.
@@ -450,7 +450,7 @@ fn narration(cx: &Cx, row: Signal<It>) -> El {
     let text = move || row.with(|item| Rc::<str>::from(item.assistant().map(|reply| reply.text.as_str()).unwrap_or_default()));
     let streaming = move || row.with(|item| item.assistant().is_some_and(|reply| reply.streaming));
     let id = row.peek().id().to_owned();
-    cx.mark(&id, col().selectable().child(prose(cx, text, streaming, Look::THINKING)))
+    cx.mark(&id, col().child(prose(cx, text, streaming, Look::THINKING)))
 }
 
 /// The agent's plan, step by step.
@@ -458,7 +458,7 @@ pub(crate) fn plan(cx: &Cx, row: Signal<It>) -> El {
     let steps = move || row.with(|item| item.plan().map(|plan| plan.steps.iter().enumerate().map(|(at, step)| (at, step.text.clone(), step.status.clone())).collect::<Vec<_>>()).unwrap_or_default());
     let id = row.peek().id().to_owned();
     let (me, of) = (cx.clone(), id.clone());
-    let all = col().gap(8.0).pad(0.0, 2.0).selectable().each(steps, |step| step.0, move |step| {
+    let all = col().gap(8.0).pad(0.0, 2.0).each(steps, |step| step.0, move |step| {
         let icon = memo(move || step.with(|step| match step.2 {
             ChecklistItemStatus::Completed => 0,
             ChecklistItemStatus::InProgress => 1,

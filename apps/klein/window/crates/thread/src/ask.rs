@@ -8,7 +8,7 @@ use klein_prose::{DiffLook, diff_stat, diff_view};
 use klein_wire::{ComputerPrompt, FileChangeKind, Map, PermissionKind, PermissionQuestion, PermissionQuestionNumeric, PromptAnswer, PromptTab, RiskCategory, ServicePrompt, ServicePromptAccessPlatform, ServicePromptEnablePlatform, TimelineItemPermissionAnswer, TimelineItemPermissionResolved, TimelineItemPermissionScope as Scoped};
 use std::{rc::Rc, sync::Arc};
 
-use crate::{bits::*, cx::{Cx, It}};
+use crate::{bits::*, cx::{Cx, It, Untracked}};
 
 /// Whether the approve chords can answer this card. A question and a card of Klein Computer have answers of their own.
 pub(crate) fn takes_chord(card: &PermissionItem) -> bool {
@@ -43,6 +43,9 @@ pub(crate) fn permission(cx: &Cx, row: Signal<It>) -> El {
             approval(cx, &card, busy)
         }]
     });
+    // The approve keys on this card never answer another one.
+    let (facts, mine) = (cx.facts, id.clone());
+    all.on_key(move |key| crate::is_chord(key) && facts.with_untracked(|facts| facts.chorded.as_ref() != Some(&mine)));
     cx.mark(&id, cx.arrive(&id, all))
 }
 
@@ -216,7 +219,7 @@ fn printed(s: String, ty: Type, most: bool) -> El {
         let el = klein_kit::underlined(s, ty, memo(foreground), 2.0, || true);
         col().align(Align::Start).child(el.role(Role::Link).cursor(Cursor::Hand).on_hover(move |on| over.set(on)).on_click(move || request(Request::OpenUrl(url.clone()))))
     } else {
-        sought(move || s.clone(), ty, false, || tokens().secondary).selectable()
+        sought(move || s.clone(), ty, false, || tokens().secondary)
     };
     if !most {
         return content;
@@ -366,7 +369,7 @@ fn proposed(cx: &Cx, id: &str, at: usize, one: &Proposal, base: &PathBase) -> El
     if opens {
         all.child(fold(move || open.get(), || false, false, move || {
             let patch = patch.clone();
-            let view = col().max_h(320.0).scroll().scrollbars(Bars::Never).focus_ring(false).child(diff_view(move || patch.clone(), DiffLook { numbered, pad: 0.0, surface: |tokens| tokens.card }).selectable());
+            let view = col().max_h(320.0).scroll().scrollbars(Bars::Never).focus_ring(false).child(diff_view(move || patch.clone(), DiffLook { numbered, pad: 0.0, surface: |tokens| tokens.card }));
             col().pad_each(0.0, 4.0, 0.0, 8.0).child(col().radius(size::RADIUS_MD).bg(|| tokens().card).clip().children([view, klein_kit::scrollbar(view, klein_kit::Bar::PAGE)]))
         }));
     }
@@ -436,7 +439,7 @@ fn told(card: &PermissionItem) -> El {
     if card.resolved == Some(TimelineItemPermissionResolved::Deny) || given.is_empty() {
         return all.child(quiet("Skipped"));
     }
-    all.child(col().gap(2.0).pad_each(24.0, 0.0, 0.0, 0.0).children(given.into_iter().map(|(asked, answer)| row().gap(8.0).selectable().children([
+    all.child(col().gap(2.0).pad_each(24.0, 0.0, 0.0, 0.0).children(given.into_iter().map(|(asked, answer)| row().gap(8.0).children([
         words(asked, Type::META.line(20.0)).color(muted).min_w(0.0).shrink(1.0),
         words(answer, Type::META.line(20.0)).color(foreground).min_w(0.0).shrink(1.0),
     ])).collect::<Vec<_>>()))
@@ -542,10 +545,11 @@ fn question_page(question: &PermissionQuestion, given: Given, instant: bool, bus
     if let Some(header) = question.header.as_ref().filter(|header| **header != question.question) {
         all.child(words(header.clone(), Type::META.line(20.0)).color(muted));
     }
-    all.child(words(question.question.clone(), Type::new(size::TEXT_BODY, 22.0).body()).color(foreground).selectable());
+    all.child(words(question.question.clone(), Type::new(size::TEXT_BODY, 22.0).body()).color(foreground));
     let multi = question.multi_select == Some(true);
     if !question.options.is_empty() {
         let options = col().label(question.question.clone());
+        let mut ways: Vec<(El, Rc<dyn Fn()>)> = vec![];
         for (at, option) in question.options.iter().enumerate() {
             let (label, mine) = (option.label.clone(), option.label.clone());
             let on = memo(move || given.picks.with(|picks| picks.contains(&mine)));
@@ -562,13 +566,16 @@ fn question_page(question: &PermissionQuestion, given: Given, instant: bool, bus
                     None => *picks = vec![label.clone()],
                 });
             };
-            let row = option_row(option, instant, multi, on, busy, choose);
+            let choose: Rc<dyn Fn()> = Rc::new(choose);
+            let pick = choose.clone();
+            let row = option_row(option, instant, multi, on, busy, move || pick());
+            ways.push((row, choose));
             if focus && at == 0 {
                 row.focus();
             }
             options.child(row);
         }
-        let options = if instant || multi { options.role(Role::Group) } else { radio_keys(options) };
+        let options = if instant || multi { options.role(Role::Group) } else { radio_keys(arrows(options, ways)) };
         all.child(outset(options));
     }
     let (kind, secret) = (question.numeric.clone(), question.secret == Some(true));
@@ -588,6 +595,24 @@ fn question_page(question: &PermissionQuestion, given: Given, instant: bool, bus
     }
     let wrong = if kind == Some(PermissionQuestionNumeric::Integer) { "Enter a whole number." } else { "Enter a number." };
     all.child_if(invalid, move || words(wrong, Type::META.line(20.0)).color(|| tokens().danger).role(Role::Status).live(Say::Polite))
+}
+
+/// The arrow keys choose as they move. In a virtual list Hayai takes them for the list's own rows, so they are answered here.
+fn arrows(options: El, ways: Vec<(El, Rc<dyn Fn()>)>) -> El {
+    options.on_key(move |key| {
+        let step = match key.key {
+            Key::Down | Key::Right => 1,
+            Key::Up | Key::Left => ways.len() - 1,
+            _ => return false,
+        };
+        let Some(at) = ways.iter().position(|(row, _)| row.is_focused()).filter(|_| key.mods == Mods::default()) else { return false };
+        if key.down {
+            let (row, choose) = &ways[(at + step) % ways.len()];
+            row.focus();
+            choose();
+        }
+        true
+    })
 }
 
 fn option_row(option: &klein_wire::PermissionQuestionOption, instant: bool, multi: bool, on: Signal<bool>, busy: Signal<bool>, choose: impl Fn() + 'static) -> El {

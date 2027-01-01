@@ -66,7 +66,7 @@ pub(crate) fn prose(cx: &Cx, text: impl Fn() -> Rc<str> + 'static, streaming: im
         link_tip: Some(Rc::new(move |words, _| tip.set(words.unwrap_or_default()))),
         ..Hooks::default()
     };
-    klein_kit::Tip::title(col().min_w(0.0).selectable().child(markdown(text, streaming, look, hooks)), tip)
+    klein_kit::Tip::title(col().min_w(0.0).child(markdown(text, streaming, look, hooks)), tip)
 }
 
 /// A reply, or what the agent says between its work, where `bar` is false.
@@ -365,7 +365,7 @@ fn attachments(cx: &Cx, all: &[Attachment]) -> El {
     let tile = move |one: &Attachment, image: Picture| {
         let (id, name, show) = (one.id.clone(), one.name.clone(), image.clone());
         item_button(Kind::Tile, false, move || images::view(app, &name, show.clone()), |feel| {
-            let drawn = hayai::image(image).on_load({
+            let drawn = hayai::image(image).semantics(|s| s.hidden = true).on_load({
                 move |loaded| if loaded.is_err() { gone.update(|gone| gone.push(id.clone())) }
             });
             let boxed = col().radius(size::CARD_RADIUS).clip().bg(|| tokens().card).child(drawn);
@@ -517,7 +517,7 @@ fn mentioned(cx: &Cx, said: Signal<Said>) -> El {
             };
         }
         out.text(&text[at..])
-    })).typed(ty).color(foreground).selectable();
+    })).typed(ty).color(foreground);
     // Chips take the place of some words, which then can't be counted on.
     let plain = move || said.with(|said| if said.references.iter().any(is_inline_reference) { String::new() } else { said.text.clone() });
     klein_prose::found::findable(drawn, move || klein_prose::found::Set { text: plain(), base: ty.style(Color::CLEAR), spans: vec![] })

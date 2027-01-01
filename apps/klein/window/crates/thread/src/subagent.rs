@@ -131,7 +131,7 @@ pub(crate) fn subagent(cx: &Cx, row: Signal<It>) -> El {
         let all = col().gap(8.0).pad_each(0.0, 4.0, 0.0, 8.0);
         all.child_if(truncated, move || {
             let shell = line.with(|line| line.shell);
-            words(move || line.with(|line| line.task.clone().unwrap_or_default()), if shell { Type::new(size::TEXT_META, 21.0).body().mono() } else { Type::new(size::TEXT_UI, 21.0).body() }).color(muted).selectable()
+            words(move || line.with(|line| line.task.clone().unwrap_or_default()), if shell { Type::new(size::TEXT_META, 21.0).body().mono() } else { Type::new(size::TEXT_UI, 21.0).body() }).color(muted)
         });
         let (cx, name) = (me.clone(), mine.clone());
         all.child_if(move || report.with(Option::is_some), move || {

@@ -73,7 +73,7 @@ pub(crate) fn tool_picture(cx: &Cx, image: Signal<Snapshot>, name: impl Fn() -> 
         let show = found.clone();
         let button = item_button(Kind::Tile, false, move || view(app, &name(), show.clone()), |feel| {
             let (w, h) = within(found.size().unwrap_or((320, 160)), (320.0, 160.0));
-            vec![tile_edge(col().radius(size::CARD_RADIUS).clip().bg(|| tokens().card).child(hayai::image(found).fit(Fit::Contain).size(w, h)), feel)]
+            vec![tile_edge(col().radius(size::CARD_RADIUS).clip().bg(|| tokens().card).child(hayai::image(found).fit(Fit::Contain).size(w, h).semantics(|s| s.hidden = true)), feel)]
         });
         button.radius(size::CARD_RADIUS).play(EASE.from(Motion::NONE.opacity(0.0).up(4.0), BASE)).cursor(Cursor::Hand);
         button.label(move || format!("Open {}", label())).title(title)
@@ -125,7 +125,7 @@ fn tile(cx: &Cx, image: &BoardImage, withheld: Signal<Vec<String>>) -> El {
         Snapshot::Here(found) => {
             let show = found.clone();
             item_button(Kind::Tile, false, move || view(app, &name.peek(), show.clone()), |feel| {
-                let drawn = hayai::image(found).fit(Fit::Contain).size(120.0, 90.0).on_load(move |loaded| if loaded.is_err() { broken.set(true) });
+                let drawn = hayai::image(found).fit(Fit::Contain).size(120.0, 90.0).semantics(|s| s.hidden = true).on_load(move |loaded| if loaded.is_err() { broken.set(true) });
                 vec![tile_edge(blank().clip().child(drawn.play(EASE.from(Motion::NONE.opacity(0.0).up(4.0), BASE))), feel)]
             }).radius(size::CARD_RADIUS).label(move || format!("Open {}", name.get())).title(name)
         }

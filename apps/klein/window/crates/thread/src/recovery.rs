@@ -192,7 +192,7 @@ pub(crate) fn recovery(cx: &Cx, id: &str, problem: Option<Problem>, message: Str
             small("Retry").icon(icons::ROTATE_CCW, 12.0).on_click(move || retry()).el()
         };
         let said = shown.title.clone();
-        let title = sought(move || said.clone(), Type::UI, false, foreground).selectable();
+        let title = sought(move || said.clone(), Type::UI, false, foreground);
         let title = if shown.said { cx.mark(&key, title) } else { title };
         let text = col().min_w(0.0).shrink(1.0).grow().child(title);
         if let (Some(setup), false) = (shown.setup, shown.guided) {
@@ -266,7 +266,7 @@ fn small(label: &str) -> Button {
 /// The agent's own words, which scroll when there are many.
 pub(crate) fn whole_message(text: &str) -> El {
     let text = text.to_owned();
-    let view = col().max_h(160.0).scroll().scrollbars(Bars::Never).focus_ring(false).selectable().child(sought(move || text.clone(), Type::UI, false, || tokens().secondary));
+    let view = col().max_h(160.0).scroll().scrollbars(Bars::Never).focus_ring(false).child(sought(move || text.clone(), Type::UI, false, || tokens().secondary));
     col().grow().min_w(0.0).children([view, scrollbar(view, Bar::PAGE)])
 }
 
@@ -287,7 +287,7 @@ fn command(cx: &Cx, problem: Problem, agent: &Agent) -> El {
             }
         }
         all.text(&format!(" in a terminal{on}."))
-    }).typed(Type::UI).color(foreground).selectable()
+    }).typed(Type::UI).color(foreground)
 }
 
 /// Looks at the agent again, and says what it found.
@@ -358,11 +358,11 @@ mod tests {
     fn a_failure_is_told_in_a_line() {
         let claude = agent(ProviderId::Claude, None);
         let title = |problem, spent: Option<&SpentLimit>, message| title_of(problem, &claude, spent, message, None);
-        assert_eq!(title(Problem::SignIn, None, ""), "Claude is signed out.");
-        assert_eq!(title(Problem::Limit, None, ""), "Claude's plan limit is used up.");
+        assert_eq!(title(Problem::SignIn, None, ""), "Claude Code is signed out.");
+        assert_eq!(title(Problem::Limit, None, ""), "Claude Code's plan limit is used up.");
         let week = SpentLimit { name: "Weekly limit".into(), resets: Some("resets in 2h".into()), passed: false };
-        assert_eq!(title(Problem::Limit, Some(&week), ""), "Claude's weekly limit is used up. Resets in 2h.");
-        assert_eq!(title(Problem::Limit, Some(&SpentLimit { passed: true, resets: None, ..week }), ""), "Claude's weekly limit should have reset by now.");
+        assert_eq!(title(Problem::Limit, Some(&week), ""), "Claude Code's weekly limit is used up. Resets in 2h.");
+        assert_eq!(title(Problem::Limit, Some(&SpentLimit { passed: true, resets: None, ..week }), ""), "Claude Code's weekly limit should have reset by now.");
         assert_eq!(title_of(Problem::Network, &agent(ProviderId::Codex, Some("Studio")), None, "", None), "Codex couldn't connect. Check the internet connection on Studio.");
     }
 
