@@ -20,7 +20,11 @@ pub struct Stage {
 impl Stage {
     /// The demo workspace with its times as they were in Electron's.
     pub fn demo(&self) -> klein_model::demo::Demo {
-        klein_model::demo::load(self.clock.loaded)
+        klein_model::demo::load_with(self.clock.loaded, self.workflow())
+    }
+    /// What `DEMO_WORKFLOW` was for Electron: the run of agents in the first chat.
+    pub fn workflow(&self) -> Option<&str> {
+        agent_of_run(&self.part).map(|_| self.part.as_str())
     }
     /// Takes the commands of the application menu: "toggle-history", "search", "new-tab" and so on, as the channel
     /// `klein:menu` brings them. Call it while the window is built.
@@ -68,7 +72,17 @@ struct Step {
 }
 
 pub fn parts() -> &'static [&'static str] {
-    &["chat", "start", "settings", "dialogs", "panels", "surfaces"]
+    &["chat", "start", "settings", "dialogs", "panels", "surfaces", "claude", "codex", "antigravity"]
+}
+
+/// In the parts that are a run of agents: the agent the tour picks.
+fn agent_of_run(part: &str) -> Option<&'static [&'static str]> {
+    match part {
+        "claude" => Some(&["^Check the offline queue"]),
+        "codex" => Some(&["^profile_windows"]),
+        "antigravity" => Some(&["^@docs"]),
+        _ => None,
+    }
 }
 
 /// What `reference.sh` makes of a step's name.
@@ -92,6 +106,15 @@ pub fn states(part: &str) -> Vec<String> {
 fn steps(part: &str) -> Vec<Step> {
     let s = |name, acts: &[Act], escapes| Step { name, acts: acts.to_vec(), escapes };
     let back = Act::Key(Key::Backspace, false);
+    if let Some(agent) = agent_of_run(part) {
+        return vec![
+            s("run", &[], 0),
+            s("run launcher", &[Press(All, &["^Show side panel"], true)], 0),
+            s("run panel", &[Press(Workspace, &["^Open in the side panel"], true)], 0),
+            s("run agent", &[Press(All, agent, true)], 0),
+            s("run opened", &[Expand(All)], 0),
+        ];
+    }
     match part {
         "chat" => {
             let mut all = vec![
@@ -463,7 +486,7 @@ mod tests {
         let at = |s: &str| chat.iter().position(|n| n == s).unwrap();
         assert!(at("clear") > at("mentions") && chat.iter().filter(|s| *s == "clear").count() == 1);
         assert_eq!(states("dialogs")[2], "command-clean-up-worktrees");
-        assert_eq!(parts().iter().map(|p| states(p).len()).sum::<usize>(), 19 + 5 + 14 + 6 + 7 + 6);
+        assert_eq!(parts().iter().map(|p| states(p).len()).sum::<usize>(), 19 + 5 + 14 + 6 + 7 + 6 + 3 * 5);
     }
 
     #[test]
