@@ -101,7 +101,7 @@ impl Dialog {
         let o = overlay(Anchor::Window).within(Align::Stretch, Align::Stretch).margin(0.0).modal(Color::CLEAR).motion(None)
             .may_close(move || !on_escape.as_ref().is_some_and(|f| f()) && closable.peek())
             .on_close(move || on_close())
-            .open(move || klein_look::on_glass(|| self.window(c, build)));
+            .open(move || if self.sheet == Sheet::Workspace { self.window(c, build) } else { klein_look::on_glass(|| self.window(c, build)) });
         close.0.set(Some(o));
         o
     }
@@ -133,6 +133,10 @@ impl Dialog {
         let inside = if self.compact {
             let list = col().pad(pad, pad).gap(12.0).child(build(close));
             let s = scroller(list, Bar::PAGE);
+            // Once it scrolls, the bar has a strip of its own.
+            let (high, whole) = (s.view.measured(), s.view.content_size());
+            let strip = memo(move || if whole.get().1 > high.get().1 + 0.5 { Bar::PAGE.strip } else { 0.0 });
+            effect(move || _ = list.pad_each(pad, pad, pad + strip.get(), pad));
             e.child(s.el.radius(size::RADIUS_XL).clip());
             s.el
         } else {
@@ -431,7 +435,7 @@ impl WorkspaceDialog {
         let all = window_size(this_window());
         dialog.open(move |close| {
             let narrow = memo(move || all.get().0 <= 620.0);
-            let less = memo(move || all.get().0 <= 760.0);
+            let less = memo(move || all.get().0 <= 850.0);
             let title = move || sections.with(|s| s.iter().find(|s| s.id == current.get()).map_or(String::new(), |s| s.label.clone()));
             let region = signal(None::<El>);
             let page = Rc::new(page);
@@ -452,7 +456,7 @@ impl WorkspaceDialog {
             let main = col().grow().min_w(0.0).min_h(0.0);
             let head = row().align(Align::Center).gap(8.0).shrink(0.0).z(1);
             effect(move || {
-                let inset = if less.get() { 22.0 } else { 32.0 };
+                let inset = if narrow.get() { 16.0 } else if less.get() { 22.0 } else { 32.0 };
                 if narrow.get() { head.min_h(48.0).pad_each(inset, 8.0, 10.0, 8.0) } else { head.min_h(60.0).pad_each(inset, 14.0, 14.0, 6.0) };
             });
             let (pick, name) = (select, format!("{label} section"));

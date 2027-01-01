@@ -249,7 +249,7 @@ fn menu_row(item: MenuItem, pictured: bool, close: Act) -> (El, bool) {
         }
     }
     if checked == Some(true) {
-        let tick = klein_look::icon(icons::CHECK, 14.0).color(|| tokens().muted).shrink(0.0);
+        let tick = klein_look::icon(icons::CHECK, 14.0).color(|| tokens().foreground).shrink(0.0);
         // Beside two lines it is in the middle of both.
         e.child(if hinted { tick.pin(None, None, Some(10.0), None) } else { tick });
     }
