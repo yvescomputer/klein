@@ -143,7 +143,10 @@ pub fn facts<M>(s: impl Prop<String, M>, t: Type, ink: impl Fn() -> Color + Copy
     let s = live(s, String::new());
     let all = move || s.get().split(" \u{b7} ").map(String::from).collect::<Vec<_>>();
     let one = memo(move || all().len() == 1);
-    row().label(s).swap(one, move |one| if one { words(s, t).color(ink) } else { row().wrap().gap_xy(10.0, 0.0).dynamic(move || all().into_iter().map(|f| words(f, t).color(ink)).collect()) })
+    row().label(s).swap(one, move |one| if one { words(s, t).color(ink) } else { row().wrap().dynamic(move || {
+        // `.fact-dot:first-child` has 8 before it, as the words around it are no elements, and the others 10.
+        all().into_iter().enumerate().map(|(i, f)| row().pad_each([0.0, 8.0, 10.0][i.min(2)], 0.0, 0.0, 0.0).child(words(f, t).color(ink))).collect()
+    }) })
 }
 
 /// A key, or several, such as "Ctrl+K". Chromium draws it with the font around it.

@@ -5,8 +5,8 @@ use crate::{
     color::Lab,
     themes::{DEFAULT_THEME, Mode, Theme, normalize_hex, number, theme_tokens},
 };
-use hayai::{Color, Shadow, Signal, scope, signal, system};
-use std::cell::OnceCell;
+use hayai::{Color, El, Shadow, Signal, kit::{self, Look}, menu_look, scope, set_menu_look, signal, system};
+use std::cell::{Cell, OnceCell};
 
 macro_rules! colors {
     ($($(#[$doc:meta])* $field:ident $css:literal,)*) => {
@@ -266,9 +266,29 @@ fn now() -> Now {
     })
 }
 
+thread_local!(static GLASS: Cell<bool> = const { Cell::new(false) });
+/// Hayai hands the look of `with_look` down to all that is built in it, also later. This one only says where it is.
+const ON_GLASS: Color = hayai::rgb(0x010203);
+
+/// What `build` makes stands on glass, as dialogs do: what is behind it is not ours to choose, so the quiet grey is one
+/// step stronger there. The same as `--muted: var(--secondary)` on an element of the stylesheet.
+pub fn on_glass(build: impl FnOnce() -> El) -> El {
+    if !GLASS.replace(true) {
+        // Asking for a look of Hayai's for the first time also gives its menus that look, and ours are to stay.
+        let menus = menu_look();
+        kit::set_look(Look::Hayai.dark(true));
+        set_menu_look(menus);
+    }
+    kit::with_look(Look::Hayai.change(|t| t.surface = ON_GLASS), build)
+}
+
 /// The tokens now. In a property or effect it follows them: `.bg(|| tokens().hover)`.
 pub fn tokens() -> Tokens {
-    now().tokens.get()
+    let mut t = now().tokens.get();
+    if GLASS.get() && kit::theme().surface == ON_GLASS {
+        (t.color.muted, t.exact.muted) = (t.secondary, t.exact.secondary);
+    }
+    t
 }
 /// The signal behind `tokens`.
 pub fn tokens_signal() -> Signal<Tokens> {
