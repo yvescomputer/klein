@@ -531,7 +531,7 @@ How the parts translate:
 | 6130 | `planChecklistForActive` | callback | `plan_checklist` in checklists.rs |
 | 6140 | `continueRemainingChecklist` | callback | `continue_checklist` in checklists.rs |
 | 6152 | `handoffChecklistToProvider` | callback | `hand_off_checklist` in checklists.rs |
-| 6175 | `checkAgents` | callback | `recheck_agents` in shown.rs |
+| 6175 | `checkAgents` | callback | `recheck_agents` in providers.rs |
 | 6180 | `openActiveFile` | callback | `open_active_file` in panel.rs |
 | 6188 | `connectionsById` | memo | `connection_names` in remote.rs |
 | 6192 | `projectsById` | memo | read off signal `projects` |

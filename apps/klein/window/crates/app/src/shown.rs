@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 
 use klein_model::project_groups::group_of;
-use klein_model::shared::ipc::LOCAL_CONNECTION_ID;
 use klein_model::state::{on_start_page, should_mount_tab_pane};
 use klein_model::thread_mentions::ThreadOption;
 use klein_wire::TabStatus;
@@ -88,12 +87,6 @@ impl App {
                 self.open_chat(chat);
             }
         });
-    }
-
-    /// Looks for this computer's agents again, sign-ins in other apps included.
-    pub fn recheck_agents(self) {
-        self.ask(self.klein.agent_setup_forget())
-            .then(move |_| self.refresh_providers(LOCAL_CONNECTION_ID));
     }
 
     /// The desktop's own accent for the agent's cursor, unless the theme brings one.
