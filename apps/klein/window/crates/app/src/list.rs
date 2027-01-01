@@ -8,6 +8,7 @@ use std::sync::Arc;
 use klein_model::branch_lookups::BranchWorld;
 use klein_model::chat_sort::{Arrangement, Chats, arrange_tabs, hold_groups, listed_order};
 use klein_model::chat_visits::VISITS_KEY;
+use klein_model::last_result::LastResult;
 use klein_model::closed_tabs::take_chat;
 use klein_model::inbox::{Sections, hold_sections, inbox_sections, next_up};
 use klein_model::project_groups::group_of;
@@ -780,6 +781,15 @@ impl App {
 
     fn stamp_opened(self, tab_id: &str) {
         self.update_tab(tab_id, |tab| tab.opened_at = Some(now()));
+    }
+
+    /// What a chat's last turn left behind when it was last seen: for one whose messages aren't loaded.
+    pub fn visit_result(self, chat_id: &str) -> Option<LastResult> {
+        self.list.with(|_| ());
+        self.visits
+            .borrow()
+            .get(chat_id)
+            .and_then(|visit| visit.result.clone())
     }
 
     fn keep_visits(self, changed: bool) {
