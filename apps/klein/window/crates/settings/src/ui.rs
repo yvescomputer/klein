@@ -58,7 +58,7 @@ pub fn agent_mark(provider: &ProviderId, size: f32) -> El {
 /// An icon before the words of a button that turns while `on`.
 pub fn turning(i: Icon, on: impl Fn() -> bool + 'static, ink: Ink) -> El {
     let on = memo(on);
-    row().size(14.0, 14.0).shrink(0.0).swap(on, move |on| if on { spin(i) } else { klein_look::icon(i, 14.0) }.color(ink.clone()))
+    row().size(14.0, 14.0).shrink(0.0).swap(on, move |on| if on { spin(i) } else { klein_look::icon(i, 14.0) }.color(ink))
 }
 fn spin(i: Icon) -> El {
     let e = klein_look::icon(i, 14.0);

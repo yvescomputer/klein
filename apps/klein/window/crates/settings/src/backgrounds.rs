@@ -247,7 +247,7 @@ fn tab(i: Icon, label: &'static str, count: Option<Signal<usize>>, on: Signal<bo
     e.align(Align::Center).gap(6.0).h(28.0).pad(10.0, 0.0).radius(size::RADIUS_SM).shrink(0.0).on_click(act).role(Role::Toggle).checked(on);
     e.bg(fading(move || if on.get() { tokens().selected } else if feel.hover() { tokens().hover } else { Color::CLEAR }));
     let text = Type::new(size::TEXT_META, 20.0);
-    e.children([klein_look::icon(i, 14.0).color(ink.clone()).shrink(0.0), words(label, text).color(ink)]);
+    e.children([klein_look::icon(i, 14.0).color(ink).shrink(0.0), words(label, text).color(ink)]);
     if let Some(n) = count {
         e.child(words(move || js::number(n.get() as f64), text.tabular()).color(|| tokens().muted).visible(memo(move || n.get() > 0)));
     }
@@ -266,8 +266,7 @@ fn tile(p: &Picking, key: &str, t: Signal<Tile>) -> El {
     let star = {
         let (me, k) = (p.clone(), t);
         IconButton::painted(move || if starred.get() { "Unstar" } else { "Star" }.to_string(), move |ink| {
-            let ink2 = ink.clone();
-            row().swap(starred, move |on| if on { icons::icon_filled(icons::STAR, 12.0).color(|| tokens().amber) } else { klein_look::icon(icons::STAR, 12.0).color(ink2.clone()) })
+            row().swap(starred, move |on| if on { icons::icon_filled(icons::STAR, 12.0).color(|| tokens().amber) } else { klein_look::icon(icons::STAR, 12.0).color(ink) })
         }).over_image().size(Size::Xs).tip(move || if starred.get() { "Remove from Saved" } else { "Save" }.to_string()).on_click(move || me.star(&k.peek())).el()
     };
     let keyed = star.focused_by_key();
@@ -291,7 +290,7 @@ fn tile(p: &Picking, key: &str, t: Signal<Tile>) -> El {
     let works = memo(move || busy.with(|b| b.as_deref() == Some(&key)));
     let ring = |gap: f32, wide: f32, ink: Box<dyn Fn() -> Color>| {
         let out = gap + wide;
-        col().click_through().pin(Some(-out), Some(-out), Some(-out), Some(-out)).radius(size::RADIUS_MD + out).border(wide, move || ink())
+        col().click_through().pin(Some(-out), Some(-out), Some(-out), Some(-out)).radius(size::RADIUS_MD + out).border(wide, ink)
     };
     whole.children([
         use_it,
@@ -311,7 +310,7 @@ fn add_tile(p: &Picking) -> El {
     e.center().gap(4.0).radius(size::RADIUS_MD).bg(|| tokens().well).min_w(0.0).min_h(0.0).on_click(move || me.add()).disabled(off).role(Role::Button);
     e.opacity(move || if off.get() { size::DISABLED_OPACITY } else { 1.0 });
     e.children([
-        klein_look::icon(icons::PLUS, 16.0).color(ink.clone()),
+        klein_look::icon(icons::PLUS, 16.0).color(ink),
         words("From disk", Type::new(size::TEXT_META, 20.0)).color(ink),
         col().click_through().pin(Some(-3.0), Some(-3.0), Some(-3.0), Some(-3.0)).radius(size::RADIUS_MD + 3.0).border(2.0, move || if feel.key() { tokens().focus_ring } else { Color::CLEAR }),
     ])

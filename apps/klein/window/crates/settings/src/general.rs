@@ -87,7 +87,7 @@ fn link(app: App) -> El {
                         row().align(Align::Center).justify(Justify::End).gap(4.0).children([
                             row().swap(copy, move |on| {
                                 let create = create.clone();
-                                CopyButton::later(if on { "Copy code" } else { "Create and copy code" }, move |done| create(AnalyticsLinkAction::Create, Box::new(move |code| done(code)))).appearance(Appearance::Text).disabled(busy).el()
+                                CopyButton::later(if on { "Copy code" } else { "Create and copy code" }, move |done| create(AnalyticsLinkAction::Create, Box::new(done))).appearance(Appearance::Text).disabled(busy).el()
                             }),
                             when(on, move || {
                                 let unlink = unlink.clone();
