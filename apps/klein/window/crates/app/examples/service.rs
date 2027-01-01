@@ -332,7 +332,6 @@ fn second(window: &mut Window) {
         (options.x, options.y, options.dark),
         (Some(40.0), Some(30.0), false)
     );
-    let tab = window.app.tab_now(TAB).unwrap();
     let rows = window.rows();
     assert!(
         rows.iter()
@@ -343,8 +342,8 @@ fn second(window: &mut Window) {
         rows.contains(&"assistant: permission allow".to_owned()),
         "{rows:?}"
     );
-    let draft = tab.reopened.as_ref().and_then(|view| view.draft.clone());
-    assert_eq!(draft, Some(format!("Unsent {WORDS}")));
+    // What was typed is back in the message, where the composer reads it.
+    assert_eq!(window.app.draft_text(TAB), format!("Unsent {WORDS}"));
     // The agent was kept, and goes on.
     window.settled();
     window.send("still here", Vec::new());
