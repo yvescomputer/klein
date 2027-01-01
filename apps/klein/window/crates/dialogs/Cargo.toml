@@ -15,4 +15,7 @@ klein-model = { path = "../model" }
 klein-wire = { path = "../wire" }
 hayai.workspace = true
 serde_json.workspace = true
-klein-prose = { path = "../prose" }
+
+[dev-dependencies]
+klein-wire = { path = "../wire" }
+serde_json.workspace = true
