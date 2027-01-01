@@ -344,6 +344,12 @@ signals! {
     settled: bool = false;
     /// The window's own size in logical pixels. The window sets it.
     window_width: f64 = 1280.0;
+    /// How much of the chat in front its composer covers at the foot. The window sets it.
+    composer_room: f64 = 0.0;
+    /// What the pinned context takes from the right of the chat's column. The window sets it.
+    aside_room: f64 = 0.0;
+    /// The pinned context is in the margin, where it shows the checklist and the agents at work: the thread leaves them out.
+    context_docked: bool = false;
     /// Physical pixels to a logical one. The window sets it.
     window_scale: f64 = 1.0;
     /// Whether the window has the keyboard. The window sets it, through `window_focus`.
@@ -388,6 +394,8 @@ signals! {
     run_seed: Option<RunSeed> = None;
     model_nudge: Option<Nudge> = None;
     side_nudge: Option<Nudge> = None;
+    /// An agent of a chat, by its item's id, to be opened and scrolled to.
+    agent_nudge: Option<Nudge> = None;
     /// The chat in front is asked to open its find bar; each of these counts up.
     find_nudge: u64 = 0;
     document_find_nudge: u64 = 0;

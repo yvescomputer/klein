@@ -43,3 +43,6 @@ at 1 Chromium on Linux rounds the width of every letter to whole pixels.
 `pnpm test:window` (`test/ui/native-window.sh`) starts the real service with `KLEIN_WINDOW=hayai` and a window without a
 picture, `crates/app/examples/service.rs`. It goes through the start, a turn, an approval, bytes both ways, a reload and
 closing, in a few seconds.
+
+`test/ui/window-picture.sh [picture.png]` (THEME, KLEIN_WINDOW_BIN) starts the same service and the real klein-window under
+Xvfb, and saves a picture of the screen.

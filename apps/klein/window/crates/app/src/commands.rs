@@ -460,6 +460,17 @@ impl App {
         self.open_settings();
     }
 
+    /// Opens a web page in the browser. The service decides which addresses it takes.
+    pub fn open_url(self, url: &str) {
+        self.klein
+            .tell("window:open-url", klein_wire::Args::new().with(url));
+    }
+
+    /// Opens an agent's work in the chat in front and scrolls to it.
+    pub fn show_agent(self, item: &str) {
+        self.agent_nudge.set(self.nudge(item));
+    }
+
     pub fn open_mcp_settings(self) {
         self.open_settings_at(SettingsSection::Tools);
         self.mcp_nudge.update(|nonce| *nonce += 1);
@@ -661,8 +672,11 @@ impl App {
     pub(crate) fn shown_tabs(self) -> Tabs {
         let tabs = self.tabs_now();
         let rows = self.rows.borrow();
+        // A list that is put away counts nothing.
+        let hidden = self.list_hidden_now();
         let listed: Tabs = rows
             .iter()
+            .filter(|_| !hidden)
             .filter_map(|id| tabs.iter().find(|tab| tab.id == *id).cloned())
             .collect();
         if listed.is_empty() {
@@ -763,6 +777,11 @@ impl App {
 
     pub fn restart_klein(self) {
         self.tell(self.klein.restart());
+    }
+
+    /// As its close button: the service decides what comes of it.
+    pub fn close_window(self) {
+        self.klein.window_close();
     }
 
     pub fn quit(self) {
