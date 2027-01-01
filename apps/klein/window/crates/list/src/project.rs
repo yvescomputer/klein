@@ -77,7 +77,7 @@ fn picture(ui: Ui, id: &str, icon: Option<&ProjectIcon>) -> Signal<Picture> {
 /// The symbol or picture a project was given, else its repository owner's, else a folder. `across` is the symbol's size.
 pub fn project_icon(ui: Ui, id: &str, color: &ProjectColor, icon_of: Option<&ProjectIcon>, across: f32, quiet: bool) -> El {
     let color = color.clone();
-    let ink = move || if quiet { tokens().muted } else { mix(project_color(&color), 0.70, tokens().muted) };
+    let ink = move || if quiet { muted() } else { mix(project_color(&color), 0.70, muted()) };
     let symbol = match icon_of {
         Some(ProjectIcon::Symbol(symbol)) => {
             let name: String = symbol.name.as_str().split('-').map(|part| part[..1].to_uppercase() + &part[1..]).collect();
@@ -133,8 +133,8 @@ pub fn project_group(ui: Ui, view: El, extra: Extra, data: Signal<GroupData>) ->
             if let Some((color, own)) = &said.look {
                 all.push(project_icon(ui, &id, color, own.as_ref(), 14.0, true));
             }
-            all.push(name(said.name.clone(), NAME, move || if idle { tokens().muted } else { tokens().foreground }));
-            let quiet = || tokens().muted;
+            all.push(name(said.name.clone(), NAME, move || if idle { muted() } else { tokens().foreground }));
+            let quiet = || muted();
             if let Some(server) = &said.server {
                 all.push(icon(icons::SERVER, 12.0).color(quiet).role(Role::Image).label(format!("On {server}")));
             }
@@ -146,7 +146,7 @@ pub fn project_group(ui: Ui, view: El, extra: Extra, data: Signal<GroupData>) ->
             }
             all.push(col().grow());
             if let Some(kind) = said.attention {
-                all.push(words(kind.label(), Type::new(size::TEXT_META, 20.0).tabular()).shrink(0.0).color(move || if kind.is_waiting() { tokens().amber } else if kind == klein_model::attention::Attention::Failed { tokens().rose } else { tokens().muted }));
+                all.push(words(kind.label(), Type::new(size::TEXT_META, 20.0).tabular()).shrink(0.0).color(move || if kind.is_waiting() { tokens().amber } else if kind == klein_model::attention::Attention::Failed { tokens().rose } else { muted() }));
             } else if !idle {
                 let count = if said.folded && said.running > 0 { format!("{} working", said.running) } else { said.count.to_string() };
                 all.push(words(count, Type::new(size::TEXT_META, 20.0).tabular()).shrink(0.0).color(quiet).opacity(move || if near.get() { 0.0 } else { 1.0 }));
@@ -266,7 +266,7 @@ pub fn project_group(ui: Ui, view: El, extra: Extra, data: Signal<GroupData>) ->
 /// A quiet row that shows more of a list.
 pub fn more_button(room: f32, says: impl Fn() -> String + 'static, act: impl Fn() + 'static) -> El {
     wide(false, 30.0, PAD + room, 8.0, act, move |feel| {
-        vec![words(says, SMALL).color(move || if feel.hover() { tokens().foreground } else { tokens().muted })]
+        vec![words(says, SMALL).color(move || if feel.hover() { tokens().foreground } else { muted() })]
     })
 }
 

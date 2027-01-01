@@ -191,6 +191,33 @@ fn numbers_the_rows_while_ctrl_is_held() {
     world.window.click_at(900.0, 600.0);
     world.go(200);
     assert_eq!(digits(&world), [0, 1]);
+    hold(&mut world, CONTROL, false);
+    // And so does the wheel.
+    hold(&mut world, CONTROL, true);
+    world.go(1000);
+    assert_eq!(digits(&world), [1, 2]);
+    world.window.wheel(0.0, 40.0);
+    world.go(200);
+    assert_eq!(digits(&world), [0, 1]);
+}
+
+#[test]
+fn the_title_stands_it_when_the_window_changes_its_size() {
+    let mut world = open(WIDE);
+    let project = world.app.active_project().expect("a project").name;
+    let bar = |world: &World| {
+        let bar = world.window.get_role(Role::Group, "Workspace actions").bounds();
+        world.window.tree().matches(&format!("text {project:?}")).count() * usize::from(bar.h == 48.0)
+    };
+    let wide = bar(&world);
+    for _ in 0..2 {
+        world.window.resize(430.0, 520.0, 1.0);
+        world.go(400);
+        assert!(bar(&world) < wide, "{}", world.window.tree());
+        world.window.resize(WIDE.0, WIDE.1, 1.0);
+        world.go(400);
+        assert_eq!(bar(&world), wide);
+    }
 }
 
 #[test]

@@ -120,7 +120,7 @@ fn marks(said: &Said) -> Vec<El> {
                 PrCheckState::Passed => tokens().green,
                 PrCheckState::Failed => tokens().rose,
                 PrCheckState::Pending => tokens().amber,
-                _ => tokens().muted,
+                _ => muted(),
             })
         });
         let label = checks_label(&said.checks);
@@ -129,11 +129,11 @@ fn marks(said: &Said) -> Vec<El> {
         all.push(mark(said.branch_label.clone(), said.branch_label.replace(" · ", ", "), icon(icons::GIT_BRANCH, 12.0).color(move || pr_color(&pr))));
     }
     if said.computer {
-        all.push(mark("Using the computer".into(), "Using the computer".into(), icon(icons::MONITOR, 12.0).color(|| tokens().muted)));
+        all.push(mark("Using the computer".into(), "Using the computer".into(), icon(icons::MONITOR, 12.0).color(muted)));
     }
     if let Some(machine) = &said.machine {
         let place = if said.remote { icons::SERVER } else { icons::LAPTOP };
-        all.push(mark(format!("On {machine}"), format!("On {machine}"), icon(place, 12.0).color(|| tokens().muted)));
+        all.push(mark(format!("On {machine}"), format!("On {machine}"), icon(place, 12.0).color(muted)));
     }
     all
 }
@@ -145,7 +145,7 @@ fn threads(ui: Ui, said: &Said, near: Signal<bool>) -> El {
     let (folded, count) = (said.threads_folded, said.threads);
     let chat = said.chat_id.clone().unwrap_or_default();
     let e = item_button(Kind::Inline, false, move || ui.app.toggle_subthreads(&chat), |feel| {
-        let ink = move || if lit || feel.hover() { tokens().foreground } else { tokens().muted };
+        let ink = move || if lit || feel.hover() { tokens().foreground } else { muted() };
         vec![
             words(count.to_string(), Type::new(size::TEXT_META, 20.0).tabular()).color(ink),
             icon(icons::CHEVRON_RIGHT, 12.0).color(ink).rotate(if folded { 0.0 } else { 90.0 }),
@@ -170,10 +170,10 @@ pub fn chat_row(ui: Ui, zone: Part, room: f32, data: Signal<RowData>) -> El {
 
     // ---- how it looks ----
 
-    let muted = move || if active.get() { tokens().secondary } else { tokens().muted };
+    let quiet = move || if active.get() { tokens().secondary } else { muted() };
     let strong = memo(move || active.get() || said.with(|said| said.attention.is_some()));
     // Read, and a clear step below what is not.
-    let ink = move || if strong.get() { tokens().foreground } else { mix(tokens().foreground, 0.46, tokens().muted) };
+    let ink = move || if strong.get() { tokens().foreground } else { mix(tokens().foreground, 0.46, muted()) };
     effect(move || {
         let lined = said.with(|said| said.line.is_some());
         e.min_h(if lined { 50.0 } else { 30.0 }).pad_each(left.get(), 5.0, 0.0, if lined { 6.0 } else { 5.0 });
@@ -203,12 +203,12 @@ pub fn chat_row(ui: Ui, zone: Part, room: f32, data: Signal<RowData>) -> El {
             }
             let weight = if said.attention.is_some() { size::MEDIUM } else { 400.0 };
             let draft = said.draft;
-            let title = words(said.title.clone(), Type::UI.weight(weight)).color(move || if draft && !active.get() { muted() } else { ink() });
+            let title = words(said.title.clone(), Type::UI.weight(weight)).color(move || if draft && !active.get() { quiet() } else { ink() });
             if said.pinned {
                 // The pin follows the last word.
                 line.push(row().grow().shrink(1.0).min_w(0.0).align(Align::Center).children([
                     col().shrink(1.0).min_w(0.0).clip().child(title.one_line().ellipsis(Ellipsis::None)),
-                    row().shrink(0.0).pad_each(6.0, 0.0, 0.0, 0.0).child(icon(icons::PIN, 12.0).color(muted).role(Role::Image).label("Pinned")),
+                    row().shrink(0.0).pad_each(6.0, 0.0, 0.0, 0.0).child(icon(icons::PIN, 12.0).color(quiet).role(Role::Image).label("Pinned")),
                 ]));
             } else {
                 line.push(fading_out(title));
@@ -236,7 +236,7 @@ pub fn chat_row(ui: Ui, zone: Part, room: f32, data: Signal<RowData>) -> El {
                 Some(Attention::Approval | Attention::Question) => tokens().amber,
                 Some(Attention::Failed) => tokens().rose,
                 _ if bad => tokens().rose,
-                _ => muted(),
+                _ => quiet(),
             };
             let state = match (&said.jump, word) {
                 (Some((title, label, _)), _) => {
@@ -249,7 +249,7 @@ pub fn chat_row(ui: Ui, zone: Part, room: f32, data: Signal<RowData>) -> El {
                     .label(name).title(format!("Open {title}")).keep_focus()
                 }
                 (None, Some(word)) => words(word, STATE).color(state_ink).one_line(),
-                (None, None) => klein_kit::spinner(14.0).color(muted),
+                (None, None) => klein_kit::spinner(14.0).color(quiet),
             };
             line.push(row().shrink(0.0).h(20.0).align(Align::Center).visible(shown).children([gap(after), state]));
 
@@ -279,7 +279,7 @@ pub fn chat_row(ui: Ui, zone: Part, room: f32, data: Signal<RowData>) -> El {
     }));
     // What a chat under Needs you asks, or why it failed.
     e.child_if(move || said.with(|said| said.line.is_some()), move || {
-        row().h(18.0).pad_each(0.0, 0.0, PAD, 0.0).child(fading_out(words(move || said.with(|said| said.line.clone().unwrap_or_default()), Type::META).color(muted)))
+        row().h(18.0).pad_each(0.0, 0.0, PAD, 0.0).child(fading_out(words(move || said.with(|said| said.line.clone().unwrap_or_default()), Type::META).color(quiet)))
     });
 
     // ---- what it says ----

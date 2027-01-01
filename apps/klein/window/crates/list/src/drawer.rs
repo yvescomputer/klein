@@ -17,6 +17,7 @@ pub fn drawer_body(ui: Ui, open: impl Fn() -> bool + 'static, list: El, inside: 
     col().shrink(0.0).child_if(there, move || {
         let outer = col().clip().shrink(0.0);
         let view = col().scroll().pad_each(INSET, 0.0, INSET, 16.0).opacity(part);
+        (view.placed(), view.scrolled(), view.measured(), view.content_size());
         let content = inside(view);
         view.child(content.shrink(0.0));
         ui.views.update(|views| _ = views.insert(Part::Drawer, view));

@@ -77,11 +77,12 @@ fn night_sky() -> El {
 
 /// The name over a group of chats that stays in view.
 fn head(name: &'static str) -> El {
-    row().h(28.0).pad(PAD, 4.0).child(words(name, SMALL.body()).color(|| tokens().muted).role(Role::Heading))
+    row().h(28.0).pad(PAD, 4.0).child(words(name, SMALL.body()).color(muted).role(Role::Heading))
 }
 
 /// The list. As wide as it is told; it fills the height. It counts as hidden while `App::chats_shown` says so.
 pub fn sidebar(app: App) -> El {
+    watch_wall(app);
     let ui = Ui::new(app);
     let drawer = signal(None::<Drawer>);
     let extra: Extra = signal(HashMap::new());
@@ -162,6 +163,8 @@ pub fn sidebar(app: App) -> El {
 
     let view = col().grow().h(0.0).scroll().pad_each(INSET, 0.0, INSET, 16.0).gap(14.0);
     ui.views.update(|views| _ = views.insert(Part::List, view));
+    // Asked for here first: these signals live as long as the scope that made them, and groups come and go.
+    (view.placed(), view.scrolled(), view.measured(), view.content_size());
     let list_of = move |name: &'static str, rows: Signal<Vec<RowData>>| {
         col().role(Role::TabList).arrow_keys(Arrows::Column).label(name).each(rows, |row| row.id.clone(), move |row| gliding(chat_row(ui, Part::List, 0.0, row)))
     };
@@ -181,7 +184,7 @@ pub fn sidebar(app: App) -> El {
                     keep_open(EARLIER_KEY, !open.peek());
                     earlier_shown.set(if open.peek() { 0 } else { EARLIER_PAGE });
                 }, move |feel| {
-                    let ink = move || if feel.hover() { tokens().foreground } else { tokens().muted };
+                    let ink = move || if feel.hover() { tokens().foreground } else { muted() };
                     vec![words("Earlier", SMALL).color(ink), row().w(8.0).child(caret(move || open.get(), move || open.get() || feel.hover() || feel.key(), ink).offset((-4.0, 0.0)))]
                 }).expanded(open)
             })
@@ -200,12 +203,12 @@ pub fn sidebar(app: App) -> El {
             keep_open(WORKING_KEY, !working_open.peek());
             working_open.update(|open| *open = !*open);
         }, move |feel| {
-            let ink = move || if here.get() || feel.hover() { tokens().foreground } else { tokens().muted };
+            let ink = move || if here.get() || feel.hover() { tokens().foreground } else { muted() };
             vec![
                 words("Working", SMALL).color(ink),
                 row().w(8.0).child(caret(move || working_open.get(), || true, ink).offset((-4.0, 0.0))),
                 col().grow(),
-                words(move || if working_open.get() { String::new() } else { working_count.get().to_string() }, SMALL.tabular()).color(|| tokens().muted),
+                words(move || if working_open.get() { String::new() } else { working_count.get().to_string() }, SMALL.tabular()).color(muted),
             ]
         });
         button.expanded(working_open).title(move || if working_open.get() {
@@ -242,7 +245,7 @@ pub fn sidebar(app: App) -> El {
     // What a drag can reach shows up at the foot, where it moves no row from under the pointer.
     for (to, label) in [(Destination::Pinned, "Pinned"), (Destination::Archived, "Archive")] {
         foot.child_if(memo(move || carries_chat.with(|id| id.as_ref().is_some_and(|id| app.can_move_row(id, to)))), move || {
-            let e = drawer_row(None, |_| vec![words(label, NAME).color(|| tokens().muted)], || ());
+            let e = drawer_row(None, |_| vec![words(label, NAME).color(muted)], || ());
             let over = e.drop_target(move |cargo: &ChatCargo, _| app.move_row(&cargo.0, to));
             inset(e.bg(move || if over.get() { tokens().selected } else { Color::CLEAR }))
         });
@@ -251,12 +254,12 @@ pub fn sidebar(app: App) -> El {
     let drawer_button = move |which: Drawer, name: &'static str, count: Signal<usize>, over: Signal<bool>| {
         let open = memo(move || drawer.get() == Some(which));
         drawer_row(Some(open), move |feel| {
-            let ink = move || if open.get() || feel.hover() { tokens().foreground } else { tokens().muted };
+            let ink = move || if open.get() || feel.hover() { tokens().foreground } else { muted() };
             vec![
                 words(move || if which == Drawer::Snoozed && over.get() { snooze_label(ui) } else { name.to_owned() }, NAME).color(ink),
                 row().w(8.0).child(caret(move || open.get(), move || open.get() || feel.hover() || feel.key(), ink).offset((-4.0, 0.0))),
                 col().grow(),
-                words(move || if count.get() > 0 { count.get().to_string() } else { String::new() }, SMALL.tabular()).color(|| tokens().muted),
+                words(move || if count.get() > 0 { count.get().to_string() } else { String::new() }, SMALL.tabular()).color(muted),
             ]
         }, move || drawer.set(if open.peek() { None } else { Some(which) }))
     };
@@ -301,7 +304,7 @@ pub fn sidebar(app: App) -> El {
     ]);
     nav.child_if(memo(move || app.undo.with(Option::is_some)), move || {
         row().shrink(0.0).min_h(30.0).pad(20.0, 0.0).align(Align::Center).justify(Justify::Between).role(Role::Status).live(Say::Polite).appear(Appear::In, BASE).children([
-            words(move || app.undo.with(|undo| undo.as_ref().map(|undo| undo.label.clone()).unwrap_or_default()), SMALL.body()).color(|| tokens().muted).one_line().min_w(0.0).shrink(1.0),
+            words(move || app.undo.with(|undo| undo.as_ref().map(|undo| undo.label.clone()).unwrap_or_default()), SMALL.body()).color(muted).one_line().min_w(0.0).shrink(1.0),
             Button::new("Undo").variant(Variant::Link).size(Size::Sm).on_click(move || app.take_undo()).el().visible(move || app.undo.with(|undo| undo.as_ref().is_some_and(|undo| undo.can_undo))),
         ])
     });
@@ -351,7 +354,7 @@ fn nav_rows(ui: Ui, scoped: Signal<Option<String>>, narrowed: Signal<bool>, draw
             vec![
                 icon(what, 16.0).color(move || if feel.hover() || on() { tokens().foreground } else { tokens().secondary }),
                 words(label, NAME).color(|| tokens().foreground).grow(),
-                row().pad_each(0.0, 0.0, room, 0.0).child(words(key(keys), SMALL).color(|| tokens().muted)).opacity(move || if feel.hover() || feel.key() { 1.0 } else { 0.0 }),
+                row().pad_each(0.0, 0.0, room, 0.0).child(words(key(keys), SMALL).color(muted)).opacity(move || if feel.hover() || feel.key() { 1.0 } else { 0.0 }),
             ]
         });
         let over = e.hovered();
@@ -379,7 +382,7 @@ fn nav_rows(ui: Ui, scoped: Signal<Option<String>>, narrowed: Signal<bool>, draw
     let over = search.hovered();
     let line = col().child(search);
     line.child_if(memo(move || scoped.with(Option::is_some)), move || {
-        words(move || scoped.get().unwrap_or_default(), SMALL.body()).color(|| tokens().muted).click_through().pin(None, Some(5.0), Some(32.0), None)
+        words(move || scoped.get().unwrap_or_default(), SMALL.body()).color(muted).click_through().pin(None, Some(5.0), Some(32.0), None)
             .opacity(move || if over.get() { 0.0 } else { 1.0 })
     });
     let projects_open = memo(move || drawer.get() == Some(Drawer::Projects));
@@ -439,7 +442,7 @@ fn drawer_row(open: Option<Signal<bool>>, content: impl FnOnce(klein_kit::Feel) 
 
 /// Quiet words where there are no rows, and what one can do about it.
 fn note(says: &'static str, act: Option<(&'static str, klein_kit::Act)>) -> El {
-    let e = col().align(Align::Start).pad(PAD, 4.0).child(words(says, SMALL.body()).color(|| tokens().muted));
+    let e = col().align(Align::Start).pad(PAD, 4.0).child(words(says, SMALL.body()).color(muted));
     if let Some((label, act)) = act {
         e.child(Button::new(label).variant(Variant::Link).size(Size::Sm).on_click(move || act()).el().min_h(24.0));
     }

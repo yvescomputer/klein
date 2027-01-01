@@ -74,6 +74,11 @@ pub fn listen(app: App, root: El) -> El {
             request(Request::Fullscreen(window, !on));
         }
     });
+    // Only the wheel that scrolls nothing comes here.
+    root.on_scroll(move |_, _| {
+        app.pointer_used();
+        false
+    });
     root.on_event(move |event| {
         match event {
             Event::Key(key) => {

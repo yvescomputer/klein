@@ -21,6 +21,19 @@ const CLEAR: f32 = 48.0;
 pub const NAME: Type = Type::new(size::TEXT_UI, 20.0);
 pub const SMALL: Type = Type::new(size::TEXT_META, 20.0);
 
+thread_local! {
+    static WALL: std::cell::Cell<Option<Signal<bool>>> = const { std::cell::Cell::new(None) };
+}
+/// Called once, before the list is built.
+pub fn watch_wall(app: App) {
+    let wall = memo(move || app.settings.with(|settings| klein_app::presets::backdrop_active(&settings.backdrop)));
+    WALL.with(|kept| kept.set(Some(wall)));
+}
+/// The list's quiet grey. Over a picture it is one step stronger: what is behind the glass is not ours to choose.
+pub fn muted() -> Color {
+    if WALL.with(std::cell::Cell::get).is_some_and(|wall| wall.get()) { tokens().secondary } else { tokens().muted }
+}
+
 /// The two lists that scroll by themselves. The arrow keys stay in one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Part {
@@ -208,7 +221,7 @@ pub fn project_color(color: &ProjectColor) -> Color {
         ProjectColor::Amber => t.amber,
         ProjectColor::Rose => t.rose,
         ProjectColor::Slate => t.slate,
-        _ => t.muted,
+        _ => muted(),
     }
 }
 
@@ -219,7 +232,7 @@ pub fn pr_color(pr: &klein_wire::PrState) -> Color {
         Open | Merged => tokens().green,
         Failing => tokens().rose,
         Pending => tokens().amber,
-        _ => tokens().muted,
+        _ => muted(),
     }
 }
 

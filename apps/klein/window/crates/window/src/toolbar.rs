@@ -66,6 +66,7 @@ pub fn toolbar(app: App, context: Context) -> El {
     let tab = memo(move || app.active_tab.get().map(|tab| (on_start_page(&tab), tab.title.clone(), tab.scratch_dir.clone())));
     let at = memo(move || remote(app));
     let title = row().grow().shrink(1000.0).min_w(0.0).clip().gap(10.0).align(Align::Baseline);
+    let all = title.measured();
     title.title(move || {
         let scratch = tab.with(|tab| tab.as_ref().and_then(|tab| tab.2.clone()));
         let scope = app.workspace_scope.get();
@@ -79,7 +80,6 @@ pub fn toolbar(app: App, context: Context) -> El {
         let name = words(move || project.with(|project| project.as_ref().map_or("No project".to_owned(), |project| project.name.clone())), Type::UI);
         // A new chat's page says its project itself.
         let name = name.color(move || if alone.get() { tokens().foreground } else { wall::muted(app) }).one_line().shrink(0.0);
-        let all = title.measured();
         effect(move || _ = name.max_w(if alone.get() { Len::Part(1.0) } else { Len::Px((all.get().0 * 0.4).min(200.0).max(1.0)) }));
         name
     });
