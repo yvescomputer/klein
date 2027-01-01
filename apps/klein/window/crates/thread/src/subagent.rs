@@ -96,7 +96,7 @@ pub(crate) fn subagent(cx: &Cx, row: Signal<It>) -> El {
         effect(move || {
             ruler.semantics(|s| s.hidden = true);
         });
-        let facts = row_().gap(10.0).min_w(0.0).max_w(320.0).clip().dynamic(move || meta.get().into_iter().map(|part| words(part, LINE.tabular()).color(ink).one_line().min_w(0.0).shrink(1.0)).collect()).visible(move || meta.with(|meta| !meta.is_empty()));
+        let facts = row_().gap(10.0).min_w(0.0).max_w(Len::Part(0.5)).clip().dynamic(move || meta.get().into_iter().map(|part| words(part, LINE.tabular()).color(ink).one_line().min_w(0.0).shrink(1.0)).collect()).visible(move || meta.with(|meta| !meta.is_empty()));
         vec![
             sign,
             row_().gap(8.0).min_w(0.0).shrink(1.0).opacity(move || if line.with(|line| line.canceled) { 0.6 } else { 1.0 }).children([
