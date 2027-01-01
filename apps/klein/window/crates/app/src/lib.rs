@@ -66,7 +66,7 @@ pub use tabs::TabSignals;
 pub use terminal::{Shell, ShellEnd, ShellWrite, run_folder};
 
 /// An id nothing else has, as `crypto.randomUUID` gives.
-pub(crate) fn new_id() -> String {
+pub fn new_id() -> String {
     use std::hash::{BuildHasher, RandomState};
     // Each RandomState is seeded by the system.
     let high = RandomState::new().hash_one(0_u8);

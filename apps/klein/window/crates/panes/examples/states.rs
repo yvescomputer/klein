@@ -145,6 +145,57 @@ fn draw(state: &str, refs: &Path) -> Option<World> {
             world.print(&printed());
             world
         }
+        _ if state.starts_with("computer-") => {
+            let desktop = json!({ "id": "d1", "size": "1280x800", "width": 1280, "height": 800, "windows": [{ "window": "w1", "app": "Chromium", "title": "Atlas" }, { "window": "w2", "app": "Files", "title": "atlas" }] });
+            let chat = |more: &Value| {
+                let mut chat = json!({ "chatId": "c1", "stopped": false, "paused": false, "control": "agent", "busy": false, "waiting": false });
+                more.as_object().unwrap().iter().for_each(|(name, value)| chat[name] = value.clone());
+                chat
+            };
+            let tell = move |world: &mut World, more: &Value, all: &Value| {
+                let mut state = json!({ "paused": false, "chats": [chat(more)] });
+                all.as_object().unwrap().iter().for_each(|(name, value)| state[name] = value.clone());
+                world.emit("klein:computer", &json!({ "type": "state", "state": state }));
+            };
+            let first = tell.clone();
+            let mut world = world("computer", 981.0, move |world| {
+                world.service.answer("computer:log", &json!([]));
+                first(world, &json!({}), &json!({}));
+            });
+            if state == "computer-empty" {
+                return Some(world);
+            }
+            tell(&mut world, &json!({ "desktop": desktop, "busy": true }), &json!({}));
+            let image = Bytes::from(std::fs::read(refs.join("../frame.jpg")).unwrap());
+            let frame = klein_wire::Args::new().object(|o| o.put("chatId", "c1").put("seq", 1).put("image", image).put("width", 1280).put("height", 800).put("pointer", json!({ "x": 400, "y": 300 })));
+            world.service.emit_payload("klein:computer-frame", Payload { value: frame.values[0].clone(), blobs: frame.blobs });
+            for action in [
+                json!({ "chatId": "c1", "at": 1, "tool": "click", "text": "Clicked Reload in Chromium", "ok": true, "ms": 240 }),
+                json!({ "chatId": "c1", "at": 2, "tool": "type", "text": "Typed 24 characters into Chromium", "ok": false, "ms": 1830 }),
+                json!({ "chatId": "c1", "at": 3, "tool": "open", "text": "Wanted to open Settings", "ok": false, "refused": true, "ms": 12 }),
+            ] {
+                world.emit("klein:computer", &json!({ "type": "action", "action": action }));
+            }
+            settle(&mut world);
+            let (more, all) = match state {
+                "computer-control" => (json!({ "desktop": desktop, "control": "user" }), json!({})),
+                "computer-popped" => {
+                    let mut out = desktop.clone();
+                    out["poppedOut"] = json!(3);
+                    (json!({ "desktop": out, "control": "user" }), json!({}))
+                }
+                "computer-paused" => (json!({ "desktop": desktop, "paused": true }), json!({ "suspended": [{ "pid": 7, "name": "Chromium", "reason": "it took the focus" }] })),
+                "computer-paired" => (json!({ "pairedTargets": [{ "id": "r1", "label": "Build desktop", "approved": true, "busy": false, "tool": "window_list", "desktop": true }] }), json!({})),
+                _ => return Some(world),
+            };
+            tell(&mut world, &more, &all);
+            settle(&mut world);
+            if state == "computer-control" {
+                // In the pictures the keyboard was elsewhere.
+                world.app.focused.set(false);
+            }
+            world
+        }
         "browser-blank" => {
             let mut world = world("browser:1", 981.0, |_| ());
             // The press of the pointer that took the picture's states had moved the keyboard on.

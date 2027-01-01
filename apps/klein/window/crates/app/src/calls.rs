@@ -572,6 +572,11 @@ impl App {
         self.ask(self.klein.pause_computer(chat_id))
     }
 
+    /// The user takes the desktop over where it is shown; `take_over_computer` opens its pane as well.
+    pub fn take_over_desktop(self, chat_id: &str) -> Ask<()> {
+        self.ask(self.klein.take_over_computer(chat_id))
+    }
+
     /// Gives the desktop back to the agent (answering its handoff card, if one waits).
     pub fn hand_back_computer(self, chat_id: &str) -> Ask<()> {
         self.ask(self.klein.hand_back_computer(chat_id))
