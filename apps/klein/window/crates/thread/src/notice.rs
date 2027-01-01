@@ -63,6 +63,8 @@ pub(crate) fn notice(cx: &Cx, row: Signal<Row>, ways: impl FnOnce(&str) -> Ways)
         return cx.mark(&id, account_switch(switch));
     }
     let Ways { retry, undo, go_on, before } = ways(&id);
+    // Only what was restored can be taken back.
+    let undo = undo.map(|undo| memo(move || undo.get() && row.with(|row| row.0.notice().is_some_and(|notice| notice.undo_turns.is_some()))));
     let never = signal(false);
     let (retry, undo, go_on) = (retry.unwrap_or(never), undo.unwrap_or(never), go_on.unwrap_or(never));
     let before = before.unwrap_or_else(|| signal(None));

@@ -57,7 +57,7 @@ pub(crate) fn work_group(cx: &Cx, row: Signal<Group>, sticky: impl Fn() -> bool 
                 row_of_icon(icon),
                 hayai::row().min_w(0.0).align(Align::Center).children([
                     alive(move || running.get(), move || sum.with(|(verb, ..)| verb.clone()), LINE, ink).shrink(0.0),
-                    words(" ", LINE).visible(move || sum.with(|(_, rest, _)| !rest.is_empty())),
+                    words("\u{a0}", LINE).visible(move || sum.with(|(_, rest, _)| !rest.is_empty())),
                     whole(rest, move || sum.with(|(_, rest, _)| rest.clone())),
                 ]),
                 hayai::row().shrink(0.0).child_if(failed, || hayai::row().pad_each(-2.0, 0.0, 0.0, 0.0).child(klein_look::icon(icons::X, 12.0).color(|| tokens().rose))),

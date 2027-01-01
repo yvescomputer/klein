@@ -379,7 +379,7 @@ fn announce(cx: &Cx, active: Signal<bool>) -> El {
             if stored(tab) && waking(tab) {
                 return starting(tab.provider.as_ref().map(provider_label));
             }
-            let offline = app.connections.with(|all| all.iter().any(|one| one.id == tab.connection_id && one.status != ConnectionStatus::Connected));
+            let offline = !tab.local && app.connections.with(|all| all.iter().any(|one| one.id == tab.connection_id && one.status != ConnectionStatus::Connected));
             if tab.status != TabStatus::Live || tab.ended || offline {
                 return String::new();
             }

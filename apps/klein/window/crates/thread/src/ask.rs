@@ -214,7 +214,7 @@ fn printed(s: String, ty: Type, most: bool) -> El {
     let content = if link {
         let (url, over) = (s.clone(), signal(false));
         let el = klein_kit::underlined(s, ty, memo(foreground), 2.0, || true);
-        el.role(Role::Link).cursor(Cursor::Hand).on_hover(move |on| over.set(on)).on_click(move || request(Request::OpenUrl(url.clone())))
+        col().align(Align::Start).child(el.role(Role::Link).cursor(Cursor::Hand).on_hover(move |on| over.set(on)).on_click(move || request(Request::OpenUrl(url.clone()))))
     } else {
         sought(move || s.clone(), ty, false, || tokens().secondary).selectable()
     };
@@ -389,7 +389,7 @@ fn answered(cx: &Cx, card: &Arc<PermissionItem>) -> El {
     let first = what.as_ref().unwrap_or(&request.title).split('\n').next().unwrap_or_default().to_owned();
     let button = line(false, || false, move || open.update(|open| *open = !*open), |feel, ink| vec![
         glyph(if command { icons::TERMINAL } else { icons::SHIELD_QUESTION }),
-        row().gap(8.0).min_w(0.0).align(Align::Center).children([
+        row().gap(8.0).min_w(0.0).grow().align(Align::Center).children([
             words(answer, LINE).color(ink).one_line().shrink(0.0),
             cut(move || first.clone(), if command { LINE_META.mono() } else { LINE }, move || ink.get()),
         ]),
@@ -437,8 +437,8 @@ fn told(card: &PermissionItem) -> El {
         return all.child(quiet("Skipped"));
     }
     all.child(col().gap(2.0).pad_each(24.0, 0.0, 0.0, 0.0).children(given.into_iter().map(|(asked, answer)| row().gap(8.0).selectable().children([
-        words(asked, Type::META).color(muted).min_w(0.0).shrink(1.0),
-        words(answer, Type::META).color(foreground).min_w(0.0).shrink(1.0),
+        words(asked, Type::META.line(20.0)).color(muted).min_w(0.0).shrink(1.0),
+        words(answer, Type::META.line(20.0)).color(foreground).min_w(0.0).shrink(1.0),
     ])).collect::<Vec<_>>()))
 }
 
@@ -540,7 +540,7 @@ fn question(cx: &Cx, card: &Arc<PermissionItem>, busy: Signal<bool>) -> El {
 fn question_page(question: &PermissionQuestion, given: Given, instant: bool, busy: Signal<bool>, focus: bool, now: Rc<dyn Fn(&str)>, go: Rc<dyn Fn()>) -> El {
     let all = col().gap(8.0);
     if let Some(header) = question.header.as_ref().filter(|header| **header != question.question) {
-        all.child(words(header.clone(), Type::META).color(muted));
+        all.child(words(header.clone(), Type::META.line(20.0)).color(muted));
     }
     all.child(words(question.question.clone(), Type::new(size::TEXT_BODY, 22.0).body()).color(foreground).selectable());
     let multi = question.multi_select == Some(true);
@@ -579,7 +579,7 @@ fn question_page(question: &PermissionQuestion, given: Given, instant: bool, bus
             .on_change(move |text| if !text.trim().is_empty() { given.picks.set(vec![]) }).on_submit(move |_| go());
         let field = if secret { field.password() } else { field }.el();
         let on = field.focused();
-        field.h(36.0).pad(13.0, 7.0).radius(size::CONTROL_RADIUS).bg(|| tokens().well).border(1.0, fading(move || if on.get() { tokens().accent } else if invalid.get() { tokens().danger } else { tokens().border }));
+        field.h(32.0).pad(13.0, 5.0).radius(size::CONTROL_RADIUS).bg(|| tokens().well).border(1.0, fading(move || if on.get() { tokens().accent } else if invalid.get() { tokens().danger } else { tokens().border }));
         field.opacity(move || if busy.get() { size::DISABLED_OPACITY } else { 1.0 });
         if focus && question.options.is_empty() {
             field.focus();
@@ -587,7 +587,7 @@ fn question_page(question: &PermissionQuestion, given: Given, instant: bool, bus
         all.child(field);
     }
     let wrong = if kind == Some(PermissionQuestionNumeric::Integer) { "Enter a whole number." } else { "Enter a number." };
-    all.child_if(invalid, move || words(wrong, Type::META).color(|| tokens().danger).role(Role::Status).live(Say::Polite))
+    all.child_if(invalid, move || words(wrong, Type::META.line(20.0)).color(|| tokens().danger).role(Role::Status).live(Say::Polite))
 }
 
 fn option_row(option: &klein_wire::PermissionQuestionOption, instant: bool, multi: bool, on: Signal<bool>, busy: Signal<bool>, choose: impl Fn() + 'static) -> El {
@@ -810,7 +810,7 @@ fn computer(cx: &Cx, card: &Arc<PermissionItem>, prompt: ComputerPrompt, busy: S
     ask_line(cx, &card.id, line, busy, answers, move || {
         let all = col().gap(8.0);
         if let Some(warning) = &warning {
-            all.child(words(warning.clone(), Type::META).color(|| tokens().amber));
+            all.child(words(warning.clone(), Type::META.line(20.0)).color(|| tokens().amber));
         }
         all.child(words(note.clone(), Type::new(size::TEXT_META, 18.75).body()).color(muted).pad_each(0.0, -4.0, 0.0, 0.0));
         if let Some(detail) = &detail {

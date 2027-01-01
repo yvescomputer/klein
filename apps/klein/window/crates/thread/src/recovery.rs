@@ -38,7 +38,7 @@ fn agent_of(cx: &Cx) -> Signal<Option<Agent>> {
     let (app, head) = (cx.app, cx.tab.head);
     memo(move || head.with(|tab| {
         let provider = tab.provider.clone()?;
-        let machine = app.connections.with(|all| all.iter().find(|one| one.id == tab.connection_id && one.id != LOCAL_CONNECTION_ID).map(|one| one.label.clone()));
+        let machine = app.connections.with(|all| all.iter().find(|one| !tab.local && one.id == tab.connection_id).map(|one| one.label.clone()));
         let status = app.providers.with(|all| all.get(&tab.connection_id).cloned().flatten()).and_then(|all| all.iter().find(|one| one.provider == provider).cloned());
         Some(Agent {
             provider, status, machine, connection: tab.connection_id.clone(), model: tab.model.clone(), limits: tab.limits.clone().unwrap_or_default(), can_choose_model: handoff_blocker(tab).is_none(),
@@ -251,7 +251,7 @@ pub(crate) fn recovery(cx: &Cx, id: &str, problem: Option<Problem>, message: Str
             if shown.recheck {
                 actions.child(recheck(&cx, &shown.agent));
             }
-            all.child(actions)
+            if shown.onward.is_some() || shown.problem == Some(Problem::Limit) || shown.recheck { all.child(actions) } else { all }
         };
         col().grow().min_w(0.0).child(
             row().wrap().align(Align::Start).gap_xy(12.0, 10.0).children([text, col().pad(0.0, -3.0).child(actions)]),
