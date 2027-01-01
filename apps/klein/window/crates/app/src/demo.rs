@@ -197,6 +197,20 @@ impl Bridge for DemoBridge {
                     "That project no longer exists.".to_owned(),
                 )));
             }
+            // Its other computer is only in the window, too.
+            "servers:mcp" => done(Err(WireError::Service(
+                "that server was removed".to_owned(),
+            ))),
+            "sites:list" => done(Ok(Payload::of(&Vec::<SiteSummary>::new()))),
+            "remote:overview" => done(Ok(Payload::of(&RemoteControlOverview {
+                screen: RemoteComputer {
+                    platform: Some(RemotePlatform::Linux),
+                    unavailable: Some(RemoteUnavailable::Unsupported),
+                    message: Some("Klein can't share this computer's screen.".to_owned()),
+                    ..RemoteComputer::default()
+                },
+                ..RemoteControlOverview::default()
+            }))),
             "backdrops:list" => done(Ok(Payload::of(&Vec::<BackdropEntry>::new()))),
             "backdrops:search" => done(Ok(Payload::of(&WallhavenPage {
                 page: 1.0,

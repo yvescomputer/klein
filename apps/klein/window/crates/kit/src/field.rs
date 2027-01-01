@@ -21,6 +21,7 @@ pub struct TextField {
     text: Signal<String>,
     lines: Option<u32>,
     ty: Type,
+    centred: bool,
     dress: Dress,
     name: Option<Signal<String>>,
     hint: Option<Signal<String>>,
@@ -36,7 +37,7 @@ impl TextField {
     /// One line.
     pub fn new(text: Signal<String>) -> TextField {
         TextField {
-            text, lines: None, ty: Type::new(size::TEXT_UI, 20.0), dress: Dress::Box, name: None, hint: None, off: signal(false), invalid: signal(false), password: false, autofocus: false,
+            text, lines: None, ty: Type::new(size::TEXT_UI, 20.0), centred: false, dress: Dress::Box, name: None, hint: None, off: signal(false), invalid: signal(false), password: false, autofocus: false,
             selected: false, submit: None, change: None,
         }
     }
@@ -55,6 +56,10 @@ impl TextField {
     /// Set otherwise than other fields.
     pub fn typed(self, ty: Type) -> TextField {
         TextField { ty, ..self }
+    }
+    /// Chromium centres the letters themselves in a field that is higher than its line, and not the line.
+    pub fn centred(self) -> TextField {
+        TextField { centred: true, ..self }
     }
     /// What a screen reader calls it.
     pub fn label<M>(self, v: impl Prop<String, M>) -> TextField {
@@ -92,7 +97,17 @@ impl TextField {
 
     pub fn el(self) -> El {
         let e = if self.lines.is_some() { editor(self.text) } else { input(self.text) };
-        e.typed(self.ty).color(|| tokens().foreground).caret_jumps().focus_ring(false).disabled(self.off);
+        let ty = self.ty;
+        if self.lines.is_none() && (self.centred || self.dress == Dress::Box) {
+            e.typed(move || {
+                let scale = klein_look::scale().get();
+                let (above, below) = klein_look::extent(ty.size * scale, scale);
+                ty.line((above + below) / scale)
+            });
+        } else {
+            e.typed(ty);
+        }
+        e.color(|| tokens().foreground).caret_jumps().focus_ring(false).disabled(self.off);
         effect(move || {
             let t = tokens();
             _ = e.caret(t.foreground, 1.0).selection_bg(t.exact.accent.fade(0.28).into()).hint_color(t.muted);
@@ -204,7 +219,7 @@ pub fn labeled_field<M>(label: impl Prop<String, M>, field: El) -> El {
 
 /// A field to search with: a glass, the field, and what belongs to the search after it, such as a count and buttons.
 pub fn search_field<M>(field: TextField, hint: impl Prop<String, M>, after: impl IntoIterator<Item = El>) -> (El, El) {
-    let input = field.inline().hint(hint).el().h(30.0).grow();
+    let input = field.inline().centred().hint(hint).el().h(30.0).grow();
     let on = input.focused();
     let e = row().align(Align::Center).gap(2.0).min_h(size::CONTROL_HEIGHT).pad_each(12.0, 0.0, 5.0, 0.0).radius(size::RADIUS_MD).bg(|| tokens().well)
         .border(1.0, motion::eased(move || if on.get() { tokens().focus_ring } else { tokens().border }, motion::FAST, motion::EASE));

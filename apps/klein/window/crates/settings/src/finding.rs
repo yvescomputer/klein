@@ -233,7 +233,7 @@ impl Finding {
         let (me, all) = (self.clone(), window_size(this_window()));
         let narrow = memo(move || all.get().0 <= 620.0);
         let typed = self.clone();
-        let input = TextField::new(self.query).inline().label("Search settings").hint("Search settings\u{2026}").autofocus().on_change(move |_| typed.typed()).el();
+        let input = TextField::new(self.query).inline().centred().label("Search settings").hint("Search settings\u{2026}").autofocus().on_change(move |_| typed.typed()).el();
         self.input.set(Some(input));
         let keys = self.clone();
         input.on_key(move |k| {
