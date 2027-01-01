@@ -121,7 +121,7 @@ impl Popover {
 
 /// Something that is open now and then. Closes it when the scope it is made in ends.
 #[derive(Clone, Copy)]
-pub(crate) struct Opened {
+pub struct Opened {
     now: Signal<Option<Overlay>>,
 }
 impl Opened {
