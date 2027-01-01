@@ -164,7 +164,9 @@ chat, also work, or also use the screen. Shell commands change files directly
 on the selected computer.
 
 A chat on another computer has its terminal, files and changes in its side
-panel. **Move to another computer…** in a chat's menu continues it elsewhere.
+panel. A link in a reply to a file in the chat's folder opens it there, under
+**Files**, where **Save as…** copies it to this computer. **Move to another
+computer…** in a chat's menu continues it elsewhere.
 See [Running work on other computers](remote-compute.md).
 
 ## Keyboard reference

@@ -25,6 +25,7 @@ import {
 import { Button, Checkbox, IconButton, TextArea, TextField } from "./controls.js";
 import { NO_PROJECT } from "../shared/ipc.js";
 import type { DirTarget, FileDiff, GitFile, GitStatus, MergePreview, RunEnd, WorktreeInfo } from "../shared/ipc.js";
+import type { RemoteFileRequest } from "./remote-files.js";
 import type { TerminalCache } from "./terminal.js";
 import { MergeCard } from "./merge-card.js";
 import { parseAnsi, type AnsiSegment, type AnsiStyle } from "./ansi.js";
@@ -221,6 +222,8 @@ export const SidePanel = memo(function SidePanel({
   executionCwd,
   copyId,
   elsewhere,
+  remoteFile,
+  onRemoteFileOpened,
   refreshKey,
   checklist,
   computer,
@@ -248,6 +251,9 @@ export const SidePanel = memo(function SidePanel({
   copyId?: string | undefined;
   /** The chat's folder when it is on another computer. */
   elsewhere?: { connectionId: string; chatId: string; label: string } | undefined;
+  /** A file there that a link in the chat asked for, until it shows. */
+  remoteFile?: RemoteFileRequest | undefined;
+  onRemoteFileOpened?: () => void;
   /** Bumped when something (a finished turn, a restore) likely changed the files. */
   refreshKey: number;
   /** Live interactive checklist for the active chat. */
@@ -414,7 +420,7 @@ export const SidePanel = memo(function SidePanel({
     }
     if (target === null && elsewhere !== undefined) {
       const { connectionId, chatId } = elsewhere;
-      if (surface.kind === "files") return <Suspense fallback={null}><RemoteFiles chatId={chatId} key={chatId} refreshKey={refreshKey} /></Suspense>;
+      if (surface.kind === "files") return <Suspense fallback={null}><RemoteFiles chatId={chatId} key={chatId} refreshKey={refreshKey} open={remoteFile} {...(onRemoteFileOpened && { onOpened: onRemoteFileOpened })} /></Suspense>;
       if (surface.kind === "run" && terminalCache !== undefined) {
         return (
           <div className="run">

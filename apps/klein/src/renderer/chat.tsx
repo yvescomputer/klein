@@ -1264,7 +1264,7 @@ function ChatPane({
           <RecoveryContext.Provider value={recovering}>
             <RevealContext.Provider value={revealBus}>
               <ShowCallContext.Provider value={showCallRow}>
-              <OpenFileContext.Provider value={tab.local ? openLink : undefined}>
+              <OpenFileContext.Provider value={tab.local || remoteChatId !== undefined ? openLink : undefined}>
                 <ToolImageContext.Provider value={readImage}>
                 <RemoteChatContext.Provider value={remoteChatId}>
                 <ProjectScopeContext.Provider value={tab.local && tab.projectId !== NO_PROJECT && tab.mode !== "read-only"}>
