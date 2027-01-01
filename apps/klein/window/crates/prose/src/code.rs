@@ -246,7 +246,8 @@ fn noted(lines: &[CodeLine], style: TextStyle) -> crate::reference::Setup {
         let from = all.len();
         let mut at = 0;
         for range in line.parts.iter().map(|part| part.0.clone()).chain([line.text.len()..line.text.len()]) {
-            spans.extend([at..range.start, range.clone()].map(|range| SpanRun { range: from + range.start..from + range.end, style: SpanStyle::default() }));
+            // None without a letter, as in `add_to`: a text with such a span is refused.
+            spans.extend([at..range.start, range.clone()].into_iter().filter(|range| !range.is_empty()).map(|range| SpanRun { range: from + range.start..from + range.end, style: SpanStyle::default() }));
             at = range.end;
         }
         all += &line.text;
