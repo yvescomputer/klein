@@ -873,9 +873,11 @@ dependencies = [
  "klein-look",
  "klein-machines",
  "klein-model",
- "klein-welcome",
+ "klein-prose",
  "klein-wire",
+ "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]

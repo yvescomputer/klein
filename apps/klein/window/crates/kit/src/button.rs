@@ -16,6 +16,10 @@ pub enum Variant {
     Link,
     Danger,
     DangerGhost,
+    /// What is primary elsewhere, on a page of settings: a page has no one thing to do.
+    Page,
+    /// On a row of a dialog's list, which lights up itself under the pointer.
+    Row,
 }
 
 /// 24, 28, 32 and 40 high.
@@ -223,6 +227,9 @@ impl Button {
             let x = &t.exact;
             let (over, down, off, on) = (feel.hover(), feel.press(), shut(), held());
             match v {
+                Variant::Page if off => t.selected,
+                Variant::Page if over => t.pressed,
+                Variant::Page => t.selected,
                 Variant::Primary | Variant::Danger if off => t.selected,
                 Variant::Primary if down => x.action.mix(0.80, x.foreground).into(),
                 Variant::Primary if over => x.action.mix(0.90, x.foreground).into(),
@@ -235,6 +242,8 @@ impl Button {
                 Variant::Ghost if on => t.selected,
                 Variant::Ghost if over => t.hover,
                 Variant::Ghost | Variant::DangerGhost => Color::CLEAR,
+                Variant::Row if over => t.selected,
+                Variant::Row => Color::CLEAR,
                 Variant::Secondary if down => x.foreground.fade(0.16).into(),
                 Variant::Secondary if over || on => t.pressed,
                 Variant::Secondary => t.selected,
@@ -243,7 +252,8 @@ impl Button {
         let ink = fading(move || {
             let t = tokens();
             match v {
-                Variant::Primary | Variant::Danger if shut() => t.muted,
+                Variant::Primary | Variant::Danger | Variant::Page if shut() => t.muted,
+                Variant::Page => t.foreground,
                 Variant::Primary => t.on_action,
                 Variant::Danger => t.on_danger,
                 Variant::Link => t.computer_accent_text,
@@ -251,11 +261,13 @@ impl Button {
                 Variant::Ghost if copied.get() => t.green,
                 Variant::Ghost if feel.hover() || held() => t.foreground,
                 Variant::Ghost => t.muted,
-                Variant::Secondary => t.foreground,
+                Variant::Row if !feel.hover() => t.secondary,
+                Variant::Secondary | Variant::Row => t.foreground,
             }
         });
         let solid = matches!(v, Variant::Primary | Variant::Danger);
-        e.opacity(klein_look::motion::eased(move || if shut() && !solid { size::DISABLED_OPACITY } else { 1.0 }, klein_look::motion::FAST, klein_look::motion::EASE));
+        let fades = !solid && v != Variant::Page;
+        e.opacity(klein_look::motion::eased(move || if shut() && fades { size::DISABLED_OPACITY } else { 1.0 }, klein_look::motion::FAST, klein_look::motion::EASE));
         let ty = self.size.words().weight(if solid { size::MEDIUM } else { 450.0 });
         if let Some(f) = self.lead {
             e.child(f(ink).shrink(0.0));

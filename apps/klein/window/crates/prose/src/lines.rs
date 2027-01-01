@@ -23,7 +23,7 @@ pub(crate) fn mask(paths: &str) -> El {
 const PICTURE: &str = r#"<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>"#;
 
 /// The picture in a `data:` address.
-fn decoded(source: &str) -> Option<Picture> {
+pub fn data_picture(source: &str) -> Option<Picture> {
     thread_local!(static SEEN: RefCell<HashMap<String, Option<Picture>>> = RefCell::default());
     SEEN.with_borrow_mut(|seen| {
         if seen.len() > 64 {
@@ -69,7 +69,7 @@ fn percent(text: &str) -> Vec<u8> {
 }
 
 fn image_size(source: &str, room: f32) -> (f32, f32) {
-    let Some((w, h)) = decoded(source).and_then(|picture| picture.size()) else { return (16.0, 16.0) };
+    let Some((w, h)) = data_picture(source).and_then(|picture| picture.size()) else { return (16.0, 16.0) };
     let (w, h) = (w as f32, h as f32);
     let part = if room > 0.0 { (room / w).min(1.0) } else { 1.0 };
     (w * part, h * part)
@@ -113,7 +113,7 @@ fn element(piece: &Piece, leaf: &Leaf, room: f32, env: &Rc<Env>) -> Option<(El, 
             (row().size(w, above + below).child(icon), String::new(), above)
         }
         What::Image { source, alt } => {
-            let picture = decoded(source)?;
+            let picture = data_picture(source)?;
             let (env, from, name) = (env.clone(), source.clone(), alt.clone());
             let framed = row().size(w, above + below).children([
                 image(picture).fit(Fit::Fill).fill().radius(size::RADIUS_LG),

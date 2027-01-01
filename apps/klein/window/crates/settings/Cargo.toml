@@ -13,7 +13,10 @@ klein-kit = { path = "../kit" }
 klein-app = { path = "../app" }
 klein-model = { path = "../model" }
 klein-wire = { path = "../wire" }
+klein-prose = { path = "../prose" }
 hayai.workspace = true
+# An address as browsers read one, to know a website by its host as the service does.
+url = "2"
+serde.workspace = true
 serde_json.workspace = true
 klein-machines = { path = "../machines" }
-klein-welcome = { path = "../welcome" }

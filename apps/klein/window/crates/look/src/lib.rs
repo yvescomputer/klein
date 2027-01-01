@@ -7,9 +7,11 @@
 //! * `icons`, `marks`: Klein's icons, and the logos of agents and editors.
 //! * `motion`: times and curves, and how things come into view.
 //! * `surface`: shadows and frosted glass.
+//! * `found`: what a search on a page finds and marks.
 
 pub mod color;
 mod fonts;
+pub mod found;
 mod generated {
     pub mod actions;
     pub mod icons;
@@ -27,5 +29,5 @@ mod typeset;
 pub use color::{Lab, fade, mix};
 pub use icons::icon;
 pub use themes::{Mode, Palette, Theme};
-pub use tokens::{Choice, Colors, Tokens, apply_theme, choice, choose, kept_theme, restore_theme, size, tokens, tokens_signal};
+pub use tokens::{Choice, Colors, Tokens, apply_theme, choice, choose, kept_theme, on_glass, restore_theme, size, tokens, tokens_signal};
 pub use typeset::{BODY_TRACKING, Face, Type, Typed, install, scale, set_scale, watch_scale, words};
