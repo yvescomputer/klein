@@ -268,7 +268,7 @@ fn pane(app: App, id: String, bar: Signal<f32>, pointer: Signal<Option<(f32, f32
     };
     e.visible(active).swap(start, move |start| {
         if start {
-            return klein_composer::start_in(app, &id, Around { pet: Some(pet(true)), ..Around::default() }).fill();
+            return klein_composer::start_in(app, &id, Around { first: Some(Rc::new(move |key| app.tab_key(&keys_of(key)))), pet: Some(pet(true)), ..Around::default() }).fill();
         }
         chat(app, &id, active, rise, pet(false))
     })
@@ -285,9 +285,10 @@ fn chat(app: App, id: &str, active: Signal<bool>, rise: Signal<f32>, pet: Rc<dyn
     effect(move || if active.get() { app.composer_room.set(f64::from(covers.get())) });
     let first = {
         let id = id.to_owned();
-        Rc::new(move |key: &KeyEvent| klein_thread::answers_key(&id, key))
+        // The field would page with Ctrl+PageDown, which goes to another chat.
+        Rc::new(move |key: &KeyEvent| klein_thread::answers_key(&id, key) || app.tab_key(&keys_of(key)))
     };
-    let (own, asked) = (id.to_owned(), first.clone());
+    let (own, asked) = (id.to_owned(), id.to_owned());
     let (keys, show_agent, steps) = (thread.keys, thread.show_agent, thread.steps);
     let drawn = steps.clone();
     e.child_if(klein_thread::composer_shown(app, id), move || {
@@ -297,7 +298,7 @@ fn chat(app: App, id: &str, active: Signal<bool>, rise: Signal<f32>, pet: Rc<dyn
         }).pin(Some(0.0), None, Some(0.0), Some(0.0)).z(5)
     });
     // Answers from a button of the composer, too, where the field does not hear the key.
-    e.on_key(move |key| asked(key));
+    e.on_key(move |key| klein_thread::answers_key(&asked, key));
     let room = col().fill();
     effect(move || _ = room.pin(Some(0.0), Some(rise.get()), Some(0.0), Some(0.0)));
     let own = id.to_owned();

@@ -14,8 +14,6 @@ use std::sync::Arc;
 use crate::queue::{ROW, tab_line};
 use crate::state::Quiet;
 
-/// Steps the margin lists before the rest fold behind a row.
-const MARGIN_STEPS: usize = 7;
 const FADE: f32 = 24.0;
 
 #[derive(Clone, Copy)]
@@ -160,9 +158,9 @@ fn step_row(l: List, step: ChecklistStep) -> El {
         .children(run)
 }
 
-fn steps_of(l: List, steps: impl Fn(&[ChecklistStep]) -> Vec<ChecklistStep> + 'static) -> El {
+fn steps_of(l: List) -> El {
     let rows = memo(move || l.at.with(|a| a.as_ref().map_or_else(Vec::new, |a| {
-        let steps = steps(&a.items);
+        let steps = &a.items;
         let of = |i: usize| steps[i].group.clone().filter(|g| i == 0 || steps[i - 1].group.as_ref() != Some(g));
         (0..steps.len()).map(|i| (of(i), steps[i].clone())).collect::<Vec<_>>()
     })));
@@ -205,7 +203,7 @@ pub(crate) fn dock(l: List) -> El {
                 .child(row().min_w(0.0).swap(label, move |label: String| words(label, Type::new(size::TEXT_UI, 20.0)).one_line().ellipsis(Ellipsis::End).min_w(0.0).appear(Appear::In, BASE)
                     .color(move || if step.with(Option::is_none) { if feel.hover() { tokens().foreground } else { tokens().muted } } else if running.get() { tokens().foreground } else { tokens().secondary })))]
         }, [row().gap(2.0).shrink(0.0).children(acts)])).child(collapse(open, false, move || {
-            let s = scroller(steps_of(l, <[_]>::to_vec), Bar { strip: 0.0, edge: 0.0 });
+            let s = scroller(steps_of(l), Bar { strip: 0.0, edge: 0.0 });
             fading_edges(s.view, FADE, FADE);
             let window = window_size(this_window());
             effect(move || _ = s.el.max_h((window.get().1 * 0.4).min(320.0)));

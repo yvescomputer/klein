@@ -637,12 +637,9 @@ fn option_row(option: &klein_wire::PermissionQuestionOption, instant: bool, mult
     });
     let over = e.hovered();
     let key = e.focused_by_key();
-    e.radius(size::RADIUS_MD).min_h(36.0).pad(8.0, 8.0).label(option.label.clone());
+    e.radius(size::RADIUS_MD).min_h(36.0).pad(8.0, 8.0);
     e.bg(fading(move || if on.get() && !instant { tokens().selected } else if (over.get() || key.get()) && !busy.get() { tokens().hover } else { Color::CLEAR }));
     e.opacity(move || if busy.get() { 0.5 } else { 1.0 });
-    if let Some(description) = &option.description {
-        e.describe(description.clone());
-    }
     match (instant, multi) {
         (true, _) => e.describe("Sends this answer immediately"),
         (_, true) => e.role(Role::Checkbox).checked(on),
