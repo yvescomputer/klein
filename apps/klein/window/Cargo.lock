@@ -1089,6 +1089,7 @@ dependencies = [
  "klein-panel",
  "klein-panes",
  "klein-parity",
+ "klein-welcome",
  "klein-wire",
  "serde_json",
  "url",
