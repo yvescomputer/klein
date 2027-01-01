@@ -36,15 +36,113 @@ fn model(id: &str, name: &str, is_default: bool) -> ModelInfo {
     }
 }
 
+/// What a development build calls itself in the pictures of Electron.
+const VERSION: &str = "44.13.3";
+
+/// The computer the pictures of Electron were taken on: two agents ready, one signed out, three missing.
+fn providers() -> Vec<ProviderStatus> {
+    [
+        (ProviderId::Codex, true, Some(false)),
+        (ProviderId::Claude, true, Some(true)),
+        (ProviderId::Opencode, false, None),
+        (ProviderId::Cursor, false, None),
+        (ProviderId::Pi, false, None),
+        (ProviderId::Antigravity, true, Some(true)),
+    ]
+    .map(|(provider, installed, authenticated)| ProviderStatus {
+        provider,
+        installed,
+        authenticated,
+        ..ProviderStatus::default()
+    })
+    .to_vec()
+}
+
+fn usage() -> Vec<ProviderUsage> {
+    let of = |provider, installed, state, message: Option<&str>| ProviderUsage {
+        provider,
+        installed,
+        plan: PlanUsage {
+            state,
+            message: message.map(str::to_owned),
+            ..PlanUsage::default()
+        },
+        fetched_at: now(),
+        ..ProviderUsage::default()
+    };
+    vec![
+        of(
+            ProviderId::Codex,
+            true,
+            PlanUsageState::SignedOut,
+            Some("Not signed in to Codex. Run codex login."),
+        ),
+        of(
+            ProviderId::Claude,
+            true,
+            PlanUsageState::SignedOut,
+            Some("Not signed in to a Claude plan. Run claude and /login."),
+        ),
+        of(ProviderId::Opencode, false, PlanUsageState::None, None),
+        of(ProviderId::Cursor, false, PlanUsageState::None, None),
+        of(ProviderId::Pi, false, PlanUsageState::None, None),
+        of(
+            ProviderId::Antigravity,
+            true,
+            PlanUsageState::None,
+            Some("Antigravity's CLI doesn't report plan usage."),
+        ),
+    ]
+}
+
+fn computer() -> ComputerOverview {
+    let fields = "accessibility actions (buttons and fields by name)";
+    let missing = [
+        (DependencyId::Hyprland, "Hyprland 0.56 or newer", "the agent desktop", "hyprland"),
+        (DependencyId::Grim, "grim", "screenshots", "grim"),
+        (DependencyId::Wtype, "wtype", "typing and key presses", "wtype"),
+        (DependencyId::WlClipboard, "wl-clipboard", "the agent desktop's clipboard", "wl-clipboard"),
+        (DependencyId::AtSpi2Core, "at-spi2-core", fields, "at-spi2-core"),
+        (DependencyId::PythonGobject, "python-gobject", fields, "python-gobject"),
+    ]
+    .map(|(id, label, needed, package)| DependencyStatus {
+        id,
+        label: label.to_owned(),
+        needed: needed.to_owned(),
+        install: Some(format!("sudo pacman -S {package}")),
+        ..DependencyStatus::default()
+    });
+    let helper = DependencyStatus {
+        id: DependencyId::KleinInput,
+        label: "klein-input helper".to_owned(),
+        needed: "clicking, scrolling and dragging".to_owned(),
+        detail: Some("not bundled with this build of Klein".to_owned()),
+        ..DependencyStatus::default()
+    };
+    ComputerOverview {
+        support: ComputerSupport {
+            reason: Some(
+                "Hyprland is not running (HYPRLAND_INSTANCE_SIGNATURE is not set).".to_owned(),
+            ),
+            dependencies: missing.into_iter().chain([helper]).collect(),
+            ..ComputerSupport::default()
+        },
+        install_missing: Some(
+            "sudo pacman -S --needed hyprland grim wtype wl-clipboard at-spi2-core python-gobject"
+                .to_owned(),
+        ),
+        browser: Some(BrowserOverview {
+            busy: Some(true),
+            ..BrowserOverview::default()
+        }),
+        ..ComputerOverview::default()
+    }
+}
+
 impl Bridge for DemoBridge {
     fn call(&self, channel: &str, _args: Args, done: Done) {
         match channel {
-            "providers:detect" => done(Ok(Payload::of(&[ProviderStatus {
-                provider: ProviderId::Claude,
-                installed: true,
-                authenticated: Some(true),
-                ..ProviderStatus::default()
-            }]))),
+            "providers:detect" => done(Ok(Payload::of(&providers()))),
             "providers:models" => done(Ok(Payload::of(&ProviderModels {
                 models: vec![
                     model("opus", "Opus 5.6", true),
@@ -53,6 +151,24 @@ impl Bridge for DemoBridge {
                 ],
                 model_change_supported: true,
                 effort_supported: true,
+            }))),
+            "usage:fetch" => done(Ok(Payload::of(&usage()))),
+            "computer:overview" => done(Ok(Payload::of(&computer()))),
+            "analytics:link" => done(Ok(Payload::of(&AnalyticsLinkAnswer::default()))),
+            "app:about" => done(Ok(Payload::of(&AboutInfo {
+                version: VERSION.to_owned(),
+                electron: VERSION.to_owned(),
+                update: UpdateStatus {
+                    state: UpdateStatusState::Unsupported,
+                    note: Some("Development build: updates are off.".to_owned()),
+                    ..UpdateStatus::default()
+                },
+            }))),
+            "backdrops:list" => done(Ok(Payload::of(&Vec::<BackdropEntry>::new()))),
+            "backdrops:search" => done(Ok(Payload::of(&WallhavenPage {
+                page: 1.0,
+                last_page: 1.0,
+                ..WallhavenPage::default()
             }))),
             _ => self
                 .waiting
