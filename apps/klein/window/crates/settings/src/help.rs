@@ -124,9 +124,9 @@ pub fn about(app: App) -> El {
             }
         });
         col().children([
-            SettingsRow::of(title).hint(move || status.with(|s| s.as_ref().map_or(String::new(), update_text))).el(control),
+            SettingsRow::of(title).loose().hint(move || status.with(|s| s.as_ref().map_or(String::new(), update_text))).el(control),
             when(move || state.with(|s| !matches!(s, Some((UpdateStatusState::Available, _)))), || {
-                SettingsRow::new("Release history").hint("Back up your workspace before downgrading.").divided().el(releases(RELEASES.into()))
+                SettingsRow::new("Release history").loose().hint("Back up your workspace before downgrading.").divided().el(releases(RELEASES.into()))
             }),
         ])
     })
@@ -162,8 +162,8 @@ pub fn page(app: App) -> El {
     let (keys, steps, news) = (signal(false), signal(false), signal(false));
     let diagnostics_open = signal(false);
     col().children([
-        SettingsRow::new("Getting started").el(Button::new("Show welcome").on_click(move || app.show_welcome(Onboarding::Welcome)).el()),
-        SettingsRow::new("GitHub issues").hint_of(format!("Draft includes Klein version and platform. For private feedback, email {SUPPORT_EMAIL}"), hint).divided()
+        SettingsRow::new("Getting started").loose().el(Button::new("Show welcome").on_click(move || app.show_welcome(Onboarding::Welcome)).el()),
+        SettingsRow::new("GitHub issues").loose().hint_of(format!("Draft includes Klein version and platform. For private feedback, email {SUPPORT_EMAIL}"), hint).divided()
             .el(Button::new("Report issue").trail(|ink| klein_look::icon(icons::ARROW_UP_RIGHT, 14.0).color(ink)).on_click(move || draft(Draft::Issue)).el()),
         when(move || failed.get().is_some(), move || note(move || if failed.get() == Some(Draft::Email) {
             format!("Couldn\u{2019}t open mail. Write to {SUPPORT_EMAIL}.")

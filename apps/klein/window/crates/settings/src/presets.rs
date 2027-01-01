@@ -27,7 +27,7 @@ pub fn page(app: App) -> El {
     let save = Button::new("Save current").icon(icons::PLUS, 14.0).disabled(full).on_click(move || app.preset_dialog.set(Some(PresetDialog::Save))).el();
     let all = setting(app, |s| s.presets.clone());
     col().children([
-        SettingsRow::of(title).hint(move || if full.get() { format!("You can save up to {PRESET_LIMIT} presets.") } else { "Theme, mode, wallpaper and pet.".into() }).el(save),
+        SettingsRow::of(title).loose().hint(move || if full.get() { format!("You can save up to {PRESET_LIMIT} presets.") } else { "Theme, mode, wallpaper and pet.".into() }).el(save),
         when(move || some.get(), move || {
             let g = card_grid();
             g.each(all, |p| p.id.clone(), move |p| one(app, p, library));
@@ -101,7 +101,7 @@ fn one(app: App, p: Signal<AppearancePreset>, library: Signal<HashMap<String, St
             vec![theme.with(|t| preview(t, p.with(|p| dark(p, t, tokens().dark)), move || around()))]
         })
     }, name, Some(line));
-    c.role(Role::Button).role(Role::Toggle).checked(on).describe(about);
+    c.role(Role::Toggle).checked(on).label(move || format!("{} {}", name.get(), about()));
     by_key(c);
     let more = IconButton::painted(move || format!("Rename or delete {}", name.get()), |ink| klein_look::icon(icons::ELLIPSIS, 14.0).color(ink)).over_image().size(Size::Xs).on_click(move || ()).expanded(move || open.with(Option::is_some)).el();
     more.on_click(move || {

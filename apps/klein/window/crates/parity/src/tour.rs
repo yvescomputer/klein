@@ -388,7 +388,9 @@ impl Walk<'_> {
                 break;
             }
             for f in closed {
-                self.press(&f);
+                // Electron's were opened without being focused, which would also bring them into view.
+                assist(f.el, Assist::Click);
+                self.app.update();
                 pressed.push(f.el);
             }
             self.rest(250);

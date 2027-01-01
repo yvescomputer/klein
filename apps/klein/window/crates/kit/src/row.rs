@@ -13,6 +13,7 @@ pub struct SettingsRow {
     more: Option<Signal<String>>,
     divided: bool,
     slim: bool,
+    loose: bool,
 }
 impl SettingsRow {
     pub fn new<M>(title: impl Prop<String, M>) -> SettingsRow {
@@ -20,7 +21,7 @@ impl SettingsRow {
     }
     /// With a title that is more than a text.
     pub fn of(title: El) -> SettingsRow {
-        SettingsRow { title, hint: None, more: None, divided: false, slim: false }
+        SettingsRow { title, hint: None, more: None, divided: false, slim: false, loose: false }
     }
     /// One line, or none while it is empty. What it can cost or expose belongs here, and not under Learn more.
     pub fn hint<M>(self, v: impl Prop<String, M>) -> SettingsRow {
@@ -42,6 +43,11 @@ impl SettingsRow {
     /// 40 high, for one of many.
     pub fn slim(self) -> SettingsRow {
         SettingsRow { slim: true, ..self }
+    }
+
+    /// Right on the page rather than in a group. Electron widens such a row by 10 at both sides while a search has found it.
+    pub fn loose(self) -> SettingsRow {
+        SettingsRow { loose: true, ..self }
     }
 
     /// With the control, which gets its name and its description from the row.
@@ -80,11 +86,18 @@ impl SettingsRow {
                 label.w(if narrow.get() && left < 155.0 { wide } else { (left - 0.1).max(0.0) });
             }
         });
+        let line = col().click_through().pin(Some(0.0), Some(0.0), Some(0.0), None).h(1.0).bg(|| tokens().hairline).visible(self.divided);
+        e.child(line);
         if let Some(mark) = found::item(e) {
-            e.child(col().click_through().pin(Some(-10.0), Some(0.0), Some(-10.0), Some(0.0)).bg(move || if mark.get() == Mark::Current { tokens().hover } else { Color::CLEAR }));
-        }
-        if self.divided {
-            e.child(col().click_through().pin(Some(0.0), Some(0.0), Some(0.0), None).h(1.0).bg(|| tokens().hairline));
+            let wash = col().click_through().bg(move || if mark.get() == Mark::Current { tokens().hover } else { Color::CLEAR });
+            e.child(wash);
+            let loose = self.loose;
+            effect(move || {
+                let out = if loose && mark.get() != Mark::None { -10.0 } else { 0.0 };
+                e.pad_each(out, top, out, room);
+                wash.pin(Some(out - 10.0), Some(0.0), Some(out - 10.0), Some(0.0));
+                line.pin(Some(out), Some(0.0), Some(out), None);
+            });
         }
         e.children([label, control])
     }

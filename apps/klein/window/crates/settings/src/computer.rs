@@ -89,14 +89,14 @@ pub fn page(app: App) -> El {
         _ => "Agents use a private desktop in the background.",
     }.to_string();
     let m = me.clone();
-    let master = SettingsRow::new(move || if unsupported.get() && browser.get() { "Let agents use your browser".to_string() } else { "Let agents use this computer".into() }).hint(what).el(row().swap(nothing, move |nothing| {
+    let master = SettingsRow::new(move || if unsupported.get() && browser.get() { "Let agents use your browser".to_string() } else { "Let agents use this computer".into() }).loose().hint(what).el(row().swap(nothing, move |nothing| {
         let m = m.clone();
         if nothing { done("Unavailable") } else { toggle(on, false, move |on| m.change(|s| s.enabled = on)).label("Let agents use this computer") }
     }));
     let m = me.clone();
     let risky = when(move || on.get() && !nothing.get(), move || {
         let m = m.clone();
-        SettingsRow::new("Ask before risky actions").hint("Covers deleting, sending, installing and changing settings.")
+        SettingsRow::new("Ask before risky actions").loose().hint("Covers deleting, sending, installing and changing settings.")
             .more("Requests cover the steps they require, such as DNS changes for a website. Agents always ask before payments, final submissions or using credentials you didn\u{2019}t request.").divided()
             .el(Select::new(vec![(ConfirmRisky::Uncovered, "When I didn't ask for it".to_string()), (ConfirmRisky::Always, "Every time".into()), (ConfirmRisky::Never, "Never".into())],
                 move || settings.with(|s| s.confirm_risky.clone()), move |v| m.change(|s| s.confirm_risky = v)).el().w(200.0))
@@ -178,7 +178,7 @@ fn permissions(me: Here) -> El {
     let given = { let o = me.overview; memo(move || o.with(|o| o.as_ref().and_then(|o| o.support.macos.as_ref()).filter(|m| m.helper).map_or((true, true), |m| (m.accessibility, m.screen_recording)))) };
     let one = move |me: Here, title: &'static str, missing: &'static str, ask: RequestComputerPermissionPermission, open: OpenComputerPrivacyPermission| {
         let other = me.clone();
-        SettingsRow::new(title).hint(missing).divided().el(buttons([
+        SettingsRow::new(title).loose().hint(missing).divided().el(buttons([
             Button::new("Request").name(format!("Request {title}")).on_click(move || me.act_into(failed, me.app.request_computer_permission(&ask))).el(),
             Button::new("Open System Settings").name(format!("Open System Settings for {title}")).on_click(move || other.act_into(failed, other.app.open_computer_privacy(&open))).el(),
         ]))
@@ -189,7 +189,7 @@ fn permissions(me: Here) -> El {
         when(move || !given.get().1, move || one(b.clone(), "Screen Recording", "Captures only the window the agent uses. Otherwise, agents see only UI elements.", RequestComputerPermissionPermission::ScreenRecording, OpenComputerPrivacyPermission::ScreenRecording)),
         when(move || given.get() != (true, true), move || {
             let again = again.clone();
-            SettingsRow::new("Permissions").hint("Checking restarts Klein Computer to apply Screen Recording access.").divided().el(Button::new("Check again").on_click(move || again.load()).el())
+            SettingsRow::new("Permissions").loose().hint("Checking restarts Klein Computer to apply Screen Recording access.").divided().el(Button::new("Check again").on_click(move || again.load()).el())
         }),
         failure(failed),
     ])
@@ -198,7 +198,7 @@ fn permissions(me: Here) -> El {
 fn agents(me: Here, running: Signal<usize>, paused: Signal<bool>, desktops: Signal<bool>) -> El {
     let hint = move || if paused.get() { "Paused".into() } else if running.get() > 0 { format!("{} running.", running.get()) } else { "An agent is using your apps or browser.".into() };
     let (a, b) = (me.clone(), me);
-    SettingsRow::new(move || if running.get() > 0 { "Agent desktops".to_string() } else { "Agents".into() }).hint(hint).divided().el(row().align(Align::Center).children([
+    SettingsRow::new(move || if running.get() > 0 { "Agent desktops".to_string() } else { "Agents".into() }).loose().hint(hint).divided().el(row().align(Align::Center).children([
         row().swap(paused, move |paused| {
             let a = a.clone();
             if paused { Button::new("Resume").on_click(move || a.act(a.app.resume_computer(None))).el() } else { Button::new("Stop all").on_click(move || a.act(a.app.stop_computer(None, None))).el() }
@@ -216,7 +216,7 @@ fn suspended(me: Here, state: Signal<Option<ComputerState>>) -> El {
     e.each(all, |s| s.pid as i64, move |s| {
         let (me, pid, o) = (me.clone(), s.peek().pid, me.overview);
         let name = move || s.with(|s| s.name.clone().or_else(|| o.with(|o| o.as_ref().and_then(|o| o.apps.iter().find(|a| Some(&a.id) == s.app_id.as_ref()).map(|a| a.name.clone())))).or_else(|| s.app_id.clone()).unwrap_or_else(|| format!("process {}", s.pid)));
-        SettingsRow::new(move || format!("Suspended: {}", name())).hint(move || s.with(|s| s.reason.clone())).divided().el(Button::new("Resume").on_click(move || me.act(me.app.resume_computer_app(Some(pid)))).el())
+        SettingsRow::new(move || format!("Suspended: {}", name())).loose().hint(move || s.with(|s| s.reason.clone())).divided().el(Button::new("Resume").on_click(move || me.act(me.app.resume_computer_app(Some(pid)))).el())
     });
     e
 }
@@ -324,7 +324,7 @@ fn your_browser(me: Here, settings: Signal<ComputerSettings>) -> El {
         ])
     });
     col().children([
-        SettingsRow::new("Agents in your browser").hint(hint).divided().el(control),
+        SettingsRow::new("Agents in your browser").loose().hint(hint).divided().el(control),
         when(move || none.get(), || note("No Chromium, Chrome, Brave, Edge or Vivaldi profile on this computer.")),
         failure(failed),
         when(move || how.get() == (false, true), move || steps(app, b)),
@@ -524,11 +524,11 @@ fn omarchy(me: Here) -> El {
         let dialog = dialog.clone();
         col().children([
             settings_subhead("Your desktop"),
-            when(move || bind.with(Option::is_some), move || SettingsRow::new("Stop key").hint("Super+Shift+Esc stops all agents system-wide.")
+            when(move || bind.with(Option::is_some), move || SettingsRow::new("Stop key").loose().hint("Super+Shift+Esc stops all agents system-wide.")
                 .el(Button::new(move || if busy.get() == "bind" { "Adding\u{2026}".to_string() } else { "Add the key".into() }).disabled(move || !busy.get().is_empty()).on_click(move || asking.set(true)).el())),
             when(move || widget.get().is_some(), move || {
                 let install = install.clone();
-                let r = SettingsRow::new("Bar widget").hint("Watch or stop agents from the Omarchy bar.");
+                let r = SettingsRow::new("Bar widget").loose().hint("Watch or stop agents from the Omarchy bar.");
                 (if bind.with(Option::is_some) { r.divided() } else { r }).el(Button::new(move || if busy.get() == "plugin" { "Installing\u{2026}" } else { widget.get().unwrap_or_default() }.to_string()).disabled(move || !busy.get().is_empty())
                     .on_click(move || install("plugin", app.install_computer_plugin())).el())
             }),

@@ -55,7 +55,7 @@ fn card(off: bool, on: Signal<bool>, name: String, about: &'static str, act: imp
     let (e, off) = (col(), signal(off));
     let feel = Feel::of(e, off);
     let focus = e.focused();
-    e.on_click(act).disabled(off).role(Role::Radio).checked(on).label(name.clone()).describe(about);
+    e.on_click(act).disabled(off).role(Role::Radio).checked(on).label(format!("{name} {about}"));
     e.align(Align::Center).gap(4.0).min_w(0.0).pad_each(9.0, 13.0, 9.0, 11.0).radius(size::RADIUS_LG).opacity(if off.peek() { 0.6 } else { 1.0 });
     e.bg(move || if on.get() { tokens().selected } else if feel.hover() { tokens().hover } else { Color::CLEAR });
     e.children([

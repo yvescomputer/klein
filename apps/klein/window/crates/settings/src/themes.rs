@@ -119,7 +119,7 @@ pub fn picker(app: App, title: El) -> El {
                 Some(e) => format!("{}: {e}", info.file.as_ref().unwrap_or(&info.name)),
                 None => [Some(info.name.clone()), Some(about.clone()), info.file.clone()].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} "),
             };
-            titled(c.role(Role::Radio).checked(on).describe(about), tip)
+            titled(c.role(Role::Radio).checked(on).label(format!("{} {about}", info.name)), tip)
         }).collect()
     });
     col().pad_each(0.0, 12.0, 0.0, 16.0).child(radio_keys(e))
