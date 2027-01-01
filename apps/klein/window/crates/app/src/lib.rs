@@ -32,6 +32,7 @@ mod shown;
 mod side;
 mod stash;
 mod stores;
+mod surfaces;
 mod tabs;
 mod terminal;
 mod threads;
@@ -57,6 +58,10 @@ pub use panel::{Elsewhere, PanelPlace, PanelStatus, Panes, editor_name};
 pub use remote_view::{RemoteView, remote_workspace_view};
 pub use sending::SendHow;
 pub use side::{Side, SidePhase};
+pub use surfaces::{
+    PdfPageSize, PdfPicture, PdfText, PdfTextItem, PdfTextStyle, SurfaceContext, SurfaceContextCan,
+    SurfaceEvent, SurfaceFrame, SurfaceKind, SurfaceSize,
+};
 pub use tabs::TabSignals;
 pub use terminal::{Shell, ShellEnd, ShellWrite, run_folder};
 

@@ -9,7 +9,7 @@ use crate::ask::Ask;
 
 impl App {
     /// Hears events for as long as the scope it is called in is there.
-    fn hear_here<T: Send + 'static>(
+    pub(crate) fn hear_here<T: Send + 'static>(
         self,
         listen: impl FnOnce(&Klein, Box<dyn Fn(T) + Send + Sync>) -> Subscription,
         heard: impl Fn(T) + 'static,
