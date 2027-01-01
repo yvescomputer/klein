@@ -1,7 +1,7 @@
 //! The command: one process for each state, all at once, and a list at the end.
 
-use crate::{compare::{self, Report}, pixels, reference::Reference, seen::{Shot, cut, grown}, tour::{self, Stage}};
-use hayai::{El, Rect};
+use crate::{compare::{self, Report}, drawn, pixels, reference::Reference, seen::{Shot, cut, grown}, tour::{self, Stage}};
+use hayai::{El, Rect, testing::TestApp};
 use serde_json::{Value, json};
 use std::{io::Read, panic::{AssertUnwindSafe, catch_unwind}, path::{Path, PathBuf}, process::{Child, Command, ExitCode, Stdio}, time::{Duration, Instant}};
 
@@ -160,6 +160,19 @@ fn look(args: &Args, theme: &str, part: &str, state: &str, build: Build) -> Resu
         (None, Some(build)) => tour::walk(&reference, part, state, theme == "dark", build)?,
         (None, None) => return Err("there is nothing to draw".into()),
     };
+    let report = hold(args, theme, part, state, &want, &got)?;
+    Ok((report, problems))
+}
+
+/// Compares a window someone else has brought there, for states the tour does not reach. The references are at
+/// `<dir>/<theme>/<part>/<state>`.
+pub fn run_ready(args: &Args, theme: &str, part: &str, state: &str, app: &mut TestApp) -> Result<Report, String> {
+    let want = Reference::in_theme(&args.dir, theme)?.shot(part, state)?;
+    let got = drawn::shot(app, want.size);
+    hold(args, theme, part, state, &want, &got)
+}
+
+fn hold(args: &Args, theme: &str, part: &str, state: &str, want: &Shot, got: &Shot) -> Result<Report, String> {
     if (want.picture.w, want.picture.h) != (got.picture.w, got.picture.h) {
         return Err(format!("the pictures have different sizes: {:?} and {:?}", want.picture, got.picture));
     }
@@ -168,11 +181,11 @@ fn look(args: &Args, theme: &str, part: &str, state: &str, build: Build) -> Resu
     if region.w < 1.0 || region.h < 1.0 {
         return Err("the region is not in the window".into());
     }
-    let (report, map) = compare::compare(&want, &got, region, args.near);
+    let (report, map) = compare::compare(want, got, region, args.near);
     if let Some(out) = &args.out {
-        pictures(&out.join(theme).join(part), state, &want, &got, &report, &map, window).map_err(|e| format!("{}: {e}", out.display()))?;
+        pictures(&out.join(theme).join(part), state, want, got, &report, &map, window).map_err(|e| format!("{}: {e}", out.display()))?;
     }
-    Ok((report, problems))
+    Ok(report)
 }
 
 /// `<state>.png` with everything at half the size, and `<state>-1.png` and so on with the worst findings close up.

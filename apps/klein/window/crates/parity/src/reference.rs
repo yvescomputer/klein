@@ -27,6 +27,10 @@ impl Reference {
         let found = [dir.join(theme), dir.to_path_buf()].into_iter().find(|d| crate::tour::parts().iter().any(|p| d.join(p).is_dir()));
         found.map(|dir| Reference { dir }).ok_or_else(|| format!("{} has no pictures of the {theme} theme", dir.display()))
     }
+    /// The same with parts of any name.
+    pub fn in_theme(dir: &Path, theme: &str) -> Result<Reference, String> {
+        Some(dir.join(theme)).filter(|d| d.is_dir()).map(|dir| Reference { dir }).ok_or_else(|| format!("{} has no {theme} theme", dir.display()))
+    }
     fn file(&self, part: &str, state: &str, kind: &str) -> PathBuf {
         self.dir.join(part).join(format!("{state}.{kind}"))
     }

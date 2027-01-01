@@ -25,7 +25,7 @@ mod reference;
 mod seen;
 mod tour;
 
-pub use cli::{Args, main, run_one, without_a_window};
+pub use cli::{Args, main, run_one, run_ready, without_a_window};
 pub use compare::{Finding, Report, compare};
 pub use reference::{Clock, Reference};
 pub use seen::{Css, Item, Kind, Shot};
