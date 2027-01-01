@@ -54,10 +54,11 @@ pub fn fading(c: impl Fn() -> Color + 'static) -> Ink {
 }
 
 /// The ring around what has the keyboard, `offset` outside of it. Unlike look's `outline` the pointer goes through it.
-pub(crate) fn ring(el: El, radius: f32, offset: f32, on: impl Fn() -> bool + 'static) -> El {
+pub fn ring(el: El, radius: f32, offset: f32, on: impl Fn() -> bool + 'static) -> El {
     edge(el, radius, offset, size::FOCUS_RING, move || if on() { tokens().focus_ring } else { Color::CLEAR })
 }
-pub(crate) fn edge(el: El, radius: f32, offset: f32, width: f32, c: impl Fn() -> Color + 'static) -> El {
+/// Any other edge around `el`.
+pub fn edge(el: El, radius: f32, offset: f32, width: f32, c: impl Fn() -> Color + 'static) -> El {
     let out = -(offset + width);
     el.child(col().click_through().pin(Some(out), Some(out), Some(out), Some(out)).radius((radius - out).max(0.0)).border(width, c))
 }
