@@ -18,6 +18,8 @@ pub enum Variant {
     DangerGhost,
     /// What is primary elsewhere, on a page of settings: a page has no one thing to do.
     Page,
+    /// On a row of a dialog's list, which lights up itself under the pointer.
+    Row,
 }
 
 /// 24, 28, 32 and 40 high.
@@ -240,6 +242,8 @@ impl Button {
                 Variant::Ghost if on => t.selected,
                 Variant::Ghost if over => t.hover,
                 Variant::Ghost | Variant::DangerGhost => Color::CLEAR,
+                Variant::Row if over => t.selected,
+                Variant::Row => Color::CLEAR,
                 Variant::Secondary if down => x.foreground.fade(0.16).into(),
                 Variant::Secondary if over || on => t.pressed,
                 Variant::Secondary => t.selected,
@@ -257,7 +261,8 @@ impl Button {
                 Variant::Ghost if copied.get() => t.green,
                 Variant::Ghost if feel.hover() || held() => t.foreground,
                 Variant::Ghost => t.muted,
-                Variant::Secondary => t.foreground,
+                Variant::Row if !feel.hover() => t.secondary,
+                Variant::Secondary | Variant::Row => t.foreground,
             }
         });
         let solid = matches!(v, Variant::Primary | Variant::Danger);
