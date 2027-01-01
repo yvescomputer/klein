@@ -124,13 +124,20 @@ impl App {
 
     /// The folders in one on the server being browsed; without a path, its home.
     pub fn list_folders(self, path: Option<&str>) -> Ask<FolderListing> {
-        let browsing = self.browsing.peek().unwrap_or_default();
-        self.ask(self.klein.list_folders(&browsing, path))
+        self.list_folders_on(&self.browsing.peek().unwrap_or_default(), path)
+    }
+
+    /// The folders in one on any server, such as that of a project.
+    pub fn list_folders_on(self, connection: &str, path: Option<&str>) -> Ask<FolderListing> {
+        self.ask(self.klein.list_folders(connection, path))
     }
 
     pub fn make_folder(self, parent: &str, name: &str) -> Ask<String> {
-        let browsing = self.browsing.peek().unwrap_or_default();
-        self.ask(self.klein.make_folder(&browsing, parent, name))
+        self.make_folder_on(&self.browsing.peek().unwrap_or_default(), parent, name)
+    }
+
+    pub fn make_folder_on(self, connection: &str, parent: &str, name: &str) -> Ask<String> {
+        self.ask(self.klein.make_folder(connection, parent, name))
     }
 
     pub fn close_folders(self) {
