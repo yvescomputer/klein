@@ -132,3 +132,24 @@ it("says in the chat which account it goes on with, and why", async () => {
   await act(async () => root.render(<Notice item={{ ...item, accountSwitch: { ...item.accountSwitch!, reason: "chosen" } }} />));
   expect(container.textContent).toBe("Using Work");
 });
+
+it("lists the accounts of a connected computer, and changes which one its chats use", async () => {
+  const { api } = accounts([own]);
+  const there = [{ ...own, name: "Studio", preferred: true as const }, { ...work, name: "Studio work" }];
+  const standing = vi.fn(async (provider: string, connectionId?: string) => ({
+    accounts: connectionId === "amadeus" ? there.filter((account) => account.provider === provider) : [own], switching: "automatic" as const,
+  }));
+  const prefer = vi.fn(async (_provider: string, _id: string, _connectionId?: string): Promise<void> => undefined);
+  Object.assign(api, { standing, prefer });
+  const machine = { id: "amadeus", kind: "remote" as const, label: "Amadeus", status: "connected" as const };
+  await act(async () => root.render(<AccountsSection agents={CLAUDE} connections={[machine, { ...machine, id: "sora", label: "Sora", status: "closed" }]} />));
+  const group = container.querySelector('[aria-label="Claude on Amadeus"]')!;
+  expect([...group.querySelectorAll(".account-row")].map((row) => row.textContent)).toEqual(["StudioIn use", "Studio workNextUse"]);
+  expect(container.textContent).not.toContain("Sora");
+  expect(standing).not.toHaveBeenCalledWith(expect.anything(), "sora");
+  await click(named("Use Studio work on Amadeus"));
+  expect(prefer).toHaveBeenCalledExactlyOnceWith("claude", "work", "amadeus");
+  prefer.mockRejectedValueOnce(new Error("Account not found"));
+  await click(named("Use Studio work on Amadeus"));
+  expect(group.querySelector('[role="alert"]')!.textContent).toBe("Account not found");
+});

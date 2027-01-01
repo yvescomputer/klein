@@ -203,6 +203,17 @@ describe("a failed turn", () => {
       expect(onRetry).toHaveBeenCalledOnce();
     });
 
+    it("goes on with another account of the computer the chat runs on", async () => {
+      const standing = vi.fn(async (_provider: string, connectionId?: string) => ({ accounts: connectionId === "amadeus" ? [personal, work] : [], switching: "manual" }));
+      vi.stubGlobal("klein", { accounts: { standing, subscribe: () => noop } });
+      const onContinueWith = vi.fn();
+      const remote: Tab = { ...failed("You've hit your limit", "rate_limit"), limits, connectionId: "amadeus", local: false };
+      await act(async () => show(remote, { onContinueWith, connection: { id: "amadeus", kind: "remote", label: "Amadeus", status: "connected" } }));
+      expect(standing).toHaveBeenCalledWith("claude", "amadeus");
+      act(() => button("Continue with Work", notice())!.click());
+      expect(onContinueWith).toHaveBeenCalledExactlyOnceWith("tab", "work");
+    });
+
     it("offers the one picked since", async () => {
       await stop([personal, work, spare], "spare");
       expect(labels()[0]).toBe("Continue with Spare");

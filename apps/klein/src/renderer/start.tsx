@@ -201,7 +201,7 @@ export const StartPage = memo(
           agents={{
             providers,
             onPick: onPickProvider,
-            ...(local && onAccountChange !== undefined ? { account, onAccount: onAccountChange } : {}),
+            ...(onAccountChange !== undefined ? { account, onAccount: onAccountChange } : {}),
             connectionId,
             projectId,
             onOpen: onCheckAgents,

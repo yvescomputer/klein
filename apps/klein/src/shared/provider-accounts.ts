@@ -39,11 +39,14 @@ export interface AccountsStanding {
 export interface AccountsApi {
   /** Every account of a provider, its own sign-in first, and how each stands. Starts nothing and uses no quota. */
   list(provider: ProviderId): Promise<ProviderAccountStatus[]>;
-  /** The same at once, without asking who is signed in. */
-  standing(provider: ProviderId): Promise<AccountsStanding>;
+  /**
+   * The same at once, without asking who is signed in. With a connection, those
+   * of that computer: none while it is out of reach or its Klein is too old.
+   */
+  standing(provider: ProviderId, connectionId?: string): Promise<AccountsStanding>;
   setSwitching(switching: AccountSwitching): Promise<void>;
   /** The account chats run on, but for those with one picked in them. */
-  prefer(provider: ProviderId, id: string): Promise<void>;
+  prefer(provider: ProviderId, id: string, connectionId?: string): Promise<void>;
   /** Signs in to one more account, or again to the one named. Resolves once it is usable; undefined when stopped. */
   signIn(provider: ProviderId, id?: string): Promise<ProviderAccountStatus | undefined>;
   signingIn(): Promise<AccountSignIn | null>;

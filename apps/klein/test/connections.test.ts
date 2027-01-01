@@ -275,6 +275,35 @@ describe("server records", () => {
     await expect(removed.createAgent({ provider: "claude" })).rejects.toThrow(SERVER_REMOVED);
   });
 
+  it("asks a server for its accounts, and one too old to have them for nothing", async () => {
+    const server = await silentServer({
+      "accounts.list": { switching: "manual", accounts: [{ id: "default", name: "Studio", preferred: true }, { id: "w", name: "Work" }] },
+    });
+    servers.push(server);
+    const connection = registryFor(server.url).require("srv");
+    const connecting = connection.detect().catch(() => undefined);
+    await until(() => server.sockets.length === 1);
+    server.hello(server.sockets[0]!, { capabilities: ["accounts"] });
+    await connecting;
+    expect(await connection.accounts!("claude")).toEqual({ switching: "manual", accounts: [
+      { id: "default", name: "Studio", preferred: true, provider: "claude", enabled: true }, { id: "w", name: "Work", provider: "claude", enabled: true },
+    ] });
+    await connection.preferAccount!("claude", "w");
+    expect(server.ops.slice(-2)).toEqual([
+      { op: "accounts.list", params: { provider: "claude" } }, { op: "accounts.prefer", params: { provider: "claude", account: "w" } },
+    ]);
+
+    const old = await silentServer();
+    servers.push(old);
+    const before = registryFor(old.url).require("srv");
+    const dialing = before.detect().catch(() => undefined);
+    await until(() => old.sockets.length === 1);
+    old.hello(old.sockets[0]!);
+    await dialing;
+    expect(await before.accounts!("claude")).toBeUndefined();
+    await expect(before.preferAccount!("claude", "w")).rejects.toThrow("older version");
+  });
+
   it("reports the modes a server allows", async () => {
     const server = await silentServer();
     servers.push(server);

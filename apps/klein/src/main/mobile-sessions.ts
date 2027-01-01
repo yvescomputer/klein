@@ -124,6 +124,8 @@ export interface DesktopSessionsOptions {
   handoff?: NonNullable<SessionSource["handoff"]>;
   setModel: NonNullable<SessionSource["setModel"]>;
   setPermissionMode: NonNullable<SessionSource["setPermissionMode"]>;
+  setAccount: NonNullable<SessionSource["setAccount"]>;
+  preferAccount: NonNullable<SessionSource["preferAccount"]>;
   answerComputerPrompt?(chatId: string, promptId: string, answer: PromptAnswer): boolean;
   /** What phones may do to a thread; each goes through the same code as the desktop's own menu. */
   threadActions?: NonNullable<SessionSource["threadActions"]>;
@@ -301,6 +303,9 @@ export class DesktopSessions implements SessionSource {
 
   setModel: NonNullable<SessionSource["setModel"]> = (host, model) => this.#options.setModel(host, model);
   setPermissionMode: NonNullable<SessionSource["setPermissionMode"]> = (host, mode) => this.#options.setPermissionMode(host, mode);
+
+  setAccount: NonNullable<SessionSource["setAccount"]> = (host, account) => this.#options.setAccount(host, account);
+  preferAccount: NonNullable<SessionSource["preferAccount"]> = (provider, account) => this.#options.preferAccount(provider, account);
 
   bind(chat: ChatRecord, session: AgentSession): SessionHost {
     const old = this.#hosts.get(chat.id);

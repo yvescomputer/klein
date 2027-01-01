@@ -2236,7 +2236,7 @@ export function SettingsPage({
             />
           )}
 
-          {current.id === "accounts" && <AccountsSection key={accounts.request} agents={textAgents} add={accounts.add} />}
+          {current.id === "accounts" && <AccountsSection key={accounts.request} agents={textAgents} add={accounts.add} connections={servers.connections} />}
 
           {current.id === "usage" && <UsageSection />}
 

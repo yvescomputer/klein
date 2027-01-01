@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import type { AccountSwitching, ProviderAccountStatus, ProviderId, ProviderStatus } from "@klein-kit/core";
 import { AGENT_SETUP } from "../shared/agent-setup.js";
 import { ACCOUNT_LABELS, accountInUse, canSignIn, isUnfinished, OWN_ACCOUNT, SIGN_IN_PROVIDERS, type AccountSignIn } from "../shared/provider-accounts.js";
+import type { ConnectionInfo } from "../shared/ipc.js";
 import { heldUp, useStanding } from "./account-standing.js";
 import { BrandIcon, PROVIDER_BRANDS } from "./brand-icons.js";
 import { Button, ButtonLink, Checkbox, Disclosure, Row, Segmented, SelectField, TextArea, TextField } from "./controls.js";
@@ -283,8 +284,59 @@ function ProviderGroup({ provider, signIn, add, onAdded }: { provider: ProviderI
   );
 }
 
+/** A provider's accounts on another computer. Signing in and out happens there; here one is chosen. */
+function ElsewhereGroup({ provider, connection }: { provider: ProviderId; connection: ConnectionInfo }) {
+  const now = useMinuteClock();
+  const found = useStanding(provider, { connectionId: connection.id, again: connection.status });
+  const [error, setError] = useState<string>();
+  const [asking, setAsking] = useState(false);
+  const accounts = found?.accounts ?? [];
+  // With one there is nothing to choose.
+  if (accounts.length < 2) return null;
+  const using = accountInUse(accounts, now, found!.switching);
+  const label = `${AGENT_SETUP[provider].account} on ${connection.label}`;
+  const use = async (id: string) => {
+    setError(undefined);
+    setAsking(true);
+    try {
+      await window.klein.accounts.prefer(provider, id, connection.id);
+    } catch (failure) {
+      setError(describe(failure));
+    } finally {
+      setAsking(false);
+    }
+  };
+  return (
+    <section className="account-group" aria-label={label}>
+      <header>
+        <BrandIcon brand={PROVIDER_BRANDS[provider]} size={16} />
+        <h3>{label}</h3>
+      </header>
+      <ul className="account-rows" aria-label={`${label} accounts`}>
+        {accounts.map((account) => {
+          const status = standing(account, using, false, found!.switching, now);
+          return (
+            <li className="account-row" key={account.id}>
+              <span className="account-who"><span className="account-name">{account.name}</span></span>
+              <span className="account-status" data-state={status === "In use" ? "using" : undefined}>{status}</span>
+              {!account.preferred && account.signedIn !== false && (
+                <Button size="sm" aria-label={`Use ${account.name} on ${connection.label}`} disabled={asking} onClick={() => void use(account.id)}>Use</Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {error !== undefined && <p className="account-error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+const NO_CONNECTIONS: readonly ConnectionInfo[] = [];
+
 /** Settings → Accounts. `add` starts a sign-in for that provider once. */
-export function AccountsSection({ agents, add }: { agents: ProviderStatus[] | "failed" | null; add?: ProviderId | undefined }) {
+export function AccountsSection({ agents, add, connections = NO_CONNECTIONS }: {
+  agents: ProviderStatus[] | "failed" | null; add?: ProviderId | undefined; connections?: readonly ConnectionInfo[];
+}) {
   const signIn = useSignIn();
   const [adding, setAdding] = useState(add);
   const [keyed, setKeyed] = useState<ProviderId[]>([]);
@@ -313,6 +365,8 @@ export function AccountsSection({ agents, add }: { agents: ProviderStatus[] | "f
           <Button variant="link" onClick={() => window.dispatchEvent(new Event(SETUP_EVENT))}>Open setup</Button>
         </p>
       )}
+      {connections.filter((connection) => connection.kind === "remote" && connection.status === "connected").flatMap((connection) =>
+        SIGN_IN_PROVIDERS.map((provider) => <ElsewhereGroup key={`${connection.id} ${provider}`} provider={provider} connection={connection} />))}
       <Disclosure title="Use an API key or another profile" className="account-keys">
         <KeyForm />
       </Disclosure>
