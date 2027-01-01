@@ -27,7 +27,7 @@ mod tokens;
 mod typeset;
 
 pub use color::{Lab, fade, mix};
-pub use fonts::mono_file;
+pub use fonts::{extent, sixty_fourths};
 pub use icons::icon;
 pub use themes::{Mode, Palette, Theme};
 pub use tokens::{Choice, Colors, Tokens, apply_theme, choice, choose, kept_theme, on_glass, restore_theme, size, tokens, tokens_signal};

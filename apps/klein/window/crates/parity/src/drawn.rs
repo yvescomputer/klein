@@ -19,6 +19,8 @@ pub fn role(r: Role) -> &'static str {
         Role::ComboBox => "combobox",
         Role::List => "list",
         Role::ListItem => "listitem",
+        Role::ListBox => "listbox",
+        Role::ListBoxOption => "option",
         Role::Tree => "tree",
         Role::TreeItem => "treeitem",
         Role::Tab => "tab",
@@ -28,7 +30,10 @@ pub fn role(r: Role) -> &'static str {
         Role::MenuBar => "menubar",
         Role::Menu => "menu",
         Role::MenuItem => "menuitem",
+        Role::MenuItemCheckbox => "menuitemcheckbox",
+        Role::MenuItemRadio => "menuitemradio",
         Role::Dialog => "dialog",
+        Role::AlertDialog => "alertdialog",
         Role::Alert => "alert",
         Role::Status => "status",
         Role::Tooltip => "tooltip",
@@ -39,6 +44,7 @@ pub fn role(r: Role) -> &'static str {
         Role::ColumnHeader => "columnheader",
         Role::Separator => "separator",
         Role::Heading => "heading",
+        Role::Region => "region",
         Role::Group | Role::Label | Role::Paragraph => "group",
         Role::None | Role::ScrollArea | Role::Window => "",
     }
@@ -55,7 +61,7 @@ pub fn shot(app: &mut TestApp, size: (f32, f32)) -> Shot {
         let r = app.on_screen(f.el);
         clips.retain(|c| c.0 < f.depth);
         let seen = cut(r, clips.last().map_or(window, |c| c.1));
-        if f.role == Role::ScrollArea || f.role == Role::List {
+        if matches!(f.role, Role::ScrollArea | Role::List | Role::ListBox) {
             clips.push((f.depth, seen));
         }
         let leaf = all.get(i + 1).is_none_or(|n| n.depth <= f.depth);

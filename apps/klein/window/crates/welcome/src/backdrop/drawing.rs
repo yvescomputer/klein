@@ -146,7 +146,7 @@ impl skrifa::outline::OutlinePen for Pen {
 
 impl Glyphs {
     fn new(size: f32) -> Glyphs {
-        let font = FontRef::new(klein_look::mono_file()).expect("Klein's own font");
+        let font = FontRef::new(klein_look::Face::Mono.files()[0]).expect("Klein's own font");
         Glyphs { font, size, ready: HashMap::new() }
     }
 
