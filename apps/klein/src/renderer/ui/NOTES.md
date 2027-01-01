@@ -43,7 +43,7 @@ browser extension use `controls.css` on its own.
 - `css/shell.css`, `list.css`, `thread.css`, `cards.css`, `diff.css`,
   `composer.css`, `start.css`, `aside.css`: one per region.
 - `css/panel.css` the side panel's frame, tabs, launcher, Changes and Run;
-  `surfaces.css` what opens in it (files, browser, documents, checklist, computer).
+  `surfaces.css` what opens in it (files, browser, documents, checklist, a run's agents, computer).
 - `css/settings.css`, `dialogs.css` (each dialog, image viewer, crash card),
   `welcome.css` (onboarding, whose blue
   pigment is the one thing here that isn't quiet: `pigment.tsx`).
@@ -222,6 +222,15 @@ Back in a chat after a day, or after an hour if it finished or asked something m
 end it: what was asked, how it went, what is next (`return-line.ts`). The first goes to the message, the second
 opens the changes, Continue starts the checklist's open step. A chat that waits leaves out the middle row, because the
 request is right above. Sending or answering takes them away.
+
+A Claude workflow, an Antigravity swarm and Codex at Ultra are one thing here, a run of many agents, and look the
+same (`workflows.ts`, `thread/workflow.tsx`). In the chat it is a line, a bar with a mark per agent, and who is at
+work; opened, everyone by phase. It is the one step that isn't folded away while it goes on, even past its turn, and
+it stands under the words that announced it, or over a finished reply. What an agent does is in the side panel
+(`workflow-panel.tsx`): there its steps are what was asked for, so they start open. The panel never opens by itself and
+doesn't leave an agent because it ended. Only what a provider has is shown: phases are Claude's, the board is the
+swarm's, and Codex doesn't say what it asked an agent to do. There is no Stop for one agent, as no common way to do it
+exists; Stop ends the turn. Above 48 agents the bar has one part per state.
 
 ## Above the prompt
 

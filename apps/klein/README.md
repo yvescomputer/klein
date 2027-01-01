@@ -164,4 +164,4 @@ Tests: `pnpm --filter klein test` (vitest).
 
 On Linux, `pnpm --filter klein test:ui` checks a real Electron window on a private display using a disposable workspace snapshot. See [UI testing](test/ui/README.md) for prerequisites, screenshots and scenarios.
 
-Dev helpers: `DEMO_SCREENSHOT=/path.png` captures the window and quits; `DEMO_FIXTURE=1` renders a static two-project workspace with every item kind.
+Dev helpers: `DEMO_SCREENSHOT=/path.png` captures the window and quits; `DEMO_FIXTURE=1` renders a static two-project workspace with every item kind, and `DEMO_WORKFLOW=claude` (or `codex`, `antigravity`) with it a run of many agents.

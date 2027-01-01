@@ -129,6 +129,9 @@ import { DocumentPane, FIND_DOCUMENT_EVENT } from "./document-pane.js";
 import { requestSide } from "./side-chat.js";
 import { Shell } from "./ui/shell.js";
 import { ContextButton, type ChatAction } from "./ui/context.js";
+import { OpenWorkflowContext } from "./ui/thread/workflow.js";
+import { useWorkflowPanel, useWorkflowPick } from "./workflow-panel.js";
+import { workflowFixture } from "./fixture-workflows.js";
 import { fixtureFailedItems, fixtureGitStatus, fixtureItems, fixtureQuestionItems } from "./fixture.js";
 import { ConfirmDialog, ContextMenu, InputDialog, MENU_SEPARATOR } from "./menu.js";
 import { actionIcon } from "./menu-icons.js";
@@ -6390,14 +6393,19 @@ export function App() {
     () => (gitInfo !== null ? new Set(gitInfo.files.map((file) => file.path)).size : undefined),
     [gitInfo],
   );
+  const [workflowPick, openWorkflow, pickWorkflow] = useWorkflowPick(setSidePanel);
+  const workflow = useWorkflowPanel(activeTab?.items, activeTabId, workflowPick, pickWorkflow);
+  const workflowLabel = workflow?.label;
+  const workflowRunning = workflow?.running === true;
   const sidePanelStatus = useMemo(
     () => ({
+      ...(workflowLabel !== undefined ? { workflow: { label: workflowLabel, running: workflowRunning } } : {}),
       ...(gitChangeCount !== undefined ? { changes: gitChangeCount } : {}),
       running: runActive,
       checklist: { done: activeChecklistProgress.done, total: activeChecklistProgress.total },
       computerLive: activeComputer !== undefined,
     }),
-    [activeChecklistProgress.done, activeChecklistProgress.total, activeComputer, gitChangeCount, runActive],
+    [activeChecklistProgress.done, activeChecklistProgress.total, activeComputer, gitChangeCount, runActive, workflowLabel, workflowRunning],
   );
   const sidePanelStoredWidth = documentTab ? documentPanelWidth : sidePanelWidth;
   const sidePanelWidthSetter = documentTab ? setDocumentPanelWidth : setSidePanelWidth;
@@ -6773,6 +6781,7 @@ export function App() {
 
   return (
     <ThreadChatsContext.Provider value={threadChats}>
+    <OpenWorkflowContext.Provider value={openWorkflow}>
     <PetContext.Provider value={petEnvironment}>
     <PinnedModelsContext.Provider value={pinnedModels}>
     <Shell
@@ -6895,6 +6904,7 @@ export function App() {
         <ErrorBoundary fallback={SIDE_PANEL_CRASH}>
           <SidePanel
             checklist={sidePanelChecklist}
+            workflow={workflow?.panel}
             computer={sidePanelComputer}
             documentPane={sidePanelDocument}
             panel={activePanel}
@@ -7310,6 +7320,7 @@ export function App() {
     />
     </PinnedModelsContext.Provider>
     </PetContext.Provider>
+    </OpenWorkflowContext.Provider>
     </ThreadChatsContext.Provider>
   );
 }
@@ -7501,6 +7512,7 @@ function loadFixture(
     queue: [],
     local: true,
   };
+  const workflow = workflowFixture(new URLSearchParams(window.location.search).get("workflow"));
   const list: Tab[] = [
     {
       ...base,
@@ -7512,6 +7524,7 @@ function loadFixture(
       sessionId: "s-1",
       title: "Add retry logic to the fetch helper",
       items: fixtureItems(),
+      ...workflow,
       running: true,
     },
     {

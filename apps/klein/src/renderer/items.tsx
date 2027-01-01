@@ -1946,15 +1946,15 @@ function groupIcon(tools: ToolItem[]): typeof Terminal | typeof MonoKleinMark {
  * single line, running or done, until it is clicked. `sticky` keeps the tail
  * group of a working turn in its in-progress state across the gap between one
  * tool completing and the next starting, so the header doesn't flap between
- * "Reading" and "Read" on every step.
+ * "Reading" and "Read" on every step. `listed` starts it open.
  *
  * A lone tool is its own header, since a summary of one would only repeat it;
  * any thought after it shows beneath. It sits in the same list the group's
  * rows do, so when a second tool joins, the header takes the row's place, or
  * stands above it if the row had been opened.
  */
-export const WorkGroup = memo(function WorkGroup({ row, sticky = false }: { row: WorkGroupRow; sticky?: boolean }) {
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+export const WorkGroup = memo(function WorkGroup({ row, sticky = false, listed = false }: { row: WorkGroupRow; sticky?: boolean; listed?: boolean }) {
+  const [userOpen, setUserOpen] = useState<boolean | null>(listed ? true : null);
   useReveal(revealId.group(row.id), () => setUserOpen(true));
   const base = useContext(PathBaseContext);
   const tools = row.entries.filter((entry): entry is ToolItem => entry.kind === "tool");
@@ -2120,10 +2120,13 @@ export function currentActivity(item: SubagentItem): Activity | undefined {
 export const StepTimeline = memo(function StepTimeline({
   items,
   running,
+  listed = false,
   onRespondPermission,
 }: {
   items: TimelineItem[];
   running: boolean;
+  /** Groups of steps start open: where the steps are what was asked to see. */
+  listed?: boolean;
   onRespondPermission?: PermissionResponder;
 }) {
   // Keep unchanged workgroup objects across renders so memo(WorkGroup) skips
@@ -2142,6 +2145,7 @@ export const StepTimeline = memo(function StepTimeline({
             return (
               <WorkGroup
                 key={child.id}
+                listed={listed}
                 row={child}
                 sticky={running && index === rows.length - 1}
               />
