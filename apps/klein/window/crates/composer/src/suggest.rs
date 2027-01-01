@@ -119,7 +119,7 @@ fn rows(c: Ctx, all: Signal<Vec<Suggestion>>, stale: Signal<bool>) -> El {
             .role(Role::ListItem).label(said).selected(on)
             .child(col().shrink(0.0).child(s.mark.color(|| tokens().muted)))
             .child(rich(words_of).typed(UI).color(|| tokens().foreground).one_line().ellipsis(Ellipsis::End).max_w(Len::Part(0.7)).shrink(0.0))
-            .children(s.hint.map(|h| row().grow().min_w(0.0).child(facts(h, META, || tokens().muted).one_line().ellipsis(Ellipsis::End))));
+            .children(s.hint.map(|h| row().grow().min_w(0.0).child(facts_line(h, META, || tokens().muted).grow())));
         if let Some(name) = s.section {
             e.describe(name);
         }

@@ -7,7 +7,7 @@ use klein_look::{icon, icons, *};
 use klein_model::account_standing::{antigravity_has_login, can_sign_in};
 use klein_model::composer_attachments::NoticeTone;
 use klein_model::problems::*;
-use klein_model::shared::model_names::agent_name;
+use klein_model::shared::ipc::provider_label;
 use klein_model::time::now;
 use klein_wire::*;
 
@@ -86,7 +86,7 @@ fn upper(s: &str) -> String {
 
 /// The whole of it in a line. On a server, installing and signing in go on with their command.
 fn title_of(problem: Problem, a: &Agent, spent: Option<&SpentLimit>, message: Option<&str>) -> String {
-    let name = agent_name(&a.provider);
+    let name = provider_label(&a.provider);
     match problem {
         Problem::Install => format!("{name} isn't installed."),
         Problem::SignIn => format!("{name} is signed out."),
@@ -204,7 +204,7 @@ fn recovery(c: Ctx, a: Agent, problem: Option<Problem>, message: Option<String>,
     // Setup looks by itself, and trying again finds out; looking again leads only where neither is there.
     let leads = !guided && again.is_none();
     let text = if said { message.clone().unwrap_or_default() } else {
-        title.unwrap_or_else(|| shown.map_or_else(|| format!("{} stopped with an error.", agent_name(&a.provider)), |p| title_of(p, &a, spent.as_ref(), message.as_deref())))
+        title.unwrap_or_else(|| shown.map_or_else(|| format!("{} stopped with an error.", provider_label(&a.provider)), |p| title_of(p, &a, spent.as_ref(), message.as_deref())))
     };
     let heading = col().gap(2.0).grow().min_w(0.0).shrink(1.0).child(words(text, UI).color(|| tokens().foreground));
     if let Some(install) = setup.filter(|_| !guided) {
@@ -312,7 +312,7 @@ pub(crate) fn errors(c: Ctx) -> El {
         .child(col().child_if(signs, move || {
             let e = row().align(Align::Start).gap(8.0).pad_each(16.0, 10.0, 12.0, 0.0).role(Role::Group).label("Sign-in");
             if let Some(a) = untrack(|| agent(c)) {
-                let title = format!("{} may be signed out.", agent_name(&a.provider));
+                let title = format!("{} may be signed out.", provider_label(&a.provider));
                 e.child(recovery(c, a, Some(Problem::SignIn), None, Some(title), None));
             }
             e.child(IconButton::painted("Dismiss", |ink| icon(icons::X, 14.0).color(ink)).size(Size::Xs).on_click(move || c.dismiss_sign_in()).el())
@@ -335,7 +335,7 @@ pub(crate) fn start_failed(c: Ctx, message: String) -> El {
     let problem = who.as_ref().and_then(|a| start_problem(&message, a.machine.is_some().then_some(a.offline)));
     line.child(match who.filter(|_| problem.is_some() || !is_brief(&message)) {
         Some(a) => {
-            let title = problem.is_none().then(|| format!("{} couldn't start.", agent_name(&a.provider)));
+            let title = problem.is_none().then(|| format!("{} couldn't start.", provider_label(&a.provider)));
             recovery(c, a, problem, Some(message), title, None)
         }
         None => scroller(words(message, UI).color(|| tokens().rose).selectable(), Bar::LIST).el.max_h(240.0).grow().min_w(0.0),
@@ -365,7 +365,7 @@ pub(crate) fn agent_help(c: Ctx) -> El {
             }
             let mark = klein_look::marks::provider_brand(s.provider.as_str()).and_then(|b| klein_look::marks::brand_icon(b, 14.0));
             row().align(Align::Center).gap(10.0)
-                .child(row().align(Align::Center).gap(6.0).w(104.0).shrink(0.0).children(mark.map(|m| m.color(|| tokens().muted))).child(words(agent_name(&s.provider).to_owned(), META).color(|| tokens().muted)))
+                .child(row().align(Align::Center).gap(6.0).w(104.0).shrink(0.0).children(mark.map(|m| m.color(|| tokens().muted))).child(words(provider_label(&s.provider).to_owned(), META).color(|| tokens().muted)))
                 .child(what)
         })));
     }

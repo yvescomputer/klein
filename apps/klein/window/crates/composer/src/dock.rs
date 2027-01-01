@@ -10,7 +10,7 @@ use klein_model::agents::*;
 use klein_model::attention::{Attention as Needs, attention_of};
 use klein_model::item_words::{Tone, agent_meta, current_activity, subagent_label, subagent_state};
 use klein_model::items::{Item, SubagentItem};
-use klein_model::shared::model_names::agent_name;
+use klein_model::shared::ipc::provider_label;
 use klein_model::time::now;
 use klein_model::workgroups::{TurnBlock, group_timeline, split_turns, subagent_summary};
 use klein_wire::{RunStatus, TimelineItemSubagentAgentKind as AgentKind};
@@ -146,7 +146,7 @@ fn glyph(item: Signal<AgentEntry>, needs: Signal<Option<Needs>>) -> El {
             2 => of(icons::SHIELD_QUESTION, || tokens().amber),
             3 => of(icons::X, || tokens().rose),
             4 => of(icons::CIRCLE_STOP, || tokens().muted),
-            6 => item.with_peek(|e| thread_of(e.item()).and_then(|c| model_brand(c.provider.as_str(), c.model.as_deref()).and_then(|b| brand_icon(b, 14.0)).map(|e| e.title(agent_name(&c.provider).to_owned())))).unwrap_or_else(|| col().size(14.0, 14.0)),
+            6 => item.with_peek(|e| thread_of(e.item()).and_then(|c| model_brand(c.provider.as_str(), c.model.as_deref()).and_then(|b| brand_icon(b, 14.0)).map(|e| e.title(provider_label(&c.provider).to_owned())))).unwrap_or_else(|| col().size(14.0, 14.0)),
             _ => of(icons::CHECK, || tokens().green),
         }
     })
@@ -183,7 +183,7 @@ fn dock_row(t: Tasks, around: Rc<Around>, entry: Signal<AgentEntry>, open: Signa
     let id = entry.with_peek(|e| e.item().id.clone());
     let meta = memo(move || entry.with(|e| {
         let item = e.item();
-        let model = thread_of(item).map(|c| c.model.clone().unwrap_or_else(|| agent_name(&c.provider).to_owned()));
+        let model = thread_of(item).map(|c| c.model.clone().unwrap_or_else(|| provider_label(&c.provider).to_owned()));
         let now = if item.status == RunStatus::Running { t.clock.get() } else { 0.0 };
         agent_meta(item, now, model.as_deref())
     }));

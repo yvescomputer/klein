@@ -15,7 +15,7 @@ use klein_model::model_picker::*;
 use klein_model::pinned_models::is_pinned;
 use klein_model::plan_limits::{agent_limit, model_limit};
 use klein_model::shared::chat_modes::*;
-use klein_model::shared::ipc::{LOCAL_CONNECTION_ID, format_accelerator};
+use klein_model::shared::ipc::{LOCAL_CONNECTION_ID, format_accelerator, provider_label};
 use klein_model::shared::model_names::*;
 use klein_model::state::AgentChoice;
 use klein_model::time::now;
@@ -355,7 +355,7 @@ impl Models {
     /// Among other agents' models, each says whose it is, and what that agent's plan has left.
     fn mixed(self, item: Choice, agent: &ProviderId) -> Choice {
         let own = agent.clone();
-        let item = item.lead(move |_| logo(&own)).by(agent_name(agent));
+        let item = item.lead(move |_| logo(&own)).by(provider_label(agent));
         if item.hints() {
             return item;
         }
@@ -369,7 +369,7 @@ impl Models {
         let own = Some(agent) == v.provider.as_ref();
         let asking = self.c.app.models_on(&v.connection_id).asking.contains(agent);
         let (mark, next) = (agent.clone(), agent.clone());
-        Choice::new(agent.as_str(), agent_name(agent), move || if !own {
+        Choice::new(agent.as_str(), provider_label(agent), move || if !own {
             self.choose_agent(&next);
             self.c.back_to_prompt();
         })
@@ -470,7 +470,7 @@ impl Models {
         items.extend(self.account_items(v).into_iter().filter(|i| i.text().to_lowercase().contains(&needle.to_lowercase())).map(|i| if i.hints() { i } else { i.hint("Account") }));
         let listed = picked.offered.all().any(|m| m.id.eq_ignore_ascii_case(needle));
         if let Some(provider) = v.provider.clone().filter(|_| v.models_change && !needle.contains(js::is_space) && !listed) {
-            let title = format!("As a model ID for {}", agent_name(&provider));
+            let title = format!("As a model ID for {}", provider_label(&provider));
             let choice = ModelChoice { agent: provider, model: Arc::new(ModelInfo { id: needle.to_owned(), display_name: needle.to_owned(), ..ModelInfo::default() }), effort: None };
             items.push(Choice::new("custom", needle, move || {
                 self.choose(&choice);
@@ -514,13 +514,13 @@ impl Models {
         if all.len() > 1 {
             for entry in &all {
                 let agent = entry.agent.clone();
-                let mut one = ChoiceTab::new(agent.as_str(), agent_name(&agent), {
+                let mut one = ChoiceTab::new(agent.as_str(), provider_label(&agent), {
                     let agent = agent.clone();
                     move |_| logo(&agent)
                 });
                 one.quiet = Some(&agent) != v.provider.as_ref() && v.agents.blocked.is_some();
                 if let Some(short) = self.c.app.plans.with(|p| p.get(&agent).and_then(|w| running_out(agent_limit(w)))) {
-                    one.title = Some(format!("{}\n{}: {}", agent_name(&agent), short.label, short.text));
+                    one.title = Some(format!("{}\n{}: {}", provider_label(&agent), short.label, short.text));
                     one.tone = Some(short.tone);
                 }
                 out.push(one);
@@ -555,7 +555,7 @@ impl Models {
         match tab {
             Some(ACCOUNTS) if !self.account(&v).0.is_empty() => format!("{} account", agent_label(v.provider.as_ref(), "")),
             Some(LEVELS) if self.joined() => if self.picked.with(|p| p.efforts) { "Reasoning" } else { "Speed" }.into(),
-            Some(agent) => self.catalogs(&v).iter().find(|e| e.agent.as_str() == agent).map_or_else(|| "Search models".into(), |e| agent_name(&e.agent).to_owned()),
+            Some(agent) => self.catalogs(&v).iter().find(|e| e.agent.as_str() == agent).map_or_else(|| "Search models".into(), |e| provider_label(&e.agent).to_owned()),
             None => "Search models".into(),
         }
     }
@@ -640,7 +640,7 @@ pub(crate) fn model(c: Ctx) -> El {
     let label = memo(move || picked.with(|p| match &p.selected {
         Some(s) => model_name(s).to_string(),
         None => c.view.with(|v| match &v.provider {
-            Some(p) => agent_name(p).to_owned(),
+            Some(p) => provider_label(p).to_owned(),
             None if v.agents.providers.is_none() => "Finding agents\u{2026}".into(),
             None => "Choose an agent".into(),
         }),
@@ -680,7 +680,7 @@ pub(crate) fn model(c: Ctx) -> El {
         .title(move || c.view.with(|v| {
             let account = m.account(v).1.map(|a| format!("Account: {}", a.name));
             let about = picked.with(|p| p.shown.as_ref().and_then(|s| s.description.clone())).or_else(|| v.model.clone());
-            [v.provider.as_ref().map(|p| agent_name(p).to_owned()), account, about].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")
+            [v.provider.as_ref().map(|p| provider_label(p).to_owned()), account, about].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")
         }));
     // `/model`, its shortcut and the palette.
     let first = Cell::new(true);
@@ -841,11 +841,11 @@ pub(crate) fn sending(c: Ctx) -> Vec<El> {
     let last = memo(move || if running.get() { Last::Stop } else if speaks.get() || (!c.has_draft() && !c.submitting.get()) { Last::Dictate } else { Last::Send });
     vec![
         row().shrink(0.0).swap(beside, move |beside| match beside {
-            Some(true) => dictate(c),
-            Some(false) => queue(c),
+            Some(true) => row().pad_each(2.0, 0.0, 0.0, 0.0).child(dictate(c)),
+            Some(false) => row().pad_each(2.0, 0.0, 0.0, 0.0).child(queue(c)),
             None => row(),
         }),
-        row().shrink(0.0).pad_each(4.0, 0.0, 0.0, 0.0).swap(last, move |last| match last {
+        row().shrink(0.0).pad_each(6.0, 0.0, 0.0, 0.0).swap(last, move |last| match last {
             Last::Stop => SendButton::new().wide(30.0).stop(true).on_click(move || c.app.interrupt(&c.id())).el(),
             Last::Dictate => dictate(c),
             Last::Send => send_button(c),

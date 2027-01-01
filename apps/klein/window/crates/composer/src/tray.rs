@@ -128,7 +128,7 @@ fn option_row(inside: Vec<El>, on: impl Fn() -> bool + 'static, act: impl Fn() +
 fn texts(label: &str, sub: Option<&str>) -> El {
     col().grow().min_w(0.0)
         .child(words(label.to_owned(), UI).color(|| tokens().foreground).one_line().ellipsis(Ellipsis::End))
-        .children(sub.map(|s| facts(s.to_owned(), META, || tokens().muted).one_line().ellipsis(Ellipsis::End)))
+        .children(sub.map(|s| facts_line(s.to_owned(), META, || tokens().muted)))
 }
 
 /// The list over or under its button.

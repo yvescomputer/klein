@@ -203,7 +203,7 @@ fn queued_row(q: Queue, entry: Signal<(usize, QueuedPrompt)>, steering: Signal<(
 }
 
 /// What is up next, and apart from it what a Stop left waiting for the user.
-pub(crate) fn queue(c: Ctx) -> El {
+pub(crate) fn queue(c: Ctx) -> [El; 2] {
     let all = memo(move || if c.hero { vec![] } else { c.tab.head.with(|t| t.queue.clone()) });
     let q = Queue { c, edits: signal(HashMap::new()) };
     // Held or not, a message can go while it is edited: sent from another device, or its server let go of it.
@@ -261,7 +261,7 @@ pub(crate) fn queue(c: Ctx) -> El {
             })
         })
     };
-    col().gap(4.0).child_if(move || all.with(|a| !a.is_empty()), move || col().gap(4.0).child(list(0)).child(list(1)))
+    [list(0), list(1)]
 }
 
 /// Why nothing moves in a chat whose server is out of reach.

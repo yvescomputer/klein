@@ -5,9 +5,9 @@ use klein_app::{App, Ask, TabSignals};
 use klein_model::composer_attachments::{ComposerNotice, NoticeTone};
 use klein_model::composer_context::{item_reference, items_in_text};
 use klein_model::held_prompts::awaits_agent;
-use klein_model::shared::ipc::{LOCAL_CONNECTION_ID, NO_PROJECT, allowed_mode, allows_more};
+use klein_model::shared::ipc::{LOCAL_CONNECTION_ID, NO_PROJECT, allowed_mode, allows_more, provider_label};
 use klein_model::shared::mentions::{ActiveToken, MentionRange, active_token, find_mentions};
-use klein_model::shared::model_names::{agent_name, can_delegate};
+use klein_model::shared::model_names::can_delegate;
 use klein_model::shared::references::is_inline_reference;
 use klein_model::state::{draft_attachments_id, handoff_blocker};
 use klein_wire::*;
@@ -586,7 +586,7 @@ pub(crate) fn floor(text: &str, at: usize) -> usize {
 }
 
 pub(crate) fn agent_label(provider: Option<&ProviderId>, or: &str) -> String {
-    provider.map_or_else(|| or.to_owned(), |p| agent_name(p).to_owned())
+    provider.map_or_else(|| or.to_owned(), |p| provider_label(p).to_owned())
 }
 
 /// Reads a signal without following it.
@@ -597,4 +597,14 @@ impl<T: 'static> Quiet<T> for Signal<T> {
     fn with_peek<R>(self, f: impl FnOnce(&T) -> R) -> R {
         untrack(|| self.with(f))
     }
+}
+
+/// Facts on one line, told apart by room instead of the dot between them. The last one is cut short.
+pub(crate) fn facts_line(s: String, t: klein_look::Type, ink: impl Fn() -> Color + Copy + 'static) -> El {
+    let parts: Vec<&str> = s.split(" \u{b7} ").collect();
+    let last = parts.len() - 1;
+    row().gap(10.0).min_w(0.0).label(s.clone()).children(parts.into_iter().enumerate().map(|(i, part)| {
+        let e = klein_look::words(part.to_owned(), t).color(ink).one_line();
+        if i == last { e.ellipsis(Ellipsis::End).min_w(0.0) } else { e.shrink(0.0) }
+    }))
 }

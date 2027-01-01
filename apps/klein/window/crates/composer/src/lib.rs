@@ -85,11 +85,12 @@ fn pearl(c: Ctx) -> El {
     });
     let line = row().align(Align::Center).min_h(40.0).pad_each(10.0, 0.0, 10.0, 10.0)
         .child(row().align(Align::Center).grow().min_w(0.0).child(row().shrink(0.0).pad_each(0.0, 0.0, 2.0, 0.0).child(controls::attach(c))).child(controls::model(c)))
-        .child(row().align(Align::Center).gap(2.0).min_w(0.0).shrink(0.0).child(controls::permission(c)).children(controls::sending(c)));
+        .child(row().align(Align::Center).min_w(0.0).shrink(0.0).child(controls::permission(c)).children(controls::sending(c)));
     effect(move || _ = line.gap(if c.compact.get() { 4.0 } else { 8.0 }));
     // A new chat's stands on the light behind the page, which it blurs; over a conversation the fade around it does.
     let e = if c.hero { col().frosted(Frost::blur(12.0), size::PEARL_RADIUS, |_| ground()) } else { col().radius(size::PEARL_RADIUS).bg(ground) };
     e.cast(|t| t.elevation_2)
+        // The light on its upper edge.
         .child(col().h(1.0).pin(Some(12.0), Some(0.0), Some(12.0), None).click_through().bg(|| if tokens().dark { rgb(0xffffff).a(0.03) } else { Color::CLEAR }))
         .child(context_stack::context_stack(c)).child(errors::errors(c)).child(editor).child(line);
     e.child(col().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(size::PEARL_RADIUS).click_through().border(1.0, ring));
@@ -111,14 +112,25 @@ fn pearl(c: Ctx) -> El {
 /// for a new chat, where it will run. Together they are one tab. `tabbed` says whether there is one.
 fn docks(c: Ctx, around: &Rc<Around>, tabbed: Signal<bool>) -> El {
     let docked = around.docked.unwrap_or_else(|| signal(false));
-    let parts = col().gap(4.0);
-    parts.child(queue::connection(c));
+    let mut all = vec![queue::connection(c)];
     if !c.hero {
         let (tasks, list) = (dock::Tasks::new(c.app, c.tab, || false), checklist::List::new(c.app, c.tab));
         let around = around.clone();
-        parts.child_if(move || !docked.get(), move || col().gap(4.0).child(dock::dock(tasks, around.clone())).child(checklist::dock(list)));
+        all.push(col().child_if(move || !docked.get(), move || dock::dock(tasks, around.clone())));
+        all.push(col().child_if(move || !docked.get(), move || checklist::dock(list)));
     }
-    parts.child(queue::queue(c));
+    all.extend(queue::queue(c));
+    let parts = col().children(all.iter().copied());
+    // A part that is empty now takes no room between the others either.
+    let highs: Rc<[Signal<(f32, f32)>]> = all.iter().map(|e| e.measured()).collect();
+    for (at, part) in all.into_iter().enumerate().skip(1) {
+        let highs = highs.clone();
+        let (own, before) = (highs[at], memo(move || highs[..at].iter().any(|h| h.get().1 > 4.5)));
+        effect(move || {
+            let gap = if before.get() && own.get().1 > 4.5 { 4.0 } else { 0.0 };
+            part.pad_each(0.0, gap, 0.0, 0.0);
+        });
+    }
     let high = parts.measured();
     let some = memo(move || high.get().1 > 0.5);
     effect(move || tabbed.set(c.hero || some.get()));
