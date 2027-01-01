@@ -3,6 +3,9 @@
 use hayai::*;
 use klein_app::App;
 
+mod state;
+mod vim;
+
 /// The composer and what docks on it.
 pub fn composer(_app: App, _tab: &str) -> El {
     col()
