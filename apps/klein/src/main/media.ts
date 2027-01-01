@@ -9,8 +9,13 @@ import { isVizId } from "../shared/visualizations.js";
 import { sniffImage } from "./tool-images.js";
 
 export const MEDIA_SCHEME_PRIVILEGES = { scheme: "klein-media", privileges: { standard: true, secure: true, stream: true } } as const;
-const MAX_BYTES = 512 * 1024 * 1024;
+export const MAX_MEDIA_BYTES = 512 * 1024 * 1024;
 const TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".ogv": "video/ogg" };
+
+/** Whether the chat can show a file of this type. */
+export function isMediaType(mime: string): boolean {
+  return Object.values(TYPES).includes(mime);
+}
 
 export async function showMedia(root: string, chatId: string, cwd: string | undefined, args: Record<string, unknown>): Promise<string> {
   const source = typeof args["source"] === "string" ? args["source"].trim() : "";
@@ -32,7 +37,7 @@ export async function showMedia(root: string, chatId: string, cwd: string | unde
   } else if (source.startsWith("data:")) {
     const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(source);
     if (!match || !Object.values(TYPES).includes(match[1]!)) throw new Error("Use a supported base64 image or video data URL.");
-    if (match[2]!.length > MAX_BYTES * 4 / 3 + 4096) throw new Error("Media must be under 512 MB.");
+    if (match[2]!.length > MAX_MEDIA_BYTES * 4 / 3 + 4096) throw new Error("Media must be under 512 MB.");
     bytes = Buffer.from(match[2]!, "base64");
     mime = match[1];
   } else {
@@ -40,7 +45,7 @@ export async function showMedia(root: string, chatId: string, cwd: string | unde
     path = source.startsWith("file:") ? fileURLToPath(source) : isAbsolute(source) ? source : cwd ? resolve(cwd, source) : undefined;
     if (!path) throw new Error("Use an absolute path when the chat folder is unavailable.");
     const info = await stat(path);
-    if (!info.isFile() || info.size === 0 || info.size > MAX_BYTES) throw new Error("Use a nonempty media file under 512 MB.");
+    if (!info.isFile() || info.size === 0 || info.size > MAX_MEDIA_BYTES) throw new Error("Use a nonempty media file under 512 MB.");
     mime = TYPES[extname(path).toLowerCase()];
     if (!mime) throw new Error("Unsupported media file type.");
   }
@@ -86,7 +91,7 @@ export async function mediaResponse(root: string, request: Request): Promise<Res
   if (url.protocol !== "klein-media:" || url.hostname !== "files" || !isVizId(id) || url.search || !["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 404 });
   try {
     const record = JSON.parse(await readFile(join(root, `${id}.media.json`), "utf8")) as { mime: string };
-    if (!Object.values(TYPES).includes(record.mime)) return new Response(null, { status: 404 });
+    if (!isMediaType(record.mime)) return new Response(null, { status: 404 });
     const path = join(root, `${id}.media`);
     const { size } = await stat(path);
     const range = mediaRange(request.headers.get("range"), size);
@@ -100,5 +105,9 @@ export async function mediaResponse(root: string, request: Request): Promise<Res
 }
 
 export function handleMediaProtocol(root: string): void {
-  protocol.handle("klein-media", (request) => mediaResponse(root, request));
+  protocol.handle("klein-media", async (request) => {
+    const own = await mediaResponse(root, request);
+    // Not this computer's: what a chat on a paired one showed, once it was fetched.
+    return own.status === 404 ? mediaResponse(join(root, "remote"), request) : own;
+  });
 }

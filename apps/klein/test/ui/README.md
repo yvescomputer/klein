@@ -118,6 +118,11 @@ screen was restored.
 Use `UI_THEME=light` or `UI_THEME=dark` to choose the appearance and
 `UI_CAPTURE=1` to keep screenshots in the temporary test directory.
 
+Run `bash test/ui/machines.sh remote-media` after the build to check media in
+a chat on a paired computer: images its agent reads open in their rows while
+the turn runs and show under the reply, a picture and a page the agent shows
+are fetched once, and a computer that allows chats only leaves no broken tiles.
+
 ## Packaged privacy check on Linux
 
 Build the desktop and unpack it with `pnpm exec electron-builder --linux --dir --publish never`. Run `bash test/ui/privacy.sh` from the app directory, optionally passing the unpacked Linux directory. This check also requires OpenSSL and Node on the system path.

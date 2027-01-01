@@ -83,7 +83,7 @@ import {
   type TurnBlock,
 } from "./workgroups.js";
 import { turnImages, type BoardImage } from "./tool-images.js";
-import { turnVisualizations, VizBoard } from "./visualizations.js";
+import { RemoteChatContext, turnVisualizations, VizBoard } from "./visualizations.js";
 import { VIZ_FOLLOWUP_EVENT } from "./viz-frames.js";
 import type { ShownViz } from "../shared/visualizations.js";
 import { promptHistory } from "./prompt-history.js";
@@ -923,21 +923,24 @@ function ChatPane({
   }, []);
   const vizBoards = useRef(new Map<string, readonly ShownViz[]>());
   const boardVisualizations = useCallback((replyId: string, work: TimelineRow[]): readonly ShownViz[] => {
-    const shown = turnVisualizations(work);
+    // A site's card acts on the sites of this computer.
+    const shown = turnVisualizations(work).filter((viz) => tab.local || viz.site === undefined);
     const kept = vizBoards.current.get(replyId);
     if (kept !== undefined && kept.length === shown.length && kept.every((viz, i) => viz.id === shown[i]?.id)) return kept;
     vizBoards.current.set(replyId, shown);
     return shown;
-  }, []);
+  }, [tab.local]);
   const fileTarget = useMemo(
     () => (tab.local ? { projectId: tab.projectId, ...(tab.chatId !== undefined ? { chatId: tab.chatId } : {}) } : null),
     [tab.local, tab.projectId, tab.chatId],
   );
 
-  const readImage = useMemo(
-    () => (fileTarget !== null ? (path: string) => window.klein.readToolImage(fileTarget, path) : undefined),
-    [fileTarget],
-  );
+  /** Set for a chat that runs on a paired computer: what it shows is fetched from there. */
+  const remoteChatId = tab.local ? undefined : tab.chatId;
+  const readImage = useMemo(() => {
+    const target = fileTarget ?? (remoteChatId !== undefined ? { projectId: tab.projectId, chatId: remoteChatId } : null);
+    return target !== null ? (path: string) => window.klein.readToolImage(target, path) : undefined;
+  }, [fileTarget, remoteChatId, tab.projectId]);
 
   const live = tab.status === "live" && !tab.ended;
   const selection = tab.handoff ?? tab;
@@ -1255,6 +1258,7 @@ function ChatPane({
               <ShowCallContext.Provider value={showCallRow}>
               <OpenFileContext.Provider value={tab.local ? openLink : undefined}>
                 <ToolImageContext.Provider value={readImage}>
+                <RemoteChatContext.Provider value={remoteChatId}>
                 <ProjectScopeContext.Provider value={tab.local && tab.projectId !== NO_PROJECT && tab.mode !== "read-only"}>
                   <div className="thread-inner" ref={setInner} style={{ paddingBottom: composerMounted ? "calc(var(--composer-height) + var(--thread-gap))" : 32 }}>
                     {settledTurns.length > 0 && (
@@ -1369,6 +1373,7 @@ function ChatPane({
                     )}
                   </div>
                 </ProjectScopeContext.Provider>
+                </RemoteChatContext.Provider>
                 </ToolImageContext.Provider>
               </OpenFileContext.Provider>
               </ShowCallContext.Provider>
@@ -2185,9 +2190,10 @@ const TurnSection = memo(function TurnSection({
   const step = turn.running ? turn.tail.some((item) => item.kind === "assistant" && item.streaming) ? "Writing" : currentStep(turn.work, base) : undefined;
 
   // Keep media outside the folding work log until a final reply can host it.
-  // Stopped or steered turns may never get that reply.
+  // Stopped or steered turns may never get that reply. A paired computer only
+  // hands out what a finished reply shows.
   const reply = turn.tail[0];
-  const boardOnReply = local && !turn.running && reply?.kind === "assistant" && !reply.streaming;
+  const boardOnReply = !turn.running && reply?.kind === "assistant" && !reply.streaming;
   const mediaPreview = useMemo(() => {
     if (!local || boardOnReply) return null;
     const media = turnVisualizations(turn.work).filter((viz) => viz.media !== undefined);
