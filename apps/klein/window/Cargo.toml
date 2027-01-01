@@ -11,7 +11,7 @@ publish = false
 
 [workspace.dependencies]
 # Newer than 0.1.0 on crates.io: keeps the chat's place while older rows load and text streams in.
-hayai = { package = "hayai-ui", git = "https://github.com/yvescomputer/hayai", rev = "9024c63bc713091bac88781ba377e72ae956b656" }
+hayai = { package = "hayai-ui", git = "https://github.com/yvescomputer/hayai", rev = "04c9bb01ff90cff3d5cb5fd8904654e809df5322" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 
