@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ImageViewer } from "./image-viewer.js";
-import { ItemButton } from "./controls.js";
+import { Button, ItemButton } from "./controls.js";
 import { isVizTool, shownViz, vizSnapshotUrl, type ShownViz } from "../shared/visualizations.js";
 import { isSiteTool, shownSite } from "../shared/sites.js";
 import { SiteCard } from "./sites.js";
@@ -44,13 +44,46 @@ export function VizFrame({ src, title, wide }: { src: string; title: string; wid
   return <div className="viz-host" ref={ref} />;
 }
 
+/** The chat on screen, when it runs on a paired computer: its media is there, not here. */
+export const RemoteChatContext = createContext<string | undefined>(undefined);
+
+/** Draws `children` once what they show has been fetched from the chat's computer. */
+function Fetched({ chatId, viz, children }: { chatId: string; viz: ShownViz; children: ReactNode }) {
+  const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setState("loading");
+    window.klein.loadRemoteMedia(chatId, viz.id).catch(() => false).then((ready) => {
+      if (current) setState(ready ? "ready" : "missing");
+    });
+    return () => {
+      current = false;
+    };
+  }, [chatId, viz.id, attempt]);
+  if (state === "ready") return children;
+  return (
+    <p className="viz-elsewhere" role="status">
+      {state === "loading" ? `Loading ${viz.title}…` : <>
+        {viz.title} couldn’t be loaded from the computer this chat runs on.{" "}
+        <Button size="sm" variant="link" onClick={() => setAttempt((count) => count + 1)}>Try again</Button>
+      </>}
+    </p>
+  );
+}
+
 /** A turn's visualizations, under its final reply. */
 export function VizBoard({ visualizations }: { visualizations: readonly ShownViz[] }) {
+  const remoteChatId = useContext(RemoteChatContext);
   return (
     <div className="viz-board">
-      {visualizations.map((viz) => (
-        viz.site ? <SiteCard key={viz.id} site={viz.site} /> : viz.media ? <MediaCard key={viz.id} viz={viz} /> : <VizFrame key={viz.id} src={vizSnapshotUrl(viz.id)} title={viz.title} wide={viz.wide} />
-      ))}
+      {visualizations.map((viz) => {
+        if (viz.site) return <SiteCard key={viz.id} site={viz.site} />;
+        const shown = viz.media ? <MediaCard key={viz.id} viz={viz} /> : <VizFrame key={viz.id} src={vizSnapshotUrl(viz.id)} title={viz.title} wide={viz.wide} />;
+        // A web address loads from anywhere.
+        const onComputer = viz.media === undefined || viz.media.source.startsWith("klein-media:");
+        return remoteChatId !== undefined && onComputer ? <Fetched chatId={remoteChatId} key={viz.id} viz={viz}>{shown}</Fetched> : shown;
+      })}
     </div>
   );
 }

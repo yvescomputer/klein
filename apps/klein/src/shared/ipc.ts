@@ -2238,8 +2238,13 @@ export interface KleinApi {
   openInEditor(target: DirTarget, path?: string): Promise<void>;
   /** A file link in a reply, opened or acted on (see FileLinkAction); a program is never run by it. */
   openFileLink(target: DirTarget, path: string, action?: FileLinkAction): Promise<void>;
-  /** An image a tool call read, relative to the chat's folder; null unless it's a PNG, JPEG, GIF or WebP. */
+  /** An image a tool call read, relative to the chat's folder, on the computer the chat runs on; null unless it's a PNG, JPEG, GIF or WebP. */
   readToolImage(target: DirTarget, path: string): Promise<ToolImage | null>;
+  /**
+   * Fetches a picture, video or page that a reply of a chat on a paired computer shows, so its
+   * klein-media: or klein-viz: URL works here. False when that computer doesn't have it.
+   */
+  loadRemoteMedia(chatId: string, id: string): Promise<boolean>;
   /**
    * A PDF or local HTML file for the document pane: absolute, `~/`, or relative to the target's
    * folder (null target: absolute only).

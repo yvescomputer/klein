@@ -1,16 +1,20 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PermissionMode } from "@klein-kit/core";
-import { copyWorkspace, receiveChanges, type CommandRequest, type CommandResult, type CommandSummary, type WorkspaceReview } from "@klein-kit/server";
+import { RemoteError } from "@klein-kit/client";
+import { copyWorkspace, receiveChanges, type CommandRequest, type CommandResult, type CommandSummary, type WorkspaceChannel, type WorkspaceReview } from "@klein-kit/server";
 import {
   DEFAULT_WORKTREE_SETUP, LOCAL_CONNECTION_ID as LOCAL, NO_PROJECT, WORKTREE_SETUP_FILE,
-  type OrphanWorktree, type Project, type ProjectSetupInfo, type StartSessionRequest, type WorktreeSetupReport,
+  type OrphanWorktree, type Project, type ProjectSetupInfo, type StartSessionRequest, type ToolImage, type WorktreeSetupReport,
 } from "../shared/ipc.js";
+import { imageInputPath } from "../shared/image-reads.js";
 import { pickedMachine, type BrowseLocation, type MachineCalls, type MachineJob, type MachineResult, type MachineRun, type WorkspaceLink } from "../shared/machines.js";
 import { familyMemberOn, projectFamilies } from "../shared/project-families.js";
 import { MachineFleet, message } from "./machine-fleet.js";
 import { machineChoices } from "./machine-routing.js";
 import type { ChatRecord } from "./store.js";
 import { withDeadline } from "./deadline.js";
+import { remoteFile } from "./remote-media.js";
+import { MAX_TOOL_IMAGE_BYTES, sniffImage } from "./tool-images.js";
 import { filesToSend, projectSetupInfo, setupToRun, withinLimit } from "./worktree-setup.js";
 
 /** Longer than a fresh install takes, so only one that hangs is stopped. */
@@ -483,16 +487,59 @@ export class Machines extends MachineFleet {
   }
 
   async download(params: BrowseLocation) {
-    const { path } = params;
     const { channel, cwd } = await this.#folder(params.chatId);
+    return this.#read(channel, cwd, params.path);
+  }
+
+  /**
+   * An image a chat's agent read on the paired computer the chat runs on,
+   * wherever on it that is. Null when that computer has no such image, or
+   * doesn't let this one read its files.
+   */
+  async image(chatId: string, path: string): Promise<ToolImage | null> {
+    const chat = this.options.store.chat(chatId);
+    const project = chat && this.options.store.chatProject(chat);
+    if (!chat || !project) throw new Error("Chat no longer available.");
+    this.assertChat(chat);
+    const file = imageInputPath(path) && remoteFile(chat.execution?.cwd ?? chat.worktree?.path ?? project.path, path);
+    if (!file) return null;
+    const release = await this.#imageSlot();
+    try {
+      const bytes = await this.#read(await this.client(chat.connectionId), file.cwd, file.path, MAX_TOOL_IMAGE_BYTES);
+      const mime = sniffImage(bytes.subarray(0, 16));
+      return mime === undefined ? null : { bytes, mime };
+    } catch (error) {
+      // Out of reach for now is not the same as not there: that is asked again.
+      if (error instanceof RemoteError && (error.code === "CONNECTION_LOST" || error.code === "TIMEOUT")) throw error;
+      if (error instanceof RemoteError) return null;
+      throw error;
+    } finally {
+      release();
+    }
+  }
+
+  #images = 0;
+  #imageQueue: (() => void)[] = [];
+  /** A long chat can show dozens at once: a few at a time leave room on the link for what its agent says. */
+  async #imageSlot(): Promise<() => void> {
+    if (this.#images < 3) this.#images++;
+    else await new Promise<void>((resolve) => this.#imageQueue.push(resolve));
+    return () => {
+      const next = this.#imageQueue.shift();
+      if (next) next();
+      else this.#images--;
+    };
+  }
+
+  async #read(channel: WorkspaceChannel, cwd: string, path: string, max = 64 * 1024 ** 2) {
     const parts: Buffer[] = [];
     let size = 0;
     let modified = 0;
     let offset = 0;
     do {
       const chunk = await channel.request("workspace.file", { cwd, path, offset });
-      if (!Number.isSafeInteger(chunk.size) || chunk.size < 0 || chunk.size > 64 * 1024 ** 2 || chunk.data.length > 360_000) {
-        throw new Error("Choose a file up to 64 MB.");
+      if (!Number.isSafeInteger(chunk.size) || chunk.size < 0 || chunk.size > max || chunk.data.length > 360_000) {
+        throw new Error(`Choose a file up to ${max / 1024 ** 2} MB.`);
       }
       if (offset > 0 && (chunk.size !== size || chunk.modified !== modified)) throw new Error("File changed. Try again.");
       size = chunk.size;

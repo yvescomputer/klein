@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WS from "ws";
-import { connect, type KleinClient } from "@klein-kit/client";
+import { connect, RemoteError, type KleinClient } from "@klein-kit/client";
 import { startServer, type KleinServer } from "@klein-kit/server";
 import type { ConnectionInfo, Project } from "../src/shared/ipc.js";
 import { Machines } from "../src/main/machines.js";
@@ -381,6 +381,43 @@ it("runs a repository's own setup command on another computer only once it is al
   const allowed = await run("run_remote", { ...command, request_id: "b" }) as { job_id: string };
   expect((await fleet.wait("peer", await fleet.job({ connectionId: "peer", id: allowed.job_id }))).output).toContain("made");
 }, 20_000);
+
+it("reads the images an agent looked at on a paired computer, wherever they are on it", async () => {
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(600 * 1024, 7)]);
+  const shots = join(base, "elsewhere", "shots");
+  await mkdir(shots, { recursive: true });
+  await writeFile(join(shots, "wide.png"), png);
+  await writeFile(join(source, "near.png"), png);
+  await writeFile(join(shots, "fake.png"), "not an image");
+  await writeFile(join(shots, "notes.txt"), png);
+  store.relocateChat(chat.id, "peer", "context");
+  for (const path of [join(shots, "wide.png"), "near.png", "../elsewhere/shots/wide.png"]) {
+    const image = await fleet.image(chat.id, path);
+    expect(image?.mime).toBe("image/png");
+    expect(Buffer.from(image!.bytes)).toEqual(png);
+  }
+  for (const path of [join(shots, "gone.png"), join(shots, "fake.png"), join(shots, "notes.txt"), ""]) {
+    expect(await fleet.image(chat.id, path)).toBeNull();
+  }
+  const request = vi.spyOn(remote, "request");
+  request.mockRejectedValue(new RemoteError("BAD_REQUEST", "Enable background compute on this host."));
+  expect(await fleet.image(chat.id, "near.png")).toBeNull();
+  // Out of reach isn't an answer: the caller asks again later.
+  request.mockRejectedValue(new RemoteError("CONNECTION_LOST", "offline"));
+  await expect(fleet.image(chat.id, "near.png")).rejects.toThrow("offline");
+  request.mockRestore();
+  // No more than a few at once, and a refused one doesn't hold up the rest.
+  let busy = 0, most = 0;
+  const ask = remote.request.bind(remote);
+  const counted = vi.spyOn(remote, "request").mockImplementation((async (op: string, params: unknown) => {
+    most = Math.max(most, ++busy);
+    try { return await ask(op as never, params as never); } finally { busy--; }
+  }) as typeof remote.request);
+  const many = await Promise.all(Array.from({ length: 9 }, (_, i) => fleet.image(chat.id, i % 3 ? "near.png" : "gone.png")));
+  expect(many.filter((image) => image !== null)).toHaveLength(6);
+  expect(most).toBe(3);
+  counted.mockRestore();
+}, 15000);
 
 it("uses the last synced copy for offline review and recovery without editing either original", async () => {
   const { link: work } = await fleet.isolate(fleet.source(project.id), "peer", "Chat");

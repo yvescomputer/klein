@@ -139,6 +139,7 @@ import type { TimelineChange } from "../shared/timeline-rows.js";
 import { StorageUpkeep } from "./storage.js";
 import { TimelineStore, type LightTimeline, type SavedTimeline } from "./timelines.js";
 import { readToolImage } from "./tool-images.js";
+import { RemoteMediaCache } from "./remote-media.js";
 import { ReplyMediaStore } from "./reply-media.js";
 import * as tools from "./tools.js";
 import { Updates } from "./updates.js";
@@ -472,6 +473,8 @@ const remoteViewers = new RemoteViewers(() => remote, (event) => send("klein:rem
 let threads: ThreadHost;
 let visualizations: VizHost;
 let replyMedia: ReplyMediaStore;
+/** What chats on paired computers showed, fetched from them. */
+let remoteMedia: RemoteMediaCache;
 /** Klein Sites: publish_site, and the sites it published. */
 let sites: SitesHost;
 /** Klein Checklists: per-chat live checklists across every provider. */
@@ -4638,9 +4641,19 @@ function registerIpc(): void {
   ipcMain.handle("checklist:adopt", (_event, { fromId, toChatId }: { fromId: string; toChatId: string }) =>
     checklists.adopt(String(fromId), String(toChatId)),
   );
-  ipcMain.handle("files:tool-image", async (_event, { target, path }: { target: DirTarget; path: string }) =>
-    readToolImage(await dirFor(target), String(path)),
-  );
+  ipcMain.handle("files:tool-image", async (_event, { target, path }: { target: DirTarget; path: string }) => {
+    const chat = target.chatId !== undefined ? store.chat(target.chatId) : undefined;
+    return chat !== undefined && chat.connectionId !== LOCAL_CONNECTION_ID
+      ? machines.image(chat.id, String(path))
+      : readToolImage(await dirFor(target), String(path));
+  });
+  ipcMain.handle("media:load-remote", async (_event, { chatId, id }: { chatId: string; id: string }) => {
+    const chat = store.chat(String(chatId));
+    const session = chat?.hostedSessionId;
+    if (chat === undefined || session === undefined) return false;
+    const connection = connections.get(chat.connectionId);
+    return connection.media !== undefined && remoteMedia.load(String(id), () => connection.media!(session, String(id)));
+  });
   ipcMain.handle("documents:read", async (_event, { target, path }: { target: DirTarget | null; path: string }) => {
     const link = String(path);
     const home = app.getPath("home");
@@ -6161,6 +6174,7 @@ async function startUp(): Promise<void> {
     mcpScript: unpackedPath(join(here, "visualize-mcp.mjs")),
     version: app.getVersion(),
   });
+  remoteMedia = new RemoteMediaCache(join(userDataDir, "visualizations"));
   replyMedia = new ReplyMediaStore({
     root: join(userDataDir, "visualizations"),
     takeShown: (chatId, tool, input) => visualizations.takeShown(chatId, tool, input),

@@ -74,7 +74,7 @@ import { Recovery, RecoveryContext } from "./recovery.js";
 import { ImageViewer } from "./image-viewer.js";
 import { ContextMenu, MENU_SEPARATOR, MenuButton, type MenuEntry } from "./menu.js";
 import type { ShownViz } from "../shared/visualizations.js";
-import { VizBoard } from "./visualizations.js";
+import { RemoteChatContext, VizBoard } from "./visualizations.js";
 import { Subagent } from "./ui/thread/subagent.js";
 import { AccountSwitchNote, ContextHandoff, Permission } from "./ui/thread/work.js";
 import { vizFrameElement } from "./viz-frames.js";
@@ -177,7 +177,7 @@ function fileLinkMenu(open: (path: string, action?: FileLinkAction) => void, pat
   ];
 }
 
-/** Reads an image a tool looked at, for its row's thumbnail; absent where the chat's files aren't on this machine. */
+/** Reads an image a tool looked at, for its row's thumbnail, from the computer the chat runs on. */
 export const ToolImageContext = createContext<ToolImageLoader | undefined>(undefined);
 
 /**
@@ -1746,12 +1746,18 @@ const BOARD_TILES = 8;
 export function ImageBoard({ images }: { images: readonly BoardImage[] }) {
   const [all, setAll] = useState(false);
   const [viewing, setViewing] = useState<{ name: string; src: string; from: HTMLElement } | null>(null);
-  const shown = all || images.length <= BOARD_TILES ? images : images.slice(0, BOARD_TILES - 1);
-  const hidden = images.length - shown.length;
+  // A paired computer may not share its files. That doesn't say an image is gone, so it gets no tile.
+  const remote = useContext(RemoteChatContext) !== undefined;
+  const [withheld, setWithheld] = useState<ReadonlySet<string>>(new Set());
+  const withhold = useCallback((id: string) => setWithheld((ids) => new Set(ids).add(id)), []);
+  const listed = remote ? images.filter((image) => !withheld.has(image.id)) : images;
+  const shown = all || listed.length <= BOARD_TILES ? listed : listed.slice(0, BOARD_TILES - 1);
+  const hidden = listed.length - shown.length;
+  if (listed.length === 0) return null;
   return (
     <div className="image-board" aria-label="Images in this turn" role="group">
       {shown.map((image) => (
-        <BoardTile image={image} key={image.path} onOpen={setViewing} />
+        <BoardTile image={image} key={image.path} onOpen={setViewing} {...(remote ? { onMissing: withhold } : {})} />
       ))}
       {hidden > 0 && (
         <ItemButton kind="tile" className="image-board-tile image-board-more" aria-label={`Show ${hidden} more ${hidden === 1 ? "image" : "images"}`} onClick={() => setAll(true)} title="Show all images">
@@ -1774,15 +1780,21 @@ export function ImageBoard({ images }: { images: readonly BoardImage[] }) {
 
 function BoardTile({
   image,
+  onMissing,
   onOpen,
 }: {
   image: BoardImage;
+  onMissing?: (id: string) => void;
   onOpen: (viewing: { name: string; src: string; from: HTMLElement }) => void;
 }) {
   const base = useContext(PathBaseContext);
   const snapshot = useSnapshot(image.id, image.path);
   const [broken, setBroken] = useState(false);
   const name = shortPath(image.path, base);
+  const missing = snapshot === "missing";
+  useEffect(() => {
+    if (missing) onMissing?.(image.id);
+  }, [missing, onMissing, image.id]);
   if (snapshot === "missing" || broken) {
     return (
       <div aria-label={`${name}, no longer available`} className="image-board-tile image-board-gone" role="img" title={`${name} is no longer available`}>

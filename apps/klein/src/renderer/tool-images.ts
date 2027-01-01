@@ -59,9 +59,14 @@ const cache = new Map<string, Promise<ToolImageView | null>>();
 export function loadToolImage(rowId: string, path: string, load: ToolImageLoader): Promise<ToolImageView | null> {
   const cached = cache.get(rowId);
   if (cached !== undefined) return cached;
-  const pending = load(path)
-    .then((image) => (image === null ? null : snapshot(image)))
-    .catch(() => null);
+  const pending: Promise<ToolImageView | null> = load(path).then(
+    (image) => (image === null ? null : snapshot(image).catch(() => null)),
+    () => {
+      // The chat's computer was out of reach: the row asks again when it's next shown.
+      if (cache.get(rowId) === pending) cache.delete(rowId);
+      return null;
+    },
+  );
   cache.set(rowId, pending);
   while (cache.size > MAX_CACHED) {
     const [oldest, view] = cache.entries().next().value as [string, Promise<ToolImageView | null>];

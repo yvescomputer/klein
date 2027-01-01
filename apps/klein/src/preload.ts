@@ -307,6 +307,7 @@ const api: KleinApi = {
   openFileLink: (target: DirTarget, path: string, action?: FileLinkAction) =>
     invoke("open:file-link", { target, path, action }),
   readToolImage: (target: DirTarget, path: string) => invoke("files:tool-image", { target, path }),
+  loadRemoteMedia: (chatId: string, id: string) => invoke("media:load-remote", { chatId, id }),
   readDocument: (target: DirTarget | null, path: string) => invoke("documents:read", { target, path }),
   listDocuments: (target: DirTarget) => invoke("documents:list", { target }),
   pickDocument: () => invoke("documents:pick"),
