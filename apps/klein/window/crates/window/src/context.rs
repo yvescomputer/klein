@@ -22,9 +22,10 @@ use klein_model::shared::checklists::checklist_progress;
 use klein_model::state::on_start_page;
 use klein_model::time::now;
 use klein_model::workgroups::{group_timeline, split_turns};
+use klein_panel::{MergeActions, merge_card};
 use klein_prose::diff_stat;
 use klein_wire::{
-    BranchInfo, CommandSummaryStatus, ConnectionInfoKind, FileDiff, FileDiffStatus, GitStatus, MachineJob, MenuCommand, PrCheckState, PrState, RunStatus,
+    BranchInfo, CommandSummaryStatus, ConnectionInfoKind, FileDiff, FileDiffStatus, GitStatus, MachineJob, MenuCommand, MergePreview, PrCheckState, PrState, RunStatus,
     TimelineItemSubagentAgentKind,
 };
 
@@ -409,24 +410,32 @@ fn pr_line(branch: &BranchInfo) -> Option<Line> {
 struct Read {
     diff: Signal<Option<Vec<FileDiff>>>,
     branch: Signal<Option<BranchInfo>>,
+    /// Only for a chat in a worktree.
+    merge: Signal<Option<MergePreview>>,
 }
 fn read(app: App) -> Read {
-    let all = Read { diff: signal(None), branch: signal(None) };
+    let all = Read { diff: signal(None), branch: signal(None), merge: signal(None) };
     // The demo's folders aren't there.
     let target = memo(move || app.active_target().filter(|_| !app.is_demo()));
     let running = memo(move || app.active_tab.with(|tab| tab.as_ref().is_some_and(|tab| tab.running)));
+    let worktree = memo(move || app.active_tab.with(|tab| tab.as_ref().is_some_and(|tab| tab.worktree.is_some())));
     effect(move || {
         target.with(|_| ());
         untrack(|| {
             all.diff.set(None);
             all.branch.set(None);
+            all.merge.set(None);
         });
     });
     effect(move || {
         let target = target.get();
         (running.get(), app.side_version(), app.git.with(|_| ()));
+        let worktree = worktree.get();
         let Some(target) = target else { return };
         untrack(|| {
+            if worktree {
+                app.merge_preview(&target).then(move |merge| all.merge.set(merge.ok()));
+            }
             app.git_diff(&target).then(move |diff| all.diff.set(diff.ok()));
             app.git_branch(&target).then(move |branch| all.branch.set(branch.ok().flatten()));
         });
@@ -454,6 +463,7 @@ fn facts(context: Context, id: &str) -> El {
     let place = memo(move || folder.get().filter(|folder| home(folder) != "~"));
     let git = memo(move || app.git_info().filter(|git| git.is_repo));
     let editor = memo(move || app.active_target().is_some().then(|| app.open_in_editor_label()));
+    let some_merge = memo(move || read.merge.with(Option::is_some));
     let git_part = col().shrink(0.0).dynamic(move || {
         let (place, git) = (place.get(), git.get());
         let mut rows = vec![];
@@ -483,6 +493,10 @@ fn facts(context: Context, id: &str) -> El {
                         rows.push(Line { value: value.to_owned(), tone, ..Line::bare(check.name) }.draw(context, None));
                     }
                 }
+            }
+            if some_merge.get() {
+                let preview = memo(move || read.merge.get().unwrap_or_default());
+                rows.push(merge_card(app, preview, signal(false), MergeActions { compact: true, ..MergeActions::default() }));
             }
             let changed = git.files.iter().map(|file| &file.path).collect::<HashSet<_>>().len();
             let diff = read.diff.get().filter(|_| changed > 0);

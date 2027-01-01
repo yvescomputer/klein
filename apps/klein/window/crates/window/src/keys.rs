@@ -4,7 +4,7 @@ use hayai::*;
 use klein_app::App;
 use klein_list::web_key;
 use klein_model::shared::ipc::accelerator;
-use klein_model::shortcuts::Keys;
+use klein_model::shortcuts::{Keys, held_shortcut};
 use klein_wire::MenuCommand;
 
 const COMMANDS: [MenuCommand; 18] = [
@@ -39,6 +39,16 @@ pub fn keys_of(key: &KeyEvent) -> Keys {
         ctrl: down("Control", key.mods.ctrl), meta: down("Meta", key.mods.meta), shift: down("Shift", key.mods.shift), alt: down("Alt", key.mods.alt),
         key: own, code, repeat: key.repeat,
     }
+}
+
+/// A key that repeats and would do with every repeat what is meant once: a row of chats made or closed, a dictation begun
+/// and stopped.
+fn held_down(keys: &Keys) -> bool {
+    let command = if cfg!(target_os = "macos") { keys.meta } else { keys.ctrl };
+    // Where letters aren't Latin, shortcuts go by where the key is.
+    let latin = keys.key.len() == 1 && keys.key.as_bytes()[0].is_ascii_alphabetic();
+    let letter = if latin { keys.key.to_uppercase() } else { keys.code.trim_start_matches("Key").to_owned() };
+    keys.repeat && command && !keys.alt && matches!(letter.as_str(), "T" | "W") || held_shortcut(keys, &MenuCommand::Dictate)
 }
 
 fn zoom_to(app: App, level: f64) {
@@ -89,7 +99,7 @@ pub fn listen(app: App, root: El) -> El {
                     return false;
                 }
                 app.key_went_down(&keys);
-                return app.tab_key(&keys);
+                return held_down(&keys) || app.tab_key(&keys);
             }
             Event::Down(press) => {
                 app.look_at_keys(press.mods.ctrl);

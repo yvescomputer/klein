@@ -193,7 +193,7 @@ fn dock_row(t: Tasks, around: Rc<Around>, entry: Signal<AgentEntry>, open: Signa
             .opacity(move || if entry.with(|e| e.item().status == RunStatus::Canceled) { 0.6 } else { 1.0 })
             .child(row().shrink(0.0).swap(move || running.get() && needs.with(Option::is_none), move |busy| if busy { shimmer(name.clone(), LINE) } else { words(name.clone(), LINE).color(ink).one_line() }))
             .children(task_el.map(|e| e.color(ink)))
-            .child(row().min_w(0.0).swap(meta, move |parts: Vec<String>| parted(parts.iter().map(String::as_str), (" ", 10.0), LINE.tabular(), ink)));
+            .child(row().min_w(0.0).swap(meta, move |parts: Vec<String>| klein_look::parted(parts.iter().map(String::as_str), (" ", 10.0), LINE.tabular(), ink)));
         let turned = eased(move || if shown.get() { 0.0 } else { -90.0 }, FAST, EASE);
         vec![
             glyph(entry, needs), words_of,

@@ -173,6 +173,15 @@ pub fn words<M>(s: impl Prop<String, M>, t: Type) -> El {
     crate::found::found(s).typed(t)
 }
 
+/// Parts of one line with room between them, `first` after the first and 10 after the others. `between` is heard there.
+pub fn parted<'a>(parts: impl IntoIterator<Item = &'a str>, (between, first): (&str, f32), t: Type, ink: impl Fn() -> Color + Copy + 'static) -> El {
+    let line = parts.into_iter().enumerate().fold(Rich::new(), |line, (i, part)| {
+        let room = SpanStyle { object: Some((if i == 1 { first } else { 10.0 }, 1.0)), ..SpanStyle::default() };
+        if i == 0 { line } else { line.span(between, room) }.span(part, SpanStyle::default())
+    });
+    rich(line).typed(t).color(ink).one_line().ellipsis(Ellipsis::End).min_w(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

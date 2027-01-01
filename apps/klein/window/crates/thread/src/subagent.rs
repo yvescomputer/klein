@@ -2,7 +2,7 @@
 
 use hayai::*;
 use klein_kit::{IconButton, OrbState, Size, orb};
-use klein_look::{Type, icons, marks, size, tokens, words};
+use klein_look::{Type, icons, marks, parted, size, tokens, words};
 use klein_model::{attention::Attention, item_words::{self, Tone}, reveal, shared::ipc::provider_label, workgroups::subagent_summary};
 use klein_prose::Look;
 use klein_wire::{RunStatus, TimelineItemSubagentAgentKind};
@@ -92,11 +92,11 @@ pub(crate) fn subagent(cx: &Cx, row: Signal<It>) -> El {
         let natural = words(move || line.with(|line| line.task.clone().unwrap_or_default()), LINE).one_line().opacity(0.0);
         let (has, wants) = (task.measured(), natural.measured());
         effect(move || truncated.set(line.with(|line| line.task.is_some()) && has.get().0 > 0.0 && wants.get().0 > has.get().0 + 1.0));
-        let ruler = row_().size(0.0, 0.0).clip().click_through().child(col().pin(Some(0.0), Some(0.0), None, None).w(20_000.0).align(Align::Start).child(natural));
+        let ruler = row_().pin(Some(0.0), Some(0.0), None, None).size(0.0, 0.0).clip().click_through().child(col().pin(Some(0.0), Some(0.0), None, None).w(20_000.0).align(Align::Start).child(natural));
         effect(move || {
             ruler.semantics(|s| s.hidden = true);
         });
-        let facts = row_().gap(10.0).min_w(0.0).max_w(Len::Part(0.5)).clip().dynamic(move || meta.get().into_iter().map(|part| words(part, LINE.tabular()).color(ink).one_line().min_w(0.0).shrink(1.0)).collect()).visible(move || meta.with(|meta| !meta.is_empty()));
+        let facts = row_().min_w(0.0).max_w(Len::Part(0.5)).swap(meta, move |meta: Vec<String>| parted(meta.iter().map(String::as_str), (" ", 10.0), LINE.tabular(), move || ink.get())).visible(move || meta.with(|meta| !meta.is_empty()));
         vec![
             sign,
             row_().gap(8.0).min_w(0.0).shrink(1.0).opacity(move || if line.with(|line| line.canceled) { 0.6 } else { 1.0 }).children([

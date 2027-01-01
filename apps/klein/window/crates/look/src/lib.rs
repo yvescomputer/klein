@@ -31,4 +31,4 @@ pub use fonts::{extent, sixty_fourths};
 pub use icons::icon;
 pub use themes::{Mode, Palette, Theme};
 pub use tokens::{Choice, Colors, Tokens, apply_theme, choice, choose, kept_theme, on_glass, restore_theme, size, tokens, tokens_signal};
-pub use typeset::{BODY_TRACKING, Face, Type, Typed, install, scale, set_scale, watch_scale, words};
+pub use typeset::{BODY_TRACKING, Face, Type, Typed, install, parted, scale, set_scale, watch_scale, words};

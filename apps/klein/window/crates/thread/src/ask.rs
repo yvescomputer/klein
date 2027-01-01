@@ -190,7 +190,7 @@ fn ask_line(cx: &Cx, id: &str, line: Line, busy: Signal<bool>, answers: Vec<El>,
     what.role(Role::Button).disabled(off).on_click(move || open.update(|open| *open = !*open)).unselectable();
     unfolds(what, signal(opens), open);
     let what = what.outline(size::RADIUS_MD, -size::FOCUS_RING, move || feel.key());
-    let top = row().wrap().align(Align::Center).gap_xy(8.0, 2.0).children([
+    let top = row().wrap().justify(Justify::End).align(Align::Center).gap_xy(8.0, 2.0).children([
         what.w(Len::Px(220.0)).grow(),
         row().gap(2.0).shrink(0.0).align(Align::Center).children(answers),
     ]);

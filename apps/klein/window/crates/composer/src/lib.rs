@@ -147,12 +147,13 @@ fn docks(c: Ctx, around: &Rc<Around>, tabbed: Signal<bool>) -> El {
     };
     let tray = c.hero.then(|| {
         let e = col();
-        let glass = col().fill();
+        // Hayai rounds all corners of glass alike, so the lower ones are cut off below the edge.
+        let glass = col().pin(Some(0.0), Some(0.0), Some(0.0), Some(-size::PEARL_RADIUS));
         effect(move || {
             tab(glass, !some.get());
             glass.material(Frost { blur: 22.0, saturation: 1.4 }.material(tab_ground()));
         });
-        e.child(glass).child(tray::tray(c))
+        e.child(col().fill().clip().click_through().child(glass)).child(tray::tray(c))
     });
     col().pad(16.0, 0.0)
         .child(tab(line, true).bg(move || if some.get() { tab_ground() } else { Color::CLEAR }))
