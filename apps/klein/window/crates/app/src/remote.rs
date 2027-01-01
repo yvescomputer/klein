@@ -176,7 +176,8 @@ impl App {
         });
     }
 
-    /// Read again whenever it comes on screen or its computer reconnects.
+    /// Read when it comes on screen, and again each time its computer connects. Not on its way down: reading connects,
+    /// so asking at every change of an unreachable one would dial it without pause.
     pub(crate) fn refresh_remote_workspaces(self) {
         let scope = self.workspace_scope.peek();
         if scope == LOCAL_CONNECTION_ID {
@@ -189,9 +190,10 @@ impl App {
             .iter()
             .find(|entry| entry.id == scope)
             .map(|entry| entry.status.clone());
-        let now = Some((scope.clone(), status));
-        if *self.remote_read.borrow() != now {
-            *self.remote_read.borrow_mut() = now;
+        let connected = status == Some(ConnectionStatus::Connected);
+        let before = self.remote_read.replace(Some((scope.clone(), status.clone())));
+        let entered = before.as_ref().is_none_or(|(shown, _)| *shown != scope);
+        if entered || connected && before.is_some_and(|(_, was)| was != status) {
             self.load_remote_workspace(&scope);
         }
     }

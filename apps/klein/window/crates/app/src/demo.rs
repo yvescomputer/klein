@@ -297,18 +297,16 @@ fn panel_actions(wanted: &str) -> Vec<PanelAction> {
 }
 
 impl App {
-    /// The demo, with the panel `DEMO_PANEL` asks for.
+    /// The demo, with the panel `DEMO_PANEL` asks for, and the run of agents `DEMO_WORKFLOW` does.
     pub fn demo() -> Self {
-        let panel = std::env::var("DEMO_PANEL")
-            .ok()
-            .filter(|panel| !panel.is_empty());
-        Self::demo_with(panel.as_deref())
+        let asked = |name| std::env::var(name).ok().filter(|value: &String| !value.is_empty());
+        Self::demo_with(asked("DEMO_PANEL").as_deref(), asked("DEMO_WORKFLOW").as_deref())
     }
 
-    /// The demo, with a side panel as `DEMO_PANEL` writes it.
-    pub fn demo_with(panel: Option<&str>) -> Self {
+    /// The demo, with a side panel as `DEMO_PANEL` writes it, and in its first chat a run of claude, codex or antigravity.
+    pub fn demo_with(panel: Option<&str>, workflow: Option<&str>) -> Self {
         let app = Self::new(Klein::new(DemoBridge::default()), Keep::in_memory());
-        app.open_demo();
+        app.open_demo(workflow);
         if demo_backdrop().is_some() {
             let backdrop = BackdropSetting { enabled: true, image: "local-demo".to_owned(), rendering: BackdropRendering::Image, strength: 1.0, dim: 0.0, ..BackdropSetting::default() };
             app.settings.update(|settings| Arc::make_mut(settings).backdrop = backdrop);
@@ -324,9 +322,9 @@ impl App {
         app
     }
 
-    fn open_demo(self) {
+    fn open_demo(self, workflow: Option<&str>) {
         self.fixture.set(true);
-        let demo = demo::load(now());
+        let demo = demo::load_with(now(), workflow);
         *self.fixture_git.borrow_mut() = Some(demo.git_status);
         hayai::untrack(|| {
             self.projects.set(Arc::new(demo.projects));
@@ -385,5 +383,27 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn the_run_of_a_chat_names_its_tab_and_opens_in_the_side_panel() {
+        let mut app = None;
+        let _window = hayai::testing::TestApp::new(1280.0, 800.0, || {
+            app = Some(App::demo_with(None, Some("codex")));
+            hayai::col()
+        });
+        let app = app.unwrap();
+        hayai::untrack(|| {
+            assert_eq!(app.panel_status().workflow, Some(("Ultra", true)));
+            app.open_workflow("ultra", Some("agent"));
+            let front = app.active_panel.peek().front();
+            assert_eq!(front, Some(klein_model::panel_surfaces::Front::Tab(klein_model::panel_surfaces::SurfaceKind::One(SingletonKind::Workflow))));
+            // A pick in another chat is none here.
+            assert_eq!(app.panel_status().workflow, Some(("Ultra", true)));
+            let other = app.tabs_now().iter().find(|tab| tab.id != app.active_tab_id.peek().unwrap()).unwrap().id.clone();
+            app.activate(&other);
+            assert_eq!(app.panel_status().workflow, None);
+        });
+        app.close();
     }
 }
