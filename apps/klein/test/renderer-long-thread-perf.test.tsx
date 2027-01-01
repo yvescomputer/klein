@@ -149,6 +149,8 @@ function makeChatViewProps(tab: Tab, active: boolean) {
     onInterrupt: STABLE_NOOP,
     onModeChange: STABLE_NOOP,
     onModelChange: STABLE_NOOP,
+    onAccountChange: STABLE_NOOP,
+    onContinueWith: STABLE_NOOP,
     onPickProvider: STABLE_NOOP,
     onOpenFile: STABLE_NOOP,
     onPrefillApplied: STABLE_NOOP,

@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Gauge,
   Info,
+  KeyRound,
   Loader2,
   Lock,
   MessageSquare,
@@ -73,6 +74,7 @@ import { showMachines } from "./machine-status.js";
 import { SNOOZE_CHOICES } from "../shared/put-away.js";
 import { MODE_OPTIONS, defaultChatMode, modeDetail, modeHolds } from "../shared/chat-modes.js";
 import { UsageSection } from "./usage.js";
+import { ACCOUNTS_SEARCH, AccountsSection } from "./provider-accounts.js";
 import { downloadText, useUpdateStatus } from "./update-status.js";
 import { SITES_BLURB, SitesIcon, SitesSection } from "./sites.js";
 import { backdropActive } from "../shared/presets.js";
@@ -991,6 +993,7 @@ export type SettingsSection =
   | "appearance"
   | "chats"
   | "archived"
+  | "accounts"
   | "models"
   | "tools"
   | "computer"
@@ -1022,6 +1025,7 @@ const SECTIONS: Array<{ id: SettingsSection; group: string; label: string; icon:
   { id: "appearance", group: "Preferences", label: "Appearance", icon: Palette },
   { id: "chats", group: "Agents", label: "Chats", icon: MessageSquare },
   { id: "archived", group: "Agents", label: "Archived chats", icon: Archive },
+  { id: "accounts", group: "Agents", label: "Accounts", icon: KeyRound },
   { id: "models", group: "Agents", label: "Models", icon: Bot },
   { id: "tools", group: "Agents", label: "Tools and MCP", icon: Wrench },
   { id: "machines", group: "Connections", label: "Machines", icon: Network },
@@ -1406,11 +1410,18 @@ export function settingsSearchEntries({
       text: `${SITES_BLURB} Publish pages Cloudflare Pages GitHub Pages Tailscale Funnel password protected Unpublish Change password Copy link`,
     },
 
+    // Accounts
+    {
+      section: "accounts",
+      title: "Accounts",
+      text: `Provider accounts Add another account label Personal Work multiple subscriptions switch automatically usage limits used up sign in again sign out API key environment variables profile Claude ChatGPT Codex Google Gemini Antigravity Cursor Grok SpaceXSI xAI ${ACCOUNTS_SEARCH}`,
+    },
+
     // Usage
     {
       section: "usage",
       title: "Usage",
-      text: `Provider accounts Add account multiple subscriptions automatic switching rate limits credential environment Plan limits from each provider, and tokens from each agent's logs here. Last 30 days on this computer Input Output Cache read Cache write ${PROVIDER_ORDER.map((provider) => PROVIDER_LABELS[provider]).join(" ")}`,
+      text: `Plan limits from each provider, and tokens from each agent's logs here. Last 30 days on this computer Input Output Cache read Cache write ${PROVIDER_ORDER.map((provider) => PROVIDER_LABELS[provider]).join(" ")}`,
     },
 
     ...helpSearchEntries(),
@@ -1607,6 +1618,7 @@ export function SettingsPage({
   archived,
   servers,
   machines,
+  accounts = { request: 0 },
   notice,
 }: {
   /** What must stay in sight on every page: who is controlling this computer. */
@@ -1640,15 +1652,18 @@ export function SettingsPage({
   archived: ArchivedChatsProps;
   servers: Omit<ComponentProps<typeof ConnectionsSection>, "onTerminal" | "onScreen" | "views" | "notes" | "revealSetup">;
   machines: Pick<ComponentProps<typeof MachinesSection>, "initial"> & { request: number };
+  /** An account to add right away, asked for outside Settings. */
+  accounts?: { request: number; add?: ProviderId };
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [stepPick, setStepPick] = useState<number | "first" | "last" | null>(null);
-  // A chat can ask for Machines while a search is filtering the rail. Clear
+  // A chat can ask for Machines or Accounts while a search is filtering the rail. Clear
   // the old query before rendering it.
-  const [lastRequest, setLastRequest] = useState(machines.request);
-  if (machines.request !== lastRequest) {
-    setLastRequest(machines.request);
-    if (machines.request !== 0) {
+  const asked = machines.request || accounts.request;
+  const [lastRequest, setLastRequest] = useState(asked);
+  if (asked !== lastRequest) {
+    setLastRequest(asked);
+    if (asked !== 0) {
       setSearchQuery("");
       setStepPick(null);
     }
@@ -1662,10 +1677,10 @@ export function SettingsPage({
   const theme = findTheme(themes, settings.colorTheme);
   const themeForces = forcedMode(theme);
   const current = SECTIONS.find((entry) => entry.id === section) ?? SECTIONS[0]!;
-  // The agents that can write titles: asked when Chats is first opened.
+  // The agents here: asked when Chats or Accounts is first opened.
   const [textAgents, setTextAgents] = useState<ProviderStatus[] | "failed" | null>(null);
   useEffect(() => {
-    if (section !== "chats" || textAgents !== null) return undefined;
+    if ((section !== "chats" && section !== "accounts") || textAgents !== null) return undefined;
     let live = true;
     window.klein.detectProviders(LOCAL_CONNECTION_ID).then(
       (found) => {
@@ -2220,6 +2235,8 @@ export function SettingsPage({
               revealSetup={/code|manual|klein:\/\/|add (a )?(server|computer|connection)|token|certificate|address/.test(needle)}
             />
           )}
+
+          {current.id === "accounts" && <AccountsSection key={accounts.request} agents={textAgents} add={accounts.add} />}
 
           {current.id === "usage" && <UsageSection />}
 

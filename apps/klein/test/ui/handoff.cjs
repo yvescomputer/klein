@@ -51,35 +51,32 @@ exports.run = async ({ web, js, visible, session, start }) => {
     await until(() => js(`!!${find(selector)}`), selector);
     await js(`${find(selector)}.click()`);
   }
+  const row = text => `Array.from(document.querySelectorAll('.choices [role="option"]:not([aria-disabled="true"])')).find(row => row.textContent.startsWith(${JSON.stringify(text)}))`;
+  /** One agent's models, in the same list. */
+  async function showAgent(name) {
+    const tab = `document.querySelector('.choice-tab[aria-label=${JSON.stringify(name)}]')`;
+    await until(() => js(`!!${tab}`), name + " in the menu");
+    await js(`${tab}.getAttribute("aria-selected") === "true" || ${tab}.click()`);
+    await until(() => js(`${tab}.getAttribute("aria-selected") === "true" && document.querySelector('.choices [role="combobox"]').placeholder === ${JSON.stringify(name)}`), name + "'s models");
+  }
   async function chooseAgent(name) {
     await click(".model-trigger");
-    // An agent's models open beside its name; pressing the name again picks the first one.
-    const option = `Array.from(document.querySelectorAll('.choices [role="option"]:not([aria-disabled="true"])'))
-      .find(row => row.querySelector(".choice-name").textContent === ${JSON.stringify(name)})`;
-    await until(() => js(`!!${option}`), name + " option");
-    await js(`${option}.click()`);
-    const beside = 'document.querySelectorAll(\'.choices [role="listbox"]\')[1]?.querySelector(\'[role="option"]\')';
-    for (let i = 0; i < 10 && await js('!!document.querySelector(".choices")'); i++) {
-      await js(`${beside}?.click()`);
-      await wait(100);
-    }
+    await showAgent(name);
+    await js(`document.querySelector('.choices [role="option"]').click()`);
     await visible("Hands over on send");
     await until(() => js(`document.querySelector(".model-trigger").title.includes(${JSON.stringify(name)})`), name + " selected");
   }
-  /** The models are beside their agent's name. */
   async function pickModel(name, pinFirst = false) {
-    const row = text => `Array.from(document.querySelectorAll('.choices [role="option"]')).find(row => row.textContent.startsWith(${JSON.stringify(text)}))`;
-    await until(() => js(`!!${row("Codex")}`), "Codex in the menu");
-    await js(`${row("Codex")}.click()`);
-    const option = row(name);
-    await until(() => js(`!!${option}`), name);
+    await showAgent("Codex");
+    await until(() => js(`!!${row(name)}`), name);
     if (pinFirst) {
-      await js(`${option}.querySelector(".choice-pin").click()`);
-      // Pinned, it leads the list and the menu is still open.
-      await until(() => js(`document.querySelector('.choices [role="option"]').id.includes("pinned:codex:")`), name + " pinned");
+      await js(`${row(name)}.querySelector(".choice-pin").click()`);
       await until(async () => (await js("klein.bootstrap()")).settings.pinnedModels.length === 1, "the pin saved");
+      // Pressed again, the agent's tab goes back to the first list, which the pin now leads.
+      await js(`document.querySelector('.choice-tab[aria-label="Codex"]').click()`);
+      await until(() => js(`document.querySelector('.choices [role="option"]').id.includes("codex:")`), name + " first");
     }
-    await js(`${option}.click()`);
+    await js(`${row(name)}.click()`);
   }
   const { sessionId, chatId, projectId, connectionId } = session;
   const id = JSON.stringify(sessionId);

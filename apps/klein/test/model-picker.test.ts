@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelInfo, ProviderUsage, UsageWindow } from "@klein-kit/core";
-import { catalog, modelFacts, recentModels, searchModels, type ModelChoice, type UsedModel } from "../src/renderer/model-picker.js";
+import { catalog, modelFacts, recentModels, searchModels, usualModels, type ModelChoice, type UsedModel } from "../src/renderer/model-picker.js";
 import { agentLimit, modelLimit, planWindows } from "../src/renderer/plan-limits.js";
 
 const model = (id: string, displayName: string, extra: Partial<ModelInfo> = {}): ModelInfo => ({ id, displayName, ...extra });
@@ -36,6 +36,30 @@ describe("recent models", () => {
   it("drops a level the model no longer offers and stops at the limit", () => {
     const found = recentModels([used({ updatedAt: 9, effort: "ultra" }), used({ updatedAt: 8, model: "claude-opus-5-5" })], "local", all, 1);
     expect(found).toEqual([{ agent: "claude", model: claude.list.primary[0], effort: null }]);
+  });
+});
+
+describe("what the picker opens with", () => {
+  const usual = (pinned: Parameters<typeof usualModels>[1], chats: UsedModel[], current?: Parameters<typeof usualModels>[3]) => {
+    const { pins, others } = usualModels(all, pinned, recentModels(chats, "local", all, 30), current);
+    return [names(pins), names(others)];
+  };
+
+  it("has one model of every agent before any is used", () => {
+    expect(usual([], [])).toEqual([[], ["claude claude-opus-5-6", "codex gpt-6.3-astra", "cursor grok-high"]]);
+  });
+
+  it("puts the pins first, then those used lately where their agents always are", () => {
+    expect(usual(
+      [{ provider: "cursor", model: "grok-low" }, { provider: "codex", model: "gone" }],
+      [used({ updatedAt: 1, model: "claude-haiku-5-5" }), used({ updatedAt: 9, provider: "codex", model: "gpt-6.3-astra" }), used({ updatedAt: 2 })],
+    )).toEqual([["cursor grok-low"], ["claude claude-opus-5-6", "claude claude-haiku-5-5", "codex gpt-6.3-astra"]]);
+  });
+
+  it("shows an older version only while it is in use", () => {
+    const chats = [used({ model: "claude-opus-5-5" })];
+    expect(usual([], chats)[1]![0]).toBe("claude claude-opus-5-6");
+    expect(usual([], chats, { agent: "claude", id: "claude-opus-5-5" })[1]!.slice(0, 2)).toEqual(["claude claude-opus-5-6", "claude claude-opus-5-5"]);
   });
 });
 

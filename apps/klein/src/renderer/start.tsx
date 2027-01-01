@@ -70,6 +70,8 @@ export const StartPage = memo(
   onWorktree,
   onPickProvider,
   onModelChange,
+  account,
+  onAccountChange,
   onEffortChange,
   onFastModeChange,
   onModeChange,
@@ -138,6 +140,9 @@ export const StartPage = memo(
   onWorktree: (on: boolean) => void;
   onPickProvider: (provider: ProviderId, choice?: AgentChoice) => void;
   onModelChange: (model: string) => void;
+  /** The provider account picked for this chat. */
+  account?: string | undefined;
+  onAccountChange?: ((account: string) => void) | undefined;
   onEffortChange: (effort: ReasoningEffort | null) => void;
   onFastModeChange: (enabled: boolean) => void;
   onModeChange: (mode: PermissionMode) => void;
@@ -196,6 +201,7 @@ export const StartPage = memo(
           agents={{
             providers,
             onPick: onPickProvider,
+            ...(local && onAccountChange !== undefined ? { account, onAccount: onAccountChange } : {}),
             connectionId,
             projectId,
             onOpen: onCheckAgents,

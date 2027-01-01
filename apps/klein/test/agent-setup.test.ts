@@ -53,6 +53,12 @@ describe("the commands", () => {
     expect(setupCommand("signIn", { provider: "cursor", path: "/home/sample/.local/bin/agent" }, "linux")).toBe("agent login");
   });
 
+  it("signs in to Google itself once Antigravity can open the browser", () => {
+    expect(setupCommand("signIn", { provider: "antigravity", version: "1.6.7" }, "linux")).toBe("agy login");
+    expect(setupCommand("signIn", { provider: "antigravity", version: "2.0.0" }, "linux")).toBe("agy login");
+    expect(setupCommand("signIn", { provider: "antigravity", version: "1.5.12" }, "linux")).toBeUndefined();
+  });
+
   it("hands the shell the command untouched", () => {
     const command = installCommand("codex", "linux");
     expect(setupSpawn(command, "linux")).toEqual({ file: "/bin/sh", args: ["-c", command] });

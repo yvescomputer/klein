@@ -123,6 +123,9 @@ export interface ChatViewProps {
   onInterrupt: (tabId: string) => void;
   onModeChange: (tabId: string, mode: PermissionMode) => void;
   onModelChange: (tabId: string, model: string) => void;
+  onAccountChange: (tabId: string, account: string) => void;
+  /** A turn that stopped at a limit goes on with this account. */
+  onContinueWith: (tabId: string, account: string) => void;
   onEffortChange: (tabId: string, effort: ReasoningEffort | null) => void;
   onFastModeChange: (tabId: string, enabled: boolean) => void;
   onRespondPermission: (
@@ -293,6 +296,8 @@ function ChatPane({
   onInterrupt,
   onModeChange,
   onModelChange,
+  onAccountChange,
+  onContinueWith,
   onEffortChange,
   onFastModeChange,
   onRespondPermission,
@@ -375,12 +380,14 @@ function ChatPane({
     [],
   );
   const blockedReason = handoffBlocker(tab);
+  const handingOff = tab.handoff !== undefined;
   const agents = useMemo(
     (): ComposerAgents => ({
       providers,
       handoff: true,
       ...(blockedReason ? { blockedReason } : {}),
       onPick: (provider, choice) => onPickProvider(tab.id, provider, choice),
+      ...(tab.local && !handingOff ? { account: tab.account, onAccount: (account: string) => onAccountChange(tab.id, account) } : {}),
       connectionId: tab.connectionId,
       projectId: tab.projectId,
       onOpen: () => onCheckAgents(tab.connectionId),
@@ -388,7 +395,7 @@ function ChatPane({
       machine: connection?.label,
       offline: connection !== undefined && connection.status !== "connected",
     }),
-    [blockedReason, connection?.label, connection?.status, onCheckAgents, onPickProvider, onRecheckAgents, providers, tab.connectionId, tab.id, tab.projectId],
+    [blockedReason, connection?.label, connection?.status, handingOff, onAccountChange, onCheckAgents, onPickProvider, onRecheckAgents, providers, tab.account, tab.connectionId, tab.id, tab.local, tab.projectId],
   );
   // For the failure at the end of the thread, which is the current agent's, whatever is chosen next.
   const recovering = useMemo((): RecoveryAgent | undefined => tab.provider === undefined ? undefined : {
@@ -400,7 +407,8 @@ function ChatPane({
     canChooseModel: blockedReason === undefined,
     next: tab.handoff?.provider,
     onRecheck: agents.onRecheck,
-  }, [agents.onRecheck, blockedReason, connection?.label, providers, tab.handoff?.provider, tab.limits, tab.model, tab.provider]);
+    ...(tab.local ? { account: tab.account, onContinueWith: (account: string) => onContinueWith(tab.id, account) } : {}),
+  }, [agents.onRecheck, blockedReason, connection?.label, providers, onContinueWith, tab.account, tab.handoff?.provider, tab.id, tab.limits, tab.local, tab.model, tab.provider]);
   // O(1) cached timeline metadata propagated across streaming deltas: prompt
   // history, open permission, restorable checkpoints, and subagent presence.
   const meta = getTimelineMeta(tab.items);

@@ -116,6 +116,7 @@ import { ProjectSettingsDialog, WorktreesDialog } from "./project-settings.js";
 import { ImportChatsDialog } from "./import-chats.js";
 import { Onboarding } from "./onboarding.js";
 import { SETUP_EVENT } from "./recovery.js";
+import { ACCOUNTS_EVENT, openAccounts } from "./open-accounts.js";
 import { buildRemoteWorkspaceView, REMOTE_PROJECT_PREFIX, WorkspaceSwitcher } from "./remote-workspace.js";
 import { SettingsPage, type SettingsSection } from "./settings.js";
 import { PREFILL_EVENT, type PrefillDetail } from "./merge-graph.js";
@@ -455,8 +456,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // An agent that needs a step done on another computer opens Machines at that computer.
   // A direct visit through Settings uses the current tab instead.
-  const [settingsTarget, setSettingsSection] = useState<SettingsSection | { machine: MachineLocation; request: number }>("general");
-  const settingsSection = typeof settingsTarget === "string" ? settingsTarget : "machines";
+  const [settingsTarget, setSettingsSection] = useState<SettingsSection | { machine: MachineLocation; request: number } | { account: ProviderId; request: number }>("general");
+  const settingsSection = typeof settingsTarget === "string" ? settingsTarget : "account" in settingsTarget ? "accounts" : "machines";
   const machineRequest = useRef(0);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [backgroundsOpen, setBackgroundsOpen] = useState(false);
@@ -1646,10 +1647,10 @@ export function App() {
   // either side finds the old agent or a new one, never one on its way out.
   useEffect(
     () =>
-      window.klein.onAgentIdle(({ sessionId, messages, unseenSince }) => {
+      window.klein.onAgentIdle(({ sessionId, messages, unseenSince, renew }) => {
         flushSession.current(sessionId);
         const tab = tabsRef.current.find((entry) => entry.sessionId === sessionId);
-        if (tab === undefined || tab.id === activeRef.current || !canSleep(tab, unseenSince)) {
+        if (tab === undefined || (tab.id === activeRef.current && renew !== true) || !canSleep(tab, unseenSince)) {
           void window.klein.releaseSession(sessionId, false).catch(() => undefined);
           return;
         }
@@ -1658,10 +1659,10 @@ export function App() {
         tabsRef.current = tabsRef.current.map(letGo);
         setTabs((current) => current.map(letGo));
         void window.klein.releaseSession(sessionId, true).catch(() => false).then((ended) => {
-          if (ended) {
-            forgetArchived(tab.chatId!);
-            return;
-          }
+          const wake = ended && tab.id === activeRef.current;
+          if (ended) forgetArchived(tab.chatId!);
+          // On other accounts now, and in front of the user: it starts again at once.
+          if (ended && !wake) return;
           // It was needed after all, and still runs: take it back up.
           const kept = tabsRef.current.find((entry) => entry.id === tab.id);
           if (kept === undefined) void window.klein.closeSession(sessionId);
@@ -1826,6 +1827,29 @@ export function App() {
     },
     [updateTab],
   );
+
+  /** From its next message on, this chat runs on another of the provider's accounts. */
+  const changeAccount = useCallback(
+    (tabId: string, account: string) => {
+      const tab = tabsRef.current.find((entry) => entry.id === tabId);
+      if (!tab?.sessionId || tab.account === account) return;
+      updateTab(tabId, (current) => ({ ...current, account }));
+      void window.klein.setAccount(tab.sessionId, account).catch((error: unknown) => {
+        updateTab(tabId, (current) => {
+          if (current.sessionId !== tab.sessionId || current.account !== account) return current;
+          const { account: _refused, ...rest } = current;
+          return { ...rest, ...(tab.account !== undefined ? { account: tab.account } : {}), items: [...current.items, notice(error, "warning")] };
+        });
+      });
+    },
+    [updateTab],
+  );
+  // Another account is preferred now: chats without one of their own go along.
+  useEffect(() => window.klein.accounts?.subscribe(({ moved }) => {
+    for (const tab of moved === undefined ? [] : tabsRef.current) {
+      if (tab.sessionId !== undefined && moved!.sessionIds.includes(tab.sessionId)) updateTab(tab.id, (current) => ({ ...current, account: moved!.account }));
+    }
+  }), [updateTab]);
 
   const chooseProvider = useCallback(
     (tabId: string, provider: ProviderId, choice?: AgentChoice) => {
@@ -2771,6 +2795,7 @@ export function App() {
       projectId: tab.projectId,
       connectionId: tab.connectionId,
       ...(model !== null ? { model } : {}),
+      ...(tab.account !== undefined ? { account: tab.account } : {}),
       ...(worktree ? { worktree: true } : {}),
       // Started in the picked mode, so a server that refuses the default
       // still starts; it answers with the mode it allows when it differs.
@@ -3039,8 +3064,9 @@ export function App() {
     [updateTab],
   );
 
+  /** Runs the last message again, or with an account goes on with it there. */
   const retryLast = useCallback(
-    (tabId: string) => {
+    (tabId: string, account?: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
       if (!tab?.sessionId || tab.running) return;
       const sessionId = tab.sessionId;
@@ -3057,9 +3083,11 @@ export function App() {
           items[i] = { ...rest, at: Date.now(), turnId: id, ...(first !== undefined ? { restoreTurnId: first } : {}) };
           break;
         }
-        return { ...current, items, running: true };
+        return { ...current, items, running: true, ...(account !== undefined ? { account } : {}) };
       });
-      void window.klein.retry(sessionId, id, tab.effort, tab.fastMode).catch((error: unknown) => {
+      void (account !== undefined
+        ? window.klein.continueWith(sessionId, account, id, tab.effort, tab.fastMode)
+        : window.klein.retry(sessionId, id, tab.effort, tab.fastMode)).catch((error: unknown) => {
         updateTab(tabId, (current) => ({
           ...current,
           running: false,
@@ -4845,6 +4873,16 @@ export function App() {
     window.addEventListener("klein:usage", open);
     return () => window.removeEventListener("klein:usage", open);
   }, []);
+  // So does a chat whose account is used up, which can have another one added at once.
+  useEffect(() => {
+    const open = (event: Event) => {
+      const account = (event as CustomEvent<ProviderId | undefined>).detail ?? undefined;
+      setSettingsSection(account === undefined ? "accounts" : { account, request: ++machineRequest.current });
+      setSettingsOpen(true);
+    };
+    window.addEventListener(ACCOUNTS_EVENT, open);
+    return () => window.removeEventListener(ACCOUNTS_EVENT, open);
+  }, []);
   // An error about an agent's sign-in offers its setup steps the same way.
   useEffect(() => {
     const open = () => setOnboarding(true);
@@ -5242,7 +5280,7 @@ export function App() {
   }, [flushSettings]);
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
-    setSettingsSection((target) => typeof target === "string" ? target : "machines");
+    setSettingsSection((target) => typeof target === "string" ? target : "account" in target ? "accounts" : "machines");
   }, []);
   const finishOnboarding = (provider?: ProviderId) => {
     setOnboarding(false);
@@ -5628,6 +5666,12 @@ export function App() {
           setSettingsSection("help");
           setSettingsOpen(true);
         },
+      },
+      {
+        id: "cmd-accounts",
+        group: "Commands",
+        label: "Accounts: add or switch…",
+        run: () => openAccounts(),
       },
       {
         id: "cmd-usage",
@@ -6610,9 +6654,14 @@ export function App() {
               ...fitModelSettings(current, models ?? null, model),
             }));
           }}
+          account={tab.account}
+          onAccountChange={(account) => {
+            const provider = draftProvider(tab);
+            updateTab(tab.id, (current) => ({ ...current, ...(provider !== undefined ? { provider } : {}), account }));
+          }}
           onPickProvider={(provider, choice) =>
             // An explicit switch replaces the default provider.
-            updateTab(tab.id, (current) => ({
+            updateTab(tab.id, ({ account: _others, ...current }) => ({
               ...withoutError(current),
               provider,
               model: choice?.model ?? null,
@@ -6672,6 +6721,8 @@ export function App() {
           onInterrupt={interrupt}
           onModeChange={changeMode}
           onModelChange={changeModel}
+          onAccountChange={changeAccount}
+          onContinueWith={retryLast}
           onOpenFile={openFile}
           onRespondPermission={respondPermission}
           onRespondComputer={respondComputer}
@@ -6900,9 +6951,10 @@ export function App() {
             onDelete: (picked) => void deleteChats(picked),
           }}
           machines={{
-            initial: typeof settingsTarget === "string" ? {} : settingsTarget.machine,
-            request: typeof settingsTarget === "string" ? 0 : settingsTarget.request,
+            initial: typeof settingsTarget === "string" || !("machine" in settingsTarget) ? {} : settingsTarget.machine,
+            request: typeof settingsTarget === "string" || !("machine" in settingsTarget) ? 0 : settingsTarget.request,
           }}
+          accounts={typeof settingsTarget === "string" || !("account" in settingsTarget) ? { request: 0 } : { request: settingsTarget.request, add: settingsTarget.account }}
           servers={{
             mobile: mobileStatus,
             onOpenMobile: () => setMobileOpen("start"),
@@ -7270,6 +7322,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     typed: _typed,
     draftContext: _drafted,
     scratchDir: _scratch,
+    account: _account,
     ...rest
   } = tab;
   return {
@@ -7287,6 +7340,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     ended: false,
     mode: result.mode,
     model: result.model ?? null,
+    ...(result.account !== undefined ? { account: result.account } : {}),
     modelChangeSupported: result.modelChangeSupported,
     attachmentsSupported: result.attachmentsSupported,
     models: result.modelDiscoverySupported ? null : [],

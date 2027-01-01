@@ -40,7 +40,7 @@ function show(tab: Tab, extra: Partial<Props> = {}) {
     active: true, builtins: [], connection: undefined, cwd: "/repo", providers: null, tab, vimMode: false,
     onBuiltin: () => true, onCancelQueued: noop, onCheckAgents: noop, onComputerControl: noop, onEdit: noop,
     onHoldQueued: async () => true, onEditQueued: async () => true, onQueuedEditMissed: noop, onEffortChange: noop, onFastModeChange: noop, onFork: noop, onInterrupt: noop,
-    onModeChange: noop, onModelChange: noop, onPickProvider: noop, onOpenFile: noop, onPrefillApplied: noop,
+    onModeChange: noop, onModelChange: noop, onAccountChange: noop, onContinueWith: noop, onPickProvider: noop, onOpenFile: noop, onPrefillApplied: noop,
     onProjectSettings: noop, onReplySummary: noop, onRespondComputer: noop, onRespondPermission: noop,
     onRestart: noop, onRestoreTurn: noop, onRetry: noop, onRetryModels: noop, onReview: noop,
     onSend: async () => undefined, onSentAway: noop, onShowRun: noop, onSteerQueued: noop, onUndoRestore: noop,

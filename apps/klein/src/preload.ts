@@ -102,6 +102,19 @@ const api: KleinApi = {
     signedIn: (provider) => invoke("agent-setup:signed-in", { provider }),
     forget: () => invoke("agent-setup:forget"),
   },
+  accounts: {
+    list: (provider) => invoke("accounts:list", { provider }),
+    standing: (provider) => invoke("accounts:standing", { provider }),
+    setSwitching: (switching) => invoke("accounts:set-switching", { switching }),
+    prefer: (provider, id) => invoke("accounts:prefer", { provider, id }),
+    signIn: (provider, id) => invoke("accounts:sign-in", { provider, id }),
+    signingIn: () => invoke("accounts:signing-in"),
+    stop: () => invoke("accounts:stop"),
+    add: (input) => invoke("accounts:add", input),
+    change: (provider, id, change) => invoke("accounts:change", { provider, id, change }),
+    remove: (provider, id) => invoke("accounts:remove", { provider, id }),
+    subscribe: (listener) => subscribe("klein:accounts", listener),
+  },
   bootstrap: () => invoke("app:bootstrap"),
   restart: () => invoke("window:restart"),
   windowReady: () => invoke("window:ready"),
@@ -228,6 +241,9 @@ const api: KleinApi = {
   releaseSession: (sessionId: string, agreed: boolean) => invoke("session:release", { sessionId, agreed }),
   setPermissionMode: (sessionId: string, mode: PermissionMode) =>
     invoke("session:set-mode", { sessionId, mode }),
+  setAccount: (sessionId: string, account: string) => invoke("session:set-account", { sessionId, account }),
+  continueWith: (sessionId: string, account: string, turnId: string, effort?: ReasoningEffort | null, fastMode?: boolean) =>
+    invoke("session:continue-with", { sessionId, account, turnId, effort, fastMode }),
   setModel: (sessionId: string, model: string) =>
     invoke("session:set-model", { sessionId, model }),
   listModels: (sessionId: string) => invoke("session:list-models", { sessionId }),
@@ -348,10 +364,6 @@ const api: KleinApi = {
   fetchUsage: () => invoke("usage:fetch"),
   fetchPlans: () => invoke("usage:plans"),
   mcpStanding: () => invoke("mcp:standing"),
-  listProviderAccounts: () => invoke("accounts:list"),
-  addProviderAccount: (input) => invoke("accounts:add", input),
-  updateProviderAccount: (id, enabled) => invoke("accounts:update", { id, enabled }),
-  removeProviderAccount: (id) => invoke("accounts:remove", { id }),
   checkForUpdates: () => invoke("update:check"),
   quit: () => invoke("app:quit"),
 

@@ -370,7 +370,7 @@
   border-width: 1px;
 }
 
-/* The composer's menus (choice-menu.tsx): bare rows, and at most one list beside. */
+/* The composer's menus (choice-menu.tsx): bare rows, and tabs at the foot that change them in place. */
 
 .choices {
   bottom: calc(100% + 6px);
@@ -387,7 +387,7 @@
 }
 
 .choices[data-search="true"] {
-  width: 224px;
+  width: 264px;
 }
 
 .choices .choice-panel {
@@ -416,15 +416,6 @@
   overflow-y: auto;
 }
 
-.choices .choice-beside {
-  left: calc(100% + 4px);
-  min-width: 168px;
-  position: absolute;
-  top: 0;
-  transform-origin: left center;
-  width: max-content;
-}
-
 .choices .choice {
   background: none;
   flex: none;
@@ -435,7 +426,7 @@
   padding: 5px 8px;
 }
 
-.choices .choice:is([data-active="true"], [data-open="true"]) {
+.choices .choice[data-active="true"] {
   background: var(--row-highlight);
 }
 
@@ -450,7 +441,7 @@
   opacity: 1;
 }
 
-.choices .choice[aria-disabled="true"] :is(.choice-lead, .choice-more) {
+.choices .choice[aria-disabled="true"] .choice-lead {
   opacity: 0.6;
 }
 
@@ -482,6 +473,11 @@
   white-space: nowrap;
 }
 
+.choice-long {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .choice-quiet,
 .choice-hint {
   color: var(--muted);
@@ -494,7 +490,7 @@
   padding-left: 12px;
 }
 
-.choice:is([data-active="true"], [data-open="true"]) :is(.choice-quiet, .choice-hint) {
+.choice[data-active="true"] :is(.choice-quiet, .choice-hint) {
   color: var(--secondary);
 }
 
@@ -506,13 +502,9 @@
   color: var(--danger);
 }
 
-.choices .choice > :is(.choice-more, .choice-check) {
-  color: var(--muted);
-  flex: none;
-}
-
 .choices .choice > .choice-check {
   color: var(--foreground);
+  flex: none;
 }
 
 /* 14px like the tick, with a press area that fills the row's end. */
@@ -562,6 +554,79 @@
   padding: 0;
   position: absolute;
   width: 1px;
+}
+
+/* Nearest the button that opened it, so they stay put while the list over them changes. */
+.choice-tabs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 10px;
+}
+
+.choices[data-side="below"] .choice-tabs {
+  margin: 0 0 10px;
+  order: -1;
+}
+
+.choice-tab {
+  align-items: center;
+  border-radius: var(--menu-row-radius);
+  color: var(--muted);
+  display: flex;
+  flex: none;
+  font-size: var(--text-meta);
+  gap: 4px;
+  height: 28px;
+  justify-content: center;
+  line-height: 18px;
+  min-width: 30px;
+  padding: 0 8px;
+  position: relative;
+}
+
+.choice-tab > span:not(:empty) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choice-tab[data-end] {
+  flex: 0 1 auto;
+  max-width: 128px;
+}
+
+.choice-tab[data-away] {
+  visibility: hidden;
+}
+
+/* The first at the end takes the room between. */
+.choice-tab:not([data-end]) + .choice-tab[data-end],
+.choice-tab[data-end]:first-child {
+  margin-left: auto;
+}
+
+.choice-tab > svg {
+  flex: none;
+}
+
+/* One is listed: the others step back. */
+.choice-tabs[data-at] .choice-tab[aria-selected="false"]:not(:hover) > svg,
+.choice-tab[data-quiet] > svg {
+  opacity: 0.45;
+}
+
+.choice-tab:is(:hover, [aria-selected="true"]) {
+  color: var(--foreground);
+}
+
+.choice-tab[aria-selected="true"] {
+  background: var(--row-highlight);
+}
+
+.choice-tab[data-end][data-tone="warning"] {
+  color: var(--p-amber);
 }
 
 .choice-note {

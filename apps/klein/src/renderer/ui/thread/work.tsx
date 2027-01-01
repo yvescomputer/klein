@@ -2,7 +2,8 @@
 // request once it is answered.
 
 import { memo, useEffect, useLayoutEffect, useState, type ComponentProps, type ReactNode } from "react";
-import type { ProviderId } from "@klein-kit/core";
+import type { AccountSwitch, ProviderId } from "@klein-kit/core";
+import { untilTime } from "../../until-time.js";
 import { ArrowRight, ChevronDown, CloudOff, ShieldQuestion, Terminal } from "../../icons/index.js";
 import { PROVIDER_LABELS } from "../../../shared/ipc.js";
 import { BrandIcon, PROVIDER_BRANDS } from "../../brand-icons.js";
@@ -171,6 +172,19 @@ export function ContextHandoff({ from, to, pending = false, onCancel }: HandoffP
       {pending && onCancel !== undefined && (
         <Button size="sm" variant="ghost" aria-label="Cancel context handoff" onClick={onCancel}>Cancel</Button>
       )}
+    </div>
+  );
+}
+
+/** Klein went on with another account: which one, and why. */
+export function AccountSwitchNote({ provider, from, to, reason, resetsAt }: AccountSwitch & { provider: ProviderId }) {
+  const until = resetsAt !== undefined ? ` until ${untilTime(resetsAt, Date.now())}` : "";
+  return (
+    <div className="context-handoff account-switch" role="status">
+      <span className="context-handoff-label">
+        <span className="context-handoff-route"><BrandIcon brand={PROVIDER_BRANDS[provider]} />Using {to.name}</span>
+        {reason !== "chosen" && <span className="context-handoff-from">{from.name} is {reason === "limit" ? `used up${until}` : "signed out"}</span>}
+      </span>
     </div>
   );
 }

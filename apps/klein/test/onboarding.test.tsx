@@ -41,6 +41,9 @@ describe("desktop onboarding", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("klein", { accounts: {
+      list: async () => [], signingIn: async () => null, signIn: async () => undefined, stop: async () => {}, subscribe: () => () => {},
+    } });
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);

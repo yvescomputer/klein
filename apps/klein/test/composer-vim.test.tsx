@@ -1520,7 +1520,7 @@ describe("Composer controls", () => {
     expect(button(".queue-button").getAttribute("aria-label")).toBe("Queue message");
     expect(button(".permission-trigger")).not.toBeNull();
     press(".model-trigger");
-    pick("Reasoning");
+    press('[role="tab"][aria-label^="Reasoning"]');
     pick("High");
     expect(props.onEffortChange).toHaveBeenCalledWith("high");
   });

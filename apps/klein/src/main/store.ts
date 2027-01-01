@@ -96,6 +96,8 @@ export interface ChatRecord {
    * (Cursor's "Claude 4 Sonnet") its CLI won't take back.
    */
   pickedModel?: string;
+  /** The provider account picked in this chat; without one it runs on the preferred one. */
+  account?: string;
   mode?: PermissionMode;
   effort?: ReasoningEffort | null;
   fastMode?: boolean;
@@ -1415,6 +1417,7 @@ export class WorkspaceStore {
       delete chat.sharedSession;
     }
     delete chat.model;
+    delete chat.account;
     delete chat.effort;
     delete chat.fastMode;
     if (model === undefined) delete chat.pickedModel;

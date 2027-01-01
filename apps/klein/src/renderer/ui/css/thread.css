@@ -840,6 +840,11 @@ button.message-report:hover {
   color: var(--muted);
 }
 
+.account-switch .context-handoff-label {
+  column-gap: 8px;
+  justify-content: flex-start;
+}
+
 /* Rows of 24px: what can be pressed in one is a full target. */
 .return-line {
   font-size: var(--text-ui);

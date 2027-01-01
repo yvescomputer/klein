@@ -139,6 +139,9 @@ export interface ComposerAgents {
   blockedReason?: string;
   /** With a `choice`, the agent and its model in one step. */
   onPick: (provider: ProviderId, choice?: AgentChoice) => void;
+  /** The provider account the next message goes to, and another one picked; left out where there is nothing to pick. */
+  account?: string | undefined;
+  onAccount?: ((account: string) => void) | undefined;
   /** The machine the agents are on, whose models can then be offered together. */
   connectionId?: string;
   projectId?: string;

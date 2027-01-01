@@ -202,6 +202,8 @@ describe("ChatView long-chat virtualization & streaming render performance", () 
         onInterrupt={noop}
         onModeChange={noop}
         onModelChange={noop}
+        onAccountChange={noop}
+        onContinueWith={noop}
         onPickProvider={noop}
         onOpenFile={noop}
         onPrefillApplied={noop}
