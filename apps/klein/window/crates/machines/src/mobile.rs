@@ -254,7 +254,6 @@ fn actions(m: Mobile, failed: bool, off: bool, waiting: bool, close: impl Fn() +
 }
 
 fn body(m: Mobile, coded: Signal<bool>) -> El {
-    let app = m.app;
     let all = col().gap(12.0);
     all.child_if(memo(move || m.error.with(Option::is_some)), move || {
         let why = move || m.error.get().unwrap_or_default();
@@ -269,9 +268,7 @@ fn body(m: Mobile, coded: Signal<bool>) -> El {
     });
     let paired = memo(move || m.pairing.with(|p| p.as_ref().is_some_and(|p| !p.routes.is_empty())));
     all.child_if(paired, move || codes(m, coded));
-    _ = app;
-    let s = scroller(all, Bar::PAGE);
-    s.el.shrink(1.0).min_h(0.0)
+    all
 }
 
 fn codes(m: Mobile, coded: Signal<bool>) -> El {

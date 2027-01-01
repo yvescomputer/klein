@@ -13,7 +13,7 @@ use std::{rc::Rc, time::Duration};
 
 /// `small` and `p` of `.mc-content`.
 const META: Type = Type::new(size::TEXT_META, 18.75);
-const TEXT: Type = Type::new(size::TEXT_UI, 20.25);
+const TEXT: Type = Type::new(size::TEXT_UI, 20.25).body();
 
 /// Everything Electron's `toLocaleString()` says of a moment.
 fn moment(at: f64) -> String {
@@ -135,10 +135,15 @@ fn log(app: App, job: Signal<Option<MachineJob>>) -> El {
             // As in a `pre`, the end of the last line starts no other.
             all.strip_suffix('\n').map(str::to_owned).unwrap_or(all)
         })).unwrap_or_default();
-        let box_of = col().scroll().focusable().pad(12.0, 12.0).radius(size::CONTROL_RADIUS).bg(|| tokens().well).role(Role::Group).label("Command output")
-            .child(words(text, Type::new(size::TEXT_META, 20.0).body().mono()).color(foreground).selectable().focus_ring(false));
-        effect(move || _ = box_of.max_h((high.get().1 * 0.35).min(320.0)));
-        box_of
+        let Scroller { el, view } = scroller(col().pad(12.0, 12.0).child(words(text, Type::new(size::TEXT_META, 20.0).body().mono()).color(foreground).selectable().focus_ring(false)), Bar::PAGE);
+        view.focusable().role(Role::Group).label("Command output");
+        el.radius(size::CONTROL_RADIUS).bg(|| tokens().well).clip();
+        effect(move || {
+            let most = (high.get().1 * 0.35).min(320.0);
+            el.max_h(most);
+            view.max_h(most);
+        });
+        el
     });
     let busy = action.is_busy();
     let cancel = params.clone();
@@ -247,8 +252,10 @@ fn changes<M>(app: App, link: Signal<WorkspaceLink>, refresh: impl Prop<u32, M>,
     let count = memo(move || review.with(|r| r.as_ref().map_or(0, |r| r.rows.len())));
     let computer = memo(move || app.machines.with(|m| machine_name(m, &link.with(|l| l.connection_id.clone()))));
     let meta = Type::new(size::TEXT_META, 20.0);
+    // `padding: 4px var(--panel-x)` counts for nothing outside of the side panel, where there is no `--panel-x`.
+    let room = move |y: f32| if edge > 0.0 { y } else { 0.0 };
 
-    let top = row().align(Align::Center).gap(10.0).min_h(36.0).pad_each(edge, 4.0, if edge > 0.0 { 14.0 } else { 0.0 }, 0.0).children([
+    let top = row().align(Align::Center).gap(10.0).min_h(36.0).pad_each(edge, room(4.0), room(14.0), 0.0).children([
         klein_look::icon(icons::GIT_BRANCH, 14.0).color(muted).shrink(0.0),
         words(move || link.with(|l| l.workspace.branch.clone()), Type::UI.weight(size::MEDIUM)).color(foreground).one_line().min_w(0.0).shrink(1.0),
         col().grow(),
@@ -260,7 +267,7 @@ fn changes<M>(app: App, link: Signal<WorkspaceLink>, refresh: impl Prop<u32, M>,
     let whence = Tip::title(words(move || format!("Worktree on {}{}", computer.get(), link.with(|l| l.checkpoint.as_ref().map(|c| format!(", as of {}", moment(c.saved_at)))).unwrap_or_default()), meta).color(muted), move || format!("From {}", origin()));
     let undo = memo(move || link.with(|l| l.undo.as_ref().map(|u| (u.from.clone(), u.to.clone()))));
     let can = memo(move || review.with(|r| r.as_ref().is_some_and(|r| r.conflicts.is_empty())));
-    let acts = row().wrap().align(Align::Center).gap(12.0).pad_each(edge, 4.0, edge, 8.0).child(whence)
+    let acts = row().wrap().align(Align::Center).gap(12.0).pad_each(edge, room(4.0), edge, room(8.0)).child(whence)
         .child_if(memo(move || undo.with(Option::is_some)), move || Button::new("Undo").icon(icons::UNDO2, 12.0).disabled(blocked).tip(move || format!("Take the applied changes back out of {}", origin())).on_click(move || if let Some((from, to)) = undo.peek() { apply(from, to, true) }).el())
         .child_if(memo(move || count.get() > 0), move || Button::new("Apply here").disabled(move || blocked.get() || !can.get()).tip(move || format!("To {}", origin())).lead(move |ink| {
             col().size(12.0, 12.0).swap(memo(move || action.busy.get() == Some("Applying")), move |on| if on { spinner(12.0).color(ink) } else { klein_look::icon(icons::GIT_MERGE, 12.0).color(ink) })
@@ -275,7 +282,7 @@ fn changes<M>(app: App, link: Signal<WorkspaceLink>, refresh: impl Prop<u32, M>,
         })));
         all
     });
-    let pad = move |e: El| e.pad_each(edge, 4.0, 14.0, 4.0);
+    let pad = move |e: El| e.pad_each(edge, room(4.0), room(14.0), room(4.0));
     let gap = |e: El| col().pad(0.0, 4.0).child(e);
     let errors = col().each(move || wrong.get(), String::clone, move |s| gap(pad(col()).child(words(s, Type::META).color(|| tokens().rose).selectable().focus_ring(false).role(Role::Alert))));
     let note = col().child_if(memo(move || action.note.with(Option::is_some)), move || gap(col().swap(memo(move || action.note.with(|n| n.as_ref().is_some_and(|n| n.0))), move |bad: bool| {
@@ -294,7 +301,7 @@ fn changes<M>(app: App, link: Signal<WorkspaceLink>, refresh: impl Prop<u32, M>,
         (true, n) => format!("{n} changed files"),
     };
     let sum = move |f: fn(&FileDiff) -> f64| review.with(|r| r.as_ref().map_or(0.0, |r| r.rows.iter().map(f).sum::<f64>())) as u32;
-    let summary = row().wrap().align(Align::Center).gap_xy(12.0, 0.0).min_h(32.0).pad(edge, 4.0).children([words(how_many, meta).color(muted).role(Role::Status).live(Say::Polite), diff_stat(move || sum(|f| f.additions), move || sum(|f| f.deletions)), col().grow()]);
+    let summary = row().wrap().align(Align::Center).gap_xy(12.0, 0.0).pad(edge, 4.0).children([words(how_many, meta).color(muted).role(Role::Status).live(Say::Polite), diff_stat(move || sum(|f| f.additions), move || sum(|f| f.deletions)), col().grow()]);
     if let Some(discarded) = discarded {
         // Words that only change their ink.
         let e = item_button(Kind::Inline, blocked, move || {
@@ -318,11 +325,11 @@ fn changes<M>(app: App, link: Signal<WorkspaceLink>, refresh: impl Prop<u32, M>,
 
     let files = col().child_if(memo(move || count.get() > 0), move || {
         col().pad(0.0, 4.0).each(move || review.with(|r| r.as_ref().map(|r| r.rows.iter().take(MAX_ROWS).cloned().collect::<Vec<_>>())).unwrap_or_default(), |f| f.path.clone(), move |f| file_row(f, edge))
-            .child_if(memo(move || count.get() > MAX_ROWS), move || col().pad(edge, 8.0).child(words(move || format!("{} more not listed. Applying includes them.", count.get().saturating_sub(MAX_ROWS)), meta).color(muted)))
+            .child_if(memo(move || count.get() > MAX_ROWS), move || col().pad(edge, room(8.0)).child(words(move || format!("{} more not listed. Applying includes them.", count.get().saturating_sub(MAX_ROWS)), meta).color(muted)))
     });
     let commits = memo(move || review.with(|r| r.as_ref().and_then(|r| r.commits.clone())).unwrap_or_default());
     col().children([top, acts, errors, note, summary, files]).child_if(memo(move || !commits.with(Vec::is_empty)), move || {
-        col().pad(edge, 8.0).dynamic(move || commits.get().into_iter().map(|c| words(c, meta).color(muted)).collect())
+        col().pad(edge, room(8.0)).dynamic(move || commits.get().into_iter().map(|c| words(c, meta).color(muted)).collect())
     }).pad_each(0.0, 0.0, 0.0, 20.0)
 }
 
@@ -357,12 +364,16 @@ fn file_row(file: Signal<FileDiff>, edge: f32) -> El {
             .child(col().grow());
         vec![icon, row().shrink(1.0).min_w(0.0).child(name), end, diff_stat(move || file.with(|f| f.additions as u32), move || file.with(|f| f.deletions as u32))]
     });
-    head.grow().min_w(0.0).min_h(32.0).gap(10.0).pad_each(8.0, 6.0, 12.0, 6.0).expanded(open).opacity(1.0).label(move || file.with(|f| {
+    head.grow().min_w(0.0).min_h(32.0).gap(10.0).pad(8.0, 6.0).expanded(open).opacity(1.0).label(move || file.with(|f| {
         let count = |sign: &str, n: f64| if n > 0.0 { format!("{sign}{}", klein_model::js::number(n)) } else { String::new() };
         format!("{}{}{}{}", f.path, if f.status == FileDiffStatus::Added { " new " } else { "" }, count("+", f.additions), count("\u{2212}", f.deletions))
     }));
     Tip::title(head, move || file.with(|f| f.old_path.as_ref().map_or_else(|| f.path.clone(), |old| format!("{old} → {}", f.path))));
-    col().child(row().pad((edge - 8.0).max(0.0), 0.0).child(head)).child_if(open, move || {
+    // The whole row lights up, and its button ends a little before it.
+    let lit = row().pad_each(0.0, 0.0, 4.0, 0.0).radius(size::ITEM_RADIUS).child(head);
+    let over = lit.hovered();
+    lit.bg(move || if over.get() { tokens().hover } else { Color::CLEAR });
+    col().child(row().pad((edge - 8.0).max(0.0), 0.0).child(lit.grow().min_w(0.0))).child_if(open, move || {
         let said = |s: &str| col().pad(12.0, 8.0).child(words(s.to_owned(), Type::new(size::TEXT_META, 20.0).body()).color(muted));
         let parts = col().dynamic(move || {
             let (binary, cut, none) = file.with(|f| (f.binary == Some(true), f.truncated == Some(true), f.patch.is_empty()));

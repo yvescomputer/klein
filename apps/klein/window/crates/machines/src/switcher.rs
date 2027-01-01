@@ -50,6 +50,8 @@ fn computer(app: App, c: ConnectionInfo, view: Option<MachineView>, checked: boo
             line.child(words(latency.clone(), SMALL_LINE).color(muted).shrink(0.0));
         }
         let e = entry(icons::MONITOR, col().grow().min_w(0.0).children([words(label.clone(), Type::UI).color(foreground).one_line(), line]), checked);
+        // The tick has its column in every row.
+        let e = if checked { e } else { e.pad_each(0.0, 0.0, 24.0, 0.0) };
         if has_load {
             let set = Type::META.tabular();
             e.child(col().align(Align::End).shrink(0.0).children([words(cpu.clone(), set.line(20.0)).color(muted).offset((0.0, 0.5)), words(memory.clone(), set).color(muted)]));
@@ -161,13 +163,16 @@ pub fn workspace_switcher(app: App) -> El {
 
     let menu = signal(None::<Overlay>);
     let at = signal(None::<El>);
+    // Asked of what is around the button, as that keeps its own ring by it.
+    let around = row();
+    let by_key = around.focused_by_key();
     let press = move || {
         if let Some(open) = menu.peek() {
             menu.set(None);
             return open.close();
         }
         let Some(e) = at.peek() else { return };
-        let by_key = e.focused_by_key().peek();
+        let by_key = by_key.peek();
         menu.set(Some(Menu::new(At::El(e), entries()).width(312.0).name("Computers").keyboard(by_key).on_close(move || menu.set(None)).open()));
     };
     let trouble = memo(move || !offline.get() && (over.get() || moving.with(|m| m.as_ref().is_some_and(|m| m.1))));
@@ -182,5 +187,6 @@ pub fn workspace_switcher(app: App) -> El {
     });
     at.set(Some(e));
     e.h(28.0).gap(6.0).pad(8.0, 0.0).label(name).expanded(move || menu.with(Option::is_some));
-    Tip::title(e, tip)
+    Tip::title(e, tip);
+    around.child(e)
 }

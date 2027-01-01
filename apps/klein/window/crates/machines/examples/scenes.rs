@@ -159,7 +159,21 @@ fn hold(s: &Value, name: &str, theme: &str, a: &Args) -> Result<(klein_parity::R
             None => problems.push(format!("no {what}")),
         };
         match kind {
-            "press" | "pressre" => press(&mut w, what, nth, false),
+            "press" => press(&mut w, what, nth, false),
+            // With the keyboard, as a click that no pointer made counts for one in Chromium.
+            "pressre" => match w.find(what, nth, false) {
+                Some(e) => {
+                    // As the keyboard gets there, or the first row of a menu isn't lit.
+                    for _ in 0..40 {
+                        w.window.key(Key::Tab);
+                        if w.window.focused() == Some(e) {
+                            break;
+                        }
+                    }
+                    w.window.key(Key::Enter);
+                }
+                None => problems.push(format!("no {what}")),
+            },
             "focus" => press(&mut w, what, nth, true),
             "choose" => {
                 match w.find(what, 0, true).or_else(|| w.find(what, 0, false)) {
@@ -229,7 +243,13 @@ fn open_settings(app: App, page: &str, view: Rc<Cell<Option<El>>>) {
     let current = signal(PAGES.iter().find(|p| p.2 == page).unwrap().0.to_owned());
     _ = WorkspaceDialog::new("Settings", move || sections.clone(), current, move |id| current.set(id)).close_label("Close settings").open(move |id, page| {
         view.set(Some(page.view));
-        col().pad_each(32.0, 8.0, 26.0, 32.0).child(klein_machines::page(app, &id))
+        // The room Settings has around its pages.
+        let (all, e) = (window_size(this_window()), col());
+        effect(move || {
+            let inset = if all.get().0 <= 850.0 { 22.0 } else { 32.0 };
+            e.pad_each(inset, 8.0, inset - 6.0, inset);
+        });
+        e.child(klein_machines::page(app, &id))
     });
 }
 
