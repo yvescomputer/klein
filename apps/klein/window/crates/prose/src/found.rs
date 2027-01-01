@@ -113,7 +113,8 @@ pub fn findable(words: El, read: impl Fn() -> Set + 'static) -> El {
     let read: Read = Rc::new(read);
     let place = col().min_w(0.0);
     TEXTS.with_borrow_mut(|texts| texts.push((place, read.clone())));
-    on_cleanup(move || TEXTS.with_borrow_mut(|texts| texts.retain(|one| one.0 != place)));
+    // The thread may be on its way out, and its texts gone.
+    on_cleanup(move || _ = TEXTS.try_with(|texts| texts.borrow_mut().retain(|one| one.0 != place)));
     let marks = marks();
     let own = {
         let read = read.clone();

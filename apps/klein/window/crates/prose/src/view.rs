@@ -448,7 +448,7 @@ fn number_el(number: usize, ty: Type, edge: f32) -> El {
 }
 
 fn tick(checked: bool) -> El {
-    let boxed = row().size(14.0, 14.0).radius(size::RADIUS_XS).center().role(Role::Checkbox).label(if checked { "Done" } else { "Not done" }).opacity(0.45);
+    let boxed = row().size(14.0, 14.0).radius(size::RADIUS_XS).center().role(Role::Checkbox).checked(checked).disabled(true).label(if checked { "Done" } else { "Not done" }).opacity(0.45);
     if checked {
         let sign = hayai::icon(r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>"#);
         boxed.bg(move || tokens().muted).child(sign.size(10.0, 10.0).color(move || tokens().background))
