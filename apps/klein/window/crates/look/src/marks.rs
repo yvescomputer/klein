@@ -60,8 +60,11 @@ pub(crate) fn known_editor(name: &str) -> Option<&'static str> {
 
 /// Klein's mark: a tile in Klein's blue with two eyes, which blink now and then.
 pub fn klein_mark(size: f32) -> El {
+    klein_mark_looking(size, blinking())
+}
+/// The same with eyes as far open as one says, 0 to 1.
+pub fn klein_mark_looking(size: f32, open: Signal<f32>) -> El {
     let k = size / 36.0;
-    let open = blinking();
     let eye = || col().w(4.5 * k).h(move || Len::from(7.5 * k * open.get())).radius(2.25 * k).bg(rgb(0xFFFFFF));
     let eyes = row().pin(Some(11.75 * k), Some(14.25 * k), None, None).h(7.5 * k).gap(3.5 * k).align(Align::Center).children([eye(), eye()]);
     col().size(size, size).children([image(MARK_TILE.as_bytes()).pin(Some(0.0), Some(0.0), None, None).size(size, size), eyes])
