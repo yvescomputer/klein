@@ -368,13 +368,20 @@ impl Walk<'_> {
 
     /// Opens what is closed here and was open in Electron after this step. Menus were not, so they stay closed here too.
     fn expand(&mut self, step: &str, within: Within) {
-        let mut open = vec![];
+        let (mut open, mut shut) = (vec![], vec![]);
         // In the settings only the explanations are opened, in the chat everything that is not a menu.
         dom::each(&self.after["tree"], &mut |n| {
             if within == Dialog && n["role"] == "dialog" || within != Dialog && n["id"] == "workspace" {
                 dom::each(n, &mut |n| {
                     if if within == Dialog { n["tag"] == "summary" } else { n["aria-expanded"] == "true" } {
-                        open.push(without_numbers(&key(&dom::spoken(n))));
+                        let name = without_numbers(&key(&dom::spoken(n)));
+                        // What these are called while they are shut.
+                        for (now, before) in [("Showless", "Showmore"), ("Hidedetails", "Showdetails")] {
+                            if name == now {
+                                shut.push(before.to_owned());
+                            }
+                        }
+                        open.push(name);
                     }
                 });
             }
@@ -382,7 +389,11 @@ impl Walk<'_> {
         let mut pressed: Vec<El> = vec![];
         for _ in 0..4 {
             let closed: Vec<Found> = self.within(&self.app.elements(), within).into_iter().filter(|f| {
-                !pressed.contains(&f.el) && f.role != Role::ComboBox && self.app.semantics(f.el).expanded == Some(false) && open.contains(&without_numbers(&key(&f.name)))
+                !pressed.contains(&f.el) && f.role != Role::ComboBox && self.app.semantics(f.el).expanded == Some(false) && {
+                    let name = without_numbers(&key(&f.name));
+                    // A request says what it would run only while it is shut.
+                    open.contains(&name) || shut.contains(&name) || open.iter().any(|open| open.len() > 8 && name.starts_with(open.as_str()))
+                }
             }).collect();
             if closed.is_empty() {
                 break;
