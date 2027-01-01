@@ -79,7 +79,7 @@ impl Type {
     /// For a part of a `rich` text set otherwise. Only its font, size, weight, slant and spacing: lines belong to the whole.
     pub fn span(&self) -> SpanStyle {
         SpanStyle {
-            font: Some(fonts::font_for(self.face, self.size, self.size * 1.3, 1.0)), size: Some(self.size), weight: Some(self.weight), italic: Some(self.italic),
+            font: Some(fonts::font_for(self.face, self.size, 20.0, 1.0)), size: Some(self.size), weight: Some(self.weight), italic: Some(self.italic),
             tracking: Some(self.tracking), ..Default::default()
         }
     }
@@ -95,7 +95,6 @@ impl Type {
 /// builds the window: Hayai runs that on a thread of its own, and how text is smoothed is kept there.
 pub fn install() {
     set_ui_font(Type::UI.font(scale().peek()));
-    Type::CODE.font(scale().peek());
     set_text_smoothing(Some(Smoothing::Gray));
 }
 
