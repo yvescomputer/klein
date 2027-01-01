@@ -3,6 +3,7 @@
 
 use hayai::{Key, Mods, testing::TestApp};
 use klein_app::{App, Keep};
+use klein_dialogs::Parts;
 use klein_model::time::pin_clock;
 use klein_wire::{FakeBridge, Klein, Payload, WireError};
 use serde_json::{Value, json};
@@ -144,13 +145,17 @@ impl World {
     }
 
     pub fn with(service: FakeBridge, keep: Keep) -> Self {
-        let mut world = Self::unstarted(service, keep);
+        Self::with_parts(service, keep, Parts::default())
+    }
+
+    pub fn with_parts(service: FakeBridge, keep: Keep, parts: Parts) -> Self {
+        let mut world = Self::unstarted(service, keep, parts);
         world.app.start();
         world.go(100);
         world
     }
 
-    pub fn unstarted(service: FakeBridge, keep: Keep) -> Self {
+    pub fn unstarted(service: FakeBridge, keep: Keep, parts: Parts) -> Self {
         pin_clock(Some(NOW));
         let (to, from) = (
             std::rc::Rc::new(std::cell::Cell::new(None)),
@@ -159,9 +164,12 @@ impl World {
         let slot = to.clone();
         let window = TestApp::new(1280.0, 800.0, move || {
             klein_look::install();
+            if std::env::var("KLEIN_THEME").is_ok_and(|t| t == "light") {
+                klein_look::choose(|c| *c = klein_look::Choice::klein(false));
+            }
             let app = App::new(Klein::new(from), keep);
             slot.set(Some(app));
-            hayai::col().fill().child(klein_dialogs::layer(app))
+            hayai::col().fill().child(klein_dialogs::layer_with(app, parts))
         });
         Self {
             service,
@@ -238,10 +246,21 @@ impl World {
 
     /// The name of what has the keyboard.
     pub fn focused(&self) -> String {
-        self.window.focused().and_then(|e| self.window.semantics(e).label).unwrap_or_default()
+        let Some(e) = self.window.focused() else { return String::new() };
+        self.window.semantics(e).label.or_else(|| self.window.elements().into_iter().find(|f| f.el == e).map(|f| f.name)).unwrap_or_default()
     }
 
-    /// Dialogs over each other, and none left once they are closed.
+    /// Checks what is shown now, and keeps a picture of it in `$KLEIN_PICTURES` for who wants to look.
+    pub fn check(&mut self, name: &str) {
+        if let Ok(to) = std::env::var("KLEIN_PICTURES") {
+            self.window.picture().save(format!("{to}/{name}.png")).unwrap();
+            let all = self.window.elements().into_iter().map(|f| format!("{:?}\t{}\t{:?}\t{:?}", f.role, f.name, f.text, f.bounds)).collect::<Vec<_>>();
+            std::fs::write(format!("{to}/{name}.txt"), all.join("\n")).unwrap();
+        }
+        self.window.assert_accessible();
+    }
+
+    /// Every dialog that is open, and none left once they are closed.
     pub fn dialogs(&self) -> usize {
         self.window.tree().lines().filter(|l| l.trim_start().starts_with("Dialog ")).count()
     }

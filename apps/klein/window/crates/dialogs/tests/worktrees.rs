@@ -8,7 +8,6 @@ fn nothing_to_clean_up() {
     w.service.answer("worktrees:orphans", &json!([]));
     w.app.worktrees_open.set(true);
     w.go(700);
-    println!("{}", w.window.tree());
     assert!(w.sees("No unused worktrees."));
 }
 
@@ -20,9 +19,7 @@ fn from_the_search() {
     w.go(700);
     w.type_text("Clean up worktrees");
     w.go(700);
-    println!("{}", w.window.tree());
     w.key(hayai::Key::Enter);
     w.go(700);
-    println!("{}", w.window.tree());
     assert!(w.sees("No unused worktrees."));
 }
