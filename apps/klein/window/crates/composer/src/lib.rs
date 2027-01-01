@@ -45,7 +45,17 @@ fn ground() -> Color {
     if t.solid { return t.card }
     if t.dark { x.foreground.mix(0.06, x.shade).fade(0.9).into() } else { rgb(0xffffff).a(0.9) }
 }
-pub(crate) fn tab_ground() -> Color {
+/// Whether there is a picture behind the window.
+pub(crate) fn over_picture(app: App) -> bool {
+    app.settings.with(|s| klein_app::presets::backdrop_active(&s.backdrop))
+}
+/// The ground of the tab on the box, and over a picture also of the stash's.
+pub(crate) fn tab_ground(app: App) -> Color {
+    if over_picture(app) { return tokens().exact.popover.fade(0.88).into() }
+    lone_tab_ground()
+}
+/// Where there is no picture.
+fn lone_tab_ground() -> Color {
     let (t, x) = (tokens(), tokens().exact);
     if t.dark { x.foreground.mix(0.02, x.shade).fade(0.9).into() } else { x.foreground.mix(0.035, x.background).into() }
 }
@@ -151,17 +161,20 @@ fn docks(c: Ctx, around: &Rc<Around>, tabbed: Signal<bool>) -> El {
         let glass = col().pin(Some(0.0), Some(0.0), Some(0.0), Some(-size::PEARL_RADIUS));
         effect(move || {
             tab(glass, !some.get());
-            glass.material(Frost { blur: 22.0, saturation: 1.4 }.material(tab_ground()));
+            glass.material(Frost { blur: 22.0, saturation: 1.4 }.material(if !tokens().dark && over_picture(c.app) { tokens().exact.popover.fade(0.82).into() } else { lone_tab_ground() }));
         });
         e.child(col().fill().clip().click_through().child(glass)).child(tray::tray(c))
     });
     col().pad(16.0, 0.0)
-        .child(tab(line, true).bg(move || if some.get() { tab_ground() } else { Color::CLEAR }))
+        .child(tab(line, true).bg(move || if some.get() { tab_ground(c.app) } else { Color::CLEAR }))
         .children(tray)
 }
 
 /// The column everything stands in, and the keys that are the composer's wherever in it the keyboard is.
 fn shell(c: Ctx, around: Around) -> El {
+    on_glass_while(move || over_picture(c.app), move || shell_in(c, around))
+}
+fn shell_in(c: Ctx, around: Around) -> El {
     c.pane.set(around.pane);
     c.first.update(|k| *k = around.first.clone());
     c.thread_keys.update(|k| *k = around.keys.clone());

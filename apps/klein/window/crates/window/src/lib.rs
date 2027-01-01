@@ -201,7 +201,7 @@ fn window(app: App, root: El) -> El {
     main.child(context.card(main).z(10));
     main.each(finds, |(id, _)| id.clone(), |find| (find.peek().1.0)().pin(Some(0.0), Some(0.0), Some(0.0), None).z(12));
     column.child(main);
-    place.child(column).child(klein_panel::side_panel(app));
+    place.child(column).child(klein_look::on_glass_while(move || wall.get(), move || klein_panel::side_panel(app)));
     body.child(place);
 
     // ---- what lies over the columns ----
@@ -292,10 +292,22 @@ fn pane(app: App, id: String, bar: Signal<f32>, pointer: Signal<Option<(f32, f32
 /// A chat: its thread over all of it, the composer over the foot, and what floats over both.
 fn chat(app: App, id: &str, active: Signal<bool>, rise: Signal<f32>, pet: Rc<dyn Fn(Edge) -> El>, finds: Finds) -> El {
     let quote = signal(None);
-    let Some(thread) = klein_thread::conversation(app, id, quote) else { return col().fill() };
+    // On a picture the quiet grey is one step stronger, in all that is here.
+    let over_wall = move || wall::has_wall(app);
+    let mut thread = None;
+    let words = klein_look::on_glass_while(over_wall, || {
+        thread = klein_thread::conversation(app, id, quote);
+        thread.as_ref().map_or_else(col, |thread| thread.el)
+    });
+    let Some(thread) = thread else { return col().fill() };
     // The thread has read where it was left: now what was being written there is the chat's again.
     restore(app, id);
-    let e = col().fill().child(thread.el.fill());
+    let e = col().fill();
+    if let Some(own) = app.tab_signals(id) {
+        let stands = memo(move || over_wall() && own.items.with(|items| !items.is_empty()));
+        e.child(col().fill().click_through().child_if(stands, move || wall::band(app)));
+    }
+    e.child(words.fill());
     finds.update(|all| all.push((id.to_owned(), Make(thread.find))));
     let own = id.to_owned();
     on_cleanup(move || finds.update(|all| all.retain(|one| one.0 != own)));
@@ -320,8 +332,11 @@ fn chat(app: App, id: &str, active: Signal<bool>, rise: Signal<f32>, pet: Rc<dyn
     let room = col().fill();
     effect(move || _ = room.pin(Some(0.0), Some(rise.get()), Some(0.0), Some(0.0)));
     let own = id.to_owned();
-    klein_panel::side_chat(app, id, room, SideHooks { steps: drawn, quote: Rc::new(move |text| app.refer_to(&own, text)), prose: thread.prose });
-    e.child(room.z(6))
+    let hooks = SideHooks { steps: drawn, quote: Rc::new(move |text| app.refer_to(&own, text)), prose: thread.prose };
+    e.child(klein_look::on_glass_while(over_wall, move || {
+        klein_panel::side_chat(app, id, room, hooks);
+        room.z(6)
+    }))
 }
 
 /// Brings back what was being written in a chat as it was closed, and has the app read it again when it closes.

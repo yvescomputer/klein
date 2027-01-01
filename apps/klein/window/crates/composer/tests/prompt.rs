@@ -366,3 +366,22 @@ fn keeps_the_held_key_from_sending_twice() {
     w.go(100);
     assert_eq!(w.sent(), ["Go"]);
 }
+
+#[test]
+fn without_an_agent_it_says_what_to_install_and_looks_again() {
+    let service = service(&workspace());
+    service.answer("providers:detect", &json!([{ "provider": "claude", "installed": false, "models": [] }]));
+    let mut w = open_with(service, WIDE);
+    w.keys("ctrl+t");
+    w.app.menu_command(klein_wire::MenuCommand::NewTab);
+    w.go(600);
+    assert!(w.says("Set up an agent to chat."), "{}", w.window.tree());
+    w.service.hold("providers:detect");
+    w.press("Check again");
+    w.go(60);
+    assert!(w.has(Role::Button, "Checking\u{2026}") && w.window.semantics(w.button("Checking\u{2026}")).disabled);
+    w.window.assert_accessible();
+    w.service.release("providers:detect", Ok(klein_wire::Payload::of(&json!([{ "provider": "claude", "installed": false, "models": [] }]))));
+    w.go(600);
+    assert!(w.has(Role::Button, "Check again"));
+}

@@ -211,6 +211,7 @@ impl Bridge for DemoBridge {
                 },
                 ..RemoteControlOverview::default()
             }))),
+            "backdrops:read" => done(Ok(Payload::of(&demo_backdrop().and_then(|file| std::fs::read(file).ok()).map(Bytes::from)))),
             "backdrops:list" => done(Ok(Payload::of(&Vec::<BackdropEntry>::new()))),
             "backdrops:search" => done(Ok(Payload::of(&WallhavenPage {
                 page: 1.0,
@@ -247,6 +248,11 @@ impl Bridge for DemoBridge {
     fn on(&self, _channel: &str, _listener: Listener) -> Subscription {
         Subscription::default()
     }
+}
+
+/// `DEMO_BACKDROP` is the file of a picture to put behind the demo's window.
+fn demo_backdrop() -> Option<std::ffi::OsString> {
+    std::env::var_os("DEMO_BACKDROP").filter(|file| !file.is_empty())
 }
 
 /// `launcher`, or `review,browser:https://example.com,run^files`, where ^ stacks one under the rest.
@@ -303,6 +309,10 @@ impl App {
     pub fn demo_with(panel: Option<&str>) -> Self {
         let app = Self::new(Klein::new(DemoBridge::default()), Keep::in_memory());
         app.open_demo();
+        if demo_backdrop().is_some() {
+            let backdrop = BackdropSetting { enabled: true, image: "local-demo".to_owned(), rendering: BackdropRendering::Image, strength: 1.0, dim: 0.0, ..BackdropSetting::default() };
+            app.settings.update(|settings| Arc::make_mut(settings).backdrop = backdrop);
+        }
         if let Some(panel) = panel {
             let actions = panel_actions(panel);
             app.after(PANEL_MS, move |app| {

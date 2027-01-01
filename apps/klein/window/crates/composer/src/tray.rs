@@ -392,6 +392,8 @@ pub(crate) fn tray(c: Ctx) -> El {
     let worktree = memo(move || c.tab.head.with(|t| wants_worktree(app, t)));
     let can_have = memo(move || project.with(Option::is_some) && (if local.get() { app.git_info().is_some() && app.worktree_blocked().is_none() } else { at.with(|a| app.machines.with(|m| m.machines.iter().any(|m| m.connection.id == a.0 && m.health.as_ref().is_some_and(|h| h.compute)))) }));
     let line = row().align(Align::Center).gap(0.0).pad_each(5.0, 5.0, 5.0, 4.0).min_w(0.0);
+    // Over a picture it ends at the box, and has one more at the foot.
+    effect(move || _ = line.pad_each(5.0, 5.0, 5.0, if crate::over_picture(app) { 5.0 } else { 4.0 }));
     let wide = line.measured();
     let tight = memo(move || wide.get().0 > 0.0 && wide.get().0 < 410.0);
     let slim = move |e: El, first: bool| {
