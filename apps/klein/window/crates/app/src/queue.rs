@@ -41,6 +41,8 @@ impl App {
         scope: TimelineItemPermissionScope,
         answers: Option<Map<Vec<String>>>,
     ) {
+        // The answer goes into the chat as it is now, with the words still on their way into it.
+        self.update_tab(tab_id, |_| ());
         let Some(tab) = self.tab_now(tab_id) else {
             return;
         };
@@ -337,17 +339,9 @@ impl App {
         self.update_tab(tab_id, |tab| tab.isolate = Some(isolate));
     }
 
-    /// Where a new chat's commands run: another computer, or what it needs.
-    pub fn choose_execution(self, tab_id: &str, hint: Option<ExecutionHint>) {
-        self.update_tab(tab_id, |tab| {
-            tab.error = None;
-            tab.execution_hint = hint;
-        });
-    }
-
     // ---- the composer's text ----
 
-    /// What is typed on a new chat's page, kept here so leaving the page doesn't lose it.
+    /// What is typed in a tab, kept here so that leaving, closing or quitting doesn't lose it.
     pub fn draft_text(self, tab_id: &str) -> String {
         self.draft_texts
             .borrow()
@@ -358,26 +352,17 @@ impl App {
 
     pub fn keep_draft_text(self, tab_id: &str, text: &str) {
         let typed = !klein_model::js::is_blank(text);
-        if text.is_empty() {
-            self.draft_texts.borrow_mut().remove(tab_id);
-        } else {
-            self.draft_texts
-                .borrow_mut()
-                .insert(tab_id.to_owned(), text.to_owned());
-        }
+        // An empty one counts as well: what was saved for it goes.
+        self.draft_texts
+            .borrow_mut()
+            .insert(tab_id.to_owned(), text.to_owned());
+        // Only a new chat's page is kept for what is typed on it; a chat has its own reasons to stay.
         if self
             .tab_now(tab_id)
-            .is_some_and(|tab| (tab.typed == Some(true)) != typed)
+            .is_some_and(|tab| tab.chat_id.is_none() && (tab.typed == Some(true)) != typed)
         {
             self.update_tab(tab_id, |tab| tab.typed = typed.then_some(true));
         }
-    }
-
-    /// The files and mentions on a new chat's page.
-    pub fn keep_draft_context(self, tab_id: &str, context: Vec<ComposerContextItem>) {
-        self.update_tab(tab_id, |tab| {
-            tab.draft_context = (!context.is_empty()).then_some(context)
-        });
     }
 
     /// Something more for a new chat's first message; what is there already stays as it is.
@@ -427,11 +412,6 @@ impl App {
     /// The match a chat was opened at has been shown, or isn't there to show.
     pub fn clear_found(self, tab_id: &str) {
         self.update_tab(tab_id, |tab| tab.found = None);
-    }
-
-    /// What its pane held when it was closed is back in it.
-    pub fn clear_reopened(self, tab_id: &str) {
-        self.update_tab(tab_id, |tab| tab.reopened = None);
     }
 
     // ---- the queue ----

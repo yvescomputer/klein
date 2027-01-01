@@ -155,3 +155,26 @@ fn a_type_can_change() {
     app.settle();
     assert_eq!(height(&app), 32.0);
 }
+
+#[test]
+fn the_quiet_grey_is_stronger_only_while_there_is_a_picture() {
+    let seen = std::rc::Rc::new(std::cell::Cell::new((Color::CLEAR, Color::CLEAR)));
+    let out = seen.clone();
+    let mut picture = None;
+    let (mut app, _) = shown(40, 40, 1.0, || {
+        let on = signal(false);
+        picture = Some(on);
+        effect(move || out.set((out.get().0, tokens().muted)));
+        let out = seen.clone();
+        klein_look::on_glass_while(move || on.get(), move || {
+            effect(move || out.set((tokens().muted, out.get().1)));
+            col()
+        })
+    });
+    let t = tokens();
+    assert_ne!(t.muted, t.secondary);
+    assert_eq!(seen.get(), (t.muted, t.muted));
+    picture.unwrap().set(true);
+    app.settle();
+    assert_eq!(seen.get(), (t.secondary, t.muted));
+}

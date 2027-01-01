@@ -17,6 +17,7 @@ import {
   type TurnBlock,
   type WorkGroupRow,
 } from "./workgroups.js";
+import { isWorkflow, WORKFLOW_WORDS, workflowGroups } from "./workflows.js";
 import type { ChatSearchHit } from "../shared/ipc.js";
 import { drawnPrompt } from "../shared/passages.js";
 import { searchSnippet } from "../shared/search-snippet.js";
@@ -159,6 +160,14 @@ function groupSegments(row: WorkGroupRow, reveal: readonly string[], base: PathB
 }
 
 function subagentSegments(item: SubagentItem, reveal: readonly string[], base: PathBase): FindSegment[] {
+  // The thread names a run and its agents; what they did is in the side panel.
+  if (isWorkflow(item)) {
+    const inside = [...reveal, revealId.agent(item.id)];
+    return [
+      ...segment(`${item.id}:task`, item.name ?? WORKFLOW_WORDS[item.workflow.type], reveal, true),
+      ...workflowGroups(item).flatMap((group) => group.agents.flatMap((agent) => segment(`${agent.id}:task`, agent.name ?? "Subagent", inside, true))),
+    ];
+  }
   const out = segment(`${item.id}:task`, item.task ?? "", reveal, true);
   const inside = [...reveal, revealId.agent(item.id)];
   const summary = item.status === "running" ? undefined : subagentSummary(item);

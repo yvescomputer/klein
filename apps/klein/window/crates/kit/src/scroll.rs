@@ -38,12 +38,16 @@ pub fn scroller(content: El, bar: Bar) -> Scroller {
 
 /// The bar for something that scrolls already. Goes in beside it, and keeps to the right edge of both.
 pub fn scrollbar(view: El, bar: Bar) -> El {
-    bar_along(view, bar, false)
+    bar_along(view, bar, false, || 0.0)
+}
+/// The same where what scrolls goes on for `below` under something at the foot that `view` itself ends at.
+pub fn scrollbar_over(view: El, bar: Bar, below: impl Fn() -> f32 + Copy + 'static) -> El {
+    bar_along(view, bar, false, below)
 }
 
 /// The same for what scrolls sideways. It keeps to the lower edge.
 pub fn scrollbar_x(view: El, bar: Bar) -> El {
-    bar_along(view, bar, true)
+    bar_along(view, bar, true, || 0.0)
 }
 
 /// Leaves the room for the bars of `view` that they have in Chromium, while there is something to scroll.
@@ -60,7 +64,7 @@ pub fn beside_bars(view: El, bar: Bar) -> El {
     view
 }
 
-fn bar_along(view: El, bar: Bar, across: bool) -> El {
+fn bar_along(view: El, bar: Bar, across: bool, below: impl Fn() -> f32 + Copy + 'static) -> El {
     /// Chromium never makes one of its styled thumbs shorter.
     const LEAST: f32 = 20.0;
     let way = move |(x, y): (f32, f32)| if across { x } else { y };
@@ -68,8 +72,13 @@ fn bar_along(view: El, bar: Bar, across: bool) -> El {
     let (at, size, all) = (view.scrolled(), view.measured(), view.content_size());
     // How long the thumb is, and where.
     let place = memo(move || {
-        let (h, whole) = (way(size.get()), way(all.get()));
-        if whole <= h + 0.5 || h <= 0.0 {
+        let below = below();
+        let (h, whole) = (way(size.get()), way(all.get()) + below);
+        if h <= 0.0 {
+            return None;
+        }
+        let h = h + below;
+        if whole <= h + 0.5 {
             return None;
         }
         let long = (h * h / whole).max(LEAST).min(h);
@@ -92,11 +101,11 @@ fn bar_along(view: El, bar: Bar, across: bool) -> El {
     let to = move |y: f32| {
         let (h, whole) = (way(size.peek()), way(all.peek()));
         let Some((long, _)) = place.peek() else { return };
-        go((y / (h - long).max(1.0)).clamp(0.0, 1.0) * (whole - h));
+        go((y / (h + untrack(below) - long).max(1.0)).clamp(0.0, 1.0) * (whole - h));
     };
     thumb.child(paint);
     let strip = col();
-    let long = move || if place.get().is_some() { way(size.get()) } else { 0.0 };
+    let long = move || if place.get().is_some() { way(size.get()) + below() } else { 0.0 };
     if across {
         strip.pin(Some(0.0), None, None, Some(0.0)).h(bar.strip).w(long);
     } else {

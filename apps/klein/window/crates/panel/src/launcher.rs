@@ -33,7 +33,7 @@ pub struct Choice {
 }
 impl PartialEq for Choice {
     fn eq(&self, other: &Self) -> bool {
-        self.key == other.key && self.available == other.available && self.open == other.open
+        self.key == other.key && self.label == other.label && self.available == other.available && self.open == other.open
     }
 }
 

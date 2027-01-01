@@ -16,6 +16,7 @@ use crate::shared::klein_tools::klein_tool;
 use crate::shared::sites::{is_site_tool, shown_site};
 use crate::shared::visualizations::{ShownViz, is_viz_tool, shown_viz};
 use crate::tab::Tab;
+use crate::workflows::workflow_progress;
 use crate::workgroups::{
     PathBase, TimelineRow, TurnBlock, entry_action, is_patch, tool_detail, whole_hunk,
 };
@@ -148,6 +149,11 @@ pub fn subagent_state(
 /// What an agent is doing now, or what it did, and for how long.
 pub fn agent_meta(item: &SubagentItem, now: f64, model: Option<&str>) -> Vec<String> {
     let running = item.status == RunStatus::Running;
+    if item.workflow.is_some() {
+        let took = format_duration((item.ended_at.unwrap_or(now) - item.started_at).max(0.0));
+        let parts = [workflow_progress(item), took];
+        return parts.into_iter().filter(|part| !part.is_empty()).collect();
+    }
     let activity = running.then(|| current_activity(item)).flatten();
     let tools = count_tools(&item.items);
     let end = item.ended_at.or(running.then_some(now));

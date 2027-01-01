@@ -1140,7 +1140,8 @@ export function applySessionEventBatch(
  * A remote session reattached: the server says which turn runs, which
  * prompts it still queues and which turns it finished meanwhile. Queued
  * prompts it started take their place in the conversation; `dropped` are the
- * ones it never knew, which won't run.
+ * ones it never knew, which won't run. When it replays what it did, those
+ * events place the prompts and end the turns.
  */
 export function restoreTab(
   tab: Tab,
@@ -1156,6 +1157,13 @@ export function restoreTab(
   const started = rest.queue.filter(
     (entry) => !steered.has(entry.turnId) && (entry.turnId === restored.activeTurnId || settled.has(entry.turnId)),
   );
+  const dropped = rest.queue.filter(
+    (entry) => !queued.has(entry.turnId) && !steered.has(entry.turnId) && !started.includes(entry),
+  );
+  if (restored.replayed === true) {
+    const queue = dropped.length > 0 ? rest.queue.filter((entry) => !dropped.includes(entry)) : rest.queue;
+    return { tab: { ...rest, ended: false, running: restored.running, queue }, dropped };
+  }
   let items = rest.items;
   for (const entry of steeredEntries) {
     items = [
@@ -1199,9 +1207,7 @@ export function restoreTab(
       })),
       items,
     },
-    dropped: rest.queue.filter(
-      (entry) => !queued.has(entry.turnId) && !steered.has(entry.turnId) && !started.includes(entry),
-    ),
+    dropped,
   };
 }
 

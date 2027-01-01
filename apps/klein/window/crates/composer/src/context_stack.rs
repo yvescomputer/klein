@@ -144,7 +144,7 @@ fn card(c: Ctx, a: &Attachment, gone: bool, dismiss: impl Fn(&str, Signal<bool>)
     if is_pdf_path(&a.name) && !a.path.is_empty() && !gone {
         // A PDF opens in the document pane, to read it while writing about it.
         let path = a.path.clone();
-        let open = item_button(Kind::Trigger, false, move || c.app.open_document(&path, None, None), move |_| content());
+        let open = item_button(Kind::Trigger, false, move || c.app.show_document(&path, None), move |_| content());
         e.child(open.h(56.0).gap(8.0).pad_each(12.0, 0.0, 28.0, 0.0).min_w(0.0).radius(size::RADIUS_MD).title(format!("Open {} beside the chat", a.name)))
     } else {
         e.child(row().align(Align::Center).gap(8.0).pad_each(12.0, 0.0, 28.0, 0.0).min_w(0.0).children(content())).title(a.name.clone())

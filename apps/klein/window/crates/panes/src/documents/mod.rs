@@ -308,7 +308,7 @@ fn list_of(app: App, target: Option<DirTarget>, error: Signal<Option<String>>) -
     let many = memo(move || files.with(|files| files.as_ref().is_some_and(|files| files.len() > 8)));
     let filter = move || {
         let line = col().h(1.0).pin(Some(0.0), None, Some(0.0), Some(0.0)).bg(|| tokens().hairline);
-        let field = TextField::new(query).inline().label("Filter documents").hint("Filter documents").el().grow().min_w(0.0);
+        let field = TextField::new(query).inline().label("Filter documents").hint("Filter documents").plain_hint().el().grow().min_w(0.0);
         let bar = row().align(Align::Center).gap(6.0).h(36.0).pad_each(0.0, 0.0, 0.0, 5.0);
         let bar = bar.children([icon(icons::SEARCH, 14.0).color(|| tokens().muted), field, line]);
         col().shrink(0.0).pad_each(PANEL_X, 0.0, PANEL_X, 8.0).child(bar)

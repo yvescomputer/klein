@@ -18,3 +18,4 @@ serde_json.workspace = true
 klein-prose = { path = "../prose" }
 klein-dialogs = { path = "../dialogs" }
 klein-web = { path = "../web" }
+klein-panes = { path = "../panes" }

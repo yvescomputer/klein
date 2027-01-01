@@ -1,6 +1,6 @@
 //! Settings → Machines: this computer and what paired devices may do here, then the computers paired with it.
 
-use crate::{access::{Access, Place, paired_rows, recent_sessions}, common::*, servers::{Opens, remote_access_hint, server_line, servers}, terminal::{self, ScreenPlace}};
+use crate::{access::{Access, Place, paired_rows, recent_sessions}, common::*, servers::{Opens, remote_access_hint, server_line, servers}, terminal::{self, ScreenPlace, TerminalPlace}};
 use hayai::*;
 use klein_app::{App, MobileDialog, SettingsTarget};
 use klein_kit::*;
@@ -88,8 +88,11 @@ pub fn machines(app: App, place: MachinesPlace) -> El {
         };
         let of = id.clone();
         let label = memo(move || label_of(&of).or_else(|| app.connections.with(|c| c.iter().find(|c| c.id == of).map(|c| c.label.clone()))).unwrap_or_else(|| "Computer".into()));
+        // The list is as it was, whether what was here closed or went with its page.
+        on_cleanup(move || place.expanded.set(false));
         if !is_screen {
-            return terminal::terminal(app, &id, label, place.expanded, move || open.set(None));
+            let place = TerminalPlace { computer: id, label, expanded: place.expanded, close: Rc::new(move || open.set(None)) };
+            return terminal::terminal(app, place).unwrap_or_else(|| big_failure("This window has no terminal."));
         }
         let handed = handoff.clone().filter(|_| at.as_ref() == Some(&id));
         let back = handoff.is_some();
@@ -107,7 +110,7 @@ pub fn machines(app: App, place: MachinesPlace) -> El {
 fn list(app: App, place: MachinesPlace, access: Access, opens: Opens, error: Signal<String>) -> El {
     let here = memo(move || app.machines.with(|m| m.machines.iter().find(|m| m.connection.kind == ConnectionInfoKind::Local).map_or("Checking…".to_owned(), machine_line)));
     let shell = opens.terminal.clone();
-    let this = row().align(Align::Center).gap(10.0).pad(0.0, 12.0).children([
+    let this = findable(row().align(Align::Center).gap(10.0).pad(0.0, 12.0)).children([
         klein_look::icon(icons::LAPTOP, 16.0).color(muted).shrink(0.0),
         col().gap(2.0).grow().min_w(0.0).children([words("This computer", Type::UI).color(foreground), server_line(here, String::new)]),
         Button::new("Open terminal").size(Size::Sm).icon(icons::SQUARE_TERMINAL, 14.0).on_click(move || shell("local")).el(),

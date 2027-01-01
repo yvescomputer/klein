@@ -12,7 +12,7 @@ use klein_look::icons::{self, Icon};
 use klein_look::motion::{Appear, BASE, EASE, EASE_CSS, FAST, Moves, eased};
 use klein_look::surface::{FROST, SHEET, Surfaces, WALLPAPER};
 use klein_look::{Type, fade, size, tokens, words};
-use klein_model::files_tree::surface_label;
+use klein_model::files_tree;
 use klein_model::pane_widths::{CHAT_MIN, SIDEBAR_MIN, SIDE_PANEL_MIN};
 use klein_model::panel_surfaces::{PanelAction, PanelState, SingletonKind, Surface};
 
@@ -45,12 +45,19 @@ pub fn surface_icon(surface: &Surface) -> Icon {
         Surface::One(SingletonKind::Review) => icons::GIT_COMPARE_ARROWS,
         Surface::One(SingletonKind::Run) => icons::SQUARE_TERMINAL,
         Surface::One(SingletonKind::Checklist) => icons::LIST_CHECKS,
+        Surface::One(SingletonKind::Workflow) => icons::WORKFLOW,
         Surface::One(SingletonKind::Computer) => icons::MONITOR,
         Surface::One(SingletonKind::Document) => icons::BOOK_OPEN,
         Surface::One(SingletonKind::Files) => icons::FOLDER_TREE,
         Surface::Browser { .. } => icons::GLOBE2,
         Surface::File { path, .. } => glyph(path),
     }
+}
+
+/// What a tab is called: the Workflow tab by the sort of run it shows.
+fn surface_label(app: App, surface: &Surface) -> String {
+    let run = if *surface == Surface::One(SingletonKind::Workflow) { app.panel_status().workflow } else { None };
+    run.map_or_else(|| files_tree::surface_label(surface), |run| run.0.to_owned())
 }
 
 /// What a tab is up to, shown after its name.
@@ -68,6 +75,7 @@ fn mark_of(surface: &Surface, status: PanelStatus) -> Mark {
             _ => Mark::None,
         },
         Surface::One(SingletonKind::Run) if status.running => Mark::Pulse("running"),
+        Surface::One(SingletonKind::Workflow) if status.workflow.is_some_and(|run| run.1) => Mark::Pulse("running"),
         Surface::One(SingletonKind::Computer) if status.computer_live => Mark::Pulse("live"),
         Surface::One(SingletonKind::Checklist) if status.total > 0 => Mark::Ring { done: status.done, total: status.total },
         _ => Mark::None,
@@ -175,7 +183,7 @@ impl Frame {
             items.push(item("Unstack", PanelAction::Stack(None)));
         } else if panel.active.as_deref() != Some(&id) {
             if let Some(front) = &front {
-                let label = format!("Stack under {}", surface_label(front));
+                let label = format!("Stack under {}", surface_label(self.app, front));
                 items.push(item(&label, PanelAction::Stack(Some(id.clone()))).hint("or \u{2325}-click the tab"));
             }
         } else if visible.len() > 1 {
@@ -251,7 +259,8 @@ impl Frame {
         let first = item.peek().1;
         let id = first.id().to_owned();
         let surface = memo(move || item.with(|(_, surface)| surface.clone()));
-        let label = memo(move || surface.with(surface_label));
+        let app = self.app;
+        let label = memo(move || surface.with(|surface| surface_label(app, surface)));
         let is = |which: Signal<Option<Surface>>| {
             let id = id.clone();
             memo(move || which.with(|which| which.as_ref().map(Surface::id) == Some(id.as_str())))
@@ -534,7 +543,7 @@ impl Frame {
             move || front.with(|front| front.as_ref().map(|front| (parts.key)(front)))
         });
         upper
-            .label(move || front.with(|front| front.as_ref().map_or("Open in panel".to_owned(), surface_label)))
+            .label(move || front.with(|front| front.as_ref().map_or("Open in panel".to_owned(), |front| surface_label(app, front))))
             .each(move || vec![key.get()], Clone::clone, move |key| match key.peek() {
                 None => launcher(app, &parts.launcher, Place::Page, None),
                 Some(_) => {
@@ -607,7 +616,7 @@ impl Frame {
             move || stacked.with(|stacked| stacked.as_ref().map(|stacked| (parts.key)(stacked)))
         });
         let app = self.app;
-        let label = memo(move || stacked.with(|stacked| stacked.as_ref().map_or(String::new(), surface_label)));
+        let label = memo(move || stacked.with(|stacked| stacked.as_ref().map_or(String::new(), |surface| surface_label(app, surface))));
         let below = col().grow().min_h(0.0).clip().role(Role::Group).label(label).each(
             move || key.get().into_iter().collect::<Vec<_>>(),
             Clone::clone,
@@ -781,7 +790,7 @@ fn frame(app: App, parts: Parts, place: Signal<PanelPlace>, easing: Easing, widt
             .offset(move || (at.get().0 - from.0, at.get().1 - from.1))
             .children([
                 klein_look::icon(surface_icon(&surface), 14.0).color(foreground),
-                words(surface_label(&surface), ROW).color(foreground).one_line().max_w(148.0),
+                words(surface_label(app, &surface), ROW).color(foreground).one_line().max_w(148.0),
             ])
     });
 

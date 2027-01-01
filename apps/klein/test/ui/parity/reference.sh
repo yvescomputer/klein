@@ -7,8 +7,9 @@ here=$(dirname "$(realpath "$0")"); mkdir -p "$1"; out=$(realpath "$1"); cd "$he
 base=$(mktemp -d /tmp/klein-ref.XXXXXX); trap 'rm -rf "$base"' EXIT
 IFS=x read -r w h <<< "${SIZE:-1440x900}"; scale=${SCALE:-2}   # at 1 Chromium on Linux rounds every letter's width to whole pixels
 part() {
-  local part=$1 run=$base/$1 demo= ; mkdir -p "$run/profile" "$run/home" "$out/$part"
+  local part=$1 run=$base/$1 demo= workflow= ; mkdir -p "$run/profile" "$run/home" "$out/$part"
   [[ $part == surfaces ]] && demo=files,document,computer,checklist,review,run
+  [[ $part == claude || $part == codex || $part == antigravity ]] && workflow=$part
   echo "{\"version\":2,\"projects\":[],\"chats\":[],\"layout\":{\"tabs\":[]},\"settings\":{\"onboarded\":true,\"telemetryEnabled\":false,\"notifications\":false,\"theme\":\"${THEME:-dark}\"}}" > "$run/profile/workspace.json"
   echo "{\"part\":\"$part\"}" > "$run/tour-part.json"
   cp test/ui/axe.cjs package.json "$run/"; cp "$here/dump.js" "$run/"
@@ -18,10 +19,10 @@ part() {
       test/ui/studio/tour.cjs > "$run/scenario.cjs"
   ln -s "$PWD"/{node_modules,src,native,resources,skills,font} "$run/"; cp -r "$base/dist" "$run/dist"
   env -i PATH="$PATH" LD_LIBRARY_PATH="${KH_ROOT:+$KH_ROOT/usr/lib/x86_64-linux-gnu}" FONTCONFIG_PATH="${FONTCONFIG_PATH:-}" HOME="$run/home" LANG=C.UTF-8 \
-    STUDIO_W="$w" STUDIO_H="$h" DEMO_FIXTURE=1 ${demo:+DEMO_PANEL=$demo} \
+    STUDIO_W="$w" STUDIO_H="$h" DEMO_FIXTURE=1 ${demo:+DEMO_PANEL=$demo} ${workflow:+DEMO_WORKFLOW=$workflow} \
     timeout 170 xvfb-run -a -s "-extension GLX -screen 0 $((w*scale))x$((h*scale))x24" "$PWD/node_modules/electron/dist/electron" --no-sandbox --disable-gpu --log-level=3 \
     --force-device-scale-factor="$scale" --proxy-server=127.0.0.1:9 --user-data-dir="$run/profile" "$run/driver.cjs" > "$out/$part/log.txt" 2>&1 || { echo "$part failed"; tail -5 "$out/$part/log.txt"; return 1; }
 }
 mkdir "$base/b"; ln -s "$PWD"/{node_modules,src,native,resources,skills,font} "$base/b/"; (cd "$base/b" && node "$OLDPWD/test/ui/studio/build.mjs" "$OLDPWD/dist"); mv "$base/b/dist" "$base/dist"
-pids=(); for p in ${PARTS:-chat start settings dialogs panels surfaces}; do part "$p" & pids+=($!); done
+pids=(); for p in ${PARTS:-chat start settings dialogs panels surfaces claude codex antigravity}; do part "$p" & pids+=($!); done
 status=0; for p in "${pids[@]}"; do wait "$p" || status=1; done; exit $status

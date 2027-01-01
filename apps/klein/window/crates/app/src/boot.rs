@@ -31,6 +31,38 @@ use crate::convert::{context_of, read_as};
 /// The branches wait this long for the restored chat, should its history never come.
 const FIRST_CHAT_MS: f64 = 4_000.0;
 
+/// Takes out of a saved layout what an older Klein, or a hand, wrote otherwise: that is left at its default, and the
+/// chats open all the same.
+fn readable(layout: &mut Value) {
+    let Some(layout) = layout.as_object_mut() else {
+        return;
+    };
+    for name in ["sidebarWidth", "sidePanelWidth", "documentPanelWidth"] {
+        if layout.get(name).is_some_and(|width| !width.is_number()) {
+            layout.remove(name);
+        }
+    }
+    for name in ["projectOrder", "collapsed"] {
+        match layout.get_mut(name) {
+            Some(Value::Array(ids)) => ids.retain(Value::is_string),
+            Some(_) => _ = layout.remove(name),
+            None => {}
+        }
+    }
+    match layout.get_mut("chatFilter") {
+        Some(Value::Object(filter)) => {
+            if !filter.get("provider").is_some_and(Value::is_string) {
+                filter.remove("provider");
+            }
+            // Listed unless it was switched off.
+            let idle = filter.get("idleProjects") != Some(&Value::Bool(false));
+            filter.insert("idleProjects".to_owned(), Value::Bool(idle));
+        }
+        Some(_) => _ = layout.remove("chatFilter"),
+        None => {}
+    }
+}
+
 /// The workspace, with the tabs that showed a workflow run: only the JSON says so.
 struct Saved {
     info: Bootstrap,
@@ -39,7 +71,8 @@ struct Saved {
 
 impl<'de> serde::Deserialize<'de> for Saved {
     fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(from)?;
+        let mut value = Value::deserialize(from)?;
+        readable(&mut value["layout"]);
         let tabs = value["layout"]["tabs"].as_array();
         let runs = tabs
             .into_iter()
@@ -123,7 +156,8 @@ impl App {
             .filter_map(read_as::<Tab>)
             .map(|tab| (tab.id.clone(), tab))
             .collect();
-        let live: HashSet<String> = info.live_chats.unwrap_or_default().into_iter().collect();
+        let live_chats = info.live_chats.unwrap_or_default();
+        let live: HashSet<String> = live_chats.iter().cloned().collect();
         self.archive_keeps_working
             .set(info.archive_keeps_working == Some(true));
         *self.reconnect_chats.borrow_mut() = live.clone();
@@ -154,15 +188,6 @@ impl App {
                         && previous.project_id == persisted.project_id
                 });
                 if let Some(previous) = previous {
-                    let typed = previous
-                        .reopened
-                        .as_ref()
-                        .and_then(|view| view.draft.clone());
-                    if let Some(draft) = typed.filter(|draft| !draft.is_empty()) {
-                        self.draft_texts
-                            .borrow_mut()
-                            .insert(previous.id.clone(), draft);
-                    }
                     let mut tab = previous.clone();
                     // A handoff or a wake started in the old window has nobody here to finish binding it. Reconnect to
                     // the session the workspace kept.
@@ -257,12 +282,7 @@ impl App {
             &pinned,
         );
         // Live chats can arrive while the window is detached or reloading.
-        let mut hosted: Vec<&ChatSummary> = live
-            .iter()
-            .filter_map(|id| by_id.get(id.as_str()).copied())
-            .collect();
-        hosted.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
-        for chat in hosted {
+        for chat in live_chats.iter().filter_map(|id| by_id.get(id.as_str())) {
             if chat.connection_id == LOCAL_CONNECTION_ID
                 && known.contains(&chat.project_id)
                 && let Some(placed) = place_hosted_chat(&opening, chat, &pinned)
@@ -400,8 +420,13 @@ impl App {
         // Before anything else groups tabs: a folder on several machines is one group.
         effect(move || {
             let projects = self.scoped_projects();
+            untrack(|| set_grouped_projects(&projects));
+        });
+        // The tabs only move for a project that came or went, not for each look at another computer.
+        effect(move || {
+            self.projects.with(|_| ());
             untrack(|| {
-                set_grouped_projects(&projects);
+                set_grouped_projects(&self.scoped_projects());
                 self.regroup();
             });
         });
@@ -442,25 +467,35 @@ impl App {
             untrack(|| self.prune_terminals());
         });
         // The list laid over the chat goes when something else is shown.
+        let front = memo(move || self.active_panel.with(|panel| panel.front()));
+        let compact = memo(move || self.compact());
         effect(move || {
-            self.compact();
+            compact.get();
             self.active_tab_id.with(|_| ());
-            self.active_panel.with(|panel| panel.front());
+            front.with(|_| ());
             untrack(|| self.sidebar_open.set(false));
         });
-        effect(move || {
+        let chat = memo(move || {
             self.active_tab.with(|tab| {
                 tab.as_ref()
                     .map(|tab| (tab.id.clone(), tab.chat_id.clone()))
-            });
-            self.active_panel.with(|panel| panel.front());
+            })
+        });
+        effect(move || {
+            chat.with(|_| ());
+            front.with(|_| ());
             if self.booted.get() {
                 untrack(|| self.recall_document());
             }
         });
+        // By the machine and not by each change of the tab: one that couldn't be asked isn't asked again with every word.
+        let machine = memo(move || {
+            self.active_tab
+                .with(|tab| tab.as_ref().map(|tab| tab.connection_id.clone()))
+        });
         effect(move || {
-            if let Some(tab) = self.active_tab.get() {
-                untrack(|| self.ensure_providers(&tab.connection_id));
+            if let Some(machine) = machine.get() {
+                untrack(|| self.ensure_providers(&machine));
             }
         });
         // The welcome lists this computer's agents, whatever tab is in front.
@@ -518,9 +553,13 @@ impl App {
             });
         });
         // These ask the service, so they go by what they ask about and not by each change of the tab.
-        let warm = memo(move || self.warm_request());
+        // Another draft asks again, even for the same.
+        let warm = memo(move || {
+            let tab = self.active_tab_id.get();
+            self.warm_request().map(|request| (tab, request))
+        });
         effect(move || {
-            let request = warm.get();
+            let request = warm.get().map(|(_, request)| request);
             untrack(|| match request {
                 Some(request) => self.later("warm", 150.0, move |app| {
                     app.tell(app.klein.warm_session(&request));

@@ -8,10 +8,16 @@ import { Collapse } from "../../collapse.js";
 import { currentActivity, Folded, Markdown, StepTimeline, subagentIcon, subagentLabel, subagentState, ThreadChatsContext, useTruncated } from "../../items.js";
 import { OrbIcon, REASONING_ORB_STATE, TOOL_ORB_STATE } from "../../orb.js";
 import { subagentSummary, type SubagentItem } from "../../workgroups.js";
+import { isWorkflow } from "../../workflows.js";
 import { Meta } from "./meta.js";
+import { WorkflowRun } from "./workflow.js";
 
 /** A subagent, background command or started thread, drawn exactly like the tool rows around it. */
 export const Subagent = memo(function Subagent({ item }: { item: SubagentItem }) {
+  return isWorkflow(item) ? <WorkflowRun run={item} /> : <SubagentRow item={item} />;
+});
+
+function SubagentRow({ item }: { item: SubagentItem }) {
   const [open, setOpen] = useState(false);
   const taskRef = useRef<HTMLSpanElement>(null);
   const threadChats = useContext(ThreadChatsContext);
@@ -128,4 +134,4 @@ export const Subagent = memo(function Subagent({ item }: { item: SubagentItem })
       )}
     </div>
   );
-});
+}

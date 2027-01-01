@@ -1,7 +1,7 @@
 //! `workgroups.ts`: a timeline's items as the rows and turns a chat draws, and what a tool row says.
 
 use indexmap::{IndexMap, IndexSet};
-use klein_wire::{RunStatus, ToolKind};
+use klein_wire::{RunStatus, ToolKind, WorkflowInfoType};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 use serde_json::{Map, Value};
 use std::borrow::Cow;
@@ -230,6 +230,8 @@ pub struct TurnBlock {
     pub earlier: Vec<Arc<TurnBlock>>,
     /// Everything the turn did before its reply; folded behind "Worked for X".
     pub work: Vec<TimelineRow>,
+    /// The ids of those in `work` that came after the reply in `tail`.
+    pub late: Vec<String>,
     /// The final reply and anything after it, always visible.
     pub tail: Vec<TimelineRow>,
     pub running: bool,
@@ -329,6 +331,7 @@ fn block(segment: Segment, earlier: Vec<Arc<TurnBlock>>, running: bool) -> TurnB
         tail.extend::<Vec<_>>(kept);
         work = folded;
     }
+    let mut came_late = Vec::new();
     // Background reports and checklist updates can arrive after the last answer delta. Fold that work without hiding the
     // completed answer.
     if tail
@@ -338,6 +341,7 @@ fn block(segment: Segment, earlier: Vec<Arc<TurnBlock>>, running: bool) -> TurnB
         let (late, rest): (Vec<_>, _) = tail
             .into_iter()
             .partition(|row| matches!(row.kind(), "subagent" | "plan"));
+        came_late = late.iter().map(|row| row.id().to_owned()).collect();
         work.extend(late);
         tail = rest;
     }
@@ -347,6 +351,7 @@ fn block(segment: Segment, earlier: Vec<Arc<TurnBlock>>, running: bool) -> TurnB
         cut_at,
         earlier,
         work,
+        late: came_late,
         tail,
         running,
     }
@@ -614,6 +619,9 @@ impl Serialize for TurnBlock {
             )?;
         }
         map.serialize_entry("work", &self.work)?;
+        if !self.late.is_empty() {
+            map.serialize_entry("late", &self.late)?;
+        }
         map.serialize_entry("tail", &self.tail)?;
         map.serialize_entry("running", &self.running)?;
         map.end()
@@ -738,7 +746,13 @@ pub fn current_step(rows: &[TimelineRow], base: &PathBase) -> Option<String> {
         }
         TimelineItem::Assistant(reply) if reply.streaming => return Some("Writing".to_owned()),
         TimelineItem::Subagent(card) if card.status == RunStatus::Running => {
-            return Some("Running an agent".to_owned());
+            let says = match card.workflow.as_ref().map(|run| &run.r#type) {
+                Some(WorkflowInfoType::Swarm) => "Running a swarm",
+                Some(WorkflowInfoType::Workflow) => "Running a workflow",
+                Some(WorkflowInfoType::Ultra) => "Running agents",
+                _ => "Running an agent",
+            };
+            return Some(says.to_owned());
         }
         TimelineItem::Tool(tool) if tool.status == RunStatus::Running => tool,
         _ => return None,

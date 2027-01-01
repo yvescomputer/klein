@@ -595,3 +595,69 @@
     animation: none;
   }
 }
+
+/* The agents of a workflow, a swarm or Ultra */
+
+.workflow-panel {
+  color: var(--secondary);
+  flex: 1;
+  font-size: var(--text-ui);
+  line-height: 20px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px var(--panel-x) 24px;
+}
+
+.workflow-panel > * {
+  margin-left: auto;
+  margin-right: auto;
+  max-width: var(--column);
+}
+
+.workflow-top {
+  align-items: baseline;
+  display: flex;
+  gap: 12px;
+  min-height: 24px;
+}
+
+.workflow-panel .subagent-meta {
+  color: var(--muted);
+  flex: none;
+  max-width: none;
+}
+
+.workflow-panel .workflow-bar {
+  margin-bottom: 14px;
+  margin-top: 6px;
+}
+
+.workflow-detail {
+  border-top: 1px solid var(--hairline);
+  margin-top: 16px;
+  padding-top: 14px;
+  scroll-margin: 20px;
+}
+
+.workflow-brief {
+  overflow-wrap: anywhere;
+  padding: 4px 0 8px;
+  white-space: pre-wrap;
+}
+
+.workflow-result {
+  padding-top: 8px;
+}
+
+.workflow-none {
+  color: var(--muted);
+  padding-top: 4px;
+}
+
+.workflow-post {
+  padding-top: 8px;
+}
+
+.workflow-post-author {
+  color: var(--foreground);
+}

@@ -10,7 +10,7 @@ use klein_wire::*;
 use std::rc::Rc;
 
 pub fn watch(app: App) {
-    follow(move || app.move_chat.get(), move || app.move_chat.set(None), move |id, done| move_chat(app, id, move || done()));
+    follow(app, move || app.move_chat.get(), move || app.move_chat.set(None), move |id, done| move_chat(app, id, move || done()));
 }
 
 /// `.mc-content`: half a line more between lines than there is text.

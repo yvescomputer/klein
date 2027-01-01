@@ -77,8 +77,9 @@ pub fn bind(tab: &Tab, result: &StartSessionResult, shown: Option<Timeline>) -> 
         execution_hint: None,
         mode_unknown: None,
         typed: None,
-        // A draft's files go out with its first prompt, adopted by the chat that now exists.
-        draft_context: None,
+        // A draft's files go out with its first prompt, adopted by the chat that now exists. What waits in a stored
+        // chat's composer stays there.
+        draft_context: tab.draft_context.clone().filter(|_| tab.chat_id.is_some()),
         // One a failed first send left is in the composer already; it mustn't come back with the chat. A stored chat's
         // is still on its way there: its pane may be out of sight.
         prefill: tab.prefill.clone().filter(|_| tab.chat_id.is_some()),

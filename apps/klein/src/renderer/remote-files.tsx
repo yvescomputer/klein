@@ -5,10 +5,27 @@ import { Facts } from "./facts.js";
 import type { MachineCalls } from "../shared/machines.js";
 import { bytes, cleanMessage } from "./machine-status.js";
 
-/** The folder of a chat that runs on another computer: browse it, read a file, save a copy here. */
-export function RemoteFiles({ chatId, refreshKey }: { chatId: string; refreshKey: number }) {
-  const [path, navigate] = useState("");
-  const [file, setFile] = useState("");
+/** A file to show, asked for by a link in the chat. */
+export interface RemoteFileRequest { path: string }
+
+const isElsewhere = (file: string) => /^(?:~?\/|[a-z]:\/|\.\.\/)/i.test(file);
+const folderOf = (file: string) => (isElsewhere(file) ? "" : file.split("/").slice(0, -1).join("/"));
+
+/**
+ * The folder of a chat that runs on another computer: browse it, read a file,
+ * save a copy here. `open` is the file to start with, and each new one shows.
+ */
+export function RemoteFiles({ chatId, refreshKey, open, onOpened }: {
+  chatId: string; refreshKey: number; open?: RemoteFileRequest | undefined; onOpened?: () => void;
+}) {
+  const [path, navigate] = useState(open ? folderOf(open.path) : "");
+  const [file, setFile] = useState(open?.path ?? "");
+  useEffect(() => {
+    if (open === undefined) return;
+    navigate(folderOf(open.path));
+    setFile(open.path);
+    onOpened?.();
+  }, [open, onOpened]);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [tick, refresh] = useState(0);
@@ -25,6 +42,11 @@ export function RemoteFiles({ chatId, refreshKey }: { chatId: string; refreshKey
     setList(undefined);
     setPreview(undefined);
     setSaved("");
+    // The other computer gives out only what is in the chat's folder.
+    if (isElsewhere(file)) {
+      setError("This file is outside the chat's folder, so it can't be shown from here. Ask the agent what it says.");
+      return;
+    }
     const task = file ? window.klein.machines.call("file", { chatId, path: file })
       .then((result) => { if (!canceled) setPreview(result); }) :
       window.klein.machines.call("files", { chatId, path }).then((result) => { if (!canceled) setList(result); });
@@ -52,7 +74,7 @@ export function RemoteFiles({ chatId, refreshKey }: { chatId: string; refreshKey
         ref={upButton}
         aria-label={file ? "Close file preview" : "Go up a folder"}
         disabled={!file && !path} onClick={goUp}><ArrowUp size={14}/></IconButton>
-      <span role="status" className="mc-grow">/{file || path}</span>
+      <span role="status" className="mc-grow">{isElsewhere(file) ? file : `/${file || path}`}</span>
       <IconButton ref={refreshButton} aria-label="Refresh files" onClick={() => refresh((n) => n + 1)}><RefreshCw size={14}/></IconButton>
     </div>
     {error && <div className="mc-error" role="alert">{error}</div>}

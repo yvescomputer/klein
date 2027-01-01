@@ -20,7 +20,11 @@ pub struct Stage {
 impl Stage {
     /// The demo workspace with its times as they were in Electron's.
     pub fn demo(&self) -> klein_model::demo::Demo {
-        klein_model::demo::load(self.clock.loaded)
+        klein_model::demo::load_with(self.clock.loaded, self.workflow())
+    }
+    /// What `DEMO_WORKFLOW` was for Electron: the run of agents in the first chat.
+    pub fn workflow(&self) -> Option<&str> {
+        agent_of_run(&self.part).map(|_| self.part.as_str())
     }
     /// Takes the commands of the application menu: "toggle-history", "search", "new-tab" and so on, as the channel
     /// `klein:menu` brings them. Call it while the window is built.
@@ -68,7 +72,17 @@ struct Step {
 }
 
 pub fn parts() -> &'static [&'static str] {
-    &["chat", "start", "settings", "dialogs", "panels", "surfaces"]
+    &["chat", "start", "settings", "dialogs", "panels", "surfaces", "claude", "codex", "antigravity"]
+}
+
+/// In the parts that are a run of agents: the agent the tour picks.
+fn agent_of_run(part: &str) -> Option<&'static [&'static str]> {
+    match part {
+        "claude" => Some(&["^Check the offline queue"]),
+        "codex" => Some(&["^profile_windows"]),
+        "antigravity" => Some(&["^@docs"]),
+        _ => None,
+    }
 }
 
 /// What `reference.sh` makes of a step's name.
@@ -92,6 +106,15 @@ pub fn states(part: &str) -> Vec<String> {
 fn steps(part: &str) -> Vec<Step> {
     let s = |name, acts: &[Act], escapes| Step { name, acts: acts.to_vec(), escapes };
     let back = Act::Key(Key::Backspace, false);
+    if let Some(agent) = agent_of_run(part) {
+        return vec![
+            s("run", &[], 0),
+            s("run launcher", &[Press(All, &["^Show side panel"], true)], 0),
+            s("run panel", &[Press(Workspace, &["^Open in the side panel"], true)], 0),
+            s("run agent", &[Press(All, agent, true)], 0),
+            s("run opened", &[Expand(All)], 0),
+        ];
+    }
     match part {
         "chat" => {
             let mut all = vec![
@@ -213,6 +236,8 @@ pub fn walk(reference: &Reference, part: &str, state: &str, dark: bool, build: &
     let app = TestApp::with(options, scale, || build(&stage));
     let mut w = Walk { app, stage, reference, before: None, after: layout, problems: vec![] };
     w.app.set_frame(Duration::from_millis(50));
+    // On Electron's screen the pointer never left the middle, and lit what it was on.
+    w.middle();
     w.rest(1500);
 
     for (i, step) in all.iter().enumerate().take(last + 1) {
@@ -246,6 +271,8 @@ impl Walk<'_> {
     fn rest(&mut self, ms: u64) {
         for _ in 0..3 {
             std::thread::sleep(Duration::from_millis(2));
+            // A picture behind the window takes longer to be drawn.
+            self.app.wait_background();
             self.app.advance_ms(ms / 3);
         }
     }
@@ -349,12 +376,25 @@ impl Walk<'_> {
 
     fn context(&mut self, el: El) {
         let b = self.app.on_screen(el);
-        self.app.move_to(b.x + 20.0, b.y + 8.0);
+        // Electron's menu was asked of the element itself, wherever it was. Here the pointer has to hit it, and only the end of a
+        // tab may stick out of the strip.
+        let over = el.hovered();
+        let x = [b.x + 20.0, b.x + b.w / 2.0, b.x + b.w - 8.0].into_iter().find(|x| {
+            self.app.move_to(*x, b.y + 8.0);
+            self.app.update();
+            over.peek()
+        });
+        self.app.move_to(x.unwrap_or(b.x + 20.0), b.y + 8.0);
         for down in [true, false] {
             self.app.input(Input::Button { button: PointerButton::Right, down });
         }
-        self.app.input(Input::Pointer(None));
+        self.middle();
         self.rest(250);
+    }
+
+    fn middle(&mut self) {
+        let size = &self.after["size"];
+        self.app.move_to(size[0].as_f64().unwrap_or(1440.0) as f32 / 2.0, size[1].as_f64().unwrap_or(900.0) as f32 / 2.0);
     }
 
     fn focus(&mut self, within: Within, name: Option<&str>) -> Option<String> {
@@ -386,6 +426,14 @@ impl Walk<'_> {
                 });
             }
         });
+        // Something may say another thing while it is shut, as the work of a turn does: what was shut in its place before this step.
+        if let Some(before) = &self.before {
+            let mut places = vec![];
+            dom::each(&self.after["tree"], &mut |n| if n["aria-expanded"] == "true" { places.push((n["class"].clone(), n["box"].clone())) });
+            dom::each(&before["tree"], &mut |n| if n["aria-expanded"] == "false" && places.iter().any(|(class, at)| *class == n["class"] && *at == n["box"]) {
+                shut.push(without_numbers(&key(&dom::spoken(n))));
+            });
+        }
         let mut pressed: Vec<El> = vec![];
         for _ in 0..4 {
             let closed: Vec<Found> = self.within(&self.app.elements(), within).into_iter().filter(|f| {
@@ -446,7 +494,7 @@ mod tests {
         let at = |s: &str| chat.iter().position(|n| n == s).unwrap();
         assert!(at("clear") > at("mentions") && chat.iter().filter(|s| *s == "clear").count() == 1);
         assert_eq!(states("dialogs")[2], "command-clean-up-worktrees");
-        assert_eq!(parts().iter().map(|p| states(p).len()).sum::<usize>(), 19 + 5 + 14 + 6 + 7 + 6);
+        assert_eq!(parts().iter().map(|p| states(p).len()).sum::<usize>(), 19 + 5 + 14 + 6 + 7 + 6 + 3 * 5);
     }
 
     #[test]

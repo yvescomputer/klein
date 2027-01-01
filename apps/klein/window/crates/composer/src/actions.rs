@@ -203,11 +203,11 @@ impl Ctx {
     /// Rows for an earlier query stay while the next one loads if it only narrows it.
     pub fn file_rows(self) -> Option<Found> {
         let query = self.token.with(|t| t.as_ref().filter(|t| !t.command).map(|t| t.query.clone()))?;
-        let target = self.view.with(|v| target_key(v.files.as_ref()));
+        let target = self.view.with(|v| target_key(v.mentions.as_ref()));
         self.found.with(|f| f.as_ref().filter(|f| f.target == target && query.starts_with(&f.query)).cloned())
     }
     pub fn files_current(self) -> bool {
-        self.view.with(|v| v.files.is_none())
+        self.view.with(|v| v.mentions.is_none())
             || !self.finding.get() && self.file_rows().is_some_and(|f| self.token.with(|t| t.as_ref().is_some_and(|t| t.query == f.query)))
     }
     pub fn suggested(self) -> Vec<Suggestion> {
@@ -241,7 +241,7 @@ impl Ctx {
         let c = self;
         let wants = memo(move || {
             let query = c.token.with(|t| t.as_ref().filter(|t| !t.command).map(|t| t.query.clone())).filter(|_| c.menu_open.get())?;
-            Some((c.view.with(|v| v.files.clone())?, query))
+            Some((c.view.with(|v| v.mentions.clone())?, query))
         });
         let wait = std::cell::RefCell::new(None::<Timer>);
         effect(move || {

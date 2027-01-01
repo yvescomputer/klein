@@ -666,6 +666,7 @@ export const Composer = memo(function Composer({
   banner,
   prefill,
   fileTarget,
+  remoteTarget = null,
   builtins: allBuiltins,
   setup,
   agents,
@@ -761,8 +762,10 @@ export const Composer = memo(function Composer({
    * fork, a prompt taken back from the queue), ahead of anything typed there.
    */
   prefill: Prefill | undefined;
-  /** Where `@` looks for files; null when the chat's files aren't on this machine. */
+  /** The chat's folder; null when it isn't on this machine. */
   fileTarget: DirTarget | null;
+  /** Where `@` looks for files, when that is on another computer. */
+  remoteTarget?: DirTarget | null;
   builtins: readonly BuiltinCommand[];
   /** A new chat: the tray picks where it runs. */
   setup?: ComposerSetup;
@@ -1006,13 +1009,14 @@ export const Composer = memo(function Composer({
   // Ties the textarea to the menu for screen readers, which can't see the highlight move otherwise.
   // A textarea can't take the combobox role, so it stays a textbox that autocompletes from a list.
   const suggestId = useId();
+  const mentionTarget = fileTarget ?? remoteTarget;
   const menuOpen =
     stashIndex === null
     && token !== undefined
     && tokenKey !== dismissed
     && !disabled
     && (!vimMode || insertMode)
-    && (token.kind === "command" || fileTarget !== null || delegates || threadSource() !== undefined);
+    && (token.kind === "command" || mentionTarget !== null || delegates || threadSource() !== undefined);
   // One still being typed is text until it's picked or passed.
   const chips = useMemo(
     () => menuOpen && token?.kind === "file" ? mentions.filter((range) => range.start !== token.start) : mentions,
@@ -1044,9 +1048,9 @@ export const Composer = memo(function Composer({
   }, [tokenKey, dismissed]);
 
   const fileQuery = token?.kind === "file" && menuOpen ? token.query : undefined;
-  const fileTargetKey = fileTarget ? `${fileTarget.projectId}:${fileTarget.chatId ?? ""}` : "";
+  const fileTargetKey = mentionTarget ? `${mentionTarget.projectId}:${mentionTarget.chatId ?? ""}` : "";
   useEffect(() => {
-    if (fileQuery === undefined || fileTarget === null) {
+    if (fileQuery === undefined || mentionTarget === null) {
       // A later mention starts clean rather than flashing this one's list.
       setFileMatches(null);
       setFilesLoading(false);
@@ -1055,7 +1059,7 @@ export const Composer = memo(function Composer({
     let cancelled = false;
     setFilesLoading(true);
     const timer = setTimeout(() => {
-      window.klein.listFiles(fileTarget, fileQuery).then(
+      window.klein.listFiles(mentionTarget, fileQuery).then(
         (matches) => {
           if (cancelled) return;
           setFileMatches({ target: fileTargetKey, query: fileQuery, matches });
@@ -1084,7 +1088,7 @@ export const Composer = memo(function Composer({
     && fileQuery.startsWith(fileMatches.query)
       ? fileMatches
       : undefined;
-  const filesCurrent = fileTarget === null || (fileRows !== undefined && fileRows.query === fileQuery && !filesLoading);
+  const filesCurrent = mentionTarget === null || (fileRows !== undefined && fileRows.query === fileQuery && !filesLoading);
 
   // Leave /fast available to project commands when another agent is selected.
   const builtins = useMemo(
@@ -1809,7 +1813,7 @@ export const Composer = memo(function Composer({
           ? "No matching commands"
           : fileRows?.error !== undefined
             ? `Couldn't list files: ${fileRows.error}`
-            : fileTarget === null ? "No matches" : "No matching files"
+            : mentionTarget === null ? "No matches" : "No matching files"
       }
       failed={token?.kind === "file" && fileRows?.error !== undefined}
       loading={token?.kind === "file" ? !filesCurrent : projectCommands === null}

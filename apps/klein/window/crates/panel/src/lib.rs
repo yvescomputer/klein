@@ -47,6 +47,10 @@ fn copy_of(app: App) -> Option<String> {
 fn has_checklist(app: App) -> bool {
     app.active_tab.with(Option::is_some)
 }
+/// The chat has had a run of many agents.
+fn has_workflow(app: App) -> bool {
+    app.panel_status().workflow.is_some()
+}
 fn has_computer(app: App) -> bool {
     app.active_computer().is_some()
 }
@@ -56,6 +60,7 @@ fn has_document(app: App) -> bool {
 fn available(app: App, surface: &Surface) -> bool {
     match surface {
         Surface::One(SingletonKind::Checklist) => has_checklist(app),
+        Surface::One(SingletonKind::Workflow) => has_workflow(app),
         Surface::One(SingletonKind::Computer) => has_computer(app),
         Surface::One(SingletonKind::Document) => has_document(app),
         Surface::File { .. } => target(app).is_some(),
@@ -95,6 +100,7 @@ fn choices(app: App) -> Vec<Choice> {
             act: Rc::new(move || app.panel_action(&PanelAction::OpenBrowser { url: None, reuse: false }, None)),
         },
         choice(Checklist, "Checklist", "The chat's steps", icons::LIST_CHECKS, "L", has_checklist(app)),
+        choice(Workflow, app.panel_status().workflow.map_or("Workflow", |run| run.0), "The agents of a run, and what each does", icons::WORKFLOW, "W", has_workflow(app)),
         choice(Document, "Document", "PDFs and HTML beside the chat", icons::BOOK_OPEN, "D", has_document(app)),
         choice(Computer, "Computer", "Watch the agent's desktop", icons::MONITOR, "M", has_computer(app)),
     ]
@@ -151,6 +157,7 @@ fn content(app: App, surface: &Surface) -> El {
                 None => needs(),
             },
             Surface::One(SingletonKind::Checklist) => checklist::checklist(app),
+            Surface::One(SingletonKind::Workflow) => klein_thread::workflow_panel(app, &tab_id),
             Surface::One(SingletonKind::Document | SingletonKind::Computer) | Surface::Browser { .. } => klein_panes::surface(app, surface.id()),
         }
     })

@@ -386,3 +386,43 @@ fn keeps_the_held_key_from_sending_twice() {
     w.go(100);
     assert_eq!(w.sent(), ["Go"]);
 }
+
+#[test]
+fn without_an_agent_it_says_what_to_install_and_looks_again() {
+    let service = service(&workspace());
+    service.answer("providers:detect", &json!([{ "provider": "claude", "installed": false, "models": [] }]));
+    let mut w = open_with(service, WIDE);
+    w.keys("ctrl+t");
+    w.app.menu_command(klein_wire::MenuCommand::NewTab);
+    w.go(600);
+    assert!(w.says("Set up an agent to chat."), "{}", w.window.tree());
+    w.service.hold("providers:detect");
+    w.press("Check again");
+    w.go(60);
+    assert!(w.has(Role::Button, "Checking\u{2026}") && w.window.semantics(w.button("Checking\u{2026}")).disabled);
+    w.window.assert_accessible();
+    w.service.release("providers:detect", Ok(klein_wire::Payload::of(&json!([{ "provider": "claude", "installed": false, "models": [] }]))));
+    w.go(600);
+    assert!(w.has(Role::Button, "Check again"));
+}
+
+/// As the page's test of the same: the other computer lists its files, and nothing else of its folder is read.
+#[test]
+fn finds_files_to_mention_in_a_chat_on_another_computer_without_reading_commands_there() {
+    let mut start = workspace();
+    start["connections"] = json!([machine("local", "studio", "connected"), machine("box", "Workshop", "connected")]);
+    start["chats"][0]["connectionId"] = json!("box");
+    start["layout"]["tabs"][0]["connectionId"] = json!("box");
+    let mut w = open_with(service(&start), WIDE);
+    w.service.answer("files:list", &json!([{ "path": "docs/plan.md", "directory": false }]));
+    w.types("@pl");
+    w.go(400);
+    let asked = w.service.heard_on("files:list");
+    assert_eq!(asked.last().unwrap()[0], json!({ "target": { "projectId": "p1", "chatId": "c1" }, "query": "pl" }));
+    w.keys("enter");
+    w.go(200);
+    assert_eq!(w.text(), "@docs/plan.md ");
+    w.types("/");
+    w.go(400);
+    assert!(w.service.heard_on("commands:list").is_empty());
+}

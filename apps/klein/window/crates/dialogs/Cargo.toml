@@ -13,6 +13,7 @@ klein-kit = { path = "../kit" }
 klein-app = { path = "../app" }
 klein-model = { path = "../model" }
 klein-wire = { path = "../wire" }
+klein-welcome = { path = "../welcome" }
 hayai.workspace = true
 serde_json.workspace = true
 

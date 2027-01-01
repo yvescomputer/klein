@@ -1,6 +1,6 @@
 # Where the state of the page went
 
-What held state or did something in `apps/klein/src/renderer`, and where this crate does it. Line numbers are those of the source when it was ported.
+What held state or did something in `apps/klein/src/renderer`, and where this crate does it. Line numbers are those of the source when it was ported; what came into it later has none. Lines 247 to 3770 of app.tsx were compared with their port once more, function by function, and crates/app/tests/composer.rs holds what had been lost.
 
 How the parts translate:
 
@@ -30,8 +30,8 @@ How the parts translate:
 | 270 | `START_WAIT_MS` | top level | `START_WAIT_MS` in threads.rs |
 | 272 | `DETECT_FOCUS_MS` | top level | `DETECT_FOCUS_MS` in list.rs, where the window coming to the front is handled |
 | 274 | `DETECT_PICKER_MS` | top level | `DETECT_PICKER_MS` in providers.rs |
-| 276 | `STREAMED` | top level | `bodies` in app.rs and `MAX_STREAMED` in app.rs |
-| 278 | `MAX_STREAMED` | top level | `bodies` in app.rs and `MAX_STREAMED` in app.rs |
+| 276 | `STREAMED` | top level | `is_streamed` in stream_scheduler.rs in klein-model |
+| 278 | `MAX_STREAMED` | top level | `MAX_STREAMED` in app.rs |
 | 279 | `NO_FOLDERS` | top level | not needed: an empty constant that kept a memo from drawing again |
 | 280 | `NO_CONTEXT_ITEMS` | top level | not needed: an empty constant that kept a memo from drawing again |
 | 281 | `NO_HIDDEN_MODELS` | top level | not needed: an empty constant that kept a memo from drawing again |
@@ -90,7 +90,7 @@ How the parts translate:
 | 427 | `chatFilter` | state | signal `chat_filter` |
 | 429 | `savedProjectOrder` | state | signal `saved_project_order` |
 | 431 | `settled` | state | signal `settled` |
-| 434 | `narrow` | value | `compact` in panel.rs, from `NARROW` and signal `window_width` |
+| 434 | `narrow` | value | `crowded` in panel.rs, from `NARROW` and signal `window_width` |
 | 436 | `sheetPanel` | value | `panel_place` in panel.rs, from `SHEET` and signal `window_width` |
 | 437 | `windowWidth` | value | signal `window_width` |
 | 439 | `compact` | value | `compact` in panel.rs |
@@ -126,7 +126,7 @@ How the parts translate:
 | 481 | `panelInline` | value | `panel_place` in panel.rs |
 | 482 | `crowded` | value | `crowded` in panel.rs |
 | 483 | `chatsShown` | value | `chats_shown` in panel.rs |
-| 484 |  | effect | effect in `follow` in boot.rs that sets `sidebar_open` |
+| 484 |  | effect | effect in `follow` in boot.rs that sets `sidebar_open`, by `compact`, the tab in front and the kind of its panel |
 | 487 | `panelAction` | callback | `panel_action` in panel.rs |
 | 495 | `setSidePanel` | callback | `show_panel` and `close_panel` in panel.rs |
 | 508 | `prunePanels` | value | `prune_panels` in panel.rs |
@@ -145,7 +145,7 @@ How the parts translate:
 | 542 | `chatsRef` | ref | not needed: signal of the same name, read with `peek`, is never behind |
 | 544 | `projectsRef` | ref | not needed: signal of the same name, read with `peek`, is never behind |
 | 546 | `removedRef` | ref | not needed: signal of the same name, read with `peek`, is never behind |
-| 549 | `draftTexts` | ref | `draft_texts` in app.rs |
+| 549 | `draftTexts` | ref | `draft_texts` in app.rs, which has the text of every tab, a chat's as well |
 | 551 | `restoredStashes` | ref | `stashes` in app.rs |
 | 553 | `savedDrafts` | ref | `saved_drafts` in app.rs |
 | 554 | `draftsReady` | ref | `drafts_ready` in app.rs |
@@ -171,7 +171,7 @@ How the parts translate:
 | 619 | `buffered` | ref | `buffered` in app.rs |
 | 621 | `closed` | state | signal `closed` |
 | 622 | `closedRef` | ref | not needed: signal of the same name, read with `peek`, is never behind |
-| 624 | `paneSnapshots` | ref | `panes` in app.rs |
+| 624 | `paneSnapshots` | ref | not needed: the text is in `draft_texts` and the rest in the tab, so `pane_snapshot` in tabs.rs reads a chat drawn or not. Only the place in the thread is asked for, by `scrolls` in app.rs |
 | 626 | `mountedTabs` | ref | signal `mounted`, with `mount` in tabs.rs and `panes_mounted` in shown.rs |
 | 628 | `removals` | ref | `removals` in app.rs |
 | 629 | `detected` | ref | `detected` in app.rs |
@@ -208,10 +208,10 @@ How the parts translate:
 | --- | --- | --- | --- |
 | 698 | `commitTabs` | callback | `commit_tabs` in tabs.rs |
 | 706 | `foldTabEvents` | callback | `fold` in events.rs |
-| 715 |  | effect | `regroup` in tabs.rs, called by the first effect in `follow` in boot.rs |
+| 715 |  | effect | `regroup` in tabs.rs, called by an effect in `follow` in boot.rs when the projects change |
 | 721 | `pinnedProjectIds` | callback | `pinned_projects` in tabs.rs |
 | 727 | `commitClosed` | callback | `commit_closed` in tabs.rs |
-| 732 | `registerPane` | callback | `register_pane` in tabs.rs |
+| 732 | `registerPane` | callback | `register_scroll` in tabs.rs. What a chat came back with goes into its composer in `take_reopened` in tabs.rs |
 | 737 | `updateTab` | callback | `update_tab` in tabs.rs |
 | 745 | `amendTab` | callback | `amend_tab` in tabs.rs |
 | 751 | `setupRuns` | ref | `setup_runs` in app.rs |
@@ -225,7 +225,7 @@ How the parts translate:
 | 847 | `refreshChats` | callback | `refresh_chats` in chats.rs |
 | 854 | `saveTimeline` | callback | `save_timeline` in saving.rs |
 | 860 | `showKept` | callback | `restore` in boot.rs |
-| 873 |  | effect | `boot` and `restore` in boot.rs; `open_demo` in demo.rs for the fixture, which has no `DEMO_PET` |
+| 873 |  | effect | `boot` and `restore` in boot.rs, where `readable` passes over what a saved layout has otherwise; `open_demo` in demo.rs for the fixture. Its pet (`pet` in the address, from the service's pets) is not there: the demo has no service to read it |
 | 1058 |  | effect | `take_events`, `buffer` and `fold` in events.rs, on `StreamScheduler` in klein-model |
 | 1128 | `petEnvRef` | ref | `pet_icon` in app.rs, given by `draw_pet_icons` in pets.rs |
 | 1130 | `notifyWithPet` | value | `notify_with_pet` in events.rs |
@@ -260,7 +260,7 @@ How the parts translate:
 | 1441 | `release` | ref | `release` in sending.rs |
 | 1443 | `start` | callback | `start_session` in sessions.rs |
 | 1599 | `expandGroup` | callback | `expand_group` in sessions.rs |
-| 1609 | `expandThread` | callback | `expand_group` in sessions.rs |
+| 1609 | `expandThread` | callback | `select` in sessions.rs |
 | 1621 | `select` | callback | `select` in sessions.rs |
 | 1634 | `forgetArchived` | callback | `forget_archived` in chats.rs |
 | 1648 |  | effect | `agent_idle` in events.rs |
@@ -343,6 +343,7 @@ How the parts translate:
 | 3384 | `documents` | value | `set_document` and the rest of documents.rs |
 | 3393 | show, given to the document host | callback | `show_panel` in panel.rs |
 | 3398 | `openFile` | callback | `open_file` in panel.rs |
+|  | `remoteFile` | state | signal `remote_file`, cleared by the panel that opened it |
 | 3416 | `openReview` | callback | `open_review` in panel.rs |
 | 3426 | `markRestored` | callback | `mark_restored` in restore.rs |
 | 3454 | `confirmRestore` | callback | `confirm_restore` in restore.rs |

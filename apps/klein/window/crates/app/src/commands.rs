@@ -1,5 +1,6 @@
 //! What the keys, the menu, the palette and the slash commands do.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -496,6 +497,18 @@ impl App {
     }
 
     // ---- the menu and the keys ----
+
+    /// Counts a dialog that opens now among those of the window. What comes back counts it out again, once: it is for the
+    /// dialog's `on_close`.
+    pub fn counted(self) -> impl Fn() + Clone + 'static {
+        untrack(|| self.modals.update(|open| *open += 1));
+        let there = Rc::new(Cell::new(true));
+        move || {
+            if there.replace(false) {
+                self.modals.update(|open| *open = open.saturating_sub(1));
+            }
+        }
+    }
 
     /// A dialog is open: shortcuts don't act on what is behind it.
     pub fn modal_open(self) -> bool {

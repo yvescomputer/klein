@@ -13,11 +13,13 @@ klein-kit = { path = "../kit" }
 klein-app = { path = "../app" }
 klein-model = { path = "../model" }
 klein-wire = { path = "../wire" }
+klein-welcome = { path = "../welcome" }
 hayai.workspace = true
 serde_json.workspace = true
-klein-prose = { path = "../prose" }
-qrcodegen = "1.8"
 url = "2"
 
 [dev-dependencies]
 klein-parity = { path = "../parity" }
+klein-dialogs = { path = "../dialogs" }
+klein-panel = { path = "../panel" }
+klein-panes = { path = "../panes" }

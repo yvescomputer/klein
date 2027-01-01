@@ -178,3 +178,22 @@ fn lies_over_the_chat_in_a_narrow_window() {
     world.go(400);
     assert_eq!(world.app.panel_place(), PanelPlace::Shut);
 }
+
+#[test]
+fn the_tab_of_a_run_is_called_after_it_and_is_there_only_with_one() {
+    let mut world = World::panel(repository());
+    world.act(PanelAction::SetOpen(true));
+    assert!(!world.named(Role::ListItem).iter().any(|row| row.starts_with("Workflow")));
+    world.event("s-c1", serde_json::json!({ "type": "subagent.started", "subagent": { "id": "run", "native": true, "background": true, "kind": "workflow", "name": "Audit", "workflow": { "type": "swarm" } } }));
+    world.go(300);
+    assert!(world.named(Role::ListItem).iter().any(|row| row == "Swarm W"), "{:?}", world.named(Role::ListItem));
+    // Typed alone, its letter puts it first.
+    world.types("w");
+    assert_eq!(world.named(Role::ListItem)[0], "Swarm");
+    world.key(Key::Enter);
+    world.go(300);
+    assert_eq!(world.surfaces(), ["workflow"]);
+    assert!(world.named(Role::Tab).iter().any(|tab| tab.starts_with("Swarm")), "{:?}", world.named(Role::Tab));
+    assert!(world.window.find_role(Role::Image, "running").is_some() && world.says("Audit"));
+    world.window.assert_accessible();
+}

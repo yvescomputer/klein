@@ -1,5 +1,6 @@
 import { revealId } from "./find-reveal.js";
 import type { TimelineItem } from "./timeline.js";
+import { workflowAgents } from "./workflows.js";
 import type { SubagentItem, TimelineRow, TurnBlock } from "./workgroups.js";
 
 /** One subagent (or background shell, or workflow) the chat started, wherever it sits in the thread. */
@@ -42,6 +43,11 @@ export function listAgents(turns: readonly TurnBlock[]): AgentEntry[] {
   return out;
 }
 
+/** The entries without the agents inside a workflow, which its own entry stands for. */
+export function withoutWorkflowAgents(entries: readonly AgentEntry[]): AgentEntry[] {
+  return entries.filter((entry) => entry.parent?.workflow === undefined);
+}
+
 /** Running first (oldest on top, as they started), then the rest newest first. */
 export function sortAgents(entries: readonly AgentEntry[]): AgentEntry[] {
   const running = entries.filter((entry) => entry.item.status === "running");
@@ -79,7 +85,12 @@ function countKinds(items: readonly SubagentItem[]): string {
 
 /** Quiet suffix on a settled turn's "Worked for X" head when it spawned agents. Background shells are ordinary steps, not counted. */
 export function turnAgentSummary(work: readonly TimelineRow[]): string | undefined {
-  const agents = work.filter((row): row is SubagentItem => row.kind === "subagent" && row.agentKind !== "shell");
+  const agents = work
+    .filter((row): row is SubagentItem => row.kind === "subagent" && row.agentKind !== "shell")
+    .flatMap((row) => {
+      const inside = row.workflow !== undefined ? workflowAgents(row) : [];
+      return inside.length > 0 ? inside : [row];
+    });
   if (agents.length === 0) return undefined;
   const base = countKinds(agents);
   const running = agents.filter((item) => item.status === "running").length;

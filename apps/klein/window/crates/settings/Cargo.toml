@@ -20,3 +20,7 @@ url = "2"
 serde.workspace = true
 serde_json.workspace = true
 klein-machines = { path = "../machines" }
+klein-welcome = { path = "../welcome" }
+
+[dev-dependencies]
+klein-dialogs = { path = "../dialogs" }

@@ -18,6 +18,7 @@ import {
   Monitor,
   Plus,
   SquareTerminal,
+  Workflow,
   X,
 } from "./icons/index.js";
 import { ContextMenu, type MenuEntry } from "./menu.js";
@@ -31,12 +32,15 @@ export interface SurfaceStatus {
   running?: boolean;
   checklist?: { done: number; total: number };
   computerLive?: boolean;
+  /** The run of agents its tab shows: what it is called, and whether it goes on. */
+  workflow?: { label: string; running: boolean };
 }
 
 export const SURFACE_LABELS: Record<Exclude<SurfaceKind, "browser" | "file">, string> = {
   review: "Changes",
   run: "Terminal",
   checklist: "Checklist",
+  workflow: "Workflow",
   computer: "Computer",
   document: "Document",
   files: "Files",
@@ -50,7 +54,8 @@ function hostOf(url: string): string {
   }
 }
 
-export function surfaceLabel(surface: Surface): string {
+export function surfaceLabel(surface: Surface, status?: SurfaceStatus): string {
+  if (surface.kind === "workflow" && status?.workflow !== undefined) return status.workflow.label;
   if (surface.kind === "browser") return surface.title || hostOf(surface.url) || "New tab";
   if (surface.kind === "file") return fileName(surface.path);
   return SURFACE_LABELS[surface.kind];
@@ -64,6 +69,8 @@ export function SurfaceIcon({ surface, size = 14 }: { surface: Surface; size?: n
       return <SquareTerminal aria-hidden size={size} />;
     case "checklist":
       return <ListChecks aria-hidden size={size} />;
+    case "workflow":
+      return <Workflow aria-hidden size={size} />;
     case "computer":
       return <Monitor aria-hidden size={size} />;
     case "document":
@@ -82,6 +89,7 @@ function StatusMark({ surface, status }: { surface: Surface; status: SurfaceStat
     return <span className="panel-tab-count tabular-nums">{status.changes > 99 ? "99+" : status.changes}</span>;
   }
   if (surface.kind === "run" && status.running === true) return <span aria-label="running" className="panel-tab-pulse" />;
+  if (surface.kind === "workflow" && status.workflow?.running === true) return <span aria-label="running" className="panel-tab-pulse" />;
   if (surface.kind === "computer" && status.computerLive === true) return <span aria-label="live" className="panel-tab-pulse" />;
   if (surface.kind === "checklist" && status.checklist !== undefined && status.checklist.total > 0) {
     const { done, total } = status.checklist;
@@ -181,7 +189,7 @@ export function PanelShell({
       entries.push({ label: "Unstack", onSelect: () => onPanel({ type: "stack", id: null }) });
     } else if (surface.id !== panel.active && shownFront !== undefined) {
       entries.push({
-        label: `Stack under ${surfaceLabel(shownFront)}`,
+        label: `Stack under ${surfaceLabel(shownFront, status)}`,
         hint: "or ⌥-click the tab",
         onSelect: () => onPanel({ type: "stack", id: surface.id }),
       });
@@ -289,7 +297,7 @@ export function PanelShell({
             {visible.map((surface, index) => {
               const isFront = surface.id === shownFront?.id;
               const isStacked = surface.id === stacked?.id;
-              const label = surfaceLabel(surface);
+              const label = surfaceLabel(surface, status);
               return (
                 <div
                   className="panel-tab"
@@ -402,7 +410,7 @@ export function PanelShell({
           style={stacked !== undefined ? { gridTemplateRows: `minmax(0, ${split}fr) auto minmax(0, ${1 - split}fr)` } : undefined}
         >
           <div className="panel-slot" id="panel-front" role={shownFront === undefined ? "region" : "tabpanel"}
-            aria-label={shownFront === undefined ? "Open in panel" : surfaceLabel(shownFront)}>
+            aria-label={shownFront === undefined ? "Open in panel" : surfaceLabel(shownFront, status)}>
             {shownFront === undefined ? launcher("page") : render(shownFront, "front")}
           </div>
           {stacked !== undefined && (
@@ -444,10 +452,10 @@ export function PanelShell({
               >
                 <span className="panel-divider-grip" />
               </div>
-              <div className="panel-slot panel-slot-stacked" aria-label={surfaceLabel(stacked)} role="region">
+              <div className="panel-slot panel-slot-stacked" aria-label={surfaceLabel(stacked, status)} role="region">
                 <div className="panel-stack-head">
                   <SurfaceIcon size={12} surface={stacked} />
-                  <span className="panel-stack-label">{surfaceLabel(stacked)}</span>
+                  <span className="panel-stack-label">{surfaceLabel(stacked, status)}</span>
                   <IconButton
                     aria-label="Bring to front"
                     title="Swap with the tab above"

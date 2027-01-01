@@ -65,6 +65,19 @@ impl Scroll {
             list.scroll_to(None, Some(f32::MAX / 4.0), animate && !reduced_motion());
         }
     }
+    /// A page is what can be seen above the composer, less two lines to go on from.
+    pub fn press(&self, key: &Key) {
+        let Some(list) = self.list() else { return };
+        let (at, view) = (list.scroll_position().1, list.measured().peek().1);
+        self.taken_over();
+        let to = match key {
+            Key::Home => 0.0,
+            Key::End => return self.to_end(false),
+            Key::PageUp => at - (view - 60.0).max(80.0),
+            _ => at + (view - 60.0).max(80.0),
+        };
+        list.scroll_to(None, Some(to.max(0.0)), false);
+    }
     /// Scrolls so that what `find` gives is a quarter down, and holds it there for a moment.
     pub fn bring(&self, turn: Option<usize>, find: impl Fn() -> Option<El> + 'static) {
         self.place(turn, bounds(find), |view, row| view.y + view.h / 4.0 - row.y);

@@ -77,6 +77,12 @@ fn every_type_reads_and_writes_the_same_json() {
     round_trip::<TestCounts>("TestCounts");
     round_trip::<TimelineItemSubagent>("TimelineItemSubagent");
     round_trip::<TimelineItemSubagentAgentKind>("TimelineItemSubagentAgentKind");
+    round_trip::<WorkflowInfo>("WorkflowInfo");
+    round_trip::<WorkflowInfoType>("WorkflowInfoType");
+    round_trip::<WorkflowPhase>("WorkflowPhase");
+    round_trip::<TimelineItemSubagentState>("TimelineItemSubagentState");
+    round_trip::<TimelineItemSubagentUsage>("TimelineItemSubagentUsage");
+    round_trip::<WorkflowPost>("WorkflowPost");
     round_trip::<TimelineItemSubagentChat>("TimelineItemSubagentChat");
     round_trip::<TimelineItemPlan>("TimelineItemPlan");
     round_trip::<TimelineItemPlanStep>("TimelineItemPlanStep");
@@ -326,6 +332,10 @@ fn every_type_reads_and_writes_the_same_json() {
     round_trip::<AgentEventSubagentStarted>("AgentEventSubagentStarted");
     round_trip::<SubagentInfo>("SubagentInfo");
     round_trip::<SubagentInfoKind>("SubagentInfoKind");
+    round_trip::<SubagentState>("SubagentState");
+    round_trip::<AgentEventSubagentUpdated>("AgentEventSubagentUpdated");
+    round_trip::<AgentEventSubagentUpdatedUsage>("AgentEventSubagentUpdatedUsage");
+    round_trip::<AgentEventWorkflowMessage>("AgentEventWorkflowMessage");
     round_trip::<AgentEventSubagentCompleted>("AgentEventSubagentCompleted");
     round_trip::<AgentEventSubagentCompletedOutcome>("AgentEventSubagentCompletedOutcome");
     round_trip::<AgentEventModeChanged>("AgentEventModeChanged");

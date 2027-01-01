@@ -4,10 +4,10 @@ use hayai::*;
 use klein_kit::{OrbState, orb};
 use klein_look::{icons, tokens, words};
 use klein_model::{agents::{turn_agent_summary, turn_images}, item_words::{format_duration, turn_key, turn_visualizations}, problems::work_before, reveal, turn_result::{block_result, test_fact_inline}, workgroups::*};
-use klein_wire::{PermissionKind, TurnOutcome};
+use klein_wire::{PermissionKind, RunStatus, TurnOutcome};
 use std::{rc::Rc, time::Duration};
 
-use crate::{ask, bits::*, changes::{self, Tested}, cx::{Cx, Row, Turn}, images, message::{self, Reply}, notice::{self, Ways}, subagent::{seconds, subagent}, work};
+use crate::{ask, bits::*, changes::{self, Tested}, cx::{Cx, Row, Turn}, images, message::{self, Reply}, notice::{self, Ways}, subagent::{seconds, subagent}, work, workflow::{self, kind_of}};
 
 /// Whether a working turn shows its steps: as the last one was left.
 const STEPS_KEY: &str = "klein.thread.steps";
@@ -124,9 +124,8 @@ fn head(cx: &Cx, id: &str, says: Signal<Head>, open: Signal<bool>, body: impl Fn
         let turned = klein_look::motion::eased(move || if open.get() { 0.0 } else { -90.0 }, klein_look::motion::BASE, klein_look::motion::EASE);
         vec![
             row().shrink(0.0).align(Align::Center).visible(move || sign.get() != 0).swap(sign, |sign| match sign {
-                // Ten to the words, where the rest stands six apart.
-                1 => row().pad_each(0.0, 0.0, 4.0, 0.0).child(orb(OrbState::Working, false)),
-                2 => row().pad_each(0.0, 0.0, 4.0, 0.0).child(glyph(icons::CLOUD_OFF)),
+                1 => orb(OrbState::Working, false),
+                2 => glyph(icons::CLOUD_OFF),
                 _ => row(),
             }),
             whole(alive(move || running.get() && !awaiting.get(), move || label.get(), LINE.tabular(), ink), move || if running.get() { step.get().unwrap_or_default() } else { String::new() }),
@@ -135,7 +134,11 @@ fn head(cx: &Cx, id: &str, says: Signal<Head>, open: Signal<bool>, body: impl Fn
             row().shrink(0.0).visible(move || !off.get()).child(arrow(true, turned).opacity(move || if feel.key() { 1.0 } else { 0.7 })),
             row().grow().min_w(24.0).pad_each(8.0, 0.0, 0.0, 0.0).visible(move || !running.get()).child(col().grow().h(1.0).bg(|| tokens().hairline)),
         ]
-    }).gap(6.0);
+    });
+    effect(move || {
+        // With a sign before them the words stand further apart.
+        button.gap(if says.with(|head| head.running || head.waiting) { 10.0 } else { 6.0 });
+    });
     effect(move || {
         let now = says.with(|head| head.count > 0).then(|| open.get());
         button.semantics(|s| s.expanded = now);
@@ -185,8 +188,8 @@ fn draw(cx: &Cx, row: Signal<Row>, turn: Signal<Turn>, tail: Option<&Tail>) -> E
     let first = row.peek();
     let id = first.0.id().to_owned();
     let facts = cx.facts;
-    match first.0.kind() {
-        "group" => work::work_group(cx, work::group_of(row), move || facts.with(|facts| facts.sticky_group.as_ref() == Some(&id))),
+    match kind_of(&first.0) {
+        "group" => work::work_group(cx, work::group_of(row), false, move || facts.with(|facts| facts.sticky_group.as_ref() == Some(&id))),
         "assistant" => {
             let item = work::item_of(row);
             let running = memo(move || turn.with(|turn| turn.running));
@@ -206,6 +209,7 @@ fn draw(cx: &Cx, row: Signal<Row>, turn: Signal<Turn>, tail: Option<&Tail>) -> E
         "changes" => changes::card(cx, work::item_of(row), tail.map_or_else(|| signal(Tested::Unknown), |tail| tail.tests)),
         "reasoning" => work::thought(cx, work::item_of(row), tail.is_none() && turn.peek().user.is_some()),
         "subagent" => subagent(cx, work::item_of(row)),
+        "workflow" => workflow::run(cx, work::item_of(row)),
         "plan" => work::plan(cx, work::item_of(row)),
         "permission" => ask::permission(cx, work::item_of(row)),
         "notice" => notice::notice(cx, row, |id| {
@@ -235,7 +239,7 @@ fn boards(cx: &Cx, turn: Signal<Turn>, id: &str) -> El {
 fn rows(cx: &Cx, all: impl Fn() -> Vec<(Row, f32)> + 'static, turn: Signal<Turn>, tail: Option<Tail>) -> El {
     let me = cx.clone();
     // A row in the tail is drawn anew when it moves into the work, and the other way round.
-    col().each(all, |row| (row.0.0.kind(), row.0.0.id().to_owned()), move |row| {
+    col().each(all, |row| (kind_of(&row.0.0), row.0.0.id().to_owned()), move |row| {
         let drawn = memo(move || row.with(|row| row.0.clone()));
         let room = col().child(draw(&me, drawn, turn, tail.as_ref()));
         effect(move || {
@@ -298,6 +302,17 @@ pub(crate) fn turn(cx: &Cx, turn: Signal<Turn>) -> El {
         latest_words(&turn.work).map(|item| (Row(TimelineRow::Item(item.clone())), GAP)).into_iter().collect::<Vec<_>>()
     }));
     all.child(rows(&me, move || said.get(), turn, None));
+    // A run of many agents is what the turn is about while it goes on, and can outlast it: it stays in sight too. Below the
+    // reply it started after, while the turn goes on; nothing stands under a finished one.
+    let runs = memo(move || turn.with(|turn| {
+        if open.get() || turn.user.is_none() {
+            return vec![];
+        }
+        let found = turn.work.iter().filter(|row| row.item().and_then(|item| item.subagent()).is_some_and(|run| run.workflow.is_some() && (turn.running || run.status == RunStatus::Running)));
+        found.map(|row| (turn.running && turn.late.iter().any(|id| id == row.id()), Row(row.clone()))).collect::<Vec<_>>()
+    }));
+    let runs = move |below: bool| move || runs.with(|runs| runs.iter().filter(|run| run.0 == below).map(|run| (run.1.clone(), GAP)).collect::<Vec<_>>());
+    all.child(rows(&me, runs(false), turn, None));
     let tests = memo(move || turn.with(|turn| {
         let result = block_result(&turn.work, &turn.earlier, turn.user.as_ref());
         match result.run {
@@ -328,5 +343,5 @@ pub(crate) fn turn(cx: &Cx, turn: Signal<Turn>) -> El {
         let mut before = headed || !turn.work.is_empty();
         turn.tail.iter().filter(|row| draws_work(row)).map(|row| (Row(row.clone()), if std::mem::replace(&mut before, true) { GAP } else { 0.0 })).collect::<Vec<_>>()
     });
-    all.child(rows(&me, ending, turn, Some(Tail { tests, last, before })))
+    all.child(rows(&me, ending, turn, Some(Tail { tests, last, before }))).child(rows(&me, runs(true), turn, None))
 }

@@ -197,7 +197,7 @@ fn server(m: Mcp, key: u32, opened: Rc<HashSet<String>>, standing: Signal<Vec<Mc
     inside.part(gone);
     let head = row().align(Align::Center).gap(8.0).children([turn, name_field, kind.shrink(0.0), gone]);
 
-    let e = ruled(col().gap(8.0).pad_each(0.0, 17.0, 0.0, 16.0), hairline).role(Role::Group).label(move || Some(name.get()).filter(|n| !n.is_empty()).unwrap_or_else(|| "New server".into()));
+    let e = findable(ruled(col().gap(8.0).pad_each(0.0, 17.0, 0.0, 16.0), hairline)).role(Role::Group).label(move || Some(name.get()).filter(|n| !n.is_empty()).unwrap_or_else(|| "New server".into()));
     e.child(head).child(col().gap(8.0).swap(remote, move |remote| {
         if remote {
             let f = TextField::new(url).label("Server URL").hint("https://example.com/mcp").invalid(bad(McpField::Url)).on_change(move |t| m.edit(key, |s| s.url = Some(t.to_owned()))).el();

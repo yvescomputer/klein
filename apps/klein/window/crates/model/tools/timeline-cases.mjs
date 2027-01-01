@@ -12,6 +12,7 @@ const m = await load(`
   export { groupTimeline, splitTurns, summarizeGroup, entryAction, toolDetail, currentStep, editDiffs, hasExtraInput, extraInput } from "./workgroups.js";
   export { turnResult, blockResult, lastResultLabel } from "./turn-result.js";
   export { applyEventsToTab, draftTab, toPersisted } from "./state.js";
+  export { listWorkflows, workflowGroups, workflowMarks, workflowProgress, workflowSummary, shownAgent } from "./workflows.js";
   export { attentionOf, attentionLine, awaitingApproval } from "./attention.js";
   export { compactTimeline } from "../shared/timeline.js";
 `);
@@ -60,9 +61,9 @@ function request(id) {
 function makeChat(index) {
   const sessionId = `s${index}`;
   let clock = 1_700_000_000_000 + index * 1_000_000;
-  let turns = 0, tools = 0, agents = 0, asks = 0;
+  let turns = 0, tools = 0, agents = 0, asks = 0, runs = 0;
   let turnId;
-  const open = { tools: [], agents: [], asks: [] };
+  const open = { tools: [], agents: [], asks: [], runs: [] };
   const local = maybe(0.7);
   const tab = { ...m.draftTab("p1", "local"), id: `t${index}`, chatId: `c${index}`, sessionId, provider: pick(["claude", "codex"]), status: "live", title: "A chat", local, models: [] };
   const event = (type, fields = {}) => {
@@ -91,6 +92,30 @@ function makeChat(index) {
     open.tools = [];
     return [{ event: done }];
   };
+  /** A run of many agents: it begins, one of its agents does or gets on, it tells its board something, or it ends. */
+  const ofRun = () => {
+    const run = pick(open.runs);
+    if (run === undefined || maybe(0.08)) {
+      const type = pick(["workflow", "swarm", "ultra"]);
+      const info = { id: `run-${runs += 1}`, native: true, background: true, kind: "workflow", ...(maybe(0.7) ? { name: "Review it" } : {}),
+        workflow: { type, ...(type === "workflow" ? { phases: [{ title: "Scan" }, { title: "Report" }] } : {}) } };
+      open.runs.push({ info, agents: [] });
+      return [{ event: event("subagent.started", { subagent: info }) }];
+    }
+    const { info, agents: own } = run;
+    const roll = random();
+    const agent = pick(own);
+    if (agent === undefined || roll < 0.35) {
+      const next = { id: `${info.id}:${own.length}`, name: `worker ${own.length}`, native: true, model: "opus", ...(maybe(0.6) ? { phase: some(2) } : {}), ...(maybe(0.5) ? { task: "Look around" } : {}) };
+      own.push(next);
+      return [{ event: event("subagent.started", { subagent: next, subagentId: info.id, ...(maybe(0.5) ? { state: pick(["queued", "running", "waiting"]) } : {}) }) }];
+    }
+    if (roll < 0.65) return [{ event: event("subagent.updated", { subagent: agent, subagentId: info.id, ...(maybe(0.7) ? { state: pick(["queued", "running", "waiting"]) } : {}), ...(maybe(0.6) ? { usage: { toolCalls: some(9), ...(maybe(0.3) ? { tokens: 1200 } : {}) } } : {}) }) }];
+    if (roll < 0.75) return [{ event: event("workflow.message", { author: pick(["@a", "@b"]), text: words(), at: clock, ...(maybe(0.3) ? { brief: true } : {}), subagentId: pick([info.id, "gone"]) }) }];
+    if (roll < 0.9) return [{ event: event("subagent.completed", { subagent: agent, subagentId: info.id, outcome: pick(["success", "error", "canceled"]), ...(maybe(0.6) ? { summary: words() } : {}) }) }];
+    if (roll < 0.95) return [{ event: event("subagent.updated", { subagent: info, state: "running" }) }];
+    return [{ event: event("subagent.completed", { subagent: info, outcome: pick(["success", "error", "canceled"]) }) }];
+  };
   const step = () => {
     if (turnId === undefined && maybe(0.7)) return begin();
     const roll = random();
@@ -109,6 +134,7 @@ function makeChat(index) {
       const toolId = open.tools.shift() ?? "gone";
       return [{ event: event("tool.completed", { toolId, outcome: pick(["success", "success", "error", "canceled"]), ...(maybe(0.3) ? { result: pick(["text", { a: 1 }, null, [1, "b"]]) } : {}) }) }];
     }
+    if (roll < 0.77 || (open.runs.length > 0 && roll < 0.8)) return ofRun();
     if (roll < 0.8) {
       const id = `agent-${agents += 1}`;
       const parent = maybe(0.3) ? pick(open.agents) : undefined;
@@ -192,10 +218,15 @@ function look(tab) {
     rows: ids(rows),
     turns: turns.map((turn) => ({
       user: turn.user?.id, origin: turn.origin?.id, cutAt: turn.cutAt, earlier: turn.earlier?.map((block) => block.user?.id ?? null) ?? [],
-      work: ids(turn.work), tail: ids(turn.tail), running: turn.running,
+      work: ids(turn.work), late: turn.late ?? [], tail: ids(turn.tail), running: turn.running,
     })),
     groups: groups.map((group) => [m.summarizeGroup(group.entries, false), m.summarizeGroup(group.entries, true)]),
     tools: toolsOf(items).map((tool) => [m.entryAction(tool), m.toolDetail(tool), m.hasExtraInput(tool), m.extraInput(tool), m.editDiffs(tool.input)]),
+    runs: m.listWorkflows(items).map((run) => ({
+      groups: m.workflowGroups(run).map((group) => [group.title ?? null, group.progress ?? null, group.agents.map((agent) => agent.subId)]),
+      marks: m.workflowMarks(run).map((mark) => [mark.standing, mark.weight]),
+      progress: m.workflowProgress(run), summary: m.workflowSummary(run), shown: m.shownAgent(run)?.subId ?? null,
+    })),
     step: m.currentStep(rows),
     result: m.turnResult(rows),
     block: last === undefined ? undefined : m.blockResult(last.work, last.earlier, last.user),

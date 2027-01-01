@@ -342,7 +342,7 @@ impl ChoiceMenu {
             }
         });
         let hint = search.as_ref().map_or_else(|| signal(String::new()), |s| s.hint);
-        let field = TextField::new(query).inline().typed(ROW).label(label).hint(hint).on_change(typed).autofocus().el().role(Role::ComboBox).expanded(true);
+        let field = TextField::new(query).inline().centred().typed(ROW).label(label).hint(hint).plain_hint().on_change(typed).autofocus().el().role(Role::ComboBox).expanded(true);
         let turn_to = {
             let at = tabs.as_ref().map(|t| t.at);
             move |key: Option<String>| {

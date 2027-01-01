@@ -18,7 +18,7 @@ const PAGE: i64 = 8;
 const LEAST: usize = 3;
 
 pub fn watch(app: App) {
-    follow(move || app.palette_open.get().then_some(()), move || app.close_palette(), move |(), done| {
+    follow(app, move || app.palette_open.get().then_some(()), move || app.close_palette(), move |(), done| {
         Dialog::new("Search").sheet(Sheet::Palette).on_close(move || done()).open(move |close| palette(app, close))
     });
 }
@@ -114,12 +114,7 @@ fn palette(app: App, close: Close) -> El {
         follow.set(true);
         cursor.set(at.clamp(0, (count.peek() as i64 - 1).max(0)) as usize);
     };
-    let input = TextField::new(query).inline().typed(Type::new(size::TEXT_TITLE, 20.0)).label("Search chats, projects and commands").hint("Search chats, projects and commands\u{2026}").autofocus().el().grow();
-    // The stylesheet says nothing of this hint, so it has Chromium's grey in every theme.
-    effect(move || {
-        tokens();
-        input.hint_color(rgb(0x757575));
-    });
+    let input = TextField::new(query).inline().typed(Type::new(size::TEXT_TITLE, 20.0)).label("Search chats, projects and commands").hint("Search chats, projects and commands\u{2026}").plain_hint().autofocus().el().grow();
     input.role(Role::ComboBox).expanded(true).on_key(move |k| {
         if !k.down {
             return false;

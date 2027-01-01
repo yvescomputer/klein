@@ -30,3 +30,15 @@ serde_json.workspace = true
 [[bin]]
 name = "klein-window"
 path = "src/main.rs"
+
+# The microphone. Linux has it through ALSA, looked up while running, so that nothing has to be there to build or to start.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+cpal = "0.18.2"
+
+# It asks before it records.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"

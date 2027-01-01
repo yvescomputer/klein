@@ -4,7 +4,8 @@ mod common;
 
 use common::*;
 use klein_app::{App, Keep, SendHow};
-use klein_wire::TabStatus;
+use klein_model::panel_surfaces::{Front, SingletonKind, SurfaceKind};
+use klein_wire::{FileLinkAction, TabStatus};
 use serde_json::json;
 
 #[test]
@@ -76,6 +77,23 @@ fn keeps_the_choice_of_the_last_window_and_leaves_out_what_has_nowhere_to_run() 
 }
 
 #[test]
+fn a_layout_written_otherwise_opens_its_chats_all_the_same() {
+    let mut start = workspace();
+    let layout = start["layout"].as_object_mut().unwrap();
+    layout.insert("chatFilter".to_owned(), json!({ "provider": "claude" }));
+    layout.insert("projectOrder".to_owned(), json!([7, "p2", "p1"]));
+    layout.insert("collapsed".to_owned(), json!("p2"));
+    layout.insert("sidebarWidth".to_owned(), json!("wide"));
+    let world = World::of(&start);
+    assert_eq!(world.app.boot_error.peek(), None);
+    assert_eq!(world.app.tabs_now().len(), 2);
+    let filter = world.app.chat_filter.peek();
+    assert!(filter.provider.is_some() && filter.idle_projects);
+    assert_eq!(hayai::untrack(|| world.app.project_order()).first().map(String::as_str), Some("p2"));
+    assert_eq!(world.app.sidebar_width.peek(), None);
+}
+
+#[test]
 fn an_empty_workspace_is_welcomed_on_a_new_chat() {
     let mut start = workspace();
     for (key, value) in [
@@ -96,10 +114,7 @@ fn a_message_that_was_not_sent_is_back_after_a_restart() {
     let mut start = workspace();
     start["drafts"] = json!({ "c2": { "draft": "half a thought", "context": [], "stash": [] } });
     let world = World::of(&start);
-    assert_eq!(
-        world.tab("t2").reopened.as_ref().unwrap().draft.as_deref(),
-        Some("half a thought")
-    );
+    assert_eq!(world.app.draft_text("t2"), "half a thought");
 }
 
 #[test]
@@ -238,13 +253,84 @@ fn a_chat_whose_server_went_away_goes_on_when_it_is_back() {
     let tab = world.tab("t1");
     assert!(tab.ended && !tab.running && tab.lost.as_ref().unwrap().reattaching);
     world.emit("klein:connection", &machine("s1", "workshop", "connected"));
-    world.emit("klein:session-restored", &json!({ "sessionId": "s-c1", "running": true, "activeTurnId": turn, "queuedTurnIds": [], "settledTurnIds": [] }));
+    world.emit("klein:session-restored", &json!({ "sessionId": "s-c1", "running": true, "activeTurnId": turn, "queuedTurnIds": [], "settledTurnIds": [], "missedOutput": true }));
     let tab = world.tab("t1");
     assert!(!tab.ended && tab.running && tab.lost.is_none());
     assert_eq!(
         world.rows("t1").last().unwrap(),
         "notice: Reconnected. Output from while the connection was down may be missing here."
     );
+}
+
+#[test]
+fn a_server_that_sent_again_what_was_missed_leaves_no_note() {
+    let mut world = World::of(&with_server("connected"));
+    world.app.send("t1", says("Go"), SendHow::default());
+    world.turn();
+    let turn = world.last_turn();
+    world.event("s-c1", json!({ "type": "turn.started", "turnId": turn }));
+    world.emit(
+        "klein:session-lost",
+        &json!({ "sessionId": "s-c1", "reason": "Connection lost", "reattaching": true }),
+    );
+    let before = world.rows("t1");
+    world.emit("klein:session-restored", &json!({ "sessionId": "s-c1", "running": true, "activeTurnId": turn, "queuedTurnIds": [], "settledTurnIds": [], "replayed": true }));
+    assert_eq!(world.rows("t1"), before);
+}
+
+/// As `remote-scope.test.tsx`.
+#[test]
+fn another_computer_is_asked_once_when_it_comes_into_view_and_when_it_connects_never_as_it_fails() {
+    let mut world = World::of(&with_server("closed"));
+    let asked = |world: &World| world.service.heard_on("servers:workspace").len();
+    let status = |world: &mut World, status: &str| {
+        world.emit("klein:connection", &machine("s1", "workshop", status));
+    };
+    assert_eq!(asked(&world), 0);
+    // Out of reach: looking at it tries once, and each failed attempt changes its state.
+    world.app.switch_workspace("s1");
+    world.turn();
+    for _ in 0..5 {
+        status(&mut world, "connecting");
+        status(&mut world, "closed");
+    }
+    status(&mut world, "blocked");
+    assert_eq!(asked(&world), 1);
+    for now in ["connected", "reconnecting", "connected"] {
+        status(&mut world, now);
+    }
+    assert_eq!(asked(&world), 3);
+    // Coming back to it asks again.
+    world.app.switch_workspace("local");
+    world.turn();
+    status(&mut world, "closed");
+    world.app.switch_workspace("s1");
+    world.turn();
+    assert_eq!(asked(&world), 4);
+}
+
+/// The chat of `with_server` works in a folder of that server.
+fn in_a_folder(folder: &str) -> World {
+    let mut start = with_server("connected");
+    start["projects"][0]["path"] = json!(folder);
+    World::of(&start)
+}
+
+#[test]
+fn a_file_link_of_a_chat_on_another_computer_goes_to_the_side_panel() {
+    let mut world = in_a_folder("/srv/atlas");
+    let app = world.app;
+    app.open_file("t1", Some("/srv/atlas/src/a.ts:12"), Some(&FileLinkAction::Open));
+    world.turn();
+    let asked = app.remote_file.peek().unwrap();
+    assert_eq!((asked.chat_id.as_str(), asked.path.as_str()), ("c1", "src/a.ts"));
+    assert_eq!(app.active_panel.peek().front(), Some(Front::Tab(SurfaceKind::One(SingletonKind::Files))));
+    assert!(world.service.heard_on("editor:open").is_empty());
+    for (link, whole) in [("src/a.ts:12", "/srv/atlas/src/a.ts"), ("/tmp/report.md", "/tmp/report.md")] {
+        app.open_file("t1", Some(link), Some(&FileLinkAction::Copy));
+        world.turn();
+        assert_eq!(world.window.clipboard, whole);
+    }
 }
 
 #[test]
@@ -317,24 +403,15 @@ fn what_is_typed_on_a_new_chat_is_saved() {
     );
 }
 
-/// `c1` with a reply quoted and words typed, as its composer takes them over.
+/// `c1` with a reply quoted and words typed.
 fn typed_in_a_chat() -> World {
     let mut start = workspace();
     start["drafts"] = json!({ "c1": { "draft": "half a thought", "stash": [],
         "context": [{ "kind": "message-reference", "id": "q", "text": "Use a queue" }] } });
     let mut world = World::of(&start);
-    world.app.take_reopened("t1");
     world.app.keep_draft_text("t1", "a whole thought");
     world.turn();
     world
-}
-
-#[test]
-fn what_a_chat_was_left_with_goes_to_its_composer_once() {
-    let world = typed_in_a_chat();
-    world.app.take_reopened("t1");
-    assert_eq!(world.app.draft_text("t1"), "a whole thought");
-    assert_eq!(world.tab("t1").draft_context.as_ref().unwrap().len(), 1);
 }
 
 #[test]
@@ -358,7 +435,6 @@ fn a_closed_chat_comes_back_with_what_was_typed_in_it() {
     world.go(50);
     let front = world.front();
     assert_eq!(front.chat_id.as_deref(), Some("c1"));
-    world.app.take_reopened(&front.id);
     assert_eq!(world.app.draft_text(&front.id), "a whole thought");
     assert_eq!(world.front().draft_context.as_ref().unwrap().len(), 1);
 }

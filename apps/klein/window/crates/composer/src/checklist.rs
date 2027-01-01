@@ -11,12 +11,9 @@ use klein_wire::*;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::around::Around;
 use crate::queue::{ROW, tab_line};
 use crate::state::Quiet;
 
-/// Steps the margin lists before the rest fold behind a row.
-const MARGIN_STEPS: usize = 7;
 const FADE: f32 = 24.0;
 
 #[derive(Clone, Copy)]
@@ -110,12 +107,12 @@ fn step_icon(status: &ChecklistStatus, running: Signal<bool>, ink: impl Fn() -> 
     }
 }
 
-fn step_row(l: List, step: ChecklistStep, small: bool) -> El {
+fn step_row(l: List, step: ChecklistStep) -> El {
     let app = l.app;
     let status = step.status.clone();
     let settled = matches!(status, ChecklistStatus::Completed | ChecklistStatus::Skipped);
     let e = row().align(Align::Start).gap(5.0).shrink(0.0).radius(size::RADIUS_MD);
-    let e = if small { e.pad(6.0, 2.0) } else { e.pad(10.0, 4.0).min_h(30.0) };
+    let e = e.pad(10.0, 4.0).min_h(30.0);
     let (over, key) = (e.hovered(), e.focused_by_key());
     let near = memo(move || over.get() || key.get());
     let says = if status == ChecklistStatus::Completed { format!("Mark \"{}\" incomplete", step.text) } else { format!("Mark \"{}\" complete", step.text) };
@@ -131,12 +128,11 @@ fn step_row(l: List, step: ChecklistStep, small: bool) -> El {
     }
     let text_ink = move || match status {
         ChecklistStatus::InProgress => tokens().foreground,
-        _ if small => tokens().muted,
         ChecklistStatus::Completed | ChecklistStatus::Skipped => tokens().muted,
         ChecklistStatus::Pending => tokens().secondary,
         _ => tokens().foreground,
     };
-    let ty = if small { Type::new(size::TEXT_META, 18.0).body() } else { ROW };
+    let ty = ROW;
     let main = col().gap(2.0).grow().min_w(0.0).child(words(step.text.clone(), ty).color(text_ink))
         .children(step.note.clone().map(|n| words(n, Type::new(size::TEXT_META, 17.0).body()).color(|| tokens().muted)))
         .children(step.files.clone().filter(|f| !f.is_empty()).map(|files| row().wrap().gap(4.0).pad_each(0.0, 4.0, 0.0, 0.0).children(files.into_iter().map(|file| {
@@ -155,16 +151,16 @@ fn step_row(l: List, step: ChecklistStep, small: bool) -> El {
         row().h(20.0).align(Align::Center).shrink(0.0).child(IconButton::new(format!("Ask agent to work on \"{}\"", step.text), icons::PLAY).size(Size::Sm).tip("Work on this step").on_click(move || app.run_step(&l.tab_id(), &of)).el()
             .opacity(eased(move || if near.get() { 1.0 } else { 0.0 }, FAST, EASE_CSS)))
     });
-    e.bg(move || if !small && near.get() { tokens().hover } else { Color::CLEAR })
+    e.bg(move || if near.get() { tokens().hover } else { Color::CLEAR })
         // The box round it is taller than a line of the text.
-        .child(row().h(if small { 18.0 } else { 20.0 }).w(19.0).align(Align::Center).shrink(0.0).child(col().shrink(0.0).offset((-5.0, 0.0)).child(check)))
+        .child(row().h(20.0).w(19.0).align(Align::Center).shrink(0.0).child(col().shrink(0.0).offset((-5.0, 0.0)).child(check)))
         .child(main)
-        .children(run.map(|r| if small { r.pin(None, Some(0.0), Some(0.0), None) } else { r }))
+        .children(run)
 }
 
-fn steps_of(l: List, steps: impl Fn(&[ChecklistStep]) -> Vec<ChecklistStep> + 'static, small: bool) -> El {
+fn steps_of(l: List) -> El {
     let rows = memo(move || l.at.with(|a| a.as_ref().map_or_else(Vec::new, |a| {
-        let steps = steps(&a.items);
+        let steps = &a.items;
         let of = |i: usize| steps[i].group.clone().filter(|g| i == 0 || steps[i - 1].group.as_ref() != Some(g));
         (0..steps.len()).map(|i| (of(i), steps[i].clone())).collect::<Vec<_>>()
     })));
@@ -172,8 +168,8 @@ fn steps_of(l: List, steps: impl Fn(&[ChecklistStep]) -> Vec<ChecklistStep> + 's
         let (group, step) = r.peek();
         let head = Type::new(size::TEXT_META, 20.0);
         col().shrink(0.0)
-            .children(group.map(|g| words(g, head).color(|| tokens().muted).pad_each(if small { 30.0 } else { 34.0 }, if small { 4.0 } else { 8.0 }, if small { 6.0 } else { 10.0 }, if small { 0.0 } else { 2.0 })))
-            .child(step_row(l, step, small))
+            .children(group.map(|g| words(g, head).color(|| tokens().muted).pad_each(34.0, 8.0, 10.0, 2.0)))
+            .child(step_row(l, step))
     })
 }
 
@@ -207,7 +203,7 @@ pub(crate) fn dock(l: List) -> El {
                 .child(row().min_w(0.0).swap(label, move |label: String| words(label, Type::new(size::TEXT_UI, 20.0)).one_line().ellipsis(Ellipsis::End).min_w(0.0).appear(Appear::In, BASE)
                     .color(move || if step.with(Option::is_none) { if feel.hover() { tokens().foreground } else { tokens().muted } } else if running.get() { tokens().foreground } else { tokens().secondary })))]
         }, [row().gap(2.0).shrink(0.0).children(acts)])).child(collapse(open, false, move || {
-            let s = scroller(steps_of(l, <[_]>::to_vec, false), Bar { strip: 0.0, edge: 0.0 });
+            let s = scroller(steps_of(l), Bar { strip: 0.0, edge: 0.0 });
             fading_edges(s.view, FADE, FADE);
             let window = window_size(this_window());
             effect(move || _ = s.el.max_h((window.get().1 * 0.4).min(320.0)));
@@ -225,38 +221,5 @@ pub(crate) fn dock(l: List) -> El {
             }
             s.el
         }))
-    })
-}
-
-/// In the context card: the step at hand and what follows; the rest is a click away.
-pub(crate) fn margin(app: App, tab: TabSignals, _tab_id: &str, _around: Rc<Around>) -> El {
-    use crate::facts::*;
-    let l = List::new(app, tab);
-    col().child_if(move || l.at.with(Option::is_some), move || {
-        // The steps show unless folded; a finished list starts folded.
-        let unfolded = signal(None::<bool>);
-        let every_one = signal(false);
-        let shown = memo(move || unfolded.get().unwrap_or_else(|| !l.progress.with(|p| p.all_done)));
-        let many = memo(move || l.at.with(|a| a.as_ref().map_or(0, |a| a.items.len())));
-        let count = move || l.count();
-        col().role(Role::Group).label("Live checklist")
-            .child(act_line(true, move |near| fact(icons::LIST_CHECKS, l.title(), None, count, || tokens().muted, near, move || unfolded.set(Some(!shown.peek()))).expanded(shown).title(move || l.title()),
-                || true, move || l.actions(|| ())))
-            .child(collapse(shown, false, move || {
-                let list = steps_of(l, move |all| {
-                    if every_one.get() || all.len() <= MARGIN_STEPS { return all.to_vec() }
-                    let open = all.iter().position(|s| !matches!(s.status, ChecklistStatus::Completed | ChecklistStatus::Skipped)).unwrap_or(0);
-                    let from = open.saturating_sub(1).min(all.len() - MARGIN_STEPS);
-                    all[from..from + MARGIN_STEPS].to_vec()
-                }, true);
-                let s = scroller(list, Bar { strip: 0.0, edge: 0.0 });
-                let window = window_size(this_window());
-                effect(move || _ = s.el.max_h(window.get().1 * 0.46));
-                col().pad_each(0.0, 2.0, 0.0, 0.0).child(s.el).child_if(move || many.get() > MARGIN_STEPS, move || {
-                    item_button(Kind::Row, false, move || every_one.update(|e| *e = !*e), |feel| {
-                        vec![words(move || if every_one.get() { "Show fewer".into() } else { format!("All {} steps", many.get()) }, Type::new(size::TEXT_META, 20.0)).color(move || if feel.hover() { tokens().foreground } else { tokens().muted })]
-                    }).min_h(24.0).pad_each(30.0, 2.0, 6.0, 2.0).expanded(every_one)
-                })
-            }))
     })
 }
