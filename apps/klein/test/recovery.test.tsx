@@ -161,7 +161,7 @@ describe("a failed turn", () => {
     const limits = [{ name: "five_hour", usedPercent: 100, resetsAt: Date.now() + 2 * HOUR }];
     show({ ...failed("You've hit your limit", "rate_limit"), limits }, { onRetry, onModelChange, onPickProvider });
     expect(line()).toBe("Claude Code's 5-hour limit is used up. Resets in 2h.");
-    expect(labels()).toEqual(["Choose a model", "Retry", "Show details"]);
+    expect(labels()).toEqual(["Add another account", "Choose a model", "Retry", "Show details"]);
     expect(notice().textContent).not.toContain("You've hit your limit");
     act(() => button("Choose a model", notice())!.click());
     expect(chooses).toHaveBeenCalledOnce();

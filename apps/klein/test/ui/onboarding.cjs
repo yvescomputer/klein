@@ -9,6 +9,8 @@ const saved = require("./saved.cjs");
 
 const bin = "/home/test/.local/bin";
 const mark = "/home/test/.signed-in";
+/** What a second person's sign-in leaves in the folder of its own account. */
+const second = "/home/test/.second";
 const program = (path, body) => {
   writeFileSync(path, `#!/bin/sh\n${body}\n`);
   chmodSync(path, 0o755);
@@ -21,8 +23,13 @@ cat > ${bin}/codex <<'CODEX'
 #!/bin/sh
 case "$*" in
   --version) echo "codex-cli 9.9.9";;
-  "login status") if [ -e ${mark} ]; then echo "Logged in using ChatGPT"; else echo "Not logged in"; exit 1; fi;;
-  login) echo "If your browser did not open, visit:"; echo "https://auth.openai.com/authorize?state=sample"
+  "login status") if [ -n "$CODEX_HOME" ]; then [ -e "$CODEX_HOME/auth.json" ]; exit; fi
+    if [ -e ${mark} ]; then echo "Logged in using ChatGPT"; else echo "Not logged in"; exit 1; fi;;
+  login) if [ -n "$CODEX_HOME" ]; then
+      echo "https://auth.openai.com/authorize?state=second"
+      i=0; while [ ! -e ${second} ] && [ $i -lt 200 ]; do sleep 0.1; i=$((i+1)); done
+      cat ${second} > "$CODEX_HOME/auth.json"; exit; fi
+    echo "If your browser did not open, visit:"; echo "https://auth.openai.com/authorize?state=sample"
     i=0; while [ ! -e ${mark} ] && [ $i -lt 200 ]; do sleep 0.1; i=$((i+1)); done;;
 esac
 CODEX
@@ -58,7 +65,7 @@ async function run(win) {
       if (await check()) return;
       await wait(75);
     }
-    throw new Error(description);
+    throw new Error(`${description}: ${await js('document.querySelector(".onb")?.innerText ?? "no welcome"')}`);
   }
   async function key(keyCode, modifiers = []) {
     for (const type of ["keyDown", "keyUp"]) web.sendInputEvent({ type, keyCode, modifiers });
@@ -189,6 +196,23 @@ async function run(win) {
   writeFileSync(mark, "");
   await until("The account did not become ready", async () => await focused() === "Chat with ChatGPT");
   await look("ready");
+  await pause();
+
+  // One more account of the same provider, with a name of its own.
+  await tabTo("Add another ChatGPT account");
+  await key("Space");
+  await until("The second sign-in did not start", () => has(".account-progress", "Sign in to the account in your browser."));
+  await look("second-signing-in");
+  await pause();
+  const token = `x.${Buffer.from(JSON.stringify({ email: "sam@studio.example" })).toString("base64url")}.x`;
+  writeFileSync(second, JSON.stringify({ tokens: { id_token: token, account_id: "studio" } }));
+  await until("The label was not offered", () => js('document.activeElement.matches(".account-label input")'));
+  await look("second-label");
+  await pause();
+  await tabTo("Work");
+  await key("Space");
+  await until("The second account is not listed by its label", () => has(".onb-accounts .account-name", "Work"));
+  await look("second-account");
   await pause();
 
   if (!filming) {

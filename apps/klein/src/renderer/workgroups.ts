@@ -123,8 +123,9 @@ export function drawsWork(row: TimelineRow): boolean {
   return true;
 }
 
-function tellsMcp(row: TimelineRow): boolean {
-  return row.kind === "notice" && row.mcp !== undefined;
+/** Notices that hold for the chat from here on, so they aren't folded away with the turn's work. */
+function staysInSight(row: TimelineRow): boolean {
+  return row.kind === "notice" && (row.mcp !== undefined || row.accountSwitch !== undefined);
 }
 
 export interface TurnBlock {
@@ -211,9 +212,9 @@ export function splitTurns(rows: TimelineRow[], running: boolean): TurnBlock[] {
     }
     let before = segment.rows.slice(0, split);
     let after = segment.rows.slice(split);
-    if (!turnRunning && before.some(tellsMcp)) {
-      after = [...after, ...before.filter(tellsMcp)];
-      before = before.filter((row) => !tellsMcp(row));
+    if (!turnRunning && before.some(staysInSight)) {
+      after = [...after, ...before.filter(staysInSight)];
+      before = before.filter((row) => !staysInSight(row));
     }
     // Background reports and checklist updates can arrive after the last
     // answer delta. Fold that work without hiding the completed answer.

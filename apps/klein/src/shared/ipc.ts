@@ -1,6 +1,4 @@
 import type {
-  AddProviderAccount,
-  ProviderAccount,
   AgentEvent,
   McpServerConfig,
   ModelInfo,
@@ -1867,6 +1865,8 @@ export interface AgentIdle {
   messages: number;
   /** The chat has to have been off screen since then. */
   unseenSince: number;
+  /** It starts again on the accounts there are now, also when its chat is on screen. */
+  renew?: boolean;
 }
 
 /** A lost remote session main picked back up. `running` — its agent is mid-turn. */
@@ -1945,6 +1945,7 @@ export interface PanelBrowserState {
 export interface KleinApi {
   machines: import("./machines.js").MachinesApi;
   agentSetup: import("./agent-setup.js").AgentSetupApi;
+  accounts: import("./provider-accounts.js").AccountsApi;
   bootstrap(): Promise<Bootstrap>;
   detectProviders(connectionId: string): Promise<ProviderStatus[]>;
   /** An agent's models before any chat with it exists, from a short-lived probe session. */
@@ -2326,10 +2327,6 @@ export interface KleinApi {
   fetchPlans(): Promise<ProviderUsage[]>;
   /** The MCP servers in Settings that don't connect, per agent. */
   mcpStanding(): Promise<McpStanding[]>;
-  listProviderAccounts(): Promise<ProviderAccount[]>;
-  addProviderAccount(input: AddProviderAccount): Promise<ProviderAccount>;
-  updateProviderAccount(id: string, enabled: boolean): Promise<void>;
-  removeProviderAccount(id: string): Promise<void>;
   /** Pieces of a fetch in flight, each as it's read: a provider's install state, plan or activity. */
   onUsageUpdate(listener: (update: ProviderUsageUpdate) => void): () => void;
   /** Checks for an update now; resolves with the outcome. */

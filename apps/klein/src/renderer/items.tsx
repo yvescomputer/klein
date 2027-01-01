@@ -76,7 +76,7 @@ import { ContextMenu, MENU_SEPARATOR, MenuButton, type MenuEntry } from "./menu.
 import type { ShownViz } from "../shared/visualizations.js";
 import { VizBoard } from "./visualizations.js";
 import { Subagent } from "./ui/thread/subagent.js";
-import { ContextHandoff, Permission } from "./ui/thread/work.js";
+import { AccountSwitchNote, ContextHandoff, Permission } from "./ui/thread/work.js";
 import { vizFrameElement } from "./viz-frames.js";
 import { threadSource } from "./thread-mentions.js";
 import { isPdfPath, openDocument, pdfMentions } from "./document-links.js";
@@ -2723,6 +2723,7 @@ export const Notice = memo(function Notice({
   ) {
     return <div data-find={item.id}><ContextHandoff from={item.handoff.from} to={item.handoff.to} /></div>;
   }
+  if (item.accountSwitch !== undefined) return <div data-find={item.id}><AccountSwitchNote {...item.accountSwitch} /></div>;
   const running = item.setup?.running === true;
   const problem = onRetry !== undefined && agent !== undefined ? problemOf(item.message, item.code) : undefined;
   const Icon = running ? Loader2 : item.level === "error" ? CircleAlert : item.level === "warning" ? TriangleAlert : null;

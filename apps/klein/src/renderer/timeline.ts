@@ -1,4 +1,5 @@
 import type {
+  AccountSwitch,
   AgentEvent,
   PermissionRequest,
   ChecklistItemStatus,
@@ -155,6 +156,8 @@ export type TimelineItem =
       key?: string;
       /** An MCP server that didn't connect, by name. Told in this chat only, so it isn't folded away with the turn's work. */
       mcp?: string;
+      /** Klein went on with another account of this provider. Told in sight too. */
+      accountSwitch?: AccountSwitch & { provider: ProviderId };
       /** The turn an error belongs to, so a retry's failure gets its own row. */
       turnId?: string;
       /** The agent's code for an error, which says more surely than its words what would help. */
@@ -1204,6 +1207,7 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         message: event.message,
         ...(event.key !== undefined ? { key: event.key } : {}),
         ...(event.mcp !== undefined ? { mcp: event.mcp.server } : {}),
+        ...(event.accountSwitch !== undefined ? { accountSwitch: { ...event.accountSwitch, provider: event.provider } } : {}),
       };
       // Only within this turn: an older turn's status stays where it was.
       for (let i = items.length - 1; i >= 0 && event.key !== undefined; i -= 1) {

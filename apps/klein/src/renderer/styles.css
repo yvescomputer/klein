@@ -10177,18 +10177,8 @@ body[data-easing] .side-panel {
 }
 
 /* Provider profiles in Settings → Usage. */
-.provider-accounts { margin-bottom: 24px; }
 .usage-account-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .usage-account-head h3 { margin: 0; }
-.usage-account-row { padding: 12px 0; border-bottom: 1px solid var(--border); }
-.usage-account-login { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.usage-account-login p { flex-basis: 100%; margin: 0; }
-.usage-account-login code { overflow-wrap: anywhere; font-size: 11px; user-select: text; }
-.usage-account-form { display: grid; gap: 12px; padding: 16px 0; }
-.usage-account-form label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.usage-account-form .field { min-width: 120px; }
-.usage-account-form textarea { flex-basis: 100%; }
-.usage-account-form .btn { justify-self: start; }
 
 .media-card {
   margin: 12px 0;

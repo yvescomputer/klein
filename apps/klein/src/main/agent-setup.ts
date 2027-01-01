@@ -19,6 +19,9 @@ const FLUSH_MS = 120;
 const STOP_GRACE_MS = 3_000;
 const TIME_LIMIT_MS: Record<SetupAction, number> = { install: 20 * 60_000, signIn: 10 * 60_000 };
 
+/** These don't say in detection, but have a command that does. */
+const ASKED: readonly ProviderId[] = ["claude", "antigravity"];
+
 export interface AgentSetupOptions {
   platform: NodeJS.Platform;
   env: NodeJS.ProcessEnv;
@@ -31,6 +34,8 @@ export interface AgentSetupOptions {
   spawn?: typeof spawnProcess;
   /** Whether Claude Code has an account, from its own status command. */
   claudeStatus?: (path: string) => Promise<string>;
+  /** Whether Antigravity has one. */
+  antigravityStatus?: () => Promise<boolean | undefined>;
 }
 
 /** How a fixed command is started: through the shell it was written for. */
@@ -50,6 +55,26 @@ export function signInUrl(output: string, hosts: readonly string[]): string | un
     return url !== undefined && url.username === "" && url.password === "" && url.port === ""
       && hosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`));
   });
+}
+
+/** Ends a command and whatever it started: gently, then not. */
+export function endProcess(child: ChildProcess, platform: NodeJS.Platform, running: () => boolean): void {
+  if (child.pid === undefined) return;
+  if (platform === "win32") {
+    execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => undefined);
+    return;
+  }
+  const signal = (name: NodeJS.Signals) => {
+    try {
+      process.kill(-child.pid!, name);
+    } catch {
+      // Already gone.
+    }
+  };
+  signal("SIGTERM");
+  setTimeout(() => {
+    if (running()) signal("SIGKILL");
+  }, STOP_GRACE_MS).unref();
 }
 
 function claudeAuthStatus(path: string): Promise<string> {
@@ -108,11 +133,9 @@ export class AgentSetup {
     this.#kill();
   }
 
-  /** Only Claude Code: the others say in detection, or can't without starting a session. */
+  /** Claude Code and Antigravity: the others say in detection, or can't without starting a session. */
   async signedIn(provider: ProviderId): Promise<boolean | undefined> {
-    if (provider !== "claude") return undefined;
-    const status = await this.#look(provider);
-    return status.installed && status.path !== undefined ? this.#claudeSignedIn(status.path) : undefined;
+    return ASKED.includes(provider) ? this.#signedIn(await this.#look(provider)) : undefined;
   }
 
   dispose(): void {
@@ -121,6 +144,12 @@ export class AgentSetup {
 
   async #look(provider: ProviderId): Promise<ProviderStatus> {
     return (await this.options.detect()).find((status) => status.provider === provider) ?? { provider, installed: false };
+  }
+
+  async #signedIn(status: ProviderStatus): Promise<boolean | undefined> {
+    if (!status.installed || status.path === undefined) return undefined;
+    if (status.provider === "antigravity") return this.options.antigravityStatus?.().catch(() => undefined);
+    return status.provider === "claude" ? this.#claudeSignedIn(status.path) : undefined;
   }
 
   async #claudeSignedIn(path: string): Promise<boolean | undefined> {
@@ -211,8 +240,7 @@ export class AgentSetup {
             : `Klein can't find ${PROVIDER_LABELS[provider]}. Try restarting Klein.`,
         });
       }
-      const known = status.authenticated
-        ?? (provider === "claude" && status.path !== undefined ? await this.#claudeSignedIn(status.path) : undefined);
+      const known = status.authenticated ?? await this.#signedIn(status);
       if (action === "signIn" && known === false) return this.#end({ status: "failed", error: "Sign-in didn't finish." });
       this.#end({ status: "done", output: "" });
     } catch {
@@ -231,22 +259,7 @@ export class AgentSetup {
 
   #kill(): void {
     const child = this.#child;
-    if (child?.pid === undefined) return;
-    if (this.options.platform === "win32") {
-      execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => undefined);
-      return;
-    }
-    const signal = (name: NodeJS.Signals) => {
-      try {
-        process.kill(-child.pid!, name);
-      } catch {
-        // Already gone.
-      }
-    };
-    signal("SIGTERM");
-    setTimeout(() => {
-      if (this.#child === child) signal("SIGKILL");
-    }, STOP_GRACE_MS).unref();
+    if (child !== undefined) endProcess(child, this.options.platform, () => this.#child === child);
   }
 
   #end(patch: Partial<AgentSetupState>): void {

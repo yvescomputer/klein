@@ -10,12 +10,14 @@ import { CHOOSE_MODEL_EVENT } from "./composer-extras.js";
 import { Button } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
 import { revealId, useReveal } from "./find-reveal.js";
+import { canSignIn } from "../shared/provider-accounts.js";
 import { useMinuteClock } from "./hooks.js";
 import { Loader2 } from "./icons/index.js";
 import { showMachines } from "./machine-status.js";
 import { usePlanWindows } from "./plan-limits.js";
 import { isBrief, saidReset, spentLimit, startProblem, type Problem, type SpentLimit } from "./problems.js";
 import { PROVIDER_LABELS } from "./state.js";
+import { openAccounts } from "./open-accounts.js";
 
 /** Opens the welcome, which has every agent's install and sign-in steps. */
 export const SETUP_EVENT = "klein:welcome";
@@ -212,6 +214,9 @@ export function Recovery({ problem, agent, message, findId, before, title, child
         {elsewhere !== undefined && <p className="recovery-note">{elsewhere}</p>}
       </div>
       <div className="recovery-actions">
+        {(shown === "limit" || shown === "credits") && agent.machine === undefined && canSignIn(agent.provider) && (
+          <Button size="sm" onClick={() => openAccounts(agent.provider)}>Add another account</Button>
+        )}
         {otherModel && agent.canChooseModel && (
           <Button size="sm" onClick={() => window.dispatchEvent(new Event(CHOOSE_MODEL_EVENT))}>Choose a model</Button>
         )}

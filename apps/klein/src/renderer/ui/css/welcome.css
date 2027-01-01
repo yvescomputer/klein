@@ -372,6 +372,11 @@
   font-weight: 400;
 }
 
+/* Under the provider's name, past its icon. */
+.onb-accounts {
+  padding: 0 0 8px 32px;
+}
+
 .onb-command,
 .onb-output pre,
 .onb-code {

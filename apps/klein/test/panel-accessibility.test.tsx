@@ -251,39 +251,47 @@ it("lists exact daily totals and never echoes a malformed credential in a valida
   const { UsageSection } = await import("../src/renderer/usage.js");
   const now = new Date();
   const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((value) => String(value).padStart(2, "0")).join("-");
-  const remove = vi.fn();
   vi.stubGlobal("klein", {
     fetchUsage: async () => [{
       provider: "claude", installed: true,
       plan: { state: "ok", windows: [], spend: [] },
       activity: { days: [{ day, input: 12345, output: 321, cacheRead: 2, cacheWrite: 10 }], sessions: 2, hasCost: false },
     }],
-    listProviderAccounts: async () => [{ id: "example", name: "Demo", enabled: true, provider: "claude" }],
-    removeProviderAccount: remove,
     onUsageUpdate: () => () => {},
   });
   await act(async () => root.render(<UsageSection />));
   const table = host.querySelector("details table")!;
   expect(table.querySelectorAll("tbody tr")).toHaveLength(30);
   expect(table.querySelector("tbody tr td:last-child")?.textContent).toBe((12678).toLocaleString());
-  click('.provider-accounts [aria-haspopup="dialog"]');
+});
+
+it("never echoes a malformed credential, and asks before an account is removed", async () => {
+  const { AccountsSection } = await import("../src/renderer/provider-accounts.js");
+  const remove = vi.fn(async () => {});
+  const claude = [
+    { id: "default", name: "sam@example.com", email: "sam@example.com", enabled: true, provider: "claude", signedIn: true },
+    { id: "example", name: "Demo", label: "Demo", enabled: true, provider: "claude", signedIn: true },
+  ];
+  vi.stubGlobal("klein", { accounts: {
+    list: async (provider: string) => (provider === "claude" ? claude : []),
+    signingIn: async () => null, subscribe: () => () => {}, remove,
+  } });
+  await act(async () => root.render(<AccountsSection agents={[{ provider: "claude", installed: true }]} />));
+  click('[aria-label="More for Demo"]');
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Remove")!.click());
+  expect(document.activeElement?.textContent).toBe("Cancel");
   expect(remove).not.toHaveBeenCalled();
-  click('[role="alertdialog"] .btn');
-  expect(remove).not.toHaveBeenCalled();
-  click(".provider-accounts button[aria-expanded]");
-  click('.usage-account-form input[type="checkbox"]');
+  await act(async () => document.querySelector<HTMLButtonElement>('[role="alertdialog"] .danger')!.click());
+  expect(remove).toHaveBeenCalledWith("claude", "example");
+  await act(async () => host.querySelector<HTMLElement>('.account-form input[type="checkbox"]')!.click());
   const field = host.querySelector("textarea")!;
-  const form = host.querySelector("form")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "private-value");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("valid JSON");
+  await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("as JSON");
   expect(host.querySelector('[role="alert"]')?.textContent).not.toContain("private-value");
-  field.focus();
-  expect(key("Escape").defaultPrevented).toBe(true);
-  expect(host.querySelector("form")).toBeNull();
 });
 
 it("can skip a long list of files on another computer and return to the same file after previewing it", async () => {

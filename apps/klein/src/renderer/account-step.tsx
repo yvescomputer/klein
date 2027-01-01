@@ -13,13 +13,15 @@ import {
   type SetupAction,
 } from "../shared/agent-setup.js";
 import { PROVIDER_LABELS } from "../shared/ipc.js";
+import { canSignIn, isUnfinished, type AccountSignIn } from "../shared/provider-accounts.js";
 import { agentConfirmed, agentReady } from "./agent-setup.js";
 import { parseAnsi } from "./ansi.js";
 import { BrandIcon, type BrandId } from "./brand-icons.js";
 import { Button, ButtonLink, Disclosure, Radio } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
 import { Facts } from "./facts.js";
-import { Check, ExternalLink, Loader2, RefreshCw } from "./icons/index.js";
+import { Check, ExternalLink, Loader2, Plus, RefreshCw } from "./icons/index.js";
+import { AccountRows, useAccountList, useSignIn } from "./provider-accounts.js";
 
 const ACCOUNT_BRANDS: Record<ProviderId, BrandId> = {
   codex: "openai",
@@ -29,6 +31,9 @@ const ACCOUNT_BRANDS: Record<ProviderId, BrandId> = {
   opencode: "opencode",
   pi: "pi",
 };
+
+/** Detection can't tell for these; they say when asked. */
+const ASKED: ReadonlySet<ProviderId> = new Set(["claude", "antigravity"]);
 
 /** Coming back to Klein looks again, but not on every glance. */
 const FOCUS_MS = 3_000;
@@ -45,13 +50,13 @@ export interface Accounts {
   stop: () => void;
 }
 
-/** What detection found, plus Claude Code's own word on its sign-in, plus the setup step at work. */
+/** What detection found, plus what Claude Code and Antigravity say themselves about their sign-in, plus the setup step at work. */
 export function useAccounts(
   api: AgentSetupApi,
   providers: ProviderStatus[] | null,
   onRecheck: () => Promise<void>,
 ): Accounts {
-  const [claude, setClaude] = useState<boolean>();
+  const [known, setKnown] = useState<Partial<Record<ProviderId, boolean>>>({});
   const [setup, setSetup] = useState<AgentSetupState | null>(null);
   const working = useRef(false);
   working.current = busy(setup);
@@ -71,9 +76,11 @@ export function useAccounts(
   }, [api]);
 
   useEffect(() => {
-    if (!providers?.some((status) => status.provider === "claude" && status.installed && status.authenticated === undefined)) return;
     let live = true;
-    void api.signedIn("claude").then((known) => { if (live) setClaude(known); }, () => undefined);
+    for (const { provider, installed, authenticated } of providers ?? []) {
+      if (!ASKED.has(provider) || !installed || authenticated !== undefined) continue;
+      void api.signedIn(provider).then((answer) => { if (live && answer !== undefined) setKnown((before) => ({ ...before, [provider]: answer })); }, () => undefined);
+    }
     return () => { live = false; };
   }, [api, providers]);
 
@@ -93,9 +100,8 @@ export function useAccounts(
     list: providers === null ? null : ACCOUNT_ORDER.flatMap((provider) => {
       const status = providers.find((entry) => entry.provider === provider);
       if (status === undefined) return [];
-      return provider === "claude" && status.installed && status.authenticated === undefined && claude !== undefined
-        ? [{ ...status, authenticated: claude }]
-        : [status];
+      const answer = known[provider];
+      return status.installed && status.authenticated === undefined && answer !== undefined ? [{ ...status, authenticated: answer }] : [status];
     }),
     setup,
     start: (provider, action, command) => api.start({ provider, action, command }),
@@ -114,6 +120,7 @@ export function AccountStep({ accounts, startable, chosen, onChoose, onRecheck, 
   head: (title: string, muted: string) => React.ReactNode;
 }) {
   const { list, setup } = accounts;
+  const signIn = useSignIn();
   const [checking, setChecking] = useState(false);
   const [failed, setFailed] = useState(false);
   // Undefined follows the suggestion, null means the person closed it.
@@ -160,6 +167,7 @@ export function AccountStep({ accounts, startable, chosen, onChoose, onRecheck, 
           <AccountRow
             key={status.provider}
             accounts={accounts}
+            signIn={signIn}
             // One choice is no choice: the button below already names it.
             chosen={chosen !== undefined && startable.length > 1 && startable.includes(status) ? chosen === status.provider : undefined}
             main={!ready}
@@ -175,8 +183,10 @@ export function AccountStep({ accounts, startable, chosen, onChoose, onRecheck, 
   );
 }
 
-function AccountRow({ accounts, status, chosen, main, open, rise, onChoose, onToggle }: {
+function AccountRow({ accounts, signIn, status, chosen, main, open, rise, onChoose, onToggle }: {
   accounts: Accounts;
+  /** One more account on its way, of whichever provider. */
+  signIn: AccountSignIn | null;
   status: ProviderStatus;
   chosen: boolean | undefined;
   /** Connecting one is the thing to do next; once one is ready, chatting is. */
@@ -193,6 +203,11 @@ function AccountRow({ accounts, status, chosen, main, open, rise, onChoose, onTo
   const through = agent === account ? "" : `${agent} · `;
   const confirmed = agentConfirmed(status);
   const working = busy(accounts.setup) ? accounts.setup!.provider : undefined;
+  const more = confirmed && canSignIn(provider);
+  const list = useAccountList(provider, signIn, more);
+  const others = list.accounts?.filter((entry) => !isUnfinished(entry)) ?? [];
+  // One account is the row itself. From the second on, or while one is added, they are listed.
+  const listed = more && (others.length > 1 || list.error !== undefined || signIn?.provider === provider);
   const version = status.version === undefined ? "" : ` ${status.version.replace(/^v/, "")}`;
   const offer = status.installed ? "Sign in" : "Set up";
   return (
@@ -228,10 +243,16 @@ function AccountRow({ accounts, status, chosen, main, open, rise, onChoose, onTo
             {open ? "Hide" : offer}
           </Button>
         )}
+        {more && signIn?.provider !== provider && (
+          <Button size="sm" variant="ghost" aria-label={`Add another ${account} account`} disabled={signIn !== null || working !== undefined} onClick={() => list.start()}>
+            <Plus size={14} /> Add another
+          </Button>
+        )}
         {chosen !== undefined && (
           <Radio name="onboarding-account" aria-label={`Start with ${account}`} checked={chosen} onChange={onChoose} />
         )}
       </div>
+      {listed && <div className="onb-accounts"><AccountRows list={list} /></div>}
       {!confirmed && (
         <div className="onb-collapse" id={panelId} aria-hidden={!open} data-open={open ? "true" : "false"}>
           <div className="onb-collapse-inner">
