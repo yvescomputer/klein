@@ -164,7 +164,9 @@ final class ProcessTests: XCTestCase {
         let helper = try holdThings()
         stdout.fileHandleForReading.readabilityHandler = nil
         try stdout.fileHandleForReading.close()
+        // It notices when it next writes. Frames may take long without a video encoder; the displays are told at once.
         say(#"{"t":"credit","n":20}"#)
+        say(#"{"t":"display","id":"rehearsal"}"#)
         checkReleased(by: "the helper") { $0 == helper }
     }
 

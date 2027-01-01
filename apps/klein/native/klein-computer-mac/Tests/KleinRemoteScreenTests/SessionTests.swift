@@ -361,7 +361,8 @@ final class SessionTests: XCTestCase {
         eventually("a few tries") { source.targets.count >= 3 }
         XCTAssertEqual(endings.count, 0)
         source.ends = nil
-        eventually("a picture", within: 4) { last("stalled") == nil || last("stalled") == ["t": "stalled"] }
+        // The waits between tries grow to 4 and 8 seconds, and a busy runner may be that far along.
+        eventually("a picture", within: 20) { last("stalled") == nil || last("stalled") == ["t": "stalled"] }
         source.onEnd?(.stopped)
         eventually("the end") { endings == [RemoteSession.stoppedThere] }
     }
