@@ -196,6 +196,23 @@ describe("RemoteConnection", () => {
     expect(server.sockets).toHaveLength(1);
   });
 
+  it("re-probes a server dropped while unused when checkAll() runs after wake", async () => {
+    const server = await silentServer();
+    servers.push(server);
+    const registry = registryFor(server.url);
+    await until(() => server.sockets.length === 1);
+    server.hello(server.sockets[0]!);
+    await until(() => registry.list().find((entry) => entry.id === "srv")?.status === "connected");
+    server.sockets[0]!.terminate();
+    await until(() => registry.list().find((entry) => entry.id === "srv")?.status === "closed");
+
+    // Waking from sleep calls checkAll(): paired computers should reconnect right away.
+    registry.checkAll();
+    await until(() => server.sockets.length === 2);
+    server.hello(server.sockets[1]!);
+    await until(() => registry.list().find((entry) => entry.id === "srv")?.status === "connected");
+  });
+
   it("sends a close saved while the server was down once it is reachable", async () => {
     const server = await silentServer();
     servers.push(server);

@@ -823,6 +823,10 @@ class RemoteConnection implements Connection {
     } else if (this.#retryTimer) {
       this.#backoff.reset();
       void this.#ensure().catch(() => undefined);
+    } else if (!this.#connecting && !this.#disposed && this.#token !== null && this.info.status === "closed") {
+      // A server only probed at launch drops cleanly during sleep rather than retrying
+      // in the background; re-probe it once on wake/unlock so paired machines return.
+      void this.#ensure(false).catch(() => undefined);
     }
   }
 
