@@ -15,16 +15,18 @@ pub enum SingletonKind {
     Review,
     Run,
     Checklist,
+    Workflow,
     Computer,
     Document,
     Files,
 }
 
 impl SingletonKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Review,
         Self::Run,
         Self::Checklist,
+        Self::Workflow,
         Self::Computer,
         Self::Document,
         Self::Files,
@@ -35,6 +37,7 @@ impl SingletonKind {
             Self::Review => "review",
             Self::Run => "run",
             Self::Checklist => "checklist",
+            Self::Workflow => "workflow",
             Self::Computer => "computer",
             Self::Document => "document",
             Self::Files => "files",

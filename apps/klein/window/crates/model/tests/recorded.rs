@@ -57,6 +57,10 @@ fn wired(shape: &(impl Clone + Into<items::TimelineItem>)) -> Value {
     shape.clone().into().to_value()
 }
 
+fn standing_name(standing: workflows::Standing) -> String {
+    format!("{standing:?}").to_lowercase()
+}
+
 /// An object without what isn't there.
 fn there(value: Value) -> Value {
     let Value::Object(fields) = value else {
@@ -140,6 +144,7 @@ fn turn(value: &Value) -> Arc<TurnBlock> {
         cut_at: value["cutAt"].as_f64(),
         earlier: list(&value["earlier"]).iter().map(turn).collect(),
         work: list(&value["work"]).iter().map(row).collect(),
+        late: read(&value["late"]),
         tail: list(&value["tail"]).iter().map(row).collect(),
         running: value["running"] == true,
     })
@@ -152,6 +157,9 @@ fn turn_json(turn: &TurnBlock) -> Value {
     });
     if let Some(at) = turn.cut_at {
         value["cutAt"] = at.into();
+    }
+    if !turn.late.is_empty() {
+        value["late"] = turn.late.clone().into();
     }
     if !turn.earlier.is_empty() {
         value["earlier"] = turn.earlier.iter().map(|turn| turn_json(turn)).collect();
@@ -183,10 +191,14 @@ fn agents(entries: &[klein_model::agents::AgentEntry]) -> Value {
 fn agent_entries(value: &Value) -> Vec<klein_model::agents::AgentEntry> {
     let entry = |value: &Value| {
         let turn = TurnBlock {
-            work: vec![row(&value["item"])],
+            work: vec![row(value.get("parent").unwrap_or(&value["item"]))],
             ..TurnBlock::default()
         };
-        let mut entry = klein_model::agents::list_agents(&[Arc::new(turn)]).remove(0);
+        let mut all = klein_model::agents::list_agents(&[Arc::new(turn)]);
+        let own = all
+            .iter()
+            .position(|entry| entry.row().id() == value["item"]["id"]);
+        let mut entry = all.remove(own.unwrap());
         entry.chain = read(&value["chain"]);
         entry
     };
@@ -354,6 +366,12 @@ impl Args {
         self.list[at]
             .as_i64()
             .and_then(|at| usize::try_from(at).ok())
+    }
+
+    /// A run of many agents, or one of them.
+    fn run(&self, at: usize) -> items::SubagentItem {
+        let item = Timeline::read([&self.list[at]])[0].clone();
+        item.subagent().expect("a subagent").clone()
     }
 
     fn timeline(&self, at: usize) -> Timeline {
@@ -636,6 +654,7 @@ fn ask(name: &str, a: Args) -> Option<Value> {
         "document-links.regionQuote" => out(document_links::region_quote(&a.text(0), a.get(1))),
         "document-links.repairText" => out(document_links::repair_text(&a.text(0))),
         "document-links.stepZoom" => out(document_links::step_zoom(a.get(0), a.get::<f64>(1) > 0.0)),
+        "document-links.remotePath" => out(document_links::remote_path(&a.text(0), a.maybe(1).as_deref())),
         "document-links.withoutPage" => out(document_links::without_page(&a.text(0))),
         "find.foundMessage" => out(find::found_message(&a.timeline(0), &a.get(1))),
         "find.freshQuery" => out(find::fresh_query(a.get(0), &a.text(1), &a.text(2), &a.text(3))),
@@ -810,6 +829,18 @@ fn ask(name: &str, a: Args) -> Option<Value> {
         "ui/start-line-draw.poseAt" => rounded(&out(motion::pose_at(a.get(0)))),
         "ui/start-line-draw.travel" => rounded(&out(motion::travel(a.get(0)))),
         "visualizations.turnVisualizations" => item_words::turn_visualizations(&a.rows(0)).iter().map(viz_json).collect(),
+        "workflows.listWorkflows" => workflows::list_workflows(&a.timeline(0)).iter().map(|run| run.to_value()).collect(),
+        "workflows.standing" => out(standing_name(workflows::Standing::of(&a.run(0)))),
+        "workflows.workflowAgents" => workflows::workflow_agents(&a.run(0)).map(wired).collect(),
+        "workflows.workflowGroups" => workflows::workflow_groups(&a.run(0)).iter().map(|group| {
+            let (title, progress) = group.phase.clone().unzip();
+            there(json!({ "title": title, "progress": progress, "agents": group.agents.iter().map(|agent| wired(*agent)).collect::<Vec<_>>() }))
+        }).collect(),
+        "workflows.workflowMarks" => {
+            let marks = workflows::workflow_marks(&a.run(0));
+            marks.iter().map(|(standing, weight)| json!({ "key": standing_name(*standing), "standing": standing_name(*standing), "weight": weight })).collect()
+        }
+        "workflows.workflowProgress" => out(workflows::workflow_progress(&a.run(0))),
         "workgroups.currentStep" => out(workgroups::current_step(&a.rows(0), &a.get(1))),
         "workgroups.entryAction" => out(workgroups::entry_action(&a.get(0))),
         "workgroups.groupTimeline" => out(rows_json(&workgroups::group_timeline(&a.timeline(0)))),
@@ -820,6 +851,7 @@ fn ask(name: &str, a: Args) -> Option<Value> {
         "agents.backgroundAgents" => agents(&klein_model::agents::background_agents(&a.turns(0), a.get(1))),
         "agents.listAgents" => agents(&klein_model::agents::list_agents(&a.turns(0))),
         "agents.dockSummary" => out(klein_model::agents::dock_summary(&agent_entries(&a.list[0]))),
+        "agents.withoutWorkflowAgents" => agents(&klein_model::agents::without_workflow_agents(agent_entries(&a.list[0]))),
         "agents.sortAgents" => agents(&klein_model::agents::sort_agents(&agent_entries(&a.list[0]))),
         "composer-attachments.foldersElsewhere" => {
             let folders = a.list[0].as_array().unwrap();

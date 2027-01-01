@@ -2,7 +2,10 @@
 //! pointer from one state to the next, as an unchanged object was in the React window.
 
 use klein_wire as wire;
-use klein_wire::{RunStatus, TimelineItemSubagentAgentKind, TimelineItemSubagentChat};
+use klein_wire::{
+    RunStatus, TimelineItemSubagentAgentKind, TimelineItemSubagentChat, TimelineItemSubagentState,
+    TimelineItemSubagentUsage, WorkflowInfo, WorkflowPost,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use std::ops::Deref;
@@ -42,6 +45,23 @@ pub struct SubagentItem {
     /// A background shell command, a workflow, or a Klein thread (a chat of its own) rather than an agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_kind: Option<TimelineItemSubagentAgentKind>,
+    /// Set for a run of many agents, whose agents are in `items`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<WorkflowInfo>,
+    /// An agent of such a run: which of the run's phases it is in, from zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// While `status` is running: it hasn't begun, or sleeps until another agent needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<TimelineItemSubagentState>,
+    /// As the provider counts them, which can be ahead of `items`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TimelineItemSubagentUsage>,
+    /// What the agents of a run posted to each other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posts: Option<Vec<WorkflowPost>>,
     /// A Klein thread's chat, which its card opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<TimelineItemSubagentChat>,

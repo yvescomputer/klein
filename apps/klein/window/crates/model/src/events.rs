@@ -30,6 +30,8 @@ macro_rules! each {
             AgentEvent::PermissionResolved($shape) => $read,
             AgentEvent::UsageUpdated($shape) => $read,
             AgentEvent::SubagentStarted($shape) => $read,
+            AgentEvent::SubagentUpdated($shape) => $read,
+            AgentEvent::WorkflowMessage($shape) => $read,
             AgentEvent::SubagentCompleted($shape) => $read,
             AgentEvent::ModeChanged($shape) => $read,
             AgentEvent::EffortChanged($shape) => $read,

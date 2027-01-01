@@ -5,7 +5,7 @@ mod common;
 
 use common::{difference, plain_ids};
 use klein_model::attention::{attention_line, attention_of, awaiting_approval};
-use klein_model::items::{Item, Timeline, TimelineItem, ToolItem, to_value};
+use klein_model::items::{Item, SubagentItem, Timeline, TimelineItem, ToolItem, to_value};
 use klein_model::shared::timeline_rows::compact_timeline;
 use klein_model::state::to_persisted;
 use klein_model::tab::{Tab, TabEvent, apply_events_to_tab};
@@ -15,6 +15,10 @@ use klein_model::timeline::{
     restore_timeline, settle_timeline, settle_turn,
 };
 use klein_model::turn_result::{TurnResult, block_result, last_result_label, turn_result};
+use klein_model::workflows::{
+    list_workflows, shown_agent, workflow_groups, workflow_marks, workflow_progress,
+    workflow_summary,
+};
 use klein_model::workgroups::{
     GroupSummary, PathBase, TimelineRow, current_step, edit_diffs, entry_action, extra_input,
     group_timeline, has_extra_input, split_turns, summarize_group, tool_detail,
@@ -72,6 +76,26 @@ fn summary(summary: GroupSummary) -> Value {
     object(json!({ "verb": verb, "rest": rest, "mono": mono }))
 }
 
+/// What is said about a run of many agents.
+fn run(run: &SubagentItem) -> Value {
+    let groups: Vec<Value> = workflow_groups(run)
+        .iter()
+        .map(|group| {
+            let (title, progress) = group.phase.clone().unzip();
+            let agents: Vec<&str> = group.agents.iter().map(|agent| &*agent.sub_id).collect();
+            json!([title, progress, agents])
+        })
+        .collect();
+    let marks: Vec<Value> = workflow_marks(run)
+        .iter()
+        .map(|(standing, weight)| json!([format!("{standing:?}").to_lowercase(), weight]))
+        .collect();
+    json!({
+        "groups": groups, "marks": marks, "progress": workflow_progress(run), "summary": workflow_summary(run),
+        "shown": shown_agent(run, None).map(|agent| &agent.sub_id),
+    })
+}
+
 fn tools<'a>(items: &'a [Item], out: &mut Vec<&'a ToolItem>) {
     for item in items {
         match &**item {
@@ -121,7 +145,7 @@ fn look(tab: &Arc<Tab>) -> Value {
             .collect();
         object(json!({
             "user": turn.user.as_ref().map(|user| user.id()), "origin": turn.origin().map(|user| &user.id), "cutAt": turn.cut_at,
-            "earlier": earlier, "work": rows(&turn.work), "tail": rows(&turn.tail), "running": turn.running,
+            "earlier": earlier, "work": rows(&turn.work), "late": turn.late, "tail": rows(&turn.tail), "running": turn.running,
         }))
     };
     let end = match meta.last_turn_end {
@@ -146,6 +170,7 @@ fn look(tab: &Arc<Tab>) -> Value {
         "turns": turns.iter().map(turn).collect::<Vec<_>>(),
         "groups": groups,
         "tools": tools,
+        "runs": list_workflows(items).iter().filter_map(|item| item.subagent()).map(run).collect::<Vec<_>>(),
         "step": current_step(&grouped, &base),
         "result": result(&turn_result(&grouped)),
         "block": turns.last().map(|last| result(&block_result(&last.work, &last.earlier, last.user.as_ref()))),

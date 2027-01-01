@@ -188,7 +188,7 @@ pub fn looks_like_address(text: &str) -> bool {
                 .is_match(value))
 }
 
-/// What a surface's tab says.
+/// What a surface's tab says. The tab of a run of agents says what sort of run it is, where that is known.
 pub fn surface_label(surface: &Surface) -> String {
     use crate::panel_surfaces::SingletonKind as Kind;
     match surface {
@@ -210,6 +210,7 @@ pub fn surface_label(surface: &Surface) -> String {
         Surface::One(Kind::Review) => "Changes".to_owned(),
         Surface::One(Kind::Run) => "Terminal".to_owned(),
         Surface::One(Kind::Checklist) => "Checklist".to_owned(),
+        Surface::One(Kind::Workflow) => "Workflow".to_owned(),
         Surface::One(Kind::Computer) => "Computer".to_owned(),
         Surface::One(Kind::Document) => "Document".to_owned(),
         Surface::One(Kind::Files) => "Files".to_owned(),

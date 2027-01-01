@@ -1,11 +1,13 @@
 //! `loadFixture` of `app.tsx` and `fixture.ts`: a deterministic two-project workspace with no backend, for
 //! `DEMO_FIXTURE=1`. `tools/generate.mjs` takes it from the TypeScript, so both windows show the same one.
 
-use klein_wire::{ChatSummary, ConnectionInfo, GitStatus, Project};
+use klein_wire::{ChatSummary, ConnectionInfo, GitStatus, Project, ProviderId};
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::items::Timeline;
 use crate::state::Tabs;
 use crate::tab::Tab;
 
@@ -30,6 +32,15 @@ struct Saved {
     tabs: Vec<Tab>,
     active_tab_id: String,
     git_status: GitStatus,
+    workflows: HashMap<String, Workflow>,
+}
+
+/// `workflowFixture`: what the first chat is instead, with a run of many agents under way.
+#[derive(Deserialize)]
+struct Workflow {
+    provider: ProviderId,
+    title: String,
+    items: Timeline,
 }
 
 /// The demo's oldest chat is four days old; a number this near its base is a time.
@@ -52,12 +63,21 @@ fn shift(value: &mut Value, base: f64, by: f64) {
 
 /// The workspace as it is at `now`: its times are relative, so "24m ago" stays true whenever it is run.
 pub fn load(now: f64) -> Demo {
+    load_with(now, None)
+}
+
+/// The same with the run that `DEMO_WORKFLOW` names in its first chat: claude, codex or antigravity.
+pub fn load_with(now: f64, workflow: Option<&str>) -> Demo {
     let mut saved: Value =
         serde_json::from_str(include_str!("data/demo.json")).expect("the demo this crate ships");
     let base = saved["base"].as_f64().expect("the demo has a base");
     shift(&mut saved, base, now - base);
-    let saved: Saved =
+    let mut saved: Saved =
         serde_json::from_value(saved).expect("the demo reads as the window's own types");
+    if let Some(run) = workflow.and_then(|name| saved.workflows.remove(name)) {
+        let first = &mut saved.tabs[0];
+        (first.provider, first.title, first.items) = (Some(run.provider), run.title, run.items);
+    }
     Demo {
         home_dir: saved.home_dir,
         projects: saved.projects,
