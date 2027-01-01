@@ -1,9 +1,14 @@
-//! Web pages drawn by the service and shown in the window.
+//! Web pages the service draws (main/native-surfaces.ts), shown as pictures in the window.
+//!
+//! `Page` is one of them: its picture, its cursor and its state come in, pointer, keys and text go out. `Page::view` is the
+//! element; a page can have a second one that lies over the first, as an enlarged visualization does. `visualization` and
+//! `viz_board` are what a chat shows with them.
 
-use hayai::*;
-use klein_app::App;
+mod page;
+mod theme;
+mod tiles;
+mod viz;
 
-/// A visualization in the transcript of `tab`, by the id of its timeline item.
-pub fn visualization(_app: App, _tab: &str, _item: &str) -> El {
-    col()
-}
+pub use page::{Page, key_code};
+pub use theme::viz_theme;
+pub use viz::{image_viewer, site_card, visualization, viz_board, viz_figure};
