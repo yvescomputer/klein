@@ -41,4 +41,5 @@ import("./fake.mjs").then(({ installFakeProvider, setModelSupport }) => {
   installFakeProvider();
   setModelSupport(true);
   return import("./dist/main.js");
-}).then(() => app.whenReady()).then(look).catch((error) => fail(String(error.stack)));
+  // The background service starts from this file too. It must not quit under the window.
+}).then(() => app.whenReady()).then(() => app.commandLine.hasSwitch("klein-session-host") ? undefined : look()).catch((error) => fail(String(error.stack)));
