@@ -381,7 +381,7 @@ pub fn site_card(app: App, site: &ShownSite) -> El {
             let ink = signal(Color::CLEAR);
             effect(move || ink.set(if over.get() { tokens().foreground } else { tokens().muted }));
             link.child(klein_kit::underlined(name.strip_suffix('/').unwrap_or(name).to_owned(), meta(), fading(move || ink.get()), 2.0, move || over.get() || key.get()).shrink(1.0).min_w(0.0));
-            link.role(Role::Link).label(name.strip_suffix('/').unwrap_or(name).to_owned()).title(url.clone()).cursor(Cursor::Hand).focusable().focus_ring(false).on_click(move || request(Request::OpenUrl(to.clone())));
+            link.role(Role::Link).label(name.strip_suffix('/').unwrap_or(name).to_owned()).title(url.clone()).cursor(Cursor::Hand).focusable().focus_ring(false).on_click(move || klein_kit::open_link(&to));
             // The dots between are only room in Klein.
             row().wrap().gap_xy(16.0, 2.0).min_w(0.0).children([link, quiet(host_label(&host)), quiet(if locked { "Password" } else { "Public" }.to_owned())])
         };

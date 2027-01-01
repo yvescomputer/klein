@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use hayai::*;
 use klein_app::App;
-use klein_kit::{Bar, Button, ConfirmDialog, Kind, Size, Tip, Variant, facts, item_button, beside_bars, scrollbar, spinner};
+use klein_kit::{Bar, Button, ConfirmDialog, Kind, Size, Tip, facts, item_button, beside_bars, scrollbar, spinner};
 use klein_look::icons;
 use klein_look::{Type, size, tokens, words};
+use klein_model::document_links::is_elsewhere;
 use klein_model::machine_status::bytes;
 use klein_model::time;
 use klein_prose::{MAX_ROWS, diff_stat};
@@ -17,7 +18,7 @@ use klein_wire::{
 };
 
 use crate::parts::*;
-use crate::review::{file_row, more_row};
+use crate::review::{file_in, more_in};
 
 /// `.mc-content`: 13.5 and 12.5 with half a line more.
 const TEXT: Type = Type::new(size::TEXT_UI, size::TEXT_UI * 1.5).body();
@@ -42,16 +43,27 @@ pub fn remote_files(app: App, chat_id: String) -> El {
     let list = signal(None::<Rc<MachineFilesResult>>);
     let preview = signal(None::<Rc<MachineFileResult>>);
     let here = here();
+    // A file that a link in the chat names is what it starts with, and each new one shows.
+    let mine = chat_id.clone();
+    effect(move || {
+        let Some(asked) = app.remote_file.get().filter(|asked| asked.chat_id == mine) else { return };
+        let above = if is_elsewhere(&asked.path) { String::new() } else { asked.path.rsplit_once('/').map_or(String::new(), |(above, _)| above.to_owned()) };
+        file.set(asked.path);
+        path.set(above);
+        app.remote_file.set(None);
+    });
     let turn = Rc::new(Cell::new(0_u64));
     // The row a closed file or folder was opened from gets the keyboard back.
     let returning = Rc::new(RefCell::new(None::<String>));
     let rows = Rc::new(RefCell::new(Vec::<El>::new()));
 
+    // Where a file's folder is only matters once the file is closed.
+    let wanted = memo(move || file.with(|file| if file.is_empty() { (path.get(), String::new()) } else { (String::new(), file.clone()) }));
     let (chat, alive) = (chat_id.clone(), here.clone());
     effect(move || {
         app.side_version();
         tick.get();
-        let (folder, open) = (path.get(), file.get());
+        let (folder, open) = wanted.get();
         let now = turn.get() + 1;
         turn.set(now);
         let (chat, alive, turn) = (chat.clone(), alive.clone(), turn.clone());
@@ -61,7 +73,10 @@ pub fn remote_files(app: App, chat_id: String) -> El {
             list.set(None);
             preview.set(None);
             let current = move || alive.get() && turn.get() == now;
-            if open.is_empty() {
+            // The other computer gives out only what is in the chat's folder.
+            if is_elsewhere(&open) {
+                error.set(Some("This file is outside the chat's folder, so it can't be shown from here. Ask the agent what it says.".to_owned()));
+            } else if open.is_empty() {
                 app.machines_files(&BrowseLocation { chat_id: chat, path: folder }).then(move |found| {
                     if current() {
                         match found {
@@ -101,7 +116,7 @@ pub fn remote_files(app: App, chat_id: String) -> El {
         .disabled(at_top)
         .on_click(go_up)
         .el();
-    let place = memo(move || format!("/{}", if file.with(String::is_empty) { path.get() } else { file.get() }));
+    let place = memo(move || if file.with(|file| is_elsewhere(file)) { file.get() } else { format!("/{}", if file.with(String::is_empty) { path.get() } else { file.get() }) });
     let head = row().align(Align::Center).gap(10.0).pad(EDGE, 0.0).children([
         up,
         row().grow().min_w(0.0).role(Role::Status).label(place).live(Say::Polite).child(words(place, TEXT).color(foreground).shrink(1.0)),
@@ -278,7 +293,9 @@ pub fn worktree_changes(app: App, id: String) -> El {
                 let connection = last.connection_id.clone();
                 move || data.with(|data| data.as_ref().map_or(String::new(), |data| machine_name(data, &connection)))
             });
-            link_changes(app, memo(move || link.get().unwrap_or_else(|| last.clone())), computer, None)
+            let body = changes(app, memo(move || link.get().unwrap_or_else(|| last.clone())), computer, None, Site::Panel);
+            let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).fill().child(body);
+            col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)])
         }
     })
 }
@@ -290,9 +307,13 @@ enum Doing {
     Remove,
 }
 
-/// The same for any worktree Klein keeps on a computer. `discarded` is for one that can be thrown away: it is not the one a
-/// chat works in.
+/// The same in a dialog, for any worktree Klein keeps on a computer. `discarded` is for one that can be thrown away: it is not
+/// the one a chat works in.
 pub fn link_changes(app: App, link: Signal<WorkspaceLink>, computer: Signal<String>, discarded: Option<Rc<dyn Fn()>>) -> El {
+    changes(app, link, computer, discarded, Site::Dialog)
+}
+
+fn changes(app: App, link: Signal<WorkspaceLink>, computer: Signal<String>, discarded: Option<Rc<dyn Fn()>>, at: Site) -> El {
     let (busy, comparing, tick) = (signal(None::<Doing>), signal(true), signal(0_u32));
     let found = signal(None::<Rc<MachineReviewResult>>);
     let (error, note) = (signal(None::<String>), signal(None::<(String, bool)>));
@@ -353,7 +374,7 @@ pub fn link_changes(app: App, link: Signal<WorkspaceLink>, computer: Signal<Stri
         });
     });
 
-    let head = row().shrink(0.0).min_h(36.0).gap(10.0).align(Align::Center).pad_each(EDGE, 4.0, 14.0, 0.0);
+    let head = at.pad(row().shrink(0.0).min_h(36.0).gap(10.0).align(Align::Center), EDGE, 4.0, 14.0, 0.0);
     head.child(klein_look::icon(icons::GIT_BRANCH, 14.0).color(muted).shrink(0.0))
         .child(row().shrink(1.0).min_w(0.0).child(words(move || link.with(|link| link.workspace.branch.clone()), ROW.body().weight(size::MEDIUM)).color(foreground).one_line()))
         .child(row().grow())
@@ -370,7 +391,7 @@ pub fn link_changes(app: App, link: Signal<WorkspaceLink>, computer: Signal<Stri
     let shut = memo(move || blocked.get() || found.with(|found| found.as_ref().is_none_or(|found| !found.conflicts.is_empty())));
     let origin = move || link.with(|link| link.origin_cwd.clone());
     let (undoer, applier) = (apply.clone(), apply);
-    let place = row().wrap().gap(12.0).align(Align::Center).justify(Justify::Between).pad_each(EDGE, 4.0, EDGE, 8.0).shrink(0.0);
+    let place = at.pad(row().wrap().gap(12.0).align(Align::Center).justify(Justify::Between).shrink(0.0), EDGE, 4.0, EDGE, 8.0);
     place
         .child(row().shrink(1.0).child(words(on_computer, SMALL).color(muted).shrink(1.0)).title(move || format!("From {}", origin())))
         .child_if(has_undo, move || {
@@ -402,10 +423,10 @@ pub fn link_changes(app: App, link: Signal<WorkspaceLink>, computer: Signal<Stri
         });
         [error.get(), held, both].into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>()
     };
-    let errors = col().shrink(0.0).each(errors, Clone::clone, |text| said_row(&text.peek(), Role::Alert, || tokens().rose, None));
+    let errors = col().shrink(0.0).each(errors, Clone::clone, move |text| said_in(at, &text.peek(), Role::Alert, || tokens().rose, None));
     let notes = col().shrink(0.0).each(move || note.get().into_iter().collect::<Vec<_>>(), Clone::clone, move |said| match said.peek() {
-        (text, true) => error_row(&text, move || note.set(None)),
-        (text, false) => said_row(&text, Role::Status, || tokens().green, None),
+        (text, true) => error_in(at, &text, move || note.set(None)),
+        (text, false) => said_in(at, &text, Role::Status, || tokens().green, None),
     });
 
     let sum = move |f: fn(&FileDiff) -> f64| move || found.with(|found| found.as_ref().map_or(0.0, |found| found.rows.iter().map(f).sum::<f64>()) as u32);
@@ -415,14 +436,14 @@ pub fn link_changes(app: App, link: Signal<WorkspaceLink>, computer: Signal<Stri
         Some(1) => "1 changed file".to_owned(),
         Some(count) => format!("{count} changed files"),
     });
-    let summary = row().wrap().shrink(0.0).gap_xy(12.0, 0.0).min_h(32.0).align(Align::Center).pad(EDGE, 4.0).children([
+    let summary = at.pad(row().wrap().shrink(0.0).gap_xy(12.0, 0.0).min_h(32.0).align(Align::Center), EDGE, 4.0, EDGE, 4.0).children([
         words(said, SMALL).color(muted).one_line().role(Role::Status).live(Say::Polite),
         diff_stat(sum(|file| file.additions), sum(|file| file.deletions)),
         row().grow(),
     ]);
     if let Some(gone) = discarded {
         let alive = here;
-        summary.child(Button::new("Remove worktree\u{2026}").size(Size::Sm).variant(Variant::DangerGhost).disabled(blocked).on_click(move || {
+        summary.child(quiet_button("Remove worktree\u{2026}", || tokens().danger, blocked, move || {
             let (alive, gone) = (alive.clone(), gone.clone());
             let cwd = link.with_peek(|link| link.workspace.cwd.clone());
             let body = format!("Deletes the files and any changes you didn\u{2019}t apply in {cwd}. The original folder is untouched.");
@@ -447,20 +468,18 @@ pub fn link_changes(app: App, link: Signal<WorkspaceLink>, computer: Signal<Stri
             .danger()
             .on_close(counted(app))
             .open();
-        }).el());
+        }));
     }
     let shown = move || found.with(|found| found.as_ref().map_or(vec![], |found| found.rows.iter().take(MAX_ROWS).cloned().collect::<Vec<_>>()));
     let more = memo(move || found.with(|found| found.as_ref().map_or(0, |found| found.rows.len().saturating_sub(MAX_ROWS))));
     let files = move || {
         col().shrink(0.0).pad(0.0, 4.0)
-            .child(col().each(shown, |file| file.path.clone(), |file| file_row(file, None, None)))
-            .child_if(memo(move || more.get() > 0), move || more_row(move || format!("{} more not listed. Applying includes them.", more.get())))
+            .child(col().each(shown, |file| file.path.clone(), move |file| file_in(at, file, None, None)))
+            .child_if(memo(move || more.get() > 0), move || more_in(at, move || format!("{} more not listed. Applying includes them.", more.get())))
     };
     let commits = memo(move || found.with(|found| found.as_ref().and_then(|found| found.commits.clone()).unwrap_or_default()));
-    let body = col().pad_each(0.0, 0.0, 0.0, 20.0).children([head, place, errors, notes, summary]).child_if(some, files).child_if(
+    col().pad_each(0.0, 0.0, 0.0, 20.0).children([head, place, errors, notes, summary]).child_if(some, files).child_if(
         memo(move || !commits.with(Vec::is_empty)),
-        move || more_row(move || commits.with(|commits| commits.join("\n"))),
-    );
-    let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).fill().child(body);
-    col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)])
+        move || more_in(at, move || commits.with(|commits| commits.join("\n"))),
+    )
 }

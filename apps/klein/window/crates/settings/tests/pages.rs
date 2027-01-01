@@ -144,6 +144,20 @@ fn an_archived_chat_opens_from_its_row() {
     let mut w = World::at(service(&many(2)), S::Archived);
     w.press(Role::Button, "Chat number 0");
     assert!(w.app.tabs.peek().iter().any(|t| t.chat_id.as_deref() == Some("a0")));
+    assert!(!w.app.settings_open.peek(), "the chat is seen, and not Settings over it");
+}
+
+#[test]
+fn an_archived_chat_names_the_project_that_was_removed() {
+    let gone = with(|w| {
+        let project = w["projects"][0].take();
+        w["projects"] = json!([]);
+        w["removedProjects"] = json!([{ "project": project, "removedAt": NOW }]);
+        w["chats"] = json!([archived("a0", "Chat number 0", 0.0)]);
+    });
+    let name = gone["removedProjects"][0]["project"]["name"].as_str().unwrap().to_owned();
+    let w = World::at(service(&gone), S::Archived);
+    w.says(&name);
 }
 
 // ---- Models ----

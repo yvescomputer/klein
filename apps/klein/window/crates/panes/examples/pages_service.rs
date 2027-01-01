@@ -74,7 +74,7 @@ impl Window {
     }
     fn keep(&mut self, name: &str) {
         let picture = self.test.picture();
-        picture.save(self.out.join(format!("{name}.png")));
+        _ = picture.save(self.out.join(format!("{name}.png")));
     }
     /// The colour of the window there.
     fn ink(&mut self, x: f32, y: f32) -> [u8; 4] {

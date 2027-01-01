@@ -120,6 +120,14 @@ fn small(s: Signal<String>) -> El {
     words(s, Type::META).color(|| tokens().muted).max_w(482.05)
 }
 
+/// A row with a shape of its own that the search of a page finds: it is washed while the match at hand is in it.
+pub fn findable(row: El) -> El {
+    if let Some(mark) = found::item(row) {
+        row.child(col().click_through().pin(Some(-10.0), Some(0.0), Some(-10.0), Some(0.0)).bg(move || if mark.get() == Mark::Current { tokens().hover } else { Color::CLEAR }));
+    }
+    row
+}
+
 /// Words that unfold an explanation.
 pub fn learn_more<M>(text: impl Prop<String, M>) -> El {
     let (text, open) = (live(text, String::new()), signal(false));

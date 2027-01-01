@@ -56,11 +56,11 @@ fn a_snoozed_chat_comes_back_when_its_time_is_up() {
     let mut world = World::new();
     world.app.move_row("t2", Destination::Snoozed);
     world.go(50);
-    assert!(world.app.is_snoozed("c2"));
+    assert!(world.app.snoozed_until("c2").is_some());
     let until = world.app.snoozed_until("c2").unwrap();
     assert_eq!(until - world.now(), 3_600_000.0 - 50.0);
     world.go(3_700_000);
-    assert!(!world.app.is_snoozed("c2"));
+    assert!(world.app.snoozed_until("c2").is_none());
 }
 
 fn key(name: &str, code: &str) -> Keys {
@@ -569,6 +569,25 @@ fn hands_a_checklist_to_another_agent_in_a_new_chat() {
     }));
 }
 
+/// The checklist was open beside the old chat; the new one opens its own all the same.
+#[test]
+fn a_checklist_handed_on_is_open_beside_the_new_chat_too() {
+    let mut world = World::new();
+    world.service.answer("checklists:clone", &Value::Null);
+    world.emit("klein:checklist", &checklist("c1"));
+    world.app.show_panel(SingletonKind::Checklist);
+    world.turn();
+    world.app.hand_off_checklist(&ProviderId::Codex);
+    world.turn();
+    assert_eq!(world.front().status, TabStatus::Draft);
+    assert_eq!(
+        world.app.active_panel.peek().front(),
+        Some(klein_model::panel_surfaces::Front::Tab(
+            klein_model::panel_surfaces::SurfaceKind::One(SingletonKind::Checklist)
+        ))
+    );
+}
+
 #[test]
 fn a_site_question_for_a_chat_nobody_has_open_ends_at_once() {
     let mut world = World::new();
@@ -629,4 +648,39 @@ fn files_go_back_once_the_user_has_seen_which() {
         world.rows("t1").last().unwrap(),
         "notice: Files restored to how they were before that message."
     );
+}
+
+#[test]
+fn a_checklist_asked_for_twice_starts_its_chat_once() {
+    let mut world = World::new();
+    world.app.new_tab(Some("p1"));
+    world.turn();
+    let page = world.front().id.clone();
+    world.service.hold("session:start-and-prompt");
+    world.app.run_builtin(&page, "checklist", "ship it").unwrap();
+    world.turn();
+    assert_eq!(world.tab(&page).status, TabStatus::Starting);
+    world.app.run_builtin(&page, "checklist", "ship it").unwrap();
+    world.turn();
+    assert_eq!(
+        world
+            .service
+            .heard_on("session:start-and-prompt")
+            .len(),
+        1
+    );
+    let waits = world.tab(&page).prefill.clone().unwrap();
+    assert!(waits.text.contains("ship it"), "{}", waits.text);
+}
+
+#[test]
+fn a_checklist_step_that_cannot_be_sent_is_an_error() {
+    let mut world = World::new();
+    world.service.fail_once("session:prompt", "It went away.");
+    world.app.run_builtin("t1", "checklist", "ship it").unwrap();
+    world.turn();
+    let items = world.tab("t1").items.clone();
+    let last = items.iter().last().unwrap().notice().unwrap();
+    assert_eq!(last.message, "It went away.");
+    assert_eq!(last.level, klein_wire::TimelineItemNoticeLevel::Error);
 }

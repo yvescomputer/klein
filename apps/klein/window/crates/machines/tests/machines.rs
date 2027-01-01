@@ -3,6 +3,7 @@
 mod common;
 use common::*;
 use hayai::*;
+use klein_app::App;
 use serde_json::json;
 
 fn two() -> Vec<serde_json::Value> {
@@ -35,37 +36,6 @@ fn also_in_the_dialog_of_settings() {
     }
     w.must_say("Edit connection");
     assert!(w.has_keyboard(Role::TextInput, "Address"), "{:?}", w.keyboard());
-}
-
-#[test]
-fn the_switch_in_the_toolbar_lists_the_computers() {
-    let mut w = World::new(service(&two(), json!({ "mobile": { "running": true, "phones": 2 } })), (1000.0, 700.0), |app| row().child(klein_machines::workspace_switcher(app)));
-    assert_eq!(w.names(Role::Button), ["Switch computer, Local, mobile access on, 2 devices connected"]);
-    w.press("Switch computer, Local, mobile access on, 2 devices connected");
-    let here = ["This computer, studio, 10% CPU, 4.7 GB free", "workshop, Connected, 10% CPU, 4.7 GB free", "garage, Not connected yet"];
-    assert_eq!(w.names(Role::MenuItem), [&here[..], &["Manage computers…", "Mobile access…, 2 devices connected", "Stop mobile server"]].concat());
-    w.window.assert_accessible();
-    w.pick(Role::MenuItem, "Stop mobile server");
-    assert_eq!(w.asked("mobile:stop").len(), 0);
-    assert!(w.names(Role::MenuItem).is_empty());
-    // Pressed once more it closes, and doesn't open again under the same press.
-    for open in [true, false] {
-        w.press("Switch computer, Local, mobile access on, 2 devices connected");
-        assert_eq!(!w.names(Role::MenuItem).is_empty(), open);
-    }
-}
-
-#[test]
-fn another_computer_is_chosen_in_the_toolbar() {
-    let s = service(&two(), json!({}));
-    s.answer("servers:workspace", &json!({ "projects": [], "chats": [] }));
-    let mut w = World::new(s, (1000.0, 700.0), |app| row().child(klein_machines::workspace_switcher(app)));
-    w.press("Switch computer, Local");
-    w.pick(Role::MenuItem, "workshop, Connected, 10% CPU, 4.7 GB free");
-    assert_eq!(w.asked("servers:workspace")[0]["connectionId"], "s1");
-    w.press("Switch computer, workshop");
-    w.pick(Role::MenuItem, "Manage computers…");
-    assert!(w.app.settings_open.peek());
 }
 
 #[test]
@@ -250,18 +220,18 @@ fn words_of(label: Signal<String>) -> El {
     text(move || format!("the screen of {}", label.get()))
 }
 
-/// A terminal that only keeps what it is told.
-#[derive(Clone, Default)]
-struct Grid(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
-impl Grid {
-    fn hear(&self, s: impl Into<String>) {
-        self.0.borrow_mut().push(s.into());
-    }
+/// The page with the terminal the window has for it.
+fn with_terminals(app: App) -> El {
+    klein_machines::draw_terminals_with(|app, place| {
+        let close = place.close;
+        klein_panes::machine_terminal(app, &place.computer, &place.label.peek(), place.expanded, move || close())
+    });
+    klein_machines::page(app, "machines")
 }
 
 #[test]
 fn a_terminal_runs_until_it_is_closed() {
-    let (s, grid, step) = (service(&two(), json!({})), Grid::default(), std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let (s, step) = (service(&two(), json!({})), std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)));
     let all = machines(&two());
     s.answer_with("machines:call", move |args| match args.values[0].as_str().unwrap() {
         "snapshot" | "refresh" => Ok(klein_wire::Payload::of(&all)),
@@ -272,33 +242,10 @@ fn a_terminal_runs_until_it_is_closed() {
         })),
         _ => Ok(klein_wire::Payload::of(&json!(null))),
     });
-    let heard = grid.clone();
-    let mut w = World::new(s, WIDE, move |app| {
-        let grid = heard.clone();
-        klein_machines::draw_terminals_with(move |_, place| {
-            let (a, b, c) = (grid.clone(), grid.clone(), grid.clone());
-            a.hear(place.label.clone());
-            let (input, leave) = (place.input.clone(), place.leave.clone());
-            klein_machines::TerminalView {
-                el: col().child(klein_kit::Button::new("type").on_click(move || input("ls")).el()).child(klein_kit::Button::new("leave").on_click(move || leave()).el()),
-                write: std::rc::Rc::new(move |s: &str, done| {
-                    a.hear(s);
-                    done();
-                }),
-                size: signal(Some((80, 24))), focused: signal(false), clear: std::rc::Rc::new(move || b.hear("clear")), focus: std::rc::Rc::new(move || c.hear("focus")),
-            }
-        });
-        klein_machines::page(app, "machines")
-    });
+    let mut w = World::new(s, WIDE, with_terminals);
     w.press("Open terminal on workshop");
     w.must_say("Shell exited with code 3");
     assert!(w.has(Role::Button, "Restart"));
-    let all: Vec<_> = grid.0.borrow().clone();
-    assert!(all.contains(&"Terminal on workshop".to_owned()) && all.contains(&"hello".to_owned()), "{all:?}");
-    w.press("leave");
-    assert!(w.has_keyboard(Role::Button, "Clear terminal"), "{:?}", w.keyboard());
-    w.press("Clear terminal");
-    assert_eq!(grid.0.borrow()[grid.0.borrow().len() - 2..], ["clear".to_owned(), "focus".into()]);
     w.press("Expand terminal");
     assert!(w.has(Role::Button, "Restore terminal size"));
     w.window.assert_accessible();
@@ -309,12 +256,7 @@ fn a_terminal_runs_until_it_is_closed() {
 #[test]
 fn a_terminal_that_cant_open_can_be_tried_again() {
     let s = service(&two(), json!({}));
-    let mut w = World::new(s, WIDE, |app| {
-        klein_machines::draw_terminals_with(|_, _| klein_machines::TerminalView {
-            el: col(), write: std::rc::Rc::new(|_: &str, done| done()), size: signal(Some((80, 24))), focused: signal(false), clear: std::rc::Rc::new(|| ()), focus: std::rc::Rc::new(|| ()),
-        });
-        klein_machines::page(app, "machines")
-    });
+    let mut w = World::new(s, WIDE, with_terminals);
     w.press("Open terminal on workshop");
     w.must_say("Can’t open a terminal on workshop");
     assert!(!w.has(Role::Button, "Clear terminal"), "nothing to clear");

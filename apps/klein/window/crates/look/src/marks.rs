@@ -12,7 +12,7 @@ pub(crate) struct Logo {
 
 fn show(l: &'static Logo, size: f32) -> El {
     // The name is always beside it.
-    if l.tinted { hayai::icon(l.svg) } else { image(l.svg.as_bytes()) }.size(size, size).semantics(|s| s.hidden = true)
+    if l.tinted { hayai::icon(l.svg).color(|| crate::tokens().foreground) } else { image(l.svg.as_bytes()) }.size(size, size).semantics(|s| s.hidden = true)
 }
 fn find(list: &'static [(&str, Logo)], name: &str) -> Option<&'static Logo> {
     list.iter().find(|l| l.0 == name).map(|l| &l.1)

@@ -154,7 +154,7 @@ fn plain(cx: &Cx, id: &str, now: Now, retry: Signal<bool>, undo: Signal<bool>, g
         .child_if(go_on, way("Continue", icons::ARROW_RIGHT, Rc::new(move || c.go_on())))
         .child_if(move || run.with(Option::is_some), way("Output", icons::TERMINAL, Rc::new(move || {
             let there = report.with(|report| report.as_ref().is_some_and(|report| report.computer.is_some()));
-            if there { app.remote_job.set(run.peek()) } else { app.show_panel(klein_model::panel_surfaces::SingletonKind::Run) }
+            if there { app.remote_job.set(run.peek()) } else { app.open_review(klein_model::panel_surfaces::SingletonKind::Run) }
         })))
         .child_if(settings, way("Project settings", icons::FOLDER_COG, Rc::new(move || {
             let project = d.tab.head.with(|tab| tab.project_id.clone());

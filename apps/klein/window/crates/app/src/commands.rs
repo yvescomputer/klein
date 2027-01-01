@@ -1,5 +1,6 @@
 //! What the keys, the menu, the palette and the slash commands do.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -213,7 +214,8 @@ impl App {
                 let goal = klein_model::js::trim(args);
                 if !goal.is_empty() {
                     let text = plan_checklist_prompt(goal, self.checklist_has_mcp(&tab));
-                    self.dispatch_prompt(tab_id, &text);
+                    // A page that is starting its chat already can't start it once more.
+                    self.dispatch_prompt(tab_id, &text, tab.status == TabStatus::Draft);
                 }
             }
             "settings" => self.open_settings(),
@@ -400,8 +402,9 @@ impl App {
         Ok(())
     }
 
-    /// Sends a prompt Klein wrote for a chat; one whose agent isn't up gets it in its composer.
-    pub(crate) fn dispatch_prompt(self, tab_id: &str, text: &str) {
+    /// Sends a prompt Klein wrote for a chat, a new one's first included when `from_page`; otherwise it waits in the
+    /// composer.
+    pub(crate) fn dispatch_prompt(self, tab_id: &str, text: &str, from_page: bool) {
         let Some(tab) = self.tab_now(tab_id) else {
             return;
         };
@@ -409,14 +412,14 @@ impl App {
             text: text.to_owned(),
             ..PromptInput::default()
         };
-        if on_start_page(&tab) {
+        if from_page {
             drop(self.send_from_draft(tab_id, input));
         } else if tab.status == TabStatus::Live && !tab.ended {
             let tab_id = tab_id.to_owned();
             self.send(&tab_id, input, SendHow::default())
                 .then(move |sent| {
                     if let Err(error) = sent {
-                        self.report(&tab_id, &error);
+                        self.add_notice(&tab_id, &error, TimelineItemNoticeLevel::Error);
                     }
                 });
         } else {
@@ -496,6 +499,18 @@ impl App {
     }
 
     // ---- the menu and the keys ----
+
+    /// Counts a dialog that opens now among those of the window. What comes back counts it out again, once: it is for the
+    /// dialog's `on_close`.
+    pub fn counted(self) -> impl Fn() + Clone + 'static {
+        untrack(|| self.modals.update(|open| *open += 1));
+        let there = Rc::new(Cell::new(true));
+        move || {
+            if there.replace(false) {
+                self.modals.update(|open| *open = open.saturating_sub(1));
+            }
+        }
+    }
 
     /// A dialog is open: shortcuts don't act on what is behind it.
     pub fn modal_open(self) -> bool {

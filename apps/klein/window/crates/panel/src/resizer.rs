@@ -8,27 +8,7 @@ use hayai::*;
 use klein_app::App;
 use klein_look::motion::{EASE, FAST};
 use klein_look::{fade, tokens};
-use klein_model::pane_widths::{EASE_MS, PaneBounds, PaneDrag, PaneEdge, keyed_width};
-
-/// True for a little longer than the panel takes to ease to a width that changed in one step.
-#[derive(Clone)]
-pub struct Easing {
-    pub on: Signal<bool>,
-    end: Rc<RefCell<Option<Timer>>>,
-}
-impl Easing {
-    pub fn new() -> Easing {
-        Easing { on: signal(false), end: Rc::default() }
-    }
-    fn start(&self) {
-        self.on.set(true);
-        if let Some(before) = self.end.take() {
-            before.stop();
-        }
-        let on = self.on;
-        *self.end.borrow_mut() = Some(after(Duration::from_millis(EASE_MS as u64), move || on.set(false)));
-    }
-}
+use klein_model::pane_widths::{PaneBounds, PaneDrag, PaneEdge, keyed_width};
 
 fn key_name(key: &Key) -> Option<&'static str> {
     Some(match key {
@@ -41,7 +21,7 @@ fn key_name(key: &Key) -> Option<&'static str> {
 }
 
 /// Dragging it or its keys give the panel a width; a double click the default. Escape gives up a drag.
-pub fn resizer(app: App, easing: Easing) -> El {
+pub fn resizer(app: App) -> El {
     let pane = move || -> PaneBounds { app.panes().layout.panel };
     let stored = move || {
         untrack(|| {
@@ -79,7 +59,6 @@ pub fn resizer(app: App, easing: Easing) -> El {
         }
     });
     let held = Rc::new(Cell::new(None::<PaneDrag>));
-    let (steps, back) = (easing.clone(), easing.clone());
     e.child(line)
         .focusable()
         .focus_ring(false)
@@ -107,19 +86,12 @@ pub fn resizer(app: App, easing: Easing) -> El {
             Phase::End => dragging.set(false),
             Phase::Cancel => {
                 dragging.set(false);
-                back.start();
                 if let Some(held) = held.take() {
                     app.resize_panel(held.stored);
                 }
             }
         })
-        .on_double_click({
-            let easing = easing.clone();
-            move |_| {
-                easing.start();
-                app.resize_panel(None);
-            }
-        })
+        .on_double_click(move |_| app.resize_panel(None))
         .on_key(move |event| {
             if !event.down || event.mods.alt || event.mods.ctrl || event.mods.meta {
                 return false;
@@ -128,7 +100,6 @@ pub fn resizer(app: App, easing: Easing) -> El {
             let next = key_name(&event.key).and_then(|key| keyed_width(key, event.mods.shift, PaneEdge::Left, &pane));
             let Some(next) = next else { return false };
             if next != pane.width.round() {
-                steps.start();
                 app.resize_panel(Some(next));
             }
             true

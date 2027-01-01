@@ -495,14 +495,16 @@ impl App {
             }
             // Prompts the server never got won't run, so they go back to the composer.
             let (mut next, dropped) = restore_tab(tab, &restored, now());
-            next.items = next.items.with_last(NoticeItem {
-                id: next_id(),
-                level: TimelineItemNoticeLevel::Warning,
-                message:
-                    "Reconnected. Output from while the connection was down may be missing here."
-                        .to_owned(),
-                ..NoticeItem::default()
-            });
+            if restored.missed_output == Some(true) {
+                next.items = next.items.with_last(NoticeItem {
+                    id: next_id(),
+                    level: TimelineItemNoticeLevel::Warning,
+                    message:
+                        "Reconnected. Output from while the connection was down may be missing here."
+                            .to_owned(),
+                    ..NoticeItem::default()
+                });
+            }
             if !dropped.is_empty() {
                 next.prefill = Some(joined_prefill(&dropped));
                 next.items = next.items.with_last(unsent_notice(dropped.len()));

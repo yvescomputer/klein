@@ -75,6 +75,11 @@ pub fn service(connections: &[Value], more: Value) -> FakeBridge {
     service
 }
 
+/// The dialogs, as the window has them over everything.
+fn dialogs(app: App) -> El {
+    klein_dialogs::layer_with(app, klein_dialogs::Parts { paired_access: Rc::new(|app| Some(klein_machines::paired_access(app))), changes: Rc::new(klein_panel::link_changes) })
+}
+
 pub struct World {
     pub service: FakeBridge,
     pub app: App,
@@ -92,8 +97,7 @@ impl World {
             let app = App::new(Klein::new(from), Keep::in_memory());
             slot.set(Some(app));
             app.start();
-            klein_machines::layer(app);
-            col().fill().scroll().pad(32.0, 8.0).swap(app.booted, move |there: bool| if there { build(app) } else { col() })
+            col().fill().child(dialogs(app)).child(col().fill().scroll().pad(32.0, 8.0).swap(app.booted, move |there: bool| if there { build(app) } else { col() }))
         });
         let mut w = World { service, app: to.get().unwrap(), window, now: NOW };
         w.go(300);

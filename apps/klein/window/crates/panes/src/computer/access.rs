@@ -4,10 +4,10 @@
 use hayai::*;
 use klein_app::App;
 use klein_kit::facts;
-use klein_look::{icon, icons, tokens};
+use klein_look::{Type, icon, icons, tokens, words};
 use klein_wire::ChatComputerState;
 
-use super::{META, says_error, small};
+use super::{META, small};
 
 /// The strip over the chat; nothing while nobody is there.
 pub fn paired_computer_access(app: App) -> El {
@@ -17,8 +17,11 @@ pub fn paired_computer_access(app: App) -> El {
     let failed = memo(move || error.with(Option::is_some));
     col().shrink(0.0).child_if(any, move || {
         let window = window_size(this_window());
-        let all = col().each(incoming, |chat| chat.chat_id.clone(), move |chat| session(app, chat, error)).child_if(failed, move || says_error(error));
-        let all = col().scroll().pad_each(20.0, 0.0, 14.0, 0.0).role(Role::Group).label("Paired Computer access").child(all);
+        let all = col().gap(4.0).each(incoming, |chat| chat.chat_id.clone(), move |chat| session(app, chat, error)).child_if(failed, move || {
+            words(move || error.get().unwrap_or_default(), Type::META.line(18.0)).color(|| tokens().rose).role(Role::Alert)
+        });
+        // The rows have no room of their own: the stylesheet takes it from a width that only the side panel knows.
+        let all = col().scroll().pad_each(20.0, 4.0, 14.0, 4.0).role(Role::Group).label("Paired Computer access").child(all);
         effect(move || _ = all.max_h(window.get().1 * 0.25));
         all
     })
@@ -44,7 +47,7 @@ fn session(app: App, chat: Signal<ChatComputerState>, error: Signal<Option<Strin
             }
         });
     };
-    row().align(Align::Center).gap(8.0).pad(20.0, 8.0).children([
+    row().align(Align::Center).gap(8.0).children([
         icon(icons::MONITOR, 14.0).color(|| tokens().amber).shrink(0.0),
         facts(text, META, || tokens().amber).grow().min_w(0.0),
         small("End access", Some(icons::CIRCLE_STOP)).on_click(end).el(),

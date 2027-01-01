@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use hayai::{Signal, signal};
+use klein_model::composer_context::reference_item;
 use klein_model::document_links::{
     CHATS_KEY, DocumentPlace, MEMORY_KEY, chat_document, document_key, document_label,
     document_link, passage_quote, recall_place, region_file_name, region_quote, remember_place,
@@ -18,7 +19,7 @@ use klein_wire::{
     DirTarget, Reference, TabStatus,
 };
 
-use crate::App;
+use crate::{App, Nudge};
 use crate::ask::Ask;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,7 +168,7 @@ impl App {
             }
             return;
         }
-        if self.active_panel.peek().front()
+        if self.panel_front()
             != Some(Front::Tab(SurfaceKind::One(SingletonKind::Document)))
         {
             return;
@@ -221,17 +222,16 @@ impl App {
             })
     }
 
-    /// Puts a question someone else thought of, such as a visualization, into a chat's message box for the user to send.
+    /// Quotes something in a chat's message: a reply, an answer of a side chat, the question a visualization thought of.
+    /// What is typed stays as it is, and the thread goes to its end.
     pub fn refer_to(self, tab_id: &str, text: &str) {
-        self.update_tab(tab_id, |tab| {
-            let quote = Reference::Text(text.to_owned());
-            tab.prefill = Some(with_prefill(
-                tab.prefill.as_ref(),
-                vec![quote],
-                vec![],
-                now(),
-            ));
-        });
+        self.add_draft_context(tab_id, reference_item(&Reference::Text(text.to_owned())));
+        self.focus_composer.update(|asked| *asked += 1);
+        self.quote_nudge.set(Some(Nudge {
+            tab_id: tab_id.to_owned(),
+            text: text.to_owned(),
+            nonce: self.next_nonce(),
+        }));
     }
 
     /// Hands the chat in front a passage or a region. Fails with why it can't.

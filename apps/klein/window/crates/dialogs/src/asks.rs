@@ -4,11 +4,11 @@ use crate::common::{follow, note};
 use hayai::*;
 use klein_app::{App, PresetDialog, Rename, presets::suggest_preset_name};
 use klein_kit::{Button, ConfirmDialog, Dialog, InputDialog, TextField, Variant, dialog_actions, dialog_title};
-use klein_look::themes::{builtin_themes, find_theme};
+use klein_look::{themes::{builtin_themes, find_theme}, tokens};
 use std::rc::Rc;
 
 pub fn watch(app: App) {
-    follow(move || app.confirm.get(), move || app.dismiss_confirm(), move |c, done| {
+    follow(app, move || app.confirm.get(), move || app.dismiss_confirm(), move |c, done| {
         let run = c.run.clone();
         let mut d = ConfirmDialog::new(c.title, c.body, c.confirm_label, move || run(app)).list(c.list).cancel_first(c.cancel_default || c.danger);
         if c.danger {
@@ -19,7 +19,7 @@ pub fn watch(app: App) {
         }
         d.on_close(move || done()).open()
     });
-    follow(move || app.rename.get(), move || app.dismiss_rename(), move |asked, done| {
+    follow(app, move || app.rename.get(), move || app.dismiss_rename(), move |asked, done| {
         let (title, initial) = match &asked {
             Rename::Chat { initial, .. } => ("Rename chat", initial.clone()),
             Rename::Project { initial, .. } => ("Rename project", initial.clone()),
@@ -30,7 +30,7 @@ pub fn watch(app: App) {
             app.finish_rename(&name);
         }).on_close(move || done()).open()
     });
-    follow(move || app.preset_dialog.get(), move || app.preset_dialog.set(None), move |asked, done| {
+    follow(app, move || app.preset_dialog.get(), move || app.preset_dialog.set(None), move |asked, done| {
         let settings = app.settings.peek();
         let (title, verb, initial) = match &asked {
             PresetDialog::Save => ("Save preset", "Save", suggest_preset_name(&theme_name(app, &settings.color_theme), &settings.presets)),
@@ -45,7 +45,7 @@ pub fn watch(app: App) {
         }).on_close(move || done());
         if asked == PresetDialog::Save { d.allow_unchanged().open() } else { d.open() }
     });
-    follow(move || app.hatch_open.get().then_some(()), move || app.hatch_open.set(false), move |(), done| hatch(app, move || done()));
+    follow(app, move || app.hatch_open.get().then_some(()), move || app.hatch_open.set(false), move |(), done| hatch(app, move || done()));
 }
 
 /// What a new pet is called and looks like. Claude draws it in a chat.
@@ -61,7 +61,7 @@ fn hatch(app: App, done: impl Fn() + 'static) -> Overlay {
         let (enter, keys) = (start.clone(), start.clone());
         col().gap(12.0).children([
             dialog_title("New pet"),
-            note("Claude draws it in a new chat with the hatch-pet skill, which takes a while. It shows up in Settings when it's done."),
+            note("Claude draws it in a new chat with the hatch-pet skill, which takes a while. It shows up in Settings when it's done.").color(|| tokens().muted),
             TextField::new(name).label("Name").hint("Name (optional)").autofocus().on_submit(move |_| enter()).el(),
             TextField::area(looks, 4).label("What it looks like").hint("What it looks like: a sleepy capybara in a raincoat, pixel art. Or leave it to Claude.").el().on_key(move |k| {
                 if !k.down {

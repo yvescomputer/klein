@@ -14,6 +14,7 @@ use crate::reveal as reveal_id;
 use crate::shared::passages::drawn_prompt;
 use crate::shared::search_snippet::search_snippet;
 use crate::weak::WeakMap;
+use crate::workflows::{run_title, workflow_groups};
 use crate::workgroups::*;
 
 /// A text in lower case, which can be longer or shorter than the text, and where each of its places was.
@@ -314,6 +315,17 @@ fn group_segments(row: &WorkGroupRow, reveal: &[String], base: &PathBase) -> Seg
 
 fn subagent_segments(item: &SubagentItem, reveal: &[String], base: &PathBase) -> Segments {
     let mut out = Vec::new();
+    // The thread names a run and its agents; what they did is in the side panel.
+    if let Some(run) = &item.workflow {
+        let id = |item: &SubagentItem| format!("{}:task", item.id);
+        let inside = within(reveal, reveal_id::agent(&item.id));
+        push(&mut out, id(item), run_title(item, run), reveal, true);
+        for agent in workflow_groups(item).iter().flat_map(|group| &group.agents) {
+            let name = agent.name.as_deref().unwrap_or("Subagent");
+            push(&mut out, id(agent), name, &inside, true);
+        }
+        return out;
+    }
     push(
         &mut out,
         format!("{}:task", item.id),

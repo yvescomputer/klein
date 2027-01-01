@@ -50,7 +50,9 @@ pub fn merge_card(app: App, preview: Signal<MergePreview>, busy: Signal<bool>, w
     let none = memo(move || rows.with(Vec::is_empty));
     // `None`: the first conflict. `Some(None)`: the reader closed it.
     let chosen = signal(None::<Option<String>>);
-    col().shrink(0.0).pad_each(EDGE, 4.0, EDGE, 12.0).gap(4.0).play_fade().each(
+    // The card beside a chat is narrower than the panel.
+    let (side, below) = if compact { (6.0, 6.0) } else { (EDGE, 12.0) };
+    col().shrink(0.0).pad_each(side, 4.0, side, below).gap(4.0).play_fade().each(
         move || vec![none.get()],
         |none| *none,
         move |none| {

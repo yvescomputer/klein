@@ -269,25 +269,23 @@ impl Returns {
         )
     }
 
-    /// The window lost the keyboard, or closes.
+    /// The window lost the keyboard.
     pub fn leave(&mut self, visits: &mut ChatVisits, now: f64) -> bool {
-        match self
-            .chat_id
-            .clone()
-            .filter(|_| std::mem::take(&mut self.looking))
-        {
-            Some(chat) => visits.note(
-                [(
-                    chat,
-                    VisitChange {
-                        seen: Some(now),
-                        ..VisitChange::default()
-                    },
-                )],
-                now,
-            ),
-            None => false,
-        }
+        let changed = self.seen(visits, now);
+        self.looking = false;
+        changed
+    }
+
+    /// The chat in front is being looked at until now.
+    pub fn seen(&self, visits: &mut ChatVisits, now: f64) -> bool {
+        let Some(chat) = self.chat_id.clone().filter(|_| self.looking) else {
+            return false;
+        };
+        let change = VisitChange {
+            seen: Some(now),
+            ..VisitChange::default()
+        };
+        visits.note([(chat, change)], now)
     }
 }
 

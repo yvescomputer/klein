@@ -377,7 +377,7 @@ fn server(s: Servers, c: Signal<ConnectionInfo>, line_above: Signal<bool>, opens
     let trouble = memo(move || opens.notes.with(|n| n.get(&of).cloned()).filter(|n| !n.is_empty()));
     let said = col().gap(2.0).grow().min_w(0.0).children([words(label, Type::UI).color(foreground), server_line(line, move || c.with(|c| c.url.clone()).unwrap_or_default())])
         .child_if(memo(move || trouble.with(Option::is_some)), move || failure(move || trouble.get().unwrap_or_default(), 20.0));
-    let e = row().align(Align::Center).gap(10.0).pad(0.0, 12.0).children([klein_look::icon(icons::LAPTOP, 16.0).color(muted).shrink(0.0), said, small_dot(move || c.with(|c| conn(c, pending.get())))]);
+    let e = findable(row().align(Align::Center).gap(10.0).pad(0.0, 12.0)).children([klein_look::icon(icons::LAPTOP, 16.0).color(muted).shrink(0.0), said, small_dot(move || c.with(|c| conn(c, pending.get())))]);
     let up = memo(move || !pending.get() && c.with(|c| c.status == ConnectionStatus::Connected));
     let (at, acts) = (id.clone(), opens.clone());
     e.child_if(up, move || {

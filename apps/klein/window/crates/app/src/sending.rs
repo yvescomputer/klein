@@ -265,7 +265,12 @@ impl App {
         let tab_id = tab_id.to_owned();
         self.run(async move {
             let mut first = true;
-            while let Some(tab) = self.tab_now(&tab_id) {
+            loop {
+                // Words still on their way into the chat have to be in what goes back into the list below.
+                self.update_tab(&tab_id, |_| ());
+                let Some(tab) = self.tab_now(&tab_id) else {
+                    break;
+                };
                 let send = match release_next(&tab, first, now()) {
                     Release::Nothing => break,
                     Release::Back(tab) => {

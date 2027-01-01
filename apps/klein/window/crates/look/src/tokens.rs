@@ -287,6 +287,12 @@ pub fn on_glass(build: impl FnOnce() -> El) -> El {
     kit::with_look(Look::Hayai.change(|t| t.surface = ON_GLASS), build)
 }
 
+/// The same as long as `on` says so, as over a picture that people put behind the window.
+pub fn on_glass_while(on: impl Fn() -> bool + 'static, build: impl FnOnce() -> El) -> El {
+    hayai_looks();
+    kit::with_look(move || if on() { Look::Hayai.change(|t| t.surface = ON_GLASS) } else { Look::Hayai.into() }, build)
+}
+
 /// The tokens now. In a property or effect it follows them: `.bg(|| tokens().hover)`.
 pub fn tokens() -> Tokens {
     let mut t = now().tokens.get();

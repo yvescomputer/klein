@@ -27,6 +27,9 @@ pub const DETACHED: &str = "DETACHED";
 /// Stands in for a secret answer: the timeline is saved to disk and copied into forks.
 pub const SECRET_ANSWER: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
 
+/// A board keeps this many posts, the latest.
+const MAX_POSTS: usize = 500;
+
 /// A few letters nobody else drew: a live timeline can span several windows.
 pub(crate) fn random_word() -> String {
     const LETTERS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
@@ -159,6 +162,7 @@ fn settled_restore(mut item: TimelineItem) -> TimelineItem {
             if card.status == RunStatus::Running {
                 card.status = RunStatus::Canceled;
             }
+            card.state = None;
         }
         // How a setup still running when this was saved went is only in the Run panel now.
         TimelineItem::Notice(notice) => {
@@ -964,10 +968,16 @@ fn next_version() -> u64 {
     VERSION.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// A run of agents counts as the ones at work in it, and as itself while there are none.
 fn running_subagents(items: &[Item]) -> usize {
     let cards = items.iter().filter_map(|item| item.subagent());
     cards
-        .map(|card| usize::from(card.status == RunStatus::Running) + running_subagents(&card.items))
+        .map(|card| {
+            let inside = running_subagents(&card.items);
+            let own =
+                card.status == RunStatus::Running && (card.workflow.is_none() || inside == 0);
+            inside + usize::from(own)
+        })
         .sum()
 }
 
@@ -1118,6 +1128,9 @@ pub fn apply_event(items: &Timeline, event: &AgentEvent) -> Timeline {
     // An event scoped to a subagent folds into that card's own timeline. When the card is missing (e.g. the session was
     // resumed mid-run), treat the event as top-level rather than dropping it.
     if let Some(subagent) = events::subagent_id(event) {
+        if let AgentEvent::WorkflowMessage(event) = event {
+            return post(items, subagent, event);
+        }
         let keep = if keeps_meta(event) {
             Keep::ButAgents
         } else {
@@ -1274,28 +1287,37 @@ fn fold(items: &Timeline, event: &AgentEvent, nested: bool) -> Timeline {
             // Providers can announce the same subagent twice (Claude: the Agent tool call, then task_started); merge
             // into the existing card instead of creating a duplicate.
             let merged = update_subagent(&rest, &info.id, Keep::Nothing, &mut |card| {
-                let mut card = card.clone();
-                if info.name.is_some() {
-                    card.name.clone_from(&info.name);
-                }
-                if info.task.is_some() {
-                    card.task.clone_from(&info.task);
-                }
-                if info.background == Some(true) {
-                    card.background = Some(true);
-                }
-                if let Some(kind) = &info.kind {
-                    card.agent_kind = Some(kind.as_str().into());
-                }
-                Some(card)
+                // Announced again after it ended: a resumed session's swarm went on.
+                let again = card.ended_at.is_some_and(|ended| event.timestamp > ended);
+                let state = event
+                    .state
+                    .as_ref()
+                    .or(again.then_some(&SubagentState::Running));
+                Some(told(with_state(card, state, event.timestamp), info))
             });
             merged.unwrap_or_else(|| {
                 rest.with_last(SubagentItem {
-                    background: (info.background == Some(true)).then_some(true),
+                    state: event.state.as_ref().and_then(idle),
                     status: RunStatus::Running,
                     ..card_of(info, event.timestamp)
                 })
             })
+        }
+        AgentEvent::SubagentUpdated(event) => {
+            let updated = update_subagent(items, &event.subagent.id, Keep::Nothing, &mut |card| {
+                let card = with_state(card, event.state.as_ref(), event.timestamp);
+                let mut card = told(card, &event.subagent);
+                if let Some(usage) = &event.usage {
+                    let before = card.usage.unwrap_or_default();
+                    card.usage = Some(TimelineItemSubagentUsage {
+                        tokens: usage.tokens.or(before.tokens),
+                        tool_calls: usage.tool_calls.or(before.tool_calls),
+                    });
+                }
+                Some(card)
+            });
+            // One whose card is gone has nowhere to say it: its report still comes.
+            updated.unwrap_or_else(|| items.clone())
         }
         AgentEvent::SubagentCompleted(event) => {
             let status = RunStatus::from(event.outcome.as_str());
@@ -1304,6 +1326,7 @@ fn fold(items: &Timeline, event: &AgentEvent, nested: bool) -> Timeline {
                     status: status.clone(),
                     ended_at: Some(event.timestamp),
                     summary: event.summary.clone().or_else(|| card.summary.clone()),
+                    state: None,
                     ..card.clone()
                 })
             });
@@ -1501,16 +1524,86 @@ fn thought_of(text: &str, streaming: bool) -> ReasoningItem {
 }
 
 fn card_of(info: &SubagentInfo, at: f64) -> SubagentItem {
-    SubagentItem {
+    let card = SubagentItem {
         id: next_id(),
         sub_id: info.id.clone(),
-        name: info.name.clone(),
-        task: info.task.clone(),
         native: info.native,
-        agent_kind: info.kind.as_ref().map(|kind| kind.as_str().into()),
         started_at: at,
         ..SubagentItem::default()
+    };
+    told(card, info)
+}
+
+/// The card with what an event says about its agent.
+fn told(mut card: SubagentItem, info: &SubagentInfo) -> SubagentItem {
+    fn put<T: Clone>(field: &mut Option<T>, says: &Option<T>) {
+        if says.is_some() {
+            field.clone_from(says);
+        }
     }
+    put(&mut card.name, &info.name);
+    put(&mut card.task, &info.task);
+    put(&mut card.workflow, &info.workflow);
+    put(&mut card.phase, &info.phase);
+    put(&mut card.model, &info.model);
+    if info.background == Some(true) {
+        card.background = Some(true);
+    }
+    if let Some(kind) = &info.kind {
+        card.agent_kind = Some(kind.as_str().into());
+    }
+    card
+}
+
+/// The state of an agent that isn't at work, though it hasn't ended.
+fn idle(state: &SubagentState) -> Option<TimelineItemSubagentState> {
+    (*state != SubagentState::Running).then(|| state.as_str().into())
+}
+
+/// An agent that is at `state` from `at` on. One that had ended is at work again, its time going on from where it stopped.
+fn with_state(card: &SubagentItem, state: Option<&SubagentState>, at: f64) -> SubagentItem {
+    let card = card.clone();
+    let Some(state) = state else { return card };
+    let working = *state == SubagentState::Running;
+    if card.status != RunStatus::Running {
+        if !working {
+            return card;
+        }
+        let took = (card.ended_at.unwrap_or(at) - card.started_at).max(0.0);
+        return SubagentItem {
+            status: RunStatus::Running,
+            started_at: at - took,
+            ended_at: None,
+            outlived_turn: None,
+            state: None,
+            ..card
+        };
+    }
+    let begins = working && card.state == Some(TimelineItemSubagentState::Queued);
+    SubagentItem {
+        state: idle(state),
+        started_at: if begins { at } else { card.started_at },
+        ..card
+    }
+}
+
+/// Puts what an agent told the others on the board of its run. News of a run that isn't here is no one's.
+fn post(items: &Timeline, run: &str, event: &AgentEventWorkflowMessage) -> Timeline {
+    let posted = update_subagent(items, run, Keep::ButAgents, &mut |card| {
+        let mut posts = card.posts.clone().unwrap_or_default();
+        posts.push(WorkflowPost {
+            author: event.author.clone(),
+            text: event.text.clone(),
+            at: event.at,
+            brief: (event.brief == Some(true)).then_some(true),
+        });
+        posts.drain(..posts.len().saturating_sub(MAX_POSTS));
+        Some(SubagentItem {
+            posts: Some(posts),
+            ..card.clone()
+        })
+    });
+    posted.unwrap_or_else(|| items.clone())
 }
 
 /// `settle_timeline` as of now.

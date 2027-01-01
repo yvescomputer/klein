@@ -12,14 +12,14 @@ use klein_look::icons::{self, Icon};
 use klein_look::motion::{Appear, BASE, EASE, EASE_CSS, FAST, Moves, eased};
 use klein_look::surface::{FROST, SHEET, Surfaces, WALLPAPER};
 use klein_look::{Type, fade, size, tokens, words};
-use klein_model::files_tree::surface_label;
+use klein_model::files_tree;
 use klein_model::pane_widths::{CHAT_MIN, SIDEBAR_MIN, SIDE_PANEL_MIN};
 use klein_model::panel_surfaces::{PanelAction, PanelState, SingletonKind, Surface};
 
 use crate::files::glyph;
 use crate::launcher::{Launcher, Place, launcher};
 use crate::parts::*;
-use crate::resizer::{Easing, resizer};
+use crate::resizer::resizer;
 
 /// How much of a tab fades at an end of the strip where more wait.
 const STRIP_FADE: f32 = 24.0;
@@ -45,12 +45,19 @@ pub fn surface_icon(surface: &Surface) -> Icon {
         Surface::One(SingletonKind::Review) => icons::GIT_COMPARE_ARROWS,
         Surface::One(SingletonKind::Run) => icons::SQUARE_TERMINAL,
         Surface::One(SingletonKind::Checklist) => icons::LIST_CHECKS,
+        Surface::One(SingletonKind::Workflow) => icons::WORKFLOW,
         Surface::One(SingletonKind::Computer) => icons::MONITOR,
         Surface::One(SingletonKind::Document) => icons::BOOK_OPEN,
         Surface::One(SingletonKind::Files) => icons::FOLDER_TREE,
         Surface::Browser { .. } => icons::GLOBE2,
         Surface::File { path, .. } => glyph(path),
     }
+}
+
+/// What a tab is called: the Workflow tab by the sort of run it shows.
+fn surface_label(app: App, surface: &Surface) -> String {
+    let run = if *surface == Surface::One(SingletonKind::Workflow) { app.panel_status().workflow } else { None };
+    run.map_or_else(|| files_tree::surface_label(surface), |run| run.0.to_owned())
 }
 
 /// What a tab is up to, shown after its name.
@@ -68,6 +75,7 @@ fn mark_of(surface: &Surface, status: PanelStatus) -> Mark {
             _ => Mark::None,
         },
         Surface::One(SingletonKind::Run) if status.running => Mark::Pulse("running"),
+        Surface::One(SingletonKind::Workflow) if status.workflow.is_some_and(|run| run.1) => Mark::Pulse("running"),
         Surface::One(SingletonKind::Computer) if status.computer_live => Mark::Pulse("live"),
         Surface::One(SingletonKind::Checklist) if status.total > 0 => Mark::Ring { done: status.done, total: status.total },
         _ => Mark::None,
@@ -175,7 +183,7 @@ impl Frame {
             items.push(item("Unstack", PanelAction::Stack(None)));
         } else if panel.active.as_deref() != Some(&id) {
             if let Some(front) = &front {
-                let label = format!("Stack under {}", surface_label(front));
+                let label = format!("Stack under {}", surface_label(self.app, front));
                 items.push(item(&label, PanelAction::Stack(Some(id.clone()))).hint("or \u{2325}-click the tab"));
             }
         } else if visible.len() > 1 {
@@ -251,7 +259,8 @@ impl Frame {
         let first = item.peek().1;
         let id = first.id().to_owned();
         let surface = memo(move || item.with(|(_, surface)| surface.clone()));
-        let label = memo(move || surface.with(surface_label));
+        let app = self.app;
+        let label = memo(move || surface.with(|surface| surface_label(app, surface)));
         let is = |which: Signal<Option<Surface>>| {
             let id = id.clone();
             memo(move || which.with(|which| which.as_ref().map(Surface::id) == Some(id.as_str())))
@@ -534,7 +543,7 @@ impl Frame {
             move || front.with(|front| front.as_ref().map(|front| (parts.key)(front)))
         });
         upper
-            .label(move || front.with(|front| front.as_ref().map_or("Open in panel".to_owned(), surface_label)))
+            .label(move || front.with(|front| front.as_ref().map_or("Open in panel".to_owned(), |front| surface_label(app, front))))
             .each(move || vec![key.get()], Clone::clone, move |key| match key.peek() {
                 None => launcher(app, &parts.launcher, Place::Page, None),
                 Some(_) => {
@@ -607,7 +616,7 @@ impl Frame {
             move || stacked.with(|stacked| stacked.as_ref().map(|stacked| (parts.key)(stacked)))
         });
         let app = self.app;
-        let label = memo(move || stacked.with(|stacked| stacked.as_ref().map_or(String::new(), surface_label)));
+        let label = memo(move || stacked.with(|stacked| stacked.as_ref().map_or(String::new(), |surface| surface_label(app, surface))));
         let below = col().grow().min_h(0.0).clip().role(Role::Group).label(label).each(
             move || key.get().into_iter().collect::<Vec<_>>(),
             Clone::clone,
@@ -688,12 +697,8 @@ fn panel_width(app: App) -> f32 {
 /// The side panel, as the last column of the window. It takes its room there, or lies over what is beside it.
 pub fn shell(app: App, parts: Parts) -> El {
     let place = memo(move || app.panel_place());
-    let easing = Easing::new();
-    let wide = memo(move || panel_width(app));
-    // Its edge glides only when it was told to; otherwise it follows the pointer or the window at once.
-    let glide = eased(move || wide.get(), BASE, EASE);
-    let on = easing.on;
-    let width = memo(move || if on.get() { glide.get() } else { wide.get() });
+    // Its edge moves at once, by a key and with the Document tab too: panel.css takes the transition back.
+    let width = memo(move || panel_width(app));
     let outer = row().shrink(0.0);
     effect(move || {
         let beside = place.get() == PanelPlace::Beside;
@@ -704,10 +709,10 @@ pub fn shell(app: App, parts: Parts) -> El {
         });
     });
     let open = memo(move || place.get() != PanelPlace::Shut);
-    outer.child_if(open, move || frame(app, parts.clone(), place, easing.clone(), width))
+    outer.child_if(open, move || frame(app, parts.clone(), place, width))
 }
 
-fn frame(app: App, parts: Parts, place: Signal<PanelPlace>, easing: Easing, width: Signal<f32>) -> El {
+fn frame(app: App, parts: Parts, place: Signal<PanelPlace>, width: Signal<f32>) -> El {
     let panel = app.active_panel;
     let (can, second) = (parts.available.clone(), parts.available.clone());
     let visible = memo({
@@ -763,8 +768,7 @@ fn frame(app: App, parts: Parts, place: Signal<PanelPlace>, easing: Easing, widt
     effect(move || _ = inner.pad_each(if beside.get() { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0));
     aside.child(inner);
     aside.child_if(beside, || col().click_through().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(1.0).bg(|| tokens().hairline));
-    let grip = easing.clone();
-    aside.child_if(beside, move || resizer(app, grip.clone()));
+    aside.child_if(beside, move || resizer(app));
     comes_in(aside, place);
 
     // What flies along with the pointer.
@@ -781,7 +785,7 @@ fn frame(app: App, parts: Parts, place: Signal<PanelPlace>, easing: Easing, widt
             .offset(move || (at.get().0 - from.0, at.get().1 - from.1))
             .children([
                 klein_look::icon(surface_icon(&surface), 14.0).color(foreground),
-                words(surface_label(&surface), ROW).color(foreground).one_line().max_w(148.0),
+                words(surface_label(app, &surface), ROW).color(foreground).one_line().max_w(148.0),
             ])
     });
 

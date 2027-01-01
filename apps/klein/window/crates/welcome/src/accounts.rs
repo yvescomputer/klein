@@ -105,6 +105,8 @@ pub struct AccountList {
     /// The account whose label is being written.
     naming: Signal<Option<String>>,
     latest: Rc<Cell<u32>>,
+    /// Once the element is no more, an answer that is still on its way is for nobody.
+    gone: Rc<Cell<bool>>,
 }
 
 /// Belongs to the element it is called for. Asks nothing while it isn't `enabled`.
@@ -120,7 +122,10 @@ pub fn account_list(
         error: signal(None),
         naming: signal(None),
         latest: Rc::default(),
+        gone: Rc::default(),
     };
+    let gone = list.gone.clone();
+    on_cleanup(move || gone.set(true));
     let (own, enabled) = (list.clone(), memo(enabled));
     // One may have been signed in, or used up, while the window was away.
     let front = window_state(this_window());
@@ -162,10 +167,11 @@ impl AccountList {
     fn load(&self, failed: impl FnOnce(String) + 'static) {
         let turn = self.latest.get() + 1;
         self.latest.set(turn);
-        let (latest, accounts) = (self.latest.clone(), self.accounts);
+        let (latest, accounts, gone) = (self.latest.clone(), self.accounts, self.gone.clone());
         self.app
             .accounts_list(&self.provider)
             .then(move |found| match found {
+                _ if gone.get() => {}
                 Ok(found) if latest.get() == turn => accounts.set(Some(found)),
                 Ok(_) => {}
                 Err(failure) => failed(failure),
@@ -177,6 +183,7 @@ impl AccountList {
         self.error.set(None);
         let list = self.clone();
         work.then(move |answer| match answer {
+            _ if list.gone.get() => {}
             Ok(answer) => {
                 done(answer);
                 list.look();
@@ -446,7 +453,7 @@ fn menu(
         let (list, id, name) = (list.clone(), account.id.clone(), account.name.clone());
         items.push(
             MenuItem::new("Remove", move || {
-                let (list, id) = (list.clone(), id.clone());
+                let (list, id, closed) = (list.clone(), id.clone(), list.app.counted());
                 ConfirmDialog::new(
                     format!("Remove {name}?"),
                     "Klein stops using this account. Your chats stay.",
@@ -454,6 +461,7 @@ fn menu(
                     move || list.change(list.app.accounts_remove(&list.provider, &id), |()| ()),
                 )
                 .danger()
+                .on_close(closed)
                 .open();
             })
             .danger()

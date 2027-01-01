@@ -100,7 +100,7 @@ fn elsewhere(app: App) -> bool {
 
 fn saved_chat(ui: Ui, row: &str, chat: &str) -> Option<Vec<Entry>> {
     let app = ui.app;
-    let chat = app.scoped_chats().iter().find(|entry| entry.id == chat)?.clone();
+    let chat = app.chats.peek().iter().find(|entry| entry.id == chat)?.clone();
     let (id, row) = (chat.id.clone(), row.to_owned());
     let mut all: Vec<Entry> = vec![{
         let chat = chat.clone();
@@ -126,12 +126,13 @@ fn saved_chat(ui: Ui, row: &str, chat: &str) -> Option<Vec<Entry>> {
 
 fn open_tab(ui: Ui, id: &str) -> Option<Vec<Entry>> {
     let app = ui.app;
-    let tab = app.list.with_peek(|list| list.all.iter().find(|tab| tab.id == id).cloned())?;
+    // None for a session of another computer that isn't open here: there is no chat to do any of this to.
+    let tab = app.tab_now(id)?;
     let active = is_active(app, id);
     let hinted = |item: MenuItem, command: MenuCommand| if active { item.hint(app.keys(&command)) } else { item };
     let own = || id.to_owned();
     let project = tab.project_id.clone();
-    let mut all: Vec<Entry> = vec![item("New chat", move || app.scoped_new_tab(Some(&project))).into()];
+    let mut all: Vec<Entry> = vec![item("New chat", move || app.new_tab(Some(&project))).into()];
     if let Some(chat) = tab.chat_id.clone().filter(|_| tab.project_id != NO_PROJECT && elsewhere(app)) {
         all.push(item("Move to another computer…", move || app.show_move_chat(&chat)).into());
     }
@@ -189,7 +190,7 @@ fn project(ui: Ui, id: &str) -> Option<(Vec<Entry>, Vec<Swatch>)> {
     };
     let (new, pin, set, rename, fold, archive, remove) = (own(), own(), own(), own(), own(), own(), own());
     let entries = vec![
-        item("New chat here", move || app.scoped_new_tab(Some(&new))).into(),
+        item("New chat here", move || app.new_tab(Some(&new))).into(),
         item(if pinned { "Unpin project" } else { "Pin project" }, move || app.toggle_pin_project(&pin)).into(),
         item("Project settings…", move || app.open_project_settings(&set)).into(),
         item("Rename project…", move || app.ask_project_name(&rename)).into(),

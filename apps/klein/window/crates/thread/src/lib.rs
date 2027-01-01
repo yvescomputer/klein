@@ -1,9 +1,10 @@
 //! The transcript: what was said and done in a chat, and what floats over it.
 //!
 //! [`transcript`] is one chat, for as long as it is open. It fills what it is given, from the window's top edge (the bar
-//! lies over it, and the words go out of focus as they pass under) to its foot, where the composer stands over it:
+//! lies over it, and the words go out of focus as they pass under; a chat with nothing in it begins below the bar) to its foot, where the composer stands over it:
 //! `App::composer_room` says how much that covers. Where there is nothing to write to ([`composer_shown`]) the chat has a bar
 //! of its own there, and the composer must not be drawn.
+//! [`conversation`] is the same with what the parts around it need of it.
 //!
 //! * `turn` is one prompt with what came of it; `work` its steps, `ask` what waits for the user, `message` what was said.
 //! * `cx` is what rows share. A row out of reach is taken down, so whatever is to outlive it (folds, a draft, the page of a
@@ -26,14 +27,17 @@ mod subagent;
 mod summary;
 mod turn;
 mod work;
+mod workflow;
 
 pub use merge::MergeCard;
+pub use workflow::workflow_panel;
 
 use hayai::*;
-use klein_app::{App, TabSignals};
+use klein_app::App;
 use klein_kit::{Button, Size, spinner};
 use klein_look::{Type, icons, marks, motion::{BASE, EASE}, size, surface::{FROST, Surfaces}, tokens, words};
-use klein_model::{attention::awaiting_approval, held_prompts::awaits_agent, item_words::{provider_brand, turn_has_open_permission, turn_key}, problems::last_seen, reveal::RevealRequest, shared::ipc::provider_label, state::connection_line, tab::Tab};
+use klein_model::{agents::AgentEntry, attention::awaiting_approval, items::Item, held_prompts::awaits_agent, item_words::{provider_brand, turn_has_open_permission, turn_key}, problems::last_seen, reveal::RevealRequest, shared::ipc::provider_label, state::connection_line, tab::Tab};
+use klein_prose::Hooks;
 use klein_wire::{ConnectionInfo, ConnectionStatus, PermissionKind, ReopenedViewScroll, TabStatus, TimelineItemPermissionScope as Scoped};
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::{Duration, Instant}};
 
@@ -83,17 +87,55 @@ enum Piece {
     End,
 }
 
-/// One chat.
-pub fn transcript(app: App, tab: &str) -> El {
-    match app.tab_signals(tab) {
-        Some(own) => chat(app, tab, own),
-        None => col(),
-    }
+/// Puts a passage in the message: its words, a note on it, and whether the keyboard goes there.
+pub type Quote = Rc<dyn Fn(&str, Option<&str>, bool)>;
+/// Draws the steps of an agent; the signal says whether it is still at them.
+pub type Steps = Rc<dyn Fn(Signal<Vec<Item>>, Signal<bool>) -> El>;
+
+/// Draws the agents of a run, each of which opens in the side panel.
+pub type Agents = Rc<dyn Fn(Signal<Item>) -> El>;
+
+/// A chat with what its composer and its side chats ask of it.
+pub struct Conversation {
+    pub el: El,
+    /// Makes the bar that looks for words in it. Goes over the chat, below the bar of the window, and over all that floats there.
+    pub find: Rc<dyn Fn() -> El>,
+    /// Scrolls by the keys a composer has no use for: a page at a time, or to either end.
+    pub keys: Rc<dyn Fn(Key)>,
+    /// Goes to an agent at its place.
+    pub show_agent: Rc<dyn Fn(&AgentEntry)>,
+    pub steps: Steps,
+    pub agents: Agents,
+    /// What links and pictures in texts about this chat do.
+    pub prose: Hooks,
 }
 
-fn chat(app: App, id: &str, tab: TabSignals) -> El {
-    let cx = Cx::new(app, id, tab);
+/// One chat.
+pub fn transcript(app: App, tab: &str) -> El {
+    conversation(app, tab, signal(None)).map_or_else(col, |chat| {
+        chat.el.child((chat.find)().pin(Some(0.0), Some(size::BAR), Some(0.0), None).z(1))
+    })
+}
+
+/// One chat. Passages of its replies go to `quote`, and can be picked while there is one. None when it isn't open.
+pub fn conversation(app: App, id: &str, quote: Signal<Option<Quote>>) -> Option<Conversation> {
+    let tab = app.tab_signals(id)?;
     let active = { let id = id.to_owned(); memo(move || app.active_tab_id.with(|active| active.as_ref() == Some(&id))) };
+    let cx = Cx::new(app, id, tab, active, quote);
+    let (el, find) = chat(&cx, active);
+    let (scroll, shown, beside) = (cx.scroll.clone(), cx.clone(), cx.elsewhere());
+    Some(Conversation {
+        el, find,
+        keys: Rc::new(move |key| scroll.press(&key)),
+        show_agent: Rc::new(move |entry| shown.show_entry(entry)),
+        prose: message::hooks(&beside, signal(String::new())),
+        steps: Rc::new(move |items, running| work::steps(&beside, move || items.get(), move || running.get(), false)),
+        agents: Rc::new(move |run| workflow::agents(app, memo(move || cx::It(run.get())))),
+    })
+}
+
+fn chat(cx: &Cx, active: Signal<bool>) -> (El, Rc<dyn Fn() -> El>) {
+    let (app, id, tab) = (cx.app, &*cx.id, cx.tab);
     let composed = composer_shown(app, id);
     let has = memo(move || tab.items.with(|items| !items.is_empty()));
     let room = memo(move || if composed.get() { app.composer_room.get() as f32 } else { 0.0 });
@@ -110,22 +152,22 @@ fn chat(app: App, id: &str, tab: TabSignals) -> El {
     let floor = col().grow().min_h(0.0);
     floor.swap(has, move |has: bool| {
         if !has {
-            return empty(&me).fill();
+            return empty(&me).fill().role(Role::Group).label("Conversation");
         }
         let list = list(&me);
         thread.set(Some(list));
-        let foot = col().fill();
+        // All of it is the conversation, also what the composer stands over and the words fade out in.
+        let foot = col().fill().role(Role::Group).label("Conversation");
         effect(move || {
             foot.pad_each(0.0, 0.0, 0.0, (under.get() - FADE).max(0.0));
         });
-        let bar = klein_kit::scrollbar(list, klein_kit::Bar::PAGE);
-        col().fill().child(foot.child(list.grow().min_h(0.0))).child(bar)
+        let bar = klein_kit::scrollbar_over(list, klein_kit::Bar::PAGE, move || (under.get() - FADE).max(0.0));
+        col().fill().child(foot.child(me.notes.over(list).grow().min_h(0.0))).child(bar)
     });
     let (finder, jumps) = (cx.clone(), cx.clone());
     // A chat with nothing in it does not run up behind the bar.
     floor.child_if(has, move || haze(app, size::BAR)).child_if(move || !has.get(), move || haze(app, 0.0));
-    let (find, bar) = find::bar(&finder, active, has);
-    floor.child(bar);
+    let find = find::bar(&finder, active, has);
     // Escape only from the thread itself; what steps through the matches works wherever the keyboard is.
     all.on_key(move |key| find.key(key));
     for (keys, way) in [("f3", 1), ("shift+f3", -1), ("ctrl+g", 1), ("ctrl+shift+g", -1)] {
@@ -133,10 +175,14 @@ fn chat(app: App, id: &str, tab: TabSignals) -> El {
     }
     let following = cx.scroll.following;
     floor.child_if(move || has.get() && !following.get(), move || jump(&jumps));
-    all.child(floor).child(footer(&cx, composed)).child(announce(&cx, active));
-    answer_keys(&cx, all, active);
-    follow(&cx, active, thread);
-    all
+    all.child(floor).child(footer(cx, composed)).child(announce(cx, active));
+    let answers = answer_keys(cx, all, active);
+    follow(cx, active, thread);
+    let over = Rc::new(move || {
+        let answers = answers.clone();
+        col().h(0.0).visible(active).child(find.el()).on_key(move |key| find.key(key) || answers(key))
+    });
+    (all, over)
 }
 
 // ---- the conversation ----
@@ -188,10 +234,9 @@ fn list(cx: &Cx) -> El {
         });
         row
     }));
-    let wide = list.measured();
-    effect(move || gutter.set(if wide.get().0 <= 720.0 { 12.0 } else { size::COLUMN_GUTTER }));
-    // Words are picked across rows, as on a page.
-    list.stick_to_end().scrollbars(Bars::Never).selectable().focus_ring(false).role(Role::Group).label("Conversation");
+    let window = window_size(this_window());
+    effect(move || gutter.set(if window.get().0 <= 720.0 { 12.0 } else { size::COLUMN_GUTTER }));
+    list.stick_to_end().scrollbars(Bars::Never).focus_ring(false).role(Role::Group).label("Messages");
     let under = cx.scroll.under;
     effect(move || {
         list.fade_edges(0.0, 0.0, if under.get() > 0.0 { 2.0 * FADE } else { 0.0 }, 0.0);
@@ -203,6 +248,8 @@ fn list(cx: &Cx) -> El {
         if matches!(event, Event::Down(_)) {
             moved.scroll.taken_over();
             moved.app.clear_found(&moved.id);
+            // What is pressed here begins a selection and goes no further, so the window is told.
+            moved.app.pointer_used();
         }
         false
     })
@@ -238,7 +285,7 @@ fn haze(app: App, rise: f32) -> El {
         let middle = 0.5 - app.aside_room.get() as f32 / 2.0 / width;
         Fill::radial((middle, 0.0), (size::COLUMN * 0.8 / width, 1.0), &[(0.0, klein_look::fade(ground, 0.82)), (0.56, klein_look::fade(ground, 0.82)), (1.0, ground.a(0.0))])
     });
-    col().click_through().pin(Some(0.0), Some(size::BAR - rise), Some(size::SCROLLBAR), None).h(whole).children([blur(1.5, 0.0, 0.55), blur(5.0, 16.0, 0.5), blur(14.0, 30.0, 0.45), pool])
+    col().click_through().pin(Some(0.0), Some(0.0), Some(size::SCROLLBAR), None).h(whole).children([blur(1.5, 0.0, 0.55), blur(5.0, 16.0, 0.5), blur(14.0, 30.0, 0.45), pool])
 }
 
 // ---- where there is no conversation yet ----
@@ -266,7 +313,7 @@ fn empty(cx: &Cx) -> El {
         let e = col().fill().gap(gap).align(Align::Center).justify(Justify::Center);
         effect(move || {
             let side = size::SCROLLBAR + 24.0;
-            e.pad_each(side, size::BAR, side + app.aside_room.get() as f32, 90.0);
+            e.pad_each(side, 0.0, side + app.aside_room.get() as f32, 90.0);
         });
         e
     };
@@ -420,7 +467,7 @@ fn announce(cx: &Cx, active: Signal<bool>) -> El {
 
 // ---- keys, and following ----
 
-fn answer_keys(cx: &Cx, all: El, active: Signal<bool>) {
+fn answer_keys(cx: &Cx, all: El, active: Signal<bool>) -> Answers {
     let shown = Rc::new(Cell::new(Instant::now()));
     let at = shown.clone();
     effect(move || if active.get() { at.set(Instant::now()) });
@@ -444,7 +491,9 @@ fn answer_keys(cx: &Cx, all: El, active: Signal<bool>) {
     });
     CHATS.with_borrow_mut(|chats| chats.insert(id.to_string(), answers.clone()));
     on_cleanup(move || _ = CHATS.try_with(|chats| chats.borrow_mut().remove(&*id)));
-    all.on_key(move |key| answers(key));
+    let own = answers.clone();
+    all.on_key(move |key| own(key));
+    answers
 }
 
 fn follow(cx: &Cx, active: Signal<bool>, thread: Signal<Option<El>>) {
@@ -524,9 +573,14 @@ fn follow(cx: &Cx, active: Signal<bool>, thread: Signal<Option<El>>) {
         untrack(|| {
             let turns: Vec<_> = me.turns.peek().iter().map(|turn| turn.0.clone()).collect();
             if let Some(entry) = klein_model::agents::list_agents(&turns).iter().find(|entry| entry.row().id() == asked.text) {
-                me.show(&RevealRequest { chain: entry.chain.clone(), segment: asked.text.clone(), start: 0, length: 0 }, true);
+                me.show_entry(entry);
             }
         });
+    });
+    let (me, id) = (cx.clone(), cx.id.clone());
+    let done = Cell::new(app.quote_nudge.with_untracked(|asked| asked.as_ref().map_or(0, |asked| asked.nonce)));
+    effect(move || if app.quote_nudge.with(|asked| asked.as_ref().is_some_and(|asked| *asked.tab_id == *id && done.replace(asked.nonce) != asked.nonce)) {
+        untrack(|| me.scroll.to_end(false));
     });
 }
 

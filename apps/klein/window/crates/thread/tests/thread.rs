@@ -77,7 +77,7 @@ fn running(world: &mut World) {
 }
 /// The part of the conversation there is to see, and how far down it is.
 fn scrolled(world: &World) -> f32 {
-    world.window.get_role(Role::Group, "Conversation").scroll_position().1
+    world.window.get_role(Role::Group, "Messages").scroll_position().1
 }
 fn sent(world: &World, channel: &str) -> Value {
     let all = world.service.heard_on(channel);
@@ -96,7 +96,7 @@ fn a_reply_streams_at_the_end_and_lets_the_reader_go_up() {
         world.go(40);
     }
     world.go(200);
-    let view = world.window.get_role(Role::Group, "Conversation");
+    let view = world.window.get_role(Role::Group, "Messages");
     let end = view.content_size().peek().1 - view.measured().peek().1;
     assert!((scrolled(&world) - end).abs() < 1.0, "follows the end: {} of {end}", scrolled(&world));
     assert!(named(&world, Role::Button, "Jump to latest").is_empty());
@@ -155,6 +155,19 @@ fn an_approval_is_answered_by_its_buttons() {
     world.window.click(work);
     world.go(400);
     assert!(there(&world, "Denied") && there(&world, "Allowed for this chat"), "{}", world.window.tree());
+}
+
+#[test]
+fn the_answers_stand_at_the_end_when_they_wrap() {
+    let mut world = open(long(1), (440.0, 852.0));
+    running(&mut world);
+    world.event("s-c1", asks("r1", json!({ "kind": "shell", "title": "Run command", "command": "pnpm vitest run --reporter dot" })));
+    world.go(700);
+    let at = |name: &str| world.window.on_screen(button(&world, name));
+    let (what, last) = (world.window.elements().into_iter().find(|el| el.role == Role::Button && el.name.starts_with("Run command")).unwrap().el, at("More ways to allow"));
+    let what = world.window.on_screen(what);
+    assert!(last.y > what.y + 20.0, "they have a line of their own");
+    assert!((last.x + last.w - what.x - what.w).abs() < 1.0, "{last:?} {what:?}");
 }
 
 #[test]
@@ -355,7 +368,7 @@ fn a_picture_opens_over_the_window_and_gives_the_keyboard_back() {
 #[test]
 fn a_chat_closed_and_opened_again_is_where_it_was_left() {
     let mut world = open(long(40), WIDE);
-    world.window.get_role(Role::Group, "Conversation").scroll_to(None, Some(1500.0), false);
+    world.window.get_role(Role::Group, "Messages").scroll_to(None, Some(1500.0), false);
     world.go(300);
     let at = scrolled(&world);
     let top = |world: &World| world.window.elements().into_iter().filter(|el| el.bounds.y > 60.0).find_map(|el| el.text.filter(|text| text.starts_with("Question "))).expect("a question is in view");
@@ -387,7 +400,7 @@ fn find_opens_what_a_match_is_behind_and_steps_around() {
     world.go(1200);
     assert!(there(&world, "1 of 3"));
     let output = world.window.get("the needle is in here");
-    let (at, view) = (output.bounds(), world.window.get_role(Role::Group, "Conversation").bounds());
+    let (at, view) = (output.bounds(), world.window.get_role(Role::Group, "Messages").bounds());
     assert!(at.y > view.y + 56.0 && at.y + at.h < view.y + view.h, "the output is open and can be seen: {at:?} in {view:?}");
     assert!(field.is_focused(), "the keyboard stays in the field");
     world.window.key_with(Key::Enter, Mods { shift: true, ..Mods::default() });
@@ -406,7 +419,7 @@ fn a_long_chat_draws_only_what_can_be_seen() {
     let many = world.window.elements().len();
     assert!(many < few * 2, "{many} elements for 3000 turns, {few} for 30");
     assert!(there(&world, "Answer 2999.") && !there(&world, "Answer 0."));
-    let list = world.window.get_role(Role::Group, "Conversation");
+    let list = world.window.get_role(Role::Group, "Messages");
     list.scroll_to(None, Some(0.0), false);
     world.go(200);
     assert!(there(&world, "Question 0") && !there(&world, "Answer 2999."));
@@ -462,4 +475,23 @@ fn the_keyboard_and_a_screen_reader_get_everywhere_in_a_narrow_window() {
             }
         }
     }
+}
+
+#[test]
+fn looking_again_for_an_agent_says_what_it_found() {
+    let mut world = open(long(1), WIDE);
+    running(&mut world);
+    world.event("s-c1", json!({ "type": "turn.failed", "turnId": "t", "error": { "message": "Not logged in. Please run /login" } }));
+    world.go(400);
+    press(&mut world, "Show details");
+    let asked = world.service.heard_on("providers:detect").len();
+    press(&mut world, "Check again");
+    assert_eq!(world.service.heard_on("providers:detect").len(), asked + 1);
+    assert!(there(&world, "Signed in"), "{}", world.window.tree());
+    world.service.answer("providers:detect", &json!([{ "provider": "claude", "installed": true, "authenticated": false }]));
+    press(&mut world, "Check again");
+    assert!(there(&world, "Still signed out"), "{}", world.window.tree());
+    world.service.fail_once("providers:detect", "No answer.");
+    press(&mut world, "Check again");
+    assert!(there(&world, "Couldn't check"), "{}", world.window.tree());
 }

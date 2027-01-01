@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use hayai::{Key, Role};
 use klein_model::panel_surfaces::SingletonKind::*;
-use klein_wire::{FakeBridge, MachineSnapshot, Payload, WorkspaceLink, WorkspaceLinkUndo};
+use klein_wire::{FakeBridge, FileLinkAction, MachineSnapshot, Payload, WorkspaceLink, WorkspaceLinkUndo};
 use serde_json::{Value, json};
 
 /// The chat in front works right in a folder of another computer.
@@ -54,6 +54,29 @@ fn browses_a_folder_on_another_computer() {
     world.key(Key::Down);
     assert_eq!(world.window.focused(), Some(world.el(Role::ListItem, "README.md, file")));
     assert!(world.window.semantics(world.el(Role::Button, "Go up a folder")).disabled);
+}
+
+/// As `remote-file-links.test.tsx`.
+#[test]
+fn shows_the_file_a_link_asked_for_then_its_folder_and_says_when_it_is_outside_the_chats() {
+    let mut world = World::panel(there());
+    let asked = |world: &World| world.service.heard_on("machines:call").iter().map(|call| format!("{} {}", call[0].as_str().unwrap(), call[1]["path"].as_str().unwrap_or_default())).filter(|call| call.starts_with("file")).collect::<Vec<_>>();
+    world.app.open_file("t1", Some("src/deep/main.rs:3"), Some(&FileLinkAction::Open));
+    world.go(300);
+    assert_eq!(asked(&world), ["file src/deep/main.rs"], "the folder was never asked for");
+    assert_eq!(world.app.remote_file.peek(), None);
+    assert!(world.says("fn main() {}") && world.says("/src/deep/main.rs"));
+    world.press(Role::Button, "Close file preview");
+    assert_eq!(asked(&world).last().unwrap(), "files src/deep");
+    // One more link while the panel is open.
+    world.app.open_file("t1", Some("README.md"), Some(&FileLinkAction::Open));
+    world.go(300);
+    assert_eq!(asked(&world)[2..], ["file README.md"]);
+    world.app.open_file("t1", Some("/tmp/report.md"), Some(&FileLinkAction::Open));
+    world.go(300);
+    assert_eq!(asked(&world).len(), 3);
+    assert!(world.says("This file is outside the chat's folder") && world.says("/tmp/report.md") && !world.says("//tmp"));
+    world.window.assert_accessible();
 }
 
 #[test]

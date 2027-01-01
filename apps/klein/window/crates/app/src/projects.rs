@@ -199,6 +199,7 @@ impl App {
         let mut tabs = Vec::clone(&self.tabs_now());
         let mut closed = Vec::clone(&self.closed.peek());
         let mut wake = None;
+        let mut taken = false;
         for id in &moved.moved_chat_ids {
             if let Some(at_index) = tabs.iter().position(|tab| tab.chat_id.as_ref() == Some(id)) {
                 let existing = tabs.remove(at_index);
@@ -220,7 +221,9 @@ impl App {
             else {
                 continue;
             };
-            let view = take_chat(&mut closed, id).and_then(|(entry, _)| entry.view);
+            let found = take_chat(&mut closed, id);
+            taken |= found.is_some();
+            let view = found.and_then(|(entry, _)| entry.view);
             let mut cold = cold_tab(
                 &PersistedTab {
                     id: new_tab_id(),
@@ -236,7 +239,8 @@ impl App {
             }
             tabs = insert_tab(&tabs, Arc::new(cold), None, &pinned);
         }
-        if closed.len() != self.closed.peek().len() {
+        // A batch that keeps other tabs is still there, so how many there are doesn't say.
+        if taken {
             self.commit_closed(|stack| *stack = closed);
         }
         self.commit_tabs(tabs);
@@ -442,6 +446,13 @@ impl App {
 
     /// Lists a chat as it is now.
     pub(crate) fn put_chat(self, chat: &ChatSummary) {
+        self.put_chat_first(chat);
+        self.chats
+            .update(|all| *all = Arc::new(sort_chats(all.as_slice())));
+    }
+
+    /// At the top of the saved chats, whatever their order.
+    pub(crate) fn put_chat_first(self, chat: &ChatSummary) {
         let mut all = vec![chat.clone()];
         all.extend(
             self.chats
@@ -450,7 +461,7 @@ impl App {
                 .filter(|entry| entry.id != chat.id)
                 .cloned(),
         );
-        self.chats.set(Arc::new(sort_chats(&all)));
+        self.chats.set(Arc::new(all));
     }
 
     // ---- a project's own ----
@@ -698,12 +709,6 @@ impl App {
     pub fn close_project_settings(self) {
         self.project_settings.set(None);
         self.settings_notice.set(None);
-    }
-
-    pub fn project_settings_for(self) -> Option<Project> {
-        let id = self.project_settings.get()?;
-        self.projects
-            .with(|projects| projects.iter().find(|project| project.id == id).cloned())
     }
 
     pub fn update_project(self, project_id: &str, changes: &ProjectChanges) -> Ask<Project> {

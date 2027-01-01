@@ -7,11 +7,12 @@ use std::sync::Arc;
 
 use hayai::{Scope, Signal, scope, signal};
 use klein_model::closed_tabs::{ClosedBatch, PaneSnapshot};
+use klein_model::composer_context::{add_context_item, item_references, reference_item};
 use klein_model::items::Timeline;
 use klein_model::project_groups::group_of;
 use klein_model::state::{Tabs, regroup_tabs};
 use klein_model::tab::Tab;
-use klein_wire::ProjectColor;
+use klein_wire::{ProjectColor, ReopenedView};
 
 use crate::App;
 
@@ -66,6 +67,12 @@ impl App {
         signals.get(tab_id).map(|entry| entry.signals)
     }
 
+    /// The signals of no chat, for what is drawn like a part of one.
+    pub fn no_tab(self) -> TabSignals {
+        let none = Arc::new(Tab::default());
+        TabSignals { tab: signal(none.clone()), head: signal(none), items: signal(Timeline::default()) }
+    }
+
     pub(crate) fn active_id(self) -> Option<String> {
         self.active_tab_id.peek()
     }
@@ -95,7 +102,10 @@ impl App {
             .cloned()
     }
 
-    pub(crate) fn commit_tabs(self, next: Tabs) {
+    pub(crate) fn commit_tabs(self, mut next: Tabs) {
+        for tab in &mut next {
+            self.take_reopened(tab);
+        }
         let next = Arc::new(next);
         *self.store.tabs.borrow_mut() = next.clone();
         let mut gone = Vec::new();
@@ -144,6 +154,40 @@ impl App {
             self.after(1_000.0, move |_| drop(gone));
         }
         self.tabs_saved_later(&next);
+    }
+
+    /// What a chat comes back with is in its composer from the start, drawn by now or not. It is put there once: only the
+    /// place in the thread stays behind, for the thread to go to.
+    fn take_reopened(self, tab: &mut Arc<Tab>) {
+        let Some(view) = tab.reopened.as_ref().filter(|view| {
+            view.draft.is_some() || view.context.is_some() || view.references.is_some()
+        }) else {
+            return;
+        };
+        let scroll = view.scroll.clone();
+        let tab = Arc::make_mut(tab);
+        let Some(view) = tab.reopened.replace(ReopenedView {
+            scroll,
+            ..ReopenedView::default()
+        }) else {
+            return;
+        };
+        self.draft_texts
+            .borrow_mut()
+            .entry(tab.id.clone())
+            .or_insert_with(|| view.draft.unwrap_or_default());
+        // A new chat's page has its own in the tab.
+        if tab.chat_id.is_none() || tab.draft_context.is_some() {
+            return;
+        }
+        let context = view.context.unwrap_or_else(|| {
+            let mut items = Vec::new();
+            for reference in view.references.iter().flatten() {
+                add_context_item(&mut items, reference_item(reference));
+            }
+            items
+        });
+        tab.draft_context = (!context.is_empty()).then_some(context);
     }
 
     pub(crate) fn publish_active(self) {
@@ -223,16 +267,7 @@ impl App {
         self.closed.set(Arc::new(next));
     }
 
-    /// A chat's pane says how to read its draft and scroll as it closes; with `None` it is gone.
-    pub fn register_pane(self, tab_id: &str, read: Option<crate::app::ReadPane>) {
-        let mut panes = self.panes.borrow_mut();
-        match read {
-            Some(read) => panes.insert(tab_id.to_owned(), read),
-            None => panes.remove(tab_id),
-        };
-    }
-
-    /// The same for where it is scrolled to, which the thread knows and the composer, whose draft it is, does not.
+    /// How to read where a chat is scrolled to, which only its thread knows; with `None` the thread is gone.
     pub fn register_scroll(self, tab_id: &str, read: Option<crate::app::ReadScroll>) {
         let mut scrolls = self.scrolls.borrow_mut();
         match read {
@@ -241,15 +276,24 @@ impl App {
         };
     }
 
+    /// What a chat's pane holds, drawn by now or not.
     pub(crate) fn pane_snapshot(self, tab_id: &str) -> Option<PaneSnapshot> {
-        let read = self.panes.borrow().get(tab_id).cloned();
         let scroll = self.scrolls.borrow().get(tab_id).cloned();
-        if read.is_none() && scroll.is_none() {
+        let text = self.draft_texts.borrow().get(tab_id).cloned();
+        let tab = self.tab_now(tab_id);
+        let context = tab.as_ref().and_then(|tab| tab.draft_context.clone());
+        let left = tab.and_then(|tab| tab.reopened.as_ref()?.scroll.clone());
+        // One never opened has nothing to say: what the service keeps for it stays.
+        if scroll.is_none() && text.is_none() && context.is_none() && left.is_none() {
             return None;
         }
-        let mut pane = read.map(|read| read()).unwrap_or_default();
-        pane.scroll = pane.scroll.or_else(|| scroll.map(|read| read()));
-        Some(pane)
+        let context = context.unwrap_or_default();
+        Some(PaneSnapshot {
+            draft: text.unwrap_or_default(),
+            references: item_references(&context),
+            context: Some(context),
+            scroll: scroll.map(|read| read()).or(left),
+        })
     }
 
     /// A pane was opened: from here on it is kept, out of sight or not.

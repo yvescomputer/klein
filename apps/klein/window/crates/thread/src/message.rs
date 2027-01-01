@@ -8,7 +8,7 @@ use klein_model::{
     document_links::{is_pdf_path, pdf_mentions}, item_words, shared::{mentions::{find_mentions, mentions_in}, passages::{SHORT, plain_prompt, short_passage}, references::{is_inline_reference, mention_label, reference_note, reference_text}},
 };
 use klein_prose::{Hooks, Look, markdown};
-use klein_wire::{Attachment, AttachmentKind, ComposerContextItem, FileLinkAction, Mention, MessageOrigin, MessageReferenceContextItem, Reference};
+use klein_wire::{Attachment, AttachmentKind, FileLinkAction, Mention, MessageOrigin, Reference};
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 use crate::{bits::*, cx::{Cx, It, Turn}, images, summary};
@@ -16,9 +16,7 @@ use crate::{bits::*, cx::{Cx, It, Turn}, images, summary};
 impl Cx {
     /// Quotes something in the next message.
     pub fn reply(&self, text: &str) {
-        self.app.add_draft_context(&self.id, ComposerContextItem::MessageReference(MessageReferenceContextItem { id: format!("quote-{}", klein_model::time::now()), text: text.to_owned(), ..Default::default() }));
-        self.scroll.to_end(false);
-        self.app.focus_composer.update(|asked| *asked += 1);
+        self.app.refer_to(&self.id, text);
     }
     /// Opens a file of the chat: as a link in a reply where `link` says what for, otherwise in the editor.
     pub fn open_file(&self, path: &str, link: Option<FileLinkAction>) {
@@ -35,13 +33,17 @@ fn show_in_folder(platform: &str) -> &'static str {
     }
 }
 
-/// A file link's right-click menu.
+/// A file link's right-click menu. Programs here can't open a file on another computer.
 fn file_menu(cx: &Cx, path: &str, at: (f32, f32)) {
     let entry = |label: &str, action: FileLinkAction| {
         let (cx, path) = (cx.clone(), path.to_owned());
         Entry::Item(MenuItem::new(label, move || cx.open_file(&path, Some(action.clone()))))
     };
     let folder = cx.app.platform.with(|platform| show_in_folder(platform));
+    if !cx.is(|facts| facts.local) {
+        Menu::new(At::Point(at.0, at.1), [entry("Open", FileLinkAction::Open), entry("Copy path", FileLinkAction::Copy)]).open();
+        return;
+    }
     Menu::new(At::Point(at.0, at.1), [
         entry("Open", FileLinkAction::Open),
         entry("Open in editor", FileLinkAction::Editor),
@@ -52,20 +54,26 @@ fn file_menu(cx: &Cx, path: &str, at: (f32, f32)) {
     ]).open();
 }
 
-/// Markdown of this chat, with what its links, pictures and pages do.
-pub(crate) fn prose(cx: &Cx, text: impl Fn() -> Rc<str> + 'static, streaming: impl Fn() -> bool + 'static, look: Look) -> El {
-    let local = cx.is(|facts| facts.local);
+/// What links, pictures and pages in this chat's texts do. `tip` is told what the link under the pointer says.
+pub(crate) fn hooks(cx: &Cx, tip: Signal<String>) -> Hooks {
+    let (local, files) = cx.facts.with(|facts| (facts.local, facts.local || facts.chat_id.is_some()));
     let (app, tab) = (cx.app, cx.id.clone());
-    let tip = signal(String::new());
     let (open, menu) = (cx.clone(), cx.clone());
-    let hooks = Hooks {
-        open_file: local.then(|| Rc::new(move |path: &str| open.open_file(path, Some(FileLinkAction::Open))) as Rc<dyn Fn(&str)>),
-        file_menu: local.then(|| Rc::new(move |path: &str, at| file_menu(&menu, path, at)) as Rc<dyn Fn(&str, (f32, f32))>),
+    Hooks {
+        open_file: files.then(|| Rc::new(move |path: &str| open.open_file(path, Some(FileLinkAction::Open))) as Rc<dyn Fn(&str)>),
+        file_menu: files.then(|| Rc::new(move |path: &str, at| file_menu(&menu, path, at)) as Rc<dyn Fn(&str, (f32, f32))>),
         view_image: Some(Rc::new(move |name, source| if let Some(image) = klein_prose::data_picture(source) { images::view(app, name, image) })),
         viz: local.then(|| Rc::new(move |viz: &klein_prose::Viz| klein_web::visualization(app, &tab, &viz.source)) as Rc<dyn Fn(&klein_prose::Viz) -> El>),
         link_tip: Some(Rc::new(move |words, _| tip.set(words.unwrap_or_default()))),
+        open_web: Rc::new(klein_kit::open_link),
         ..Hooks::default()
-    };
+    }
+}
+
+/// Markdown of this chat.
+pub(crate) fn prose(cx: &Cx, text: impl Fn() -> Rc<str> + 'static, streaming: impl Fn() -> bool + 'static, look: Look) -> El {
+    let tip = signal(String::new());
+    let hooks = hooks(cx, tip);
     klein_kit::Tip::title(col().min_w(0.0).child(markdown(text, streaming, look, hooks)), tip)
 }
 
@@ -87,7 +95,10 @@ pub(crate) fn assistant(cx: &Cx, row: Signal<It>, with: Reply) -> El {
     let ask = summary::Asking::new(cx, &id);
     let kept = memo(move || row.with(|item| item.assistant().and_then(|reply| reply.summary.clone())));
     let summing = memo(move || !streaming.get() && (kept.with(Option::is_some) || !ask.now.with(String::is_empty)));
-    let all = col().role(Role::Group).label("Assistant reply").child(prose(cx, move || text.get(), move || streaming.get(), Look::REPLY));
+    // Without a composer there is nowhere for a comment to go.
+    let quote = cx.quote;
+    let said = cx.notes.reply(&id, prose(cx, move || text.get(), move || streaming.get(), Look::REPLY), memo(move || !streaming.get() && quote.with(Option::is_some)));
+    let all = col().role(Role::Group).label("Assistant reply").child(said);
     effect(move || {
         let busy = streaming.get();
         all.semantics(|s| s.busy = busy);
@@ -210,13 +221,20 @@ pub(crate) fn user(cx: &Cx, turn: Signal<Turn>) -> El {
         inside.child_if(edits, move || editor(&write, &name, said, editing, back.clone()));
         let name = id.clone();
         inside.child_if(move || !edits.get() && said.with(|said| !said.text.is_empty()), move || {
-            let first = said.peek();
             let content = if theirs { prose(&drawn, move || said.with(|said| Rc::from(said.text.as_str())), || false, Look { ty: Type::new(size::TEXT_BODY, 22.0).body(), ink: klein_prose::Ink::Text }) } else { mentioned(&drawn, said) };
-            let _ = first;
-            let cx = drawn.clone();
+            let (cx, tall) = (drawn.clone(), content.measured());
             drawn.mark(&name, folded(&cx, &name, 12.0, 22.0, move |body, more| {
                 let bubble = col().min_w(0.0).radius(size::CARD_RADIUS).children([body, more]);
-                if theirs { bubble.pad(14.0, 10.0).bg(|| tokens().well) } else { bubble.pad(14.0, 9.0).bg(|| tokens().message_surface) }
+                if theirs {
+                    return bubble.pad(14.0, 10.0).bg(|| tokens().well);
+                }
+                // In the page a message with a line that had to be broken is as wide as it may be, not as its longest line.
+                let broken = memo(move || tall.get().1 > 22.0 * said.with(|said| said.text.split('\n').count()) as f32 + 1.0);
+                effect(move || {
+                    bubble.w(if broken.get() { Len::Part(1.0) } else { Len::Auto });
+                    inside.w(if broken.get() { Len::Part(1.0) } else { Len::Auto });
+                });
+                bubble.pad(14.0, 9.0).bg(|| tokens().message_surface)
             }, content))
         });
     }
@@ -397,7 +415,7 @@ fn file(app: klein_app::App, one: &Attachment) -> El {
     if !lost && is_pdf_path(&one.name) && !one.path.is_empty() {
         // A PDF opens in the document pane, beside the chat.
         let path = one.path.clone();
-        return item_button(Kind::Inline, false, move || app.open_document(&path, None, None), |_| vec![chip(memo(foreground))]).title(format!("Open {} beside the chat", one.name));
+        return item_button(Kind::Inline, false, move || app.show_document(&path, None), |_| vec![chip(memo(foreground))]).title(format!("Open {} beside the chat", one.name));
     }
     chip(memo(foreground)).title(one.name.clone())
 }
@@ -501,7 +519,7 @@ fn mentioned(cx: &Cx, said: Signal<Said>) -> El {
             out = match what {
                 Err(path) => {
                     let app = cx.app;
-                    out.with(SpanStyle { underline: Some(Underline::default()), color: Some(foreground()), ..Default::default() }, |out| out.linked(move || app.open_document(&path, None, None), |out| out.with(SpanStyle { color: Some(foreground()), ..Default::default() }, |out| out.text(shown))))
+                    out.with(SpanStyle { underline: Some(Underline::default()), color: Some(foreground()), ..Default::default() }, |out| out.linked(move || app.show_document(&path, None), |out| out.with(SpanStyle { color: Some(foreground()), ..Default::default() }, |out| out.text(shown))))
                 }
                 Ok(Reference::PassageReference(passage)) => {
                     let quiet = klein_look::fade(foreground(), 0.74);
@@ -524,6 +542,7 @@ fn mentioned(cx: &Cx, said: Signal<Said>) -> El {
 }
 
 fn chip(cx: &Cx, one: &Reference, shown: &str, local: bool, ty: Type) -> El {
+    let files = local || cx.is(|facts| facts.chat_id.is_some());
     let (app, me) = (cx.app, cx.clone());
     let open: Option<Box<dyn Fn()>> = match one {
         Reference::ThreadReference(thread) => {
@@ -531,9 +550,9 @@ fn chip(cx: &Cx, one: &Reference, shown: &str, local: bool, ty: Type) -> El {
             Some(Box::new(move || app.open_chat_id(&chat)))
         }
         Reference::Mention(Mention::Machine(_)) => Some(Box::new(move || app.show_machines(None, None))),
-        Reference::Mention(Mention::File(file)) if local => {
+        Reference::Mention(Mention::File(file)) if files => {
             let path = file.path.clone();
-            Some(if is_pdf_path(&path) { Box::new(move || app.open_document(&path, None, None)) } else { Box::new(move || me.open_file(&path, None)) })
+            Some(if local && is_pdf_path(&path) { Box::new(move || app.show_document(&path, None)) } else { Box::new(move || me.open_file(&path, None)) })
         }
         _ => None,
     };

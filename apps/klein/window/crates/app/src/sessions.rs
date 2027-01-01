@@ -670,8 +670,14 @@ impl App {
         }
     }
 
-    /// A chat named in a message, or a card: it opens if Klein still has it.
+    /// A chat named in a message, or a card: it opens if Klein still has it. One started a moment ago may have its tab
+    /// before it is in the list.
     pub fn open_chat_id(self, chat_id: &str) {
+        let tabs = self.tabs_now();
+        if let Some(tab) = tabs.iter().find(|tab| tab.chat_id.as_deref() == Some(chat_id)) {
+            self.activate(&tab.id);
+            return;
+        }
         let chats = self.chats.peek();
         if let Some(chat) = chats.iter().find(|chat| chat.id == chat_id) {
             self.open_chat(chat);

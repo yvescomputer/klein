@@ -3,9 +3,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use hayai::untrack;
+use hayai::{Request, request, untrack};
 use klein_model::binding::computer_for;
-use klein_model::document_links::without_page;
+use klein_model::document_links::{remote_path, without_page};
 use klein_model::pane_widths::{
     CHAT_MIN, PaneLayout, PaneRoom, SIDEBAR_MIN, document_panel_default, pane_layout,
 };
@@ -13,14 +13,14 @@ use klein_model::panel_surfaces::{
     Front, PanelAction, SAVE_DELAY_MS, STORAGE_KEY, SingletonKind, SurfaceKind,
 };
 use klein_model::shared::checklists::checklist_progress;
-use klein_model::shared::ipc::NO_PROJECT;
 use klein_model::state::{on_start_page, worktree_blocker};
 use klein_model::tab::Tab;
 use klein_model::tab_sidebar::branch_key;
+use klein_model::workflows::{WorkflowPick, list_workflows, shown_run, workflow_word};
 use klein_wire::*;
 
 use crate::App;
-use crate::app::{GitRead, Nudge, RunSeed};
+use crate::app::{GitRead, Nudge, RemoteFile, RunSeed};
 use crate::ask::Ask;
 use crate::words::target_key;
 
@@ -60,6 +60,8 @@ pub struct PanelStatus {
     pub done: usize,
     pub total: usize,
     pub computer_live: bool,
+    /// The run of agents its tab shows: what sort it is, and whether it goes on.
+    pub workflow: Option<(&'static str, bool)>,
 }
 
 /// A chat on another computer: its folder is reached through that computer.
@@ -217,10 +219,15 @@ impl App {
         }
     }
 
+    /// What is in front in the panel of the chat in front. `active_panel` follows a change of chat only afterwards.
+    pub(crate) fn panel_front(self) -> Option<Front> {
+        let active = self.active_id();
+        self.panels.borrow().get(active.as_deref()).front()
+    }
+
     /// Shows the panel on a tab of that kind, adding it if it isn't open.
     pub fn show_panel(self, kind: SingletonKind) {
-        let front = untrack(|| self.active_panel.peek().front());
-        if front != Some(Front::Tab(SurfaceKind::One(kind))) {
+        if self.panel_front() != Some(Front::Tab(SurfaceKind::One(kind))) {
             self.panel_action(&PanelAction::Show(kind), None);
         }
     }
@@ -231,12 +238,12 @@ impl App {
 
     /// The button in the bar: the panel as it was left, or shut.
     pub fn toggle_panel(self) {
-        let open = self.active_panel.peek().front().is_none();
+        let open = self.panel_front().is_none();
         self.panel_action(&PanelAction::SetOpen(open), None);
     }
 
     fn toggle_surface(self, kind: SingletonKind) {
-        if self.active_panel.peek().front() == Some(Front::Tab(SurfaceKind::One(kind))) {
+        if self.panel_front() == Some(Front::Tab(SurfaceKind::One(kind))) {
             self.close_panel();
         } else {
             self.show_panel(kind);
@@ -304,7 +311,34 @@ impl App {
             done: progress.done,
             total: progress.total,
             computer_live: self.active_computer().is_some(),
+            workflow: self.workflow_shown(),
         }
+    }
+
+    // ---- runs of agents ----
+
+    /// Shows a run, and one of its agents, in the side panel.
+    pub fn open_workflow(self, run: &str, agent: Option<&str>) {
+        self.pick_workflow(run, agent);
+        self.show_panel(SingletonKind::Workflow);
+    }
+
+    pub fn pick_workflow(self, run: &str, agent: Option<&str>) {
+        self.workflow_pick.set(Some(WorkflowPick {
+            run: run.to_owned(),
+            agent: agent.map(str::to_owned),
+        }));
+    }
+
+    fn workflow_shown(self) -> Option<(&'static str, bool)> {
+        let items = self.tab_signals(&self.active_tab_id.get()?)?.items;
+        let runs = items.with(|items| list_workflows(items));
+        let run = self
+            .workflow_pick
+            .with(|pick| shown_run(&runs, pick.as_ref()))?
+            .subagent()?;
+        let word = workflow_word(run.workflow.as_ref()?);
+        Some((word, run.status == RunStatus::Running))
     }
 
     // ---- the folder on screen ----
@@ -357,29 +391,6 @@ impl App {
             .active_tab
             .with(|tab| tab.as_ref().and_then(|tab| Self::folder_part(tab)));
         own.or_else(|| self.active_project().map(|project| project.path))
-    }
-
-    /// What the side panel calls the folder it shows.
-    pub fn target_label(self) -> String {
-        let tab = self.active_tab.get();
-        let project = self.active_project().map(|project| project.name);
-        let Some(tab) = tab else {
-            return project.unwrap_or_default();
-        };
-        // Changes heads its page with the branch; naming it here too only truncated it.
-        if tab.execution.is_some() || tab.worktree.is_some() {
-            return format!("{} · worktree", project.as_deref().unwrap_or("Project"));
-        }
-        project.unwrap_or_else(|| {
-            let none = if tab.project_id == NO_PROJECT {
-                "No project"
-            } else if tab.local {
-                "No folder"
-            } else {
-                ""
-            };
-            none.to_owned()
-        })
     }
 
     pub fn elsewhere(self) -> Option<Elsewhere> {
@@ -471,8 +482,14 @@ impl App {
 
     /// Opens a file of a chat's folder, or the folder itself: a link where `link` says, otherwise in the editor.
     pub fn open_file(self, tab_id: &str, path: Option<&str>, link: Option<&FileLinkAction>) {
-        let tab = self.tab_now(tab_id);
-        let Some(target) = tab.and_then(|tab| untrack(|| self.target_of(&tab))) else {
+        let Some(tab) = self.tab_now(tab_id) else {
+            return;
+        };
+        if let (false, Some(chat), Some(path)) = (tab.local, &tab.chat_id, path) {
+            self.open_remote_file(&tab, chat, path, link);
+            return;
+        }
+        let Some(target) = untrack(|| self.target_of(&tab)) else {
             return;
         };
         let Some(path) = path else {
@@ -488,6 +505,30 @@ impl App {
             Some(link) => self.klein.open_file_link(&target, &path, Some(link)),
             None => self.klein.open_in_editor(&target, Some(&path)),
         });
+    }
+
+    /// A file of a chat on another computer: that computer gives it to the side panel. Its path can be copied.
+    fn open_remote_file(self, tab: &Tab, chat: &str, path: &str, link: Option<&FileLinkAction>) {
+        let execution = tab.execution.as_ref().map(|execution| execution.cwd.clone());
+        let worktree = tab.worktree.as_ref().map(|worktree| worktree.path.clone());
+        let project = || {
+            let all = self.projects.peek();
+            let found = all.iter().find(|project| project.id == tab.project_id);
+            found.map(|project| project.path.clone())
+        };
+        let folder = execution.or(worktree).or_else(project);
+        let file = remote_path(path, folder.as_deref());
+        if link == Some(&FileLinkAction::Copy) {
+            let whole = file.starts_with('/')
+                || file.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && file.get(1..3) == Some(":/");
+            request(Request::CopyText(match folder {
+                Some(folder) if !whole => format!("{folder}/{file}"),
+                _ => file,
+            }));
+            return;
+        }
+        self.remote_file.set(Some(RemoteFile { chat_id: chat.to_owned(), path: file }));
+        self.show_panel(SingletonKind::Files);
     }
 
     /// A file of the chat in front, in the editor.

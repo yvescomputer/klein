@@ -15,17 +15,21 @@ const fixture = app.slice(from, app.indexOf("\n}\n", from) + 3);
 if (from < 0) throw new Error("app.tsx has no loadFixture any more");
 
 globalThis.document = { body: { dataset: {} } };
-const { loadFixture, fixtureGitStatus, DEFAULT_SETTINGS } = await load(`
+globalThis.window = { location: { search: "" } };
+const { loadFixture, workflowFixture, fixtureGitStatus, DEFAULT_SETTINGS } = await load(`
   import { LOCAL_CONNECTION_ID, DEFAULT_SETTINGS } from "../shared/ipc.js";
+  import { workflowFixture } from "./fixture-workflows.js";
   import { fixtureFailedItems, fixtureGitStatus, fixtureItems, fixtureQuestionItems } from "./fixture.js";
   ${fixture}
-  export { loadFixture, fixtureGitStatus, DEFAULT_SETTINGS };
+  export { loadFixture, workflowFixture, fixtureGitStatus, DEFAULT_SETTINGS };
 `);
 
 const demo = { base: BASE };
 const set = (key) => (value) => { demo[key] = value; };
 loadFixture(set("projects"), set("chats"), set("connections"), set("tabs"), set("activeTabId"), set("homeDir"));
 demo.gitStatus = fixtureGitStatus();
+// What the first chat is instead with `DEMO_WORKFLOW`.
+demo.workflows = Object.fromEntries(["claude", "codex", "antigravity"].map((name) => [name, workflowFixture(name)]));
 
 // The ids nextId gives have something random in them, which would change the file each time.
 const text = JSON.stringify(demo, null, 1).replace(/item-[a-z0-9]+-(\d+)/g, "item-demo-$1");

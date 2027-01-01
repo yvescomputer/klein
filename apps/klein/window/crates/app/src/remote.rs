@@ -1,6 +1,6 @@
 //! Other computers: their workspaces, their folders, and the servers themselves.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use klein_model::binding::{latest_local_project, without_archived};
@@ -112,8 +112,13 @@ impl App {
         if connection == LOCAL_CONNECTION_ID || !connected || self.fixture.get() {
             return;
         }
+        let asked_for = hayai::untrack(|| self.server_followed());
         self.ask(self.klein.list_server_folders(&connection))
             .then(move |folders| {
+                // With another chat in front, or the server gone and back, that look brings its own answer.
+                if hayai::untrack(|| self.server_followed()) != asked_for {
+                    return;
+                }
                 if let Ok(folders) = folders {
                     self.server_folders.update(|all| {
                         all.insert(connection, Arc::new(folders));
@@ -176,7 +181,8 @@ impl App {
         });
     }
 
-    /// Read again whenever it comes on screen or its computer reconnects.
+    /// Read when it comes on screen, and again each time its computer connects. Not on its way down: reading connects,
+    /// so asking at every change of an unreachable one would dial it without pause.
     pub(crate) fn refresh_remote_workspaces(self) {
         let scope = self.workspace_scope.peek();
         if scope == LOCAL_CONNECTION_ID {
@@ -189,9 +195,10 @@ impl App {
             .iter()
             .find(|entry| entry.id == scope)
             .map(|entry| entry.status.clone());
-        let now = Some((scope.clone(), status));
-        if *self.remote_read.borrow() != now {
-            *self.remote_read.borrow_mut() = now;
+        let connected = status == Some(ConnectionStatus::Connected);
+        let before = self.remote_read.replace(Some((scope.clone(), status.clone())));
+        let entered = before.as_ref().is_none_or(|(shown, _)| *shown != scope);
+        if entered || connected && before.is_some_and(|(_, was)| was != status) {
             self.load_remote_workspace(&scope);
         }
     }
@@ -340,7 +347,7 @@ impl App {
                         all.insert(key, opened.chat.id.clone());
                     });
                     self.put_project(opened.project);
-                    self.put_chat(&opened.chat);
+                    self.put_chat_first(&opened.chat);
                     self.open_chat(&opened.chat);
                 }
                 Err(error) => self.report_launch(error),
@@ -579,7 +586,8 @@ impl App {
         let seek =
             away.filter(|project| twin.is_none() && project.repo.is_some() && remote.is_some());
         let fallback = here.or(twin).or_else(|| {
-            if seek.is_some() {
+            // A chat without a project stays without one here.
+            if seek.is_some() || (current.is_none() && remote.is_none()) {
                 None
             } else {
                 latest(&projects, remote)
@@ -807,12 +815,4 @@ impl App {
         asked.then(move |_| change(&id, false));
     }
 
-    /// A label for each connection, as the lists name them.
-    pub fn connection_names(self) -> HashMap<String, String> {
-        self.connections.with(|all| {
-            all.iter()
-                .map(|entry| (entry.id.clone(), entry.label.clone()))
-                .collect()
-        })
-    }
 }

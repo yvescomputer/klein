@@ -9,7 +9,7 @@ use klein_app::{Onboarding, SettingsSection};
 use klein_kit::{Bar, Button, CopyButton, Size, Variant, scrollbar, spinner};
 use klein_look::{Type, Typed, icons, tokens, words};
 use klein_model::{
-    account_standing::{antigravity_has_login, can_sign_in, is_free}, problems::{Problem, SpentLimit, is_brief, said_reset, spent_limit}, reveal, shared::{ipc::{LOCAL_CONNECTION_ID, provider_label}, model_names::capitalized}, state::handoff_blocker,
+    account_standing::{antigravity_has_login, can_sign_in, is_free}, problems::{Problem, SpentLimit, is_brief, said_reset, spent_limit}, reveal, shared::{ipc::provider_label, model_names::capitalized}, state::handoff_blocker,
 };
 use klein_wire::{ProviderId, ProviderStatus, RateLimit};
 use std::rc::Rc;
@@ -182,6 +182,8 @@ pub(crate) fn recovery(cx: &Cx, id: &str, problem: Option<Problem>, message: Str
         }
     }));
     let open = cx.open.get(&reveal::details(id), false);
+    // What was found may change all that is drawn here, and is still said.
+    let look = signal(Look::Not);
     let (me, retry) = (cx.clone(), Rc::new(retry));
     let (key, raw) = (id.to_owned(), message);
     anew(row().grow().min_w(0.0), shown, move |shown| {
@@ -249,7 +251,7 @@ pub(crate) fn recovery(cx: &Cx, id: &str, problem: Option<Problem>, message: Str
                 actions.child(small("See usage").on_click(move || app.open_settings_at(SettingsSection::Usage)).el());
             }
             if shown.recheck {
-                actions.child(recheck(&cx, &shown.agent));
+                actions.child(recheck(&cx, &shown.agent, look));
             }
             if shown.onward.is_some() || shown.problem == Some(Problem::Limit) || shown.recheck { all.child(actions) } else { all }
         };
@@ -290,15 +292,16 @@ fn command(cx: &Cx, problem: Problem, agent: &Agent) -> El {
     }).typed(Type::UI).color(foreground)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Not,
+    Now,
+    Done,
+}
+
 /// Looks at the agent again, and says what it found.
-fn recheck(cx: &Cx, agent: &Agent) -> El {
-    #[derive(Clone, Copy, PartialEq)]
-    enum Look {
-        Not,
-        Now,
-        Done,
-    }
-    let (app, look) = (cx.app, signal(Look::Not));
+fn recheck(cx: &Cx, agent: &Agent, look: Signal<Look>) -> El {
+    let app = cx.app;
     let (connection, provider) = (agent.connection.clone(), agent.provider.clone());
     let of = connection.clone();
     let status = memo(move || app.providers.with(|all| all.get(&of).cloned().flatten()));
@@ -308,21 +311,7 @@ fn recheck(cx: &Cx, agent: &Agent) -> El {
             return;
         }
         look.set(Look::Now);
-        if asked == LOCAL_CONNECTION_ID { drop(app.recheck_agents()) } else { app.refresh_providers(&asked) }
-        // The list is a new one once they were looked for, whether or not anything changed.
-        let before = status.peek().map(|all| std::sync::Arc::as_ptr(&all) as usize);
-        let started = std::time::Instant::now();
-        let timer: Rc<std::cell::RefCell<Option<Timer>>> = Rc::default();
-        let own = timer.clone();
-        *timer.borrow_mut() = Some(on_frame(move |_| {
-            let now = status.peek().map(|all| std::sync::Arc::as_ptr(&all) as usize);
-            if now != before || started.elapsed().as_secs() > 20 {
-                look.set(Look::Done);
-                if let Some(timer) = own.take() {
-                    timer.stop();
-                }
-            }
-        }));
+        app.look_for_agents(&asked).then(move |_| look.set(Look::Done));
     };
     let found = move || {
         if look.get() != Look::Done {

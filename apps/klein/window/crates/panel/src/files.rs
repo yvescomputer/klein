@@ -174,6 +174,12 @@ pub fn files(app: App, target: DirTarget) -> El {
         },
     );
     let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).fill().child(inside.pad_each(12.0, 8.0, 12.0, 16.0));
+    // With no rows that would be the list, this is what the words in it are about.
+    let wordy = memo(move || shown.with(|shown| matches!(shown, Shown::Words(..))));
+    effect(move || {
+        let name = wordy.get().then(|| if filtering.get() { "Matching files" } else { "Files" }.to_owned());
+        view.semantics(|s| (s.role, s.label) = (if name.is_some() { Role::Group } else { Role::ScrollArea }, name));
+    });
     let note = memo(move || cut.get() && !filtering.get());
     col().grow().min_h(0.0).children([search, col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)])]).child_if(note, move || {
         let count = listed.with_peek(|files| files.as_ref().map_or(0, |files| files.len()));

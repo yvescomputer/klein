@@ -532,11 +532,6 @@ impl App {
         });
     }
 
-    pub fn is_snoozed(self, chat_id: &str) -> bool {
-        self.list.with(|_| ());
-        self.shelves.borrow().snoozed().contains_key(chat_id)
-    }
-
     /// When a snoozed chat comes back.
     pub fn snoozed_until(self, chat_id: &str) -> Option<f64> {
         self.list.with(|_| ());
@@ -847,6 +842,15 @@ impl App {
         if let Some(tab) = self.active_now() {
             self.recheck_providers(&tab.connection_id, DETECT_FOCUS_MS);
         }
+    }
+
+    /// The chat on screen was being read up to here: for a window that may be about to close.
+    pub(crate) fn seen_until_now(self) {
+        let changed = self
+            .returns
+            .borrow()
+            .seen(&mut self.visits.borrow_mut(), now());
+        self.keep_visits(changed);
     }
 
     /// Some of the window can be seen, or nothing of it.

@@ -144,7 +144,7 @@ fn done(s: &'static str) -> El {
 }
 /// A command to copy, or a folder.
 fn command(s: String) -> El {
-    col().radius(size::RADIUS_SM).pad(8.0, 2.0).bg(|| tokens().well).min_w(0.0).child(words(s, Type::new(size::TEXT_CODE, 20.0).mono()).color(|| tokens().foreground).selectable())
+    col().radius(size::RADIUS_SM).pad(8.0, 2.0).bg(|| tokens().well).min_w(0.0).child(words(s, Type::new(size::TEXT_CODE, 20.0).body().mono()).color(|| tokens().foreground).selectable())
 }
 /// A line in the page's own words with one in the font of code.
 fn code(s: &str) -> Piece {
@@ -527,13 +527,7 @@ fn omarchy(me: Here) -> El {
     let dialog = move || {
         let add = add.clone();
         let (file, lines) = bind.peek().unwrap_or_default();
-        let o = confirm_bind(file, lines, move || asking.set(false), move || add("bind", app.add_computer_stop_bind()));
-        app.modals.update(|n| *n += 1);
-        on_cleanup(move || {
-            untrack(|| app.modals.update(|n| *n = n.saturating_sub(1)));
-            o.close();
-        });
-        col()
+        crate::opened(app, confirm_bind(file, lines, move || asking.set(false), move || add("bind", app.add_computer_stop_bind())))
     };
     when(move || bind.with(Option::is_some) || widget.get().is_some() || failed.with(Option::is_some), move || {
         let install = install.clone();
@@ -564,7 +558,7 @@ fn confirm_bind(file: String, lines: String, gone: impl Fn() + 'static, act: imp
             dialog_title(title),
             col().gap(10.0).pad_each(0.0, 0.0, 0.0, 2.0).children([
                 found::pieces(move || vec![Piece::plain("Klein backs up "), code(&file), Piece::plain(" and adds these lines. Hyprland reloads automatically.")]).typed(Type::UI.line(20.0)).color(|| tokens().muted),
-                col().radius(size::RADIUS_MD).pad(10.0, 8.0).bg(|| tokens().well).child(words(diff, Type::new(size::TEXT_CODE, 19.375).mono()).color(|| tokens().green).selectable()),
+                col().radius(size::RADIUS_MD).pad(10.0, 8.0).bg(|| tokens().well).child(words(diff, Type::new(size::TEXT_CODE, 19.375).body().mono()).color(|| tokens().green).selectable()),
             ]),
             dialog_actions([
                 Button::new("Cancel").autofocus(true).on_click(no).el(),

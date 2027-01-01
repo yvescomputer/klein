@@ -36,7 +36,7 @@ const write = (fn, args, result) => lines.push(JSON.stringify({ fn, now: NOW, zo
 
 // ---- the side panel ----------------------------------------------------------------
 
-const KINDS = ["review", "run", "checklist", "computer", "document", "files"];
+const KINDS = ["review", "run", "checklist", "workflow", "computer", "document", "files"];
 const PATHS = ["src/a.ts", "src/b.ts", "README.md", "docs/guide.md"];
 function panelAction(panel) {
   const id = some(8) ? "gone" : panel.surfaces.length ? pick(panel.surfaces).id : "files";

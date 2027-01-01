@@ -3,6 +3,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
+use klein_model::binding::draft_key;
 use klein_model::closed_tabs::{
     ClosedBatch, ClosedTab, MAX_CLOSED, PaneSnapshot, ReopenPlan, ReopenWorld, closed_tab,
     group_index_of, place_reopened, plan_reopen, project_restored, push_closed, removed_batch,
@@ -10,7 +11,7 @@ use klein_model::closed_tabs::{
 };
 use klein_model::held_prompts::{is_unsent, with_unsent};
 use klein_model::state::{
-    after_close, cold_tab, draft_attachments_id, fresh_draft, is_busy, is_held, new_tab_id,
+    after_close, cold_tab, fresh_draft, is_busy, is_held, new_tab_id,
     on_start_page, place_hosted_chat, replaceable_draft, sort_projects,
 };
 use klein_model::tab::Tab;
@@ -77,7 +78,11 @@ impl App {
         for tab in &closing {
             // Its chat is archived, and the service stops the agent. What is typed in it stays with it.
             if let (CloseRecord::Removed(_), Some(chat_id)) = (record, &tab.chat_id) {
-                unsent.extend(self.kept_draft(tab, chat_id));
+                let kept = self.kept_draft(tab, chat_id);
+                if kept.is_none() {
+                    self.discard_files(tab);
+                }
+                unsent.extend(kept);
                 self.save_timeline(tab);
                 self.saves.borrow_mut().forget(chat_id);
                 self.let_go(tab);
@@ -111,14 +116,8 @@ impl App {
             if let Some(session) = &tab.session_id {
                 self.tell(self.klein.close_session(session));
             }
-            self.draft_texts.borrow_mut().remove(&tab.id);
             self.let_go(tab);
-            // Files attached to a new chat that never started go with it.
-            for item in tab.draft_context.iter().flatten() {
-                if let ComposerContextItem::Attachment(item) = item {
-                    self.discard(&draft_attachments_id(&tab.id), &item.attachment);
-                }
-            }
+            self.discard_files(tab);
         }
         let removed = match record {
             CloseRecord::Removed(project) => Some(Project::clone(project)),
@@ -174,10 +173,19 @@ impl App {
         }
     }
 
+    /// Files attached but never sent go with the tab.
+    fn discard_files(self, tab: &Tab) {
+        for item in tab.draft_context.iter().flatten() {
+            if let ComposerContextItem::Attachment(item) = item {
+                self.discard(&draft_key(tab), &item.attachment);
+            }
+        }
+    }
+
     fn let_go(self, tab: &Tab) {
+        self.draft_texts.borrow_mut().remove(&tab.id);
         self.mount(&tab.id, false);
         self.drop_stash(&tab.id);
-        self.panes.borrow_mut().remove(&tab.id);
     }
 
     /// The tab a removed project's chat leaves when something is typed in it.

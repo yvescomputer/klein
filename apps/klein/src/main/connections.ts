@@ -391,6 +391,13 @@ export function reattachFailure(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const UNREACHED = new Set<string>(["CONNECTION_LOST", "INTERRUPTED", "TIMEOUT", "UNAUTHORIZED"]);
+
+/** The server never answered for the session, so it may well still run there. */
+export function sessionUnreached(error: unknown): boolean {
+  return error instanceof RemoteError && UNREACHED.has(error.code);
+}
+
 /** How long to wait between reconnect attempts when the whole client is gone. */
 const RECONNECT_BACKOFF = { baseMs: 250, maxMs: 10_000 };
 

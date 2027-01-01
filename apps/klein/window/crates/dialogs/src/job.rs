@@ -10,7 +10,7 @@ use klein_wire::*;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 pub fn watch(app: App, parts: Parts) {
-    follow(move || app.remote_job.get(), move || app.remote_job.set(None), move |id, done| job(app, id, parts.clone(), move || done()));
+    follow(app, move || app.remote_job.get(), move || app.remote_job.set(None), move |id, done| job(app, id, parts.clone(), move || done()));
 }
 
 fn computer(s: &MachineSnapshot, id: &str) -> String {

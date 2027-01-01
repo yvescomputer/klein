@@ -5,7 +5,7 @@ use klein_app::App;
 use klein_kit::*;
 use klein_look::{Type, Typed, size, tokens, words};
 use klein_model::time;
-use std::{cell::{Cell, RefCell}, collections::HashSet, rc::Rc, time::Duration};
+use std::{cell::RefCell, collections::HashSet, time::Duration};
 
 /// Between the parts of a page, which are not in a section together.
 pub const PAGE_GAP: f32 = 20.0;
@@ -94,20 +94,9 @@ pub fn relative(at: f64) -> String {
     }
 }
 
-/// Counts a dialog that opens now among those of the window, so that shortcuts stay out of what is behind it. What comes
-/// back counts it out again, once.
-pub fn modal(app: App) -> impl Fn() + Clone + 'static {
-    untrack(|| app.modals.update(|n| *n += 1));
-    let there = Rc::new(Cell::new(true));
-    move || {
-        if there.replace(false) {
-            app.modals.update(|n| *n = n.saturating_sub(1));
-        }
-    }
-}
 /// Asks, and counts the question among the dialogs.
 pub fn confirm(app: App, question: ConfirmDialog, closed: impl Fn() + 'static) {
-    let done = modal(app);
+    let done = app.counted();
     _ = question.on_close(move || {
         done();
         closed();

@@ -363,10 +363,4 @@ impl App {
             shell.close();
         }
     }
-
-    pub(crate) fn close_terminals(self) {
-        for shell in self.shells.take().into_values() {
-            shell.close();
-        }
-    }
 }
