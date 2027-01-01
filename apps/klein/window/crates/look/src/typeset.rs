@@ -96,6 +96,8 @@ impl Type {
 pub fn install() {
     set_ui_font(Type::UI.font(scale().peek()));
     set_text_smoothing(Some(Smoothing::Gray));
+    // Chromium's box behind selected text.
+    set_selection_look(SelectionLook { radius: Some(0.0), tight: true });
 }
 
 // ---- Pixels ----

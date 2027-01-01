@@ -95,7 +95,7 @@ impl TextField {
         e.typed(self.ty).color(|| tokens().foreground).caret_jumps().focus_ring(false).disabled(self.off);
         effect(move || {
             let t = tokens();
-            _ = e.caret(t.foreground, 1.0).selection_bg(t.exact.accent.fade(0.32).into()).hint_color(t.muted);
+            _ = e.caret(t.foreground, 1.0).selection_bg(t.exact.accent.fade(0.28).into()).hint_color(t.muted);
         });
         if let Some(n) = self.name {
             e.label(n);
