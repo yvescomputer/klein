@@ -276,6 +276,9 @@ impl FindBar {
             self.state.peek().borrow_mut().awaited = None;
         }).el().grow().min_w(0.0);
         input.on_key(move |k| {
+            if !k.down {
+                return false;
+            }
             let go = k.key == Key::Enter;
             if go {
                 self.step(if k.mods.shift { -1 } else { 1 });
@@ -310,6 +313,9 @@ impl FindBar {
             IconButton::painted("Close find", |ink| klein_look::icon(icons::X, 14.0).color(ink)).tip("Close  Esc").on_click(move || self.close()).el(),
         ]);
         e.child(content).role(Role::Group).label("Find in chat").on_key(move |k| {
+            if !k.down {
+                return false;
+            }
             let out = k.key == Key::Escape;
             if out {
                 self.close();
