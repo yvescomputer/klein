@@ -4581,7 +4581,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle("files:list", async (_event, { target, query }: { target: DirTarget; query: string }) =>
-    tools.findFiles(await dirFor(target), String(query)),
+    await machines.findFiles(target, String(query)) ?? tools.findFiles(await dirFor(target), String(query)),
   );
   ipcMain.handle("files:place-folders", async (_event, { target, paths }: { target: DirTarget | null; paths: unknown }) => {
     if (!Array.isArray(paths) || !paths.every((path) => typeof path === "string" && isAbsolute(path))) {

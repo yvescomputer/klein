@@ -1268,6 +1268,26 @@ describe("Composer suggestions", () => {
     }
   });
 
+  it("finds files to mention in a chat on another computer, without reading commands there", async () => {
+    vi.useFakeTimers();
+    try {
+      const listFiles = vi.fn(async () => [{ path: "docs/plan.md" }]);
+      const listCommands = vi.fn(async () => []);
+      vi.stubGlobal("klein", { listFiles, listCommands });
+      const remoteTarget = { projectId: "project", chatId: "chat" };
+      composer({ vimMode: false, initialDraft: "@pl", fileTarget: null, remoteTarget, remote: true });
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(listFiles).toHaveBeenCalledExactlyOnceWith(remoteTarget, "pl");
+      act(() => { container.querySelector(".suggest-item")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+      expect(field().value).toBe("@docs/plan.md ");
+      type("/");
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(listCommands).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("matches locally, preserves typed casing and only sends on a separate Enter", async () => {
     const suggestFollowUp = vi.fn(async () => "Run the tests");
     vi.stubGlobal("klein", { suggestFollowUp });
