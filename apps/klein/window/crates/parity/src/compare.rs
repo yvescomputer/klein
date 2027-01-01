@@ -459,7 +459,8 @@ impl Work<'_> {
         let (i, near) = (&self.want.items[x], self.near);
         let whole = area(i.seen) > area(i.rect) * 0.98;
         // What is cut off is compared at its own place, or other parts of it would be looked at.
-        let there = if whole { j.ink } else { i.ink };
+        // So is a field, whose box is larger than its words in Hayai: the box would be taken for a part of them.
+        let there = if whole && !i.field { j.ink } else { i.ink };
         let want = pixels::ink(&self.want.picture, self.want.scale(), i.ink, &i.others).filter(|p| believable(i, p));
         let got = pixels::ink(&self.got.picture, self.got.scale(), there, if i.others.is_empty() { &j.others } else { &i.others });
         let css = i.css.clone();

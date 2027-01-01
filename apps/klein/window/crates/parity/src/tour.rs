@@ -342,8 +342,7 @@ impl Walk<'_> {
 
     /// As `focus()` and `click()` in the page: without the pointer, which would leave something looking hovered.
     fn press(&mut self, f: &Found) {
-        // Hayai's own way for assistive technology would show the ring of the focus, which the page shows only after a key.
-        f.el.focus();
+        assist(f.el, Assist::Focus);
         if !assist(f.el, Assist::Click) && !self.app.semantics(f.el).disabled {
             self.problems.push(format!("\"{}\" does nothing when it is pressed", f.name));
         }
