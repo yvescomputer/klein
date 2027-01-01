@@ -28,7 +28,7 @@ fn whole(cx: &Cx, texts: Texts) -> (Timeline, bool) {
 }
 
 /// The bar over the thread, while it is open.
-pub(crate) fn bar(cx: &Cx, active: Signal<bool>, has: Signal<bool>) -> (FindBar, El) {
+pub(crate) fn bar(cx: &Cx, active: Signal<bool>, has: Signal<bool>) -> FindBar {
     let (app, tab) = (cx.app, cx.tab);
     let texts: Texts = signal(Rc::default());
     let (reader, aside) = (cx.clone(), memo(move || app.aside_room.get() > 0.0));
@@ -136,7 +136,7 @@ pub(crate) fn bar(cx: &Cx, active: Signal<bool>, has: Signal<bool>) -> (FindBar,
             *done.borrow_mut() = Some(wanted);
         }
     });
-    (find, find.el())
+    find
 }
 
 enum Way {

@@ -122,7 +122,7 @@ fn site(app: App, s: Signal<SiteSummary>, above: Signal<bool>, left: Signal<Opti
 
     let locked = memo(move || s.with(|s| s.access == SiteAccess::Password));
     let title = Tip::title(words(move || s.with(|s| s.title.clone()), Type::UI).color(foreground).one_line(), move || s.with(|s| s.title.clone()));
-    let go = move || request(Request::OpenUrl(s.peek().url));
+    let go = move || klein_kit::open_link(&s.peek().url);
     let over = signal(false);
     let ink = klein_look::motion::eased(move || if over.get() { tokens().foreground } else { tokens().muted }, 0.0, klein_look::motion::EASE);
     let link = underlined(move || s.with(|s| short(&s.url)), SMALL_CODE, ink, 2.0, move || over.get()).on_hover(move |on| over.set(on)).on_click(go).role(Role::Link).label(move || s.with(|s| short(&s.url)));
@@ -157,7 +157,7 @@ fn site(app: App, s: Signal<SiteSummary>, above: Signal<bool>, left: Signal<Opti
     acts.child(CopyButton::new("Copy link", move || Some(s.with(|s| s.url.clone()))).el());
     acts.child(IconButton::painted("Open", |ink| klein_look::icon(icons::EXTERNAL_LINK, 14.0).color(ink)).on_click(go).el().role(Role::Link));
 
-    let e = col().gap(8.0).role(Role::Group).label(move || s.with(|s| s.title.clone())).child(row().align(Align::Center).justify(Justify::Between).wrap().gap_xy(16.0, 16.0).min_w(0.0).children([words_of.min_w(180.0), acts]));
+    let e = findable(col().gap(8.0).role(Role::Group).label(move || s.with(|s| s.title.clone()))).child(row().align(Align::Center).justify(Justify::Between).wrap().gap_xy(16.0, 16.0).min_w(0.0).children([words_of.min_w(180.0), acts]));
     effect(move || _ = e.pad_each(0.0, if above.get() { 13.0 } else { 12.0 }, 0.0, 12.0));
     e.child(col().click_through().pin(Some(0.0), Some(0.0), Some(0.0), None).h(1.0).bg(hairline).visible(above));
     e.child_if(editing, move || {

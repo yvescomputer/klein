@@ -142,8 +142,25 @@ fn computer() -> ComputerOverview {
     }
 }
 
+/// This computer, idle. Of the others the pictures of Electron know nothing.
+fn machines(connections: &[ConnectionInfo]) -> MachineSnapshot {
+    let here = connections
+        .iter()
+        .filter(|connection| connection.kind == ConnectionInfoKind::Local);
+    MachineSnapshot {
+        machines: here
+            .map(|connection| MachineView {
+                connection: connection.clone(),
+                health: Some(MachineHealth::default()),
+                ..MachineView::default()
+            })
+            .collect(),
+        ..MachineSnapshot::default()
+    }
+}
+
 impl Bridge for DemoBridge {
-    fn call(&self, channel: &str, _args: Args, done: Done) {
+    fn call(&self, channel: &str, args: Args, done: Done) {
         match channel {
             "providers:detect" => done(Ok(Payload::of(&providers()))),
             "providers:models" => done(Ok(Payload::of(&ProviderModels {
@@ -171,6 +188,30 @@ impl Bridge for DemoBridge {
             "files:list" | "commands:list" => done(Err(WireError::Service(
                 "That project no longer exists.".to_owned(),
             ))),
+            "documents:list" => done(Ok(Payload::of(&Vec::<String>::new()))),
+            // There is no folder to start a shell in either.
+            "machines:call"
+                if args.read::<String>(0).is_ok_and(|method| method == "terminal.open") =>
+            {
+                done(Err(WireError::Service(
+                    "That project no longer exists.".to_owned(),
+                )));
+            }
+            // Its other computer is only in the window, too.
+            "servers:mcp" => done(Err(WireError::Service(
+                "that server was removed".to_owned(),
+            ))),
+            "sites:list" => done(Ok(Payload::of(&Vec::<SiteSummary>::new()))),
+            "remote:overview" => done(Ok(Payload::of(&RemoteControlOverview {
+                screen: RemoteComputer {
+                    platform: Some(RemotePlatform::Linux),
+                    unavailable: Some(RemoteUnavailable::Unsupported),
+                    message: Some("Klein can't share this computer's screen.".to_owned()),
+                    ..RemoteComputer::default()
+                },
+                ..RemoteControlOverview::default()
+            }))),
+            "backdrops:read" => done(Ok(Payload::of(&demo_backdrop().and_then(|file| std::fs::read(file).ok()).map(Bytes::from)))),
             "backdrops:list" => done(Ok(Payload::of(&Vec::<BackdropEntry>::new()))),
             "backdrops:search" => done(Ok(Payload::of(&WallhavenPage {
                 page: 1.0,
@@ -207,6 +248,11 @@ impl Bridge for DemoBridge {
     fn on(&self, _channel: &str, _listener: Listener) -> Subscription {
         Subscription::default()
     }
+}
+
+/// `DEMO_BACKDROP` is the file of a picture to put behind the demo's window.
+fn demo_backdrop() -> Option<std::ffi::OsString> {
+    std::env::var_os("DEMO_BACKDROP").filter(|file| !file.is_empty())
 }
 
 /// `launcher`, or `review,browser:https://example.com,run^files`, where ^ stacks one under the rest.
@@ -263,6 +309,10 @@ impl App {
     pub fn demo_with(panel: Option<&str>) -> Self {
         let app = Self::new(Klein::new(DemoBridge::default()), Keep::in_memory());
         app.open_demo();
+        if demo_backdrop().is_some() {
+            let backdrop = BackdropSetting { enabled: true, image: "local-demo".to_owned(), rendering: BackdropRendering::Image, strength: 1.0, dim: 0.0, ..BackdropSetting::default() };
+            app.settings.update(|settings| Arc::make_mut(settings).backdrop = backdrop);
+        }
         if let Some(panel) = panel {
             let actions = panel_actions(panel);
             app.after(PANEL_MS, move |app| {
@@ -281,6 +331,7 @@ impl App {
         hayai::untrack(|| {
             self.projects.set(Arc::new(demo.projects));
             self.chats.set(Arc::new(demo.chats));
+            self.machines.set(Arc::new(machines(&demo.connections)));
             self.connections.set(Arc::new(demo.connections));
             self.home_dir.set(demo.home_dir);
             self.checklists.set(HashMap::new());

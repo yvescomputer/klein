@@ -112,7 +112,7 @@ pub(crate) struct Ctx {
     pub app: App,
     pub hero: bool,
     id: Signal<String>,
-    alive: Signal<Rc<Cell<bool>>>,
+    pub(crate) alive: Signal<Rc<Cell<bool>>>,
     pub tab: TabSignals,
     pub view: Signal<Arc<View>>,
     /// This tab is the one in front.
@@ -173,6 +173,8 @@ pub(crate) struct Ctx {
     pub vim_line: Signal<Option<String>>,
     /// The key that did something in the drawer and is still down.
     pub held_key: Signal<Option<Key>>,
+    /// Asked before the composer takes a key.
+    pub first: Signal<Option<Rc<dyn Fn(&KeyEvent) -> bool>>>,
     /// Scrolls the conversation with the keys the field has no use for.
     pub thread_keys: Signal<Option<Rc<dyn Fn(Key)>>>,
     /// The text last set by Klein itself, which is no typing of the user's.
@@ -403,7 +405,7 @@ impl Ctx {
             busy: signal(false), picking: signal(false), submitting: signal(false), expanding: signal(false),
             attach_note: signal(None), send_note: signal(None), hidden_image: signal(None), dragging: signal(Dragging::No), operation: signal(0),
             compact: signal(false), names_mode: signal(true), stash: signal(app.stash(tab_id)), stash_at, passage: signal(None),
-            prediction: signal(None), completion: signal(String::new()), recall: signal(None), elsewhere: signal(None), up_waits: signal(None), vim_line: signal(None), held_key: signal(None), thread_keys: signal(None), put: signal(Some(initial)), choose_model: signal(0),
+            prediction: signal(None), completion: signal(String::new()), recall: signal(None), elsewhere: signal(None), up_waits: signal(None), vim_line: signal(None), held_key: signal(None), first: signal(None), thread_keys: signal(None), put: signal(Some(initial)), choose_model: signal(0),
         };
         ctx.follow();
         ctx.follow_menu();
@@ -611,12 +613,8 @@ impl<T: 'static> Quiet<T> for Signal<T> {
     }
 }
 
-/// Facts on one line, told apart by room instead of the dot between them. The last one is cut short.
+/// Facts on one line, told apart by room instead of the dot between them: 8 after the first, 10 after the others, as
+/// `.fact-dot` has it. What doesn't fit is cut off at the end.
 pub(crate) fn facts_line(s: String, t: klein_look::Type, ink: impl Fn() -> Color + Copy + 'static) -> El {
-    let parts: Vec<&str> = s.split(" \u{b7} ").collect();
-    let last = parts.len() - 1;
-    row().gap(10.0).min_w(0.0).label(s.clone()).children(parts.into_iter().enumerate().map(|(i, part)| {
-        let e = klein_look::words(part.to_owned(), t).color(ink).one_line();
-        if i == last { e.ellipsis(Ellipsis::End).min_w(0.0) } else { e.shrink(0.0) }
-    }))
+    klein_look::parted(s.split(" \u{b7} "), (" \u{b7} ", 8.0), t, ink).label(s.clone())
 }

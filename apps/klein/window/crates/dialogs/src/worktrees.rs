@@ -10,7 +10,7 @@ use klein_wire::OrphanWorktree;
 use std::{cell::{Cell, RefCell}, collections::HashSet, rc::Rc};
 
 pub fn watch(app: App) {
-    follow(move || app.worktrees_open.get().then_some(()), move || app.worktrees_open.set(false), move |(), done| worktrees(app, None, move || done()));
+    follow(app, move || app.worktrees_open.get().then_some(()), move || app.worktrees_open.set(false), move |(), done| worktrees(app, None, move || done()));
 }
 
 /// What removing it would lose first, as a warning, then where it came from and when, and its branch last, where being cut off
@@ -113,7 +113,7 @@ impl Work {
     }
     fn ask(&self, o: OrphanWorktree) {
         let Some(loss) = orphan_losses(&o) else { return self.remove(vec![o], false) };
-        let (me, closed) = (self.clone(), counted(self.app));
+        let (me, closed) = (self.clone(), self.app.counted());
         let path = self.app.home_dir.with(|h| shorten_path(&o.path, h));
         ConfirmDialog::new(format!("Remove {}?", leaf(&o.path)), loss, "Remove anyway", move || me.remove(vec![o.clone()], true)).list([path]).danger().on_close(closed).open();
     }

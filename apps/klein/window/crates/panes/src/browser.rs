@@ -97,7 +97,7 @@ fn address(page: &Page, first: String, loading: Signal<bool>, secure: Signal<boo
             }
         });
     };
-    let field = TextField::new(text).inline().label("Address").hint("Search or type a web address").on_submit(submit).on_change(move |_| editing.set(true));
+    let field = TextField::new(text).inline().label("Address").hint("Search or type a web address").plain_hint().on_submit(submit).on_change(move |_| editing.set(true));
     // A new blank tab is for typing an address.
     let field = if first == BLANK { field.autofocus() } else { field };
     let field = field.el().grow().min_w(0.0);

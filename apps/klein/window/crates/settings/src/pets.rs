@@ -2,41 +2,16 @@
 
 use crate::ui::*;
 use hayai::*;
-use klein_app::{App, pets::{PetState, sheet_rows}};
+use klein_app::{App, pets::PetState};
 use klein_kit::*;
 use klein_look::{Type, Typed, found::{self, Piece}, icons, size, tokens, words};
 use klein_model::shared::ipc::PROVIDER_LABELS;
 use klein_wire::{PetInfo, PetSettings, PetSize, PetSource, PetVisibility};
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::rc::Rc;
 
-/// One cell of a sheet, which is 8 cells wide.
-const CELL: (f32, f32) = (192.0, 208.0);
-
-/// The pet doing something, over and over: one cell of its sheet at a time.
-pub fn sprite(app: App, pet: &PetInfo, state: impl Fn() -> PetState + 'static, high: f32) -> El {
-    let (w, h) = (high * CELL.0 / CELL.1, high);
-    let (sheet, alive, state) = (signal(None::<Picture>), Alive::here(), memo(state));
-    app.pet_sheet(pet).then(move |answer| if alive.is() && let Ok(Some(bytes)) = answer { sheet.set(Some(picture(bytes.to_vec()))) });
-    let (rows, frame) = (sheet_rows(pet) as f32, signal(0u32));
-    effect(move || {
-        let s = state.get();
-        frame.set(0);
-        if !reduced_motion() {
-            turn(s, 0, frame, Alive::here());
-        }
-    });
-    row().size(w, h).shrink(0.0).clip().semantics(|s| s.hidden = true).child_if(memo(move || sheet.with(Option::is_some)), move || {
-        let Some(sheet) = sheet.peek() else { return col() };
-        image(sheet).fit(Fit::Fill).size(w * 8.0, h * rows).shrink(0.0).offset(move || (-(frame.get() as f32) * w, -(state.get().row() as f32) * h))
-    })
-}
-fn turn(s: PetState, at: u32, frame: Signal<u32>, alive: Alive) {
-    let all = s.durations();
-    after(Duration::from_secs_f64(all[at as usize] / 1000.0), move || if alive.is() {
-        let next = (at + 1) % all.len() as u32;
-        frame.set(next);
-        turn(s, next, frame, alive);
-    });
+/// The pet doing something, over and over.
+fn sprite(app: App, pet: &PetInfo, state: impl Fn() -> PetState + 'static, high: f32) -> El {
+    klein_welcome::pet_sprite(app, pet, memo(state), klein_welcome::Sprite::looping(high), || ())
 }
 
 fn meta(p: &PetInfo) -> &'static str {
@@ -184,34 +159,4 @@ pub fn page(app: App) -> El {
         }).danger().on_close(move || removing.set(None)).open();
         crate::opened(app, o)
     }))
-}
-
-/// What a new pet should be. Claude draws it in a chat of its own, and it shows up in Settings once it is done.
-pub fn hatch(app: App) -> Overlay {
-    let (name, about) = (signal(String::new()), signal(String::new()));
-    let sent = Rc::new(Cell::new(false));
-    Dialog::new("New pet").compact().on_close(move || app.hatch_open.set(false)).open(move |close| {
-        let (cancel, done) = (close.act(), close.act());
-        let submit: Rc<dyn Fn()> = Rc::new(move || if !sent.replace(true) {
-            let (name, about) = (name.peek(), about.peek());
-            done();
-            app.hatch_pet(name.trim(), about.trim()).then(|_| ());
-        });
-        let (by_key, start) = (submit.clone(), submit);
-        let look = TextField::area(about, 4).label("What it looks like").hint("What it looks like: a sleepy capybara in a raincoat, pixel art. Or leave it to Claude.").el();
-        look.on_key(move |k| {
-            let go = k.down && k.key == Key::Enter && (k.mods.ctrl || k.mods.meta);
-            if go {
-                by_key();
-            }
-            go
-        });
-        col().gap(12.0).children([
-            dialog_title("New pet"),
-            words("Claude draws it in a new chat with the hatch-pet skill, which takes a while. It shows up in Settings when it's done.", ui()).color(|| tokens().muted),
-            TextField::new(name).label("Name").hint("Name (optional)").autofocus().el(),
-            look,
-            dialog_actions([Button::new("Cancel").on_click(cancel).el(), Button::new("Start in Claude").variant(Variant::Primary).on_click(move || start()).el()]),
-        ])
-    })
 }

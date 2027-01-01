@@ -69,7 +69,7 @@ pub fn underlined<M>(s: impl Prop<String, M>, t: Type, ink: Ink, offset: f32, on
     effect(move || {
         // Chromium makes it a tenth of the size of the text, in whole pixels.
         let k = scale().get();
-        let high = (t.size / 10.0 * k).round().max(1.0) / k;
+        let high = (t.size / 10.0 * k).floor().max(1.0) / k;
         line.h(high).pin(Some(0.0), Some(((t.reach(k).0 + offset) * k).round() / k), Some(0.0), None);
     });
     row().children([klein_look::words(s, t).color(ink).one_line(), line])

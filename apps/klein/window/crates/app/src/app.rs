@@ -352,6 +352,8 @@ signals! {
     aside_room: f64 = 0.0;
     /// The pinned context is in the margin, where it shows the checklist and the agents at work: the thread leaves them out.
     context_docked: bool = false;
+    /// Something was quoted in a chat's message: its thread goes to the end.
+    quote_nudge: Option<Nudge> = None;
     /// Physical pixels to a logical one. The window sets it.
     window_scale: f64 = 1.0;
     /// Whether the window has the keyboard. The window sets it, through `window_focus`.
@@ -359,7 +361,7 @@ signals! {
     /// Whether any of the window can be seen.
     visible: bool = true;
     prefers_dark: bool = false;
-    /// Modal dialogs the surfaces opened: app shortcuts don't act on what is behind one.
+    /// How many dialogs are open, each counted once with `counted`: shortcuts don't act on what is behind one.
     modals: u32 = 0;
 
     tab_menu: Option<TabMenu> = None;
