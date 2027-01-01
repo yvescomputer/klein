@@ -111,7 +111,7 @@ impl Menu {
         Menu { on_close: Rc::new(f), ..self }
     }
     /// While true, a press outside leaves it open: on the button that closes it itself.
-    pub(crate) fn keeps(self, f: impl Fn() -> bool + 'static) -> Menu {
+    pub fn keeps(self, f: impl Fn() -> bool + 'static) -> Menu {
         Menu { keeps: Rc::new(f), ..self }
     }
 
