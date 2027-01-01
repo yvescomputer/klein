@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # The pages the service draws for a native window (src/main/native-surfaces.ts), as they come out of that window: a web
-# page, a PDF and a remote screen's video (window/crates/panes/examples/service.rs). Everything made up, as in
+# page, a PDF and a remote screen's video (window/crates/panes/examples/pages_service.rs). Everything made up, as in
 # native-window.sh.
 #   bash test/ui/native-panes.sh [folder for its pictures]      needs cargo, Xvfb, xvfb-run and xauth
 set -euo pipefail
 [[ -n ${1:-} ]] && mkdir -p "$1" && pictures=$(realpath "$1")
 cd "$(dirname "$0")/../.."
 export PATH="$PATH:${XDG_CACHE_HOME:-$HOME/.cache}/klein-ui/usr/bin"
-program=$(cd window && cargo build -q -p klein-panes --example service --message-format=json | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -1)
+program=$(cd window && cargo build -q -p klein-panes --example pages_service --message-format=json | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -1)
 scratch=$(mktemp -d /tmp/klein-panes.XXXXXXXX)
 cleanup() { pkill -f -- "--user-data-dir=$scratch/profile" || true; rm -rf "$scratch"; }
 trap cleanup EXIT

@@ -12,6 +12,7 @@ use klein_model::time::now;
 use klein_wire::*;
 
 use crate::App;
+use crate::ask::Ask;
 use crate::words::target_key;
 
 /// How long an agent's list of models holds for new chats.
@@ -36,6 +37,19 @@ impl App {
     /// Looks for the agents a connection can run. Rows already shown stay up while they are checked again, and only the
     /// latest look lands.
     pub fn refresh_providers(self, connection: &str) {
+        drop(self.detect_again(connection));
+    }
+
+    /// Looks for the agents on this computer once more, not taking the answer of a moment ago. Done when they are known.
+    pub fn recheck_agents(self) -> Ask<()> {
+        let forgotten = self.agent_setup_forget();
+        self.run_for(async move {
+            forgotten.await?;
+            self.detect_again(LOCAL_CONNECTION_ID).await
+        })
+    }
+
+    fn detect_again(self, connection: &str) -> Ask<()> {
         let run = {
             let mut runs = self.detect_run.borrow_mut();
             let run = runs.entry(connection.to_owned()).or_default();
@@ -55,34 +69,36 @@ impl App {
         self.detecting.update(|all| {
             all.insert(connection.clone());
         });
-        self.ask(self.klein.detect_providers(&connection))
-            .then(move |statuses| {
-                if self.detect_run.borrow().get(&connection) != Some(&run) {
-                    return;
-                }
-                self.detecting.update(|all| {
-                    all.remove(&connection);
-                });
-                let statuses = if let Ok(statuses) = statuses {
-                    // Signed in after all: should that change again, the note comes back.
-                    self.sign_in_dismissed.update(|all| {
-                        let kept = all.entry(connection.clone()).or_default();
-                        kept.retain(|provider| {
-                            statuses.iter().any(|status| {
-                                status.provider.as_str() == provider
-                                    && status.authenticated == Some(false)
-                            })
-                        });
-                    });
-                    statuses
-                } else {
-                    self.detected.borrow_mut().remove(&connection);
-                    Vec::new()
-                };
-                self.providers.update(|all| {
-                    all.insert(connection, Some(Arc::new(statuses)));
-                });
+        let asked = self.ask(self.klein.detect_providers(&connection));
+        self.run_for(async move {
+            let statuses = asked.await;
+            if self.detect_run.borrow().get(&connection) != Some(&run) {
+                return Ok(());
+            }
+            self.detecting.update(|all| {
+                all.remove(&connection);
             });
+            let statuses = if let Ok(statuses) = statuses {
+                // Signed in after all: should that change again, the note comes back.
+                self.sign_in_dismissed.update(|all| {
+                    let kept = all.entry(connection.clone()).or_default();
+                    kept.retain(|provider| {
+                        statuses.iter().any(|status| {
+                            status.provider.as_str() == provider
+                                && status.authenticated == Some(false)
+                        })
+                    });
+                });
+                statuses
+            } else {
+                self.detected.borrow_mut().remove(&connection);
+                Vec::new()
+            };
+            self.providers.update(|all| {
+                all.insert(connection, Some(Arc::new(statuses)));
+            });
+            Ok(())
+        })
     }
 
     pub fn ensure_providers(self, connection: &str) {

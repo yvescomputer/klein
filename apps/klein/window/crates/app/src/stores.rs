@@ -97,6 +97,7 @@ impl App {
     pub(crate) fn accounts_update(self, update: &AccountsUpdate) {
         self.account_sign_in.set(update.sign_in.clone());
         if update.changed == Some(true) {
+            self.accounts_changed.update(|count| *count += 1);
             let asked: Vec<String> = self.standings_asked.borrow().keys().cloned().collect();
             for provider in asked {
                 self.load_standing(&ProviderId::from(provider.as_str()));

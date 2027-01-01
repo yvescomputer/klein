@@ -19,6 +19,11 @@ pub enum Face {
 static SANS: [&[u8]; 2] = [include_bytes!("../../../../font/files/Outremer.ttf"), include_bytes!("../../../../font/files/Outremer-Italic.ttf")];
 static MONO: [&[u8]; 2] = [include_bytes!("../../../../font/files/OutremerMono.ttf"), include_bytes!("../../../../font/files/OutremerMono-Italic.ttf")];
 
+/// Outremer Mono as a file, for who draws its letters without Hayai.
+pub fn mono_file() -> &'static [u8] {
+    MONO[0]
+}
+
 /// Of the size, for all four files.
 const ASCENT: f32 = 1.0;
 const DESCENT: f32 = 0.3;

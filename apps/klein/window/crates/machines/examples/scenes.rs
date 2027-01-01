@@ -211,7 +211,7 @@ fn hold(s: &Value, name: &str, theme: &str, a: &Args) -> Result<(klein_parity::R
     w.rest(2400);
     let mut args = a.clone();
     args.region = args.region.or(Some(if s["page"].is_string() { page_box(&layout["tree"]) } else { over(&layout["tree"]) }));
-    let report = klein_parity::hold(&args, theme, "settings", name, &mut w.window)?;
+    let report = klein_parity::run_ready(&args, theme, "settings", name, &mut w.window)?;
     w.app.close();
     Ok((report, problems))
 }

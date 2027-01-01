@@ -13,5 +13,27 @@ klein-kit = { path = "../kit" }
 klein-app = { path = "../app" }
 klein-model = { path = "../model" }
 klein-wire = { path = "../wire" }
+klein-prose = { path = "../prose" }
 hayai.workspace = true
 serde_json.workspace = true
+# Wallpapers and pets are read into pixels of our own. Hayai has all but the last two in it already.
+image-webp = "0.2.4"
+png = "0.18"
+zeno = "0.3"
+zune-jpeg = { version = "0.5", default-features = false, features = ["std", "x86", "neon"] }
+jpeg-encoder = "0.7"
+skrifa = "0.50"
+# The pigment of the opening is several passes over textures of its own, which Hayai's `shader` can't do.
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "metal", "dx12", "wgsl"] }
+bytemuck = "1.25"
+half = "2"
+
+# Its sound. Linux plays it through ALSA, looked up while running, so that nothing has to be there to build or to start.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+cpal = "0.18.2"
+
+[dev-dependencies]
+klein-parity = { path = "../parity" }

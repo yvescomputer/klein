@@ -152,9 +152,9 @@ pub fn run_one(args: &Args, theme: &str, part: &str, state: &str, build: &dyn Fn
     look(args, theme, part, state, Some(build))
 }
 
-/// The same for a window that got where it should be in its own way.
-pub fn hold(args: &Args, theme: &str, part: &str, state: &str, app: &mut TestApp) -> Result<Report, String> {
-    let want = Reference::open(&args.dir, theme)?.shot(part, state)?;
+/// The same for a window that got where it should be in its own way, such as to a state the tour does not reach.
+pub fn run_ready(args: &Args, theme: &str, part: &str, state: &str, app: &mut TestApp) -> Result<Report, String> {
+    let want = Reference::in_theme(&args.dir, theme)?.shot(part, state)?;
     let got = drawn::shot(app, want.size);
     hold(args, theme, part, state, &want, &got)
 }

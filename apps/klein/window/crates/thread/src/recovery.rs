@@ -308,7 +308,7 @@ fn recheck(cx: &Cx, agent: &Agent) -> El {
             return;
         }
         look.set(Look::Now);
-        if asked == LOCAL_CONNECTION_ID { app.recheck_agents() } else { app.refresh_providers(&asked) }
+        if asked == LOCAL_CONNECTION_ID { drop(app.recheck_agents()) } else { app.refresh_providers(&asked) }
         // The list is a new one once they were looked for, whether or not anything changed.
         let before = status.peek().map(|all| std::sync::Arc::as_ptr(&all) as usize);
         let started = std::time::Instant::now();

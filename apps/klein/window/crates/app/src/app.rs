@@ -469,6 +469,8 @@ signals! {
     known_models: HashMap<String, Arc<KnownModels>> = HashMap::new();
     accounts: HashMap<String, Arc<AccountsStanding>> = HashMap::new();
     account_sign_in: Option<AccountSignIn> = None;
+    /// Goes up when an account was added, changed or used up: lists of them look again.
+    accounts_changed: u64 = 0;
     agent_setup: Option<AgentSetupState> = None;
     /// Goes up when rows kept elsewhere arrived; read them with `whole_item`.
     bodies_version: u64 = 0;
