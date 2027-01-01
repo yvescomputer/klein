@@ -705,7 +705,7 @@ fn pr_form(own: &Review, any_busy: Signal<bool>, toggle: Rc<Cell<Option<El>>>) -
             toggle.focus();
         }
     };
-    let head = TextField::new(title).inline().typed(ROW.weight(size::MEDIUM)).label("Pull request title").hint("Pull request title").autofocus().el();
+    let head = TextField::new(title).inline().typed(ROW.weight(size::MEDIUM).line(17.5)).label("Pull request title").hint("Pull request title").autofocus().el();
     let text = TextField::area(body, 1).inline().label("Pull request description").hint("Description").el();
     let making = memo(move || busy.get() == Some(Doing::Pr));
     let off = memo(move || any_busy.get() || title.with(|title| title.trim().is_empty()));
@@ -728,7 +728,14 @@ fn pr_form(own: &Review, any_busy: Signal<bool>, toggle: Rc<Cell<Option<El>>>) -
             .el(),
     ]);
     let (one, two, near) = (head.focused(), text.focused(), actions.focused_by_key());
-    message_box([head.pad_each(14.0, 12.0, 14.0, 4.0).h(33.5), boxed(text, 4.0, 72.0), actions], move || one.get() || two.get() || near.get()).on_key(move |event| {
+    // A field of one line has its text in the middle of its box, whatever its padding is.
+    let line = row().pad_each(14.0, 12.0, 14.0, 4.0).cursor(Cursor::Text).child(head.grow().min_w(0.0)).on_event(move |event| {
+        if matches!(event, Event::Up(_)) {
+            head.focus();
+        }
+        false
+    });
+    message_box([line, boxed(text, 4.0, 72.0), actions], move || one.get() || two.get() || near.get()).on_key(move |event| {
         let leave = event.down && event.key == Key::Escape && !making.peek();
         if leave {
             escape(false);
@@ -840,13 +847,12 @@ pub fn file_row(file: Signal<FileDiff>, actions: Option<RowActions>, open_file: 
         .title(title)
         .expanded(open)
         .child(icon)
-        .child(row().shrink(1.0).min_w(0.0).child(name))
-        .child_if(memo(move || status.get() == FileStatus::Added), || {
-            row().shrink(0.0).pad_each(0.0, 0.0, 0.0, 0.0).offset((-2.0, 0.0)).child(words("new", Type::new(size::TEXT_META, 20.0)).color(|| tokens().green).one_line())
-        })
-        .child_if(can_open, move || klein_look::icon(icons::CHEVRON_RIGHT, 12.0).color(muted).rotate(move || turned.get()).shrink(0.0))
-        .child(row().grow())
-        .child(counts.opacity(move || if near.get() { 0.0 } else { 1.0 }));
+        .child(row().shrink(1.0).min_w(0.0).gap(8.0).child(row().shrink(1.0).min_w(0.0).child(name)).child_if(memo(move || status.get() == FileStatus::Added), || {
+            row().shrink(0.0).child(words("new", Type::new(size::TEXT_META, 20.0)).color(|| tokens().green).one_line())
+        }))
+        // What is left over goes behind the arrow, without a gap more.
+        .child(row().grow().min_w(12.0).child_if(can_open, move || klein_look::icon(icons::CHEVRON_RIGHT, 12.0).color(muted).rotate(move || turned.get()).shrink(0.0)))
+        .child(row().shrink(0.0).child(counts).opacity(move || if near.get() { 0.0 } else { 1.0 }));
     head.child(toggle);
     let has_actions = actions.is_some();
     if let Some(actions) = actions {

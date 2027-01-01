@@ -289,7 +289,7 @@ fn conflicts(shown: Signal<MergePreview>, chosen: Signal<Option<Option<String>>>
 fn actions(app: App, shown: Signal<MergePreview>, busy: Signal<bool>, with: MergeActions) -> El {
     let merge = with.merge.clone();
     let can = merge.is_some();
-    let can_merge = memo(move || can && shown.with(|shown| !shown.dirty && shown.ahead > 0.0 && matches!(shown.state, MergeState::Clean) || shown.state.as_str() == "unknown" && !shown.dirty && shown.ahead > 0.0));
+    let can_merge = memo(move || can && shown.with(|shown| !shown.dirty && shown.ahead > 0.0 && matches!(shown.state.as_str(), "clean" | "unknown")));
     let can_ask = with.can_ask;
     let can_resolve = memo(move || can_ask && shown.with(|shown| !shown.dirty && shown.state == MergeState::Conflict));
     row().wrap().gap(6.0).pad_each(MERGE_RAIL as f32, 0.0, 0.0, 0.0).visible(memo(move || can_merge.get() || can_resolve.get()))
