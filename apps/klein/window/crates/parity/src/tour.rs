@@ -426,6 +426,14 @@ impl Walk<'_> {
                 });
             }
         });
+        // Something may say another thing while it is shut, as the work of a turn does: what was shut in its place before this step.
+        if let Some(before) = &self.before {
+            let mut places = vec![];
+            dom::each(&self.after["tree"], &mut |n| if n["aria-expanded"] == "true" { places.push((n["class"].clone(), n["box"].clone())) });
+            dom::each(&before["tree"], &mut |n| if n["aria-expanded"] == "false" && places.iter().any(|(class, at)| *class == n["class"] && *at == n["box"]) {
+                shut.push(without_numbers(&key(&dom::spoken(n))));
+            });
+        }
         let mut pressed: Vec<El> = vec![];
         for _ in 0..4 {
             let closed: Vec<Found> = self.within(&self.app.elements(), within).into_iter().filter(|f| {
