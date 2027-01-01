@@ -21,6 +21,26 @@ fn has_the_keyboard_and_sends_what_is_typed() {
     assert_eq!(w.text(), "");
 }
 
+/// `app.tsx`'s `reopened`: what was typed and quoted before the last quit is in the composer again, to be saved again.
+#[test]
+fn has_what_the_chat_was_left_with() {
+    let mut start = workspace();
+    start["drafts"] = json!({ "c1": { "draft": "half a thought", "stash": [],
+        "context": [{ "kind": "message-reference", "id": "q", "text": "Use a queue" }] } });
+    let mut w = open_with(service(&start), WIDE);
+    assert_eq!(w.text(), "half a thought");
+    assert_eq!(w.app.draft_text("t1"), "half a thought");
+    assert!(w.says("Use a queue"));
+    w.keys("enter");
+    w.go(100);
+    assert!(w.sent()[0].contains("half a thought"));
+    w.app.activate("t2");
+    w.go(50);
+    w.app.activate("t1");
+    w.go(50);
+    assert_eq!(w.text(), "");
+}
+
 #[test]
 fn breaks_the_line_with_shift_enter() {
     let mut w = open();

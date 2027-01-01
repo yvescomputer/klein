@@ -579,7 +579,8 @@ impl App {
         let seek =
             away.filter(|project| twin.is_none() && project.repo.is_some() && remote.is_some());
         let fallback = here.or(twin).or_else(|| {
-            if seek.is_some() {
+            // A chat without a project stays without one here.
+            if seek.is_some() || (current.is_none() && remote.is_none()) {
                 None
             } else {
                 latest(&projects, remote)

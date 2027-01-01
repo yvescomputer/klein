@@ -569,6 +569,25 @@ fn hands_a_checklist_to_another_agent_in_a_new_chat() {
     }));
 }
 
+/// The checklist was open beside the old chat; the new one opens its own all the same.
+#[test]
+fn a_checklist_handed_on_is_open_beside_the_new_chat_too() {
+    let mut world = World::new();
+    world.service.answer("checklists:clone", &Value::Null);
+    world.emit("klein:checklist", &checklist("c1"));
+    world.app.show_panel(SingletonKind::Checklist);
+    world.turn();
+    world.app.hand_off_checklist(&ProviderId::Codex);
+    world.turn();
+    assert_eq!(world.front().status, TabStatus::Draft);
+    assert_eq!(
+        world.app.active_panel.peek().front(),
+        Some(klein_model::panel_surfaces::Front::Tab(
+            klein_model::panel_surfaces::SurfaceKind::One(SingletonKind::Checklist)
+        ))
+    );
+}
+
 #[test]
 fn a_site_question_for_a_chat_nobody_has_open_ends_at_once() {
     let mut world = World::new();

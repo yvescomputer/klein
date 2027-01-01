@@ -217,10 +217,15 @@ impl App {
         }
     }
 
+    /// What is in front in the panel of the chat in front. `active_panel` follows a change of chat only afterwards.
+    pub(crate) fn panel_front(self) -> Option<Front> {
+        let active = self.active_id();
+        self.panels.borrow().get(active.as_deref()).front()
+    }
+
     /// Shows the panel on a tab of that kind, adding it if it isn't open.
     pub fn show_panel(self, kind: SingletonKind) {
-        let front = untrack(|| self.active_panel.peek().front());
-        if front != Some(Front::Tab(SurfaceKind::One(kind))) {
+        if self.panel_front() != Some(Front::Tab(SurfaceKind::One(kind))) {
             self.panel_action(&PanelAction::Show(kind), None);
         }
     }
@@ -231,12 +236,12 @@ impl App {
 
     /// The button in the bar: the panel as it was left, or shut.
     pub fn toggle_panel(self) {
-        let open = self.active_panel.peek().front().is_none();
+        let open = self.panel_front().is_none();
         self.panel_action(&PanelAction::SetOpen(open), None);
     }
 
     fn toggle_surface(self, kind: SingletonKind) {
-        if self.active_panel.peek().front() == Some(Front::Tab(SurfaceKind::One(kind))) {
+        if self.panel_front() == Some(Front::Tab(SurfaceKind::One(kind))) {
             self.close_panel();
         } else {
             self.show_panel(kind);

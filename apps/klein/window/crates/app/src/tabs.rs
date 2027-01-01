@@ -7,13 +7,34 @@ use std::sync::Arc;
 
 use hayai::{Scope, Signal, scope, signal};
 use klein_model::closed_tabs::{ClosedBatch, PaneSnapshot};
+use klein_model::composer_context::{add_context_item, item_references, reference_item};
 use klein_model::items::Timeline;
 use klein_model::project_groups::group_of;
 use klein_model::state::{Tabs, regroup_tabs};
 use klein_model::tab::Tab;
-use klein_wire::ProjectColor;
+use klein_wire::{ComposerContextItem, ProjectColor, ReopenedView};
 
 use crate::App;
+
+/// The files and mentions of a chat's draft, with those it was closed with first.
+fn draft_context_of(tab: &Tab) -> Vec<ComposerContextItem> {
+    let mut items = Vec::new();
+    if let Some(view) = &tab.reopened {
+        match (&view.context, &view.references) {
+            (Some(context), _) => items.clone_from(context),
+            (None, Some(references)) => {
+                for reference in references {
+                    add_context_item(&mut items, reference_item(reference));
+                }
+            }
+            (None, None) => {}
+        }
+    }
+    for item in tab.draft_context.iter().flatten() {
+        add_context_item(&mut items, item.clone());
+    }
+    items
+}
 
 /// One open chat's signals.
 #[derive(Clone, Copy)]
@@ -244,12 +265,58 @@ impl App {
     pub(crate) fn pane_snapshot(self, tab_id: &str) -> Option<PaneSnapshot> {
         let read = self.panes.borrow().get(tab_id).cloned();
         let scroll = self.scrolls.borrow().get(tab_id).cloned();
-        if read.is_none() && scroll.is_none() {
+        let scroll = scroll.map(|read| read());
+        if let Some(read) = read {
+            let mut pane = read();
+            pane.scroll = pane.scroll.or(scroll);
+            return Some(pane);
+        }
+        let tab = self.tab_now(tab_id)?;
+        let reopened = tab.reopened.clone();
+        if scroll.is_none() && reopened.is_none() && !self.has_draft(&tab) {
             return None;
         }
-        let mut pane = read.map(|read| read()).unwrap_or_default();
-        pane.scroll = pane.scroll.or_else(|| scroll.map(|read| read()));
-        Some(pane)
+        // The composer keeps its words here; what the chat was closed with is still the tab's until a composer took it.
+        let view = reopened.unwrap_or_default();
+        let context = draft_context_of(&tab);
+        Some(PaneSnapshot {
+            draft: view.draft.unwrap_or_else(|| self.draft_text(tab_id)),
+            references: item_references(&context),
+            context: Some(context),
+            scroll: scroll.or(view.scroll),
+        })
+    }
+
+    fn has_draft(self, tab: &Tab) -> bool {
+        self.draft_texts.borrow().contains_key(&tab.id)
+            || tab
+                .draft_context
+                .as_ref()
+                .is_some_and(|items| !items.is_empty())
+    }
+
+    /// What a chat was closed with goes back to its composer, once: its words, and the files and mentions in them. Where
+    /// it was scrolled to stays, for the thread.
+    pub fn take_reopened(self, tab_id: &str) {
+        let Some(tab) = self.tab_now(tab_id) else {
+            return;
+        };
+        let Some(view) = tab.reopened.as_ref().filter(|view| {
+            view.draft.is_some() || view.context.is_some() || view.references.is_some()
+        }) else {
+            return;
+        };
+        let context = draft_context_of(&tab);
+        self.update_tab(tab_id, |tab| {
+            tab.draft_context = (!context.is_empty()).then_some(context);
+            tab.reopened = Some(ReopenedView {
+                scroll: view.scroll.clone(),
+                ..ReopenedView::default()
+            });
+        });
+        if let Some(draft) = &view.draft {
+            self.keep_draft_text(tab_id, draft);
+        }
     }
 
     /// A pane was opened: from here on it is kept, out of sight or not.

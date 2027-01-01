@@ -199,6 +199,7 @@ impl App {
         let mut tabs = Vec::clone(&self.tabs_now());
         let mut closed = Vec::clone(&self.closed.peek());
         let mut wake = None;
+        let mut taken = false;
         for id in &moved.moved_chat_ids {
             if let Some(at_index) = tabs.iter().position(|tab| tab.chat_id.as_ref() == Some(id)) {
                 let existing = tabs.remove(at_index);
@@ -220,7 +221,9 @@ impl App {
             else {
                 continue;
             };
-            let view = take_chat(&mut closed, id).and_then(|(entry, _)| entry.view);
+            let found = take_chat(&mut closed, id);
+            taken |= found.is_some();
+            let view = found.and_then(|(entry, _)| entry.view);
             let mut cold = cold_tab(
                 &PersistedTab {
                     id: new_tab_id(),
@@ -236,7 +239,8 @@ impl App {
             }
             tabs = insert_tab(&tabs, Arc::new(cold), None, &pinned);
         }
-        if closed.len() != self.closed.peek().len() {
+        // A batch that keeps other tabs is still there, so how many there are doesn't say.
+        if taken {
             self.commit_closed(|stack| *stack = closed);
         }
         self.commit_tabs(tabs);

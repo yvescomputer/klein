@@ -317,6 +317,110 @@ fn what_is_typed_on_a_new_chat_is_saved() {
     );
 }
 
+/// `c1` with a reply quoted and words typed, as its composer takes them over.
+fn typed_in_a_chat() -> World {
+    let mut start = workspace();
+    start["drafts"] = json!({ "c1": { "draft": "half a thought", "stash": [],
+        "context": [{ "kind": "message-reference", "id": "q", "text": "Use a queue" }] } });
+    let mut world = World::of(&start);
+    world.app.take_reopened("t1");
+    world.app.keep_draft_text("t1", "a whole thought");
+    world.turn();
+    world
+}
+
+#[test]
+fn what_a_chat_was_left_with_goes_to_its_composer_once() {
+    let world = typed_in_a_chat();
+    world.app.take_reopened("t1");
+    assert_eq!(world.app.draft_text("t1"), "a whole thought");
+    assert_eq!(world.tab("t1").draft_context.as_ref().unwrap().len(), 1);
+}
+
+#[test]
+fn what_is_typed_in_a_chat_is_saved() {
+    let mut world = typed_in_a_chat();
+    world.go(3_000);
+    let saved = world.service.heard_on("draft:save");
+    let last = serde_json::to_string(saved.last().unwrap()).unwrap();
+    assert!(
+        last.contains("a whole thought") && last.contains("Use a queue"),
+        "{last}"
+    );
+}
+
+#[test]
+fn a_closed_chat_comes_back_with_what_was_typed_in_it() {
+    let mut world = typed_in_a_chat();
+    world.app.close_tab("t1");
+    world.go(50);
+    world.app.reopen_closed(None);
+    world.go(50);
+    let front = world.front();
+    assert_eq!(front.chat_id.as_deref(), Some("c1"));
+    world.app.take_reopened(&front.id);
+    assert_eq!(world.app.draft_text(&front.id), "a whole thought");
+    assert_eq!(world.front().draft_context.as_ref().unwrap().len(), 1);
+}
+
+#[test]
+fn the_next_window_has_what_was_typed_in_a_chat() {
+    let mut world = typed_in_a_chat();
+    world
+        .service
+        .emit_payload("klein:snapshot", klein_wire::Payload::of("ask"));
+    world.turn();
+    let heard = world.service.heard();
+    let answer = heard
+        .iter()
+        .find(|call| call.channel == "app:snapshot")
+        .unwrap();
+    let handed = answer.args.values[1].as_array().unwrap();
+    assert_eq!(handed[0]["reopened"]["draft"], "a whole thought");
+    assert_eq!(handed[0]["reopened"]["context"][0]["text"], "Use a queue");
+}
+
+/// Files that never went out go with the tab, out of the folder of the chat they were added to.
+#[test]
+fn closing_a_chat_drops_the_files_it_did_not_send() {
+    let mut world = World::new();
+    world
+        .service
+        .answer("attachments:discard", &serde_json::Value::Null);
+    let file = json!({ "kind": "attachment", "id": "a",
+        "attachment": { "id": "f", "name": "plan.txt", "path": "/tmp/plan.txt", "mimeType": "text/plain", "size": 3 } });
+    world
+        .app
+        .add_draft_context("t1", serde_json::from_value(file).unwrap());
+    world.app.close_tab("t1");
+    world.turn();
+    let dropped = world.service.heard_on("attachments:discard");
+    assert_eq!(dropped.len(), 1);
+    assert!(
+        serde_json::to_string(&dropped[0])
+            .unwrap()
+            .contains("\"c1\"")
+    );
+}
+
+/// "This computer" picked where it already is: the chat still has no project, and doesn't land in the last one.
+#[test]
+fn a_chat_without_a_project_stays_without_one_here() {
+    let mut world = World::new();
+    world.app.new_tab(Some(klein_model::shared::ipc::NO_PROJECT));
+    world.turn();
+    assert_eq!(
+        world.front().project_id,
+        klein_model::shared::ipc::NO_PROJECT
+    );
+    world.app.pick_connection("local");
+    world.turn();
+    assert_eq!(
+        world.front().project_id,
+        klein_model::shared::ipc::NO_PROJECT
+    );
+}
+
 #[test]
 fn a_chat_archived_goes_from_the_list_and_opening_it_brings_it_back() {
     let mut world = World::new();

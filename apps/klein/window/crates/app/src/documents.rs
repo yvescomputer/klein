@@ -167,7 +167,7 @@ impl App {
             }
             return;
         }
-        if self.active_panel.peek().front()
+        if self.panel_front()
             != Some(Front::Tab(SurfaceKind::One(SingletonKind::Document)))
         {
             return;

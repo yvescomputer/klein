@@ -113,10 +113,11 @@ impl App {
             }
             self.draft_texts.borrow_mut().remove(&tab.id);
             self.let_go(tab);
-            // Files attached to a new chat that never started go with it.
+            // Files attached and never sent go with it.
+            let owner = (tab.chat_id.clone()).unwrap_or_else(|| draft_attachments_id(&tab.id));
             for item in tab.draft_context.iter().flatten() {
                 if let ComposerContextItem::Attachment(item) = item {
-                    self.discard(&draft_attachments_id(&tab.id), &item.attachment);
+                    self.discard(&owner, &item.attachment);
                 }
             }
         }
