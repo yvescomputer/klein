@@ -123,7 +123,8 @@ impl App {
             .filter_map(read_as::<Tab>)
             .map(|tab| (tab.id.clone(), tab))
             .collect();
-        let live: HashSet<String> = info.live_chats.unwrap_or_default().into_iter().collect();
+        let live_chats = info.live_chats.unwrap_or_default();
+        let live: HashSet<String> = live_chats.iter().cloned().collect();
         self.archive_keeps_working
             .set(info.archive_keeps_working == Some(true));
         *self.reconnect_chats.borrow_mut() = live.clone();
@@ -257,12 +258,7 @@ impl App {
             &pinned,
         );
         // Live chats can arrive while the window is detached or reloading.
-        let mut hosted: Vec<&ChatSummary> = live
-            .iter()
-            .filter_map(|id| by_id.get(id.as_str()).copied())
-            .collect();
-        hosted.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
-        for chat in hosted {
+        for chat in live_chats.iter().filter_map(|id| by_id.get(id.as_str())) {
             if chat.connection_id == LOCAL_CONNECTION_ID
                 && known.contains(&chat.project_id)
                 && let Some(placed) = place_hosted_chat(&opening, chat, &pinned)
@@ -400,8 +396,13 @@ impl App {
         // Before anything else groups tabs: a folder on several machines is one group.
         effect(move || {
             let projects = self.scoped_projects();
+            untrack(|| set_grouped_projects(&projects));
+        });
+        // The tabs only move for a project that came or went, not for each look at another computer.
+        effect(move || {
+            self.projects.with(|_| ());
             untrack(|| {
-                set_grouped_projects(&projects);
+                set_grouped_projects(&self.scoped_projects());
                 self.regroup();
             });
         });
@@ -458,9 +459,14 @@ impl App {
                 untrack(|| self.recall_document());
             }
         });
+        // By the machine and not by each change of the tab: one that couldn't be asked isn't asked again with every word.
+        let machine = memo(move || {
+            self.active_tab
+                .with(|tab| tab.as_ref().map(|tab| tab.connection_id.clone()))
+        });
         effect(move || {
-            if let Some(tab) = self.active_tab.get() {
-                untrack(|| self.ensure_providers(&tab.connection_id));
+            if let Some(machine) = machine.get() {
+                untrack(|| self.ensure_providers(&machine));
             }
         });
         // The welcome lists this computer's agents, whatever tab is in front.
@@ -518,9 +524,13 @@ impl App {
             });
         });
         // These ask the service, so they go by what they ask about and not by each change of the tab.
-        let warm = memo(move || self.warm_request());
+        // Another draft asks again, even for the same.
+        let warm = memo(move || {
+            let tab = self.active_tab_id.get();
+            self.warm_request().map(|request| (tab, request))
+        });
         effect(move || {
-            let request = warm.get();
+            let request = warm.get().map(|(_, request)| request);
             untrack(|| match request {
                 Some(request) => self.later("warm", 150.0, move |app| {
                     app.tell(app.klein.warm_session(&request));

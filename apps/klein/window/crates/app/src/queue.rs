@@ -41,6 +41,8 @@ impl App {
         scope: TimelineItemPermissionScope,
         answers: Option<Map<Vec<String>>>,
     ) {
+        // The answer goes into the chat as it is now, with the words still on their way into it.
+        self.update_tab(tab_id, |_| ());
         let Some(tab) = self.tab_now(tab_id) else {
             return;
         };
@@ -347,7 +349,7 @@ impl App {
 
     // ---- the composer's text ----
 
-    /// What is typed on a new chat's page, kept here so leaving the page doesn't lose it.
+    /// What is typed in a tab, kept here so that leaving, closing or quitting doesn't lose it.
     pub fn draft_text(self, tab_id: &str) -> String {
         self.draft_texts
             .borrow()
@@ -358,22 +360,20 @@ impl App {
 
     pub fn keep_draft_text(self, tab_id: &str, text: &str) {
         let typed = !klein_model::js::is_blank(text);
-        if text.is_empty() {
-            self.draft_texts.borrow_mut().remove(tab_id);
-        } else {
-            self.draft_texts
-                .borrow_mut()
-                .insert(tab_id.to_owned(), text.to_owned());
-        }
+        // An empty one counts as well: what was saved for it goes.
+        self.draft_texts
+            .borrow_mut()
+            .insert(tab_id.to_owned(), text.to_owned());
+        // Only a new chat's page is kept for what is typed on it; a chat has its own reasons to stay.
         if self
             .tab_now(tab_id)
-            .is_some_and(|tab| (tab.typed == Some(true)) != typed)
+            .is_some_and(|tab| tab.chat_id.is_none() && (tab.typed == Some(true)) != typed)
         {
             self.update_tab(tab_id, |tab| tab.typed = typed.then_some(true));
         }
     }
 
-    /// The files and mentions on a new chat's page.
+    /// The files and mentions in a tab's composer.
     pub fn keep_draft_context(self, tab_id: &str, context: Vec<ComposerContextItem>) {
         self.update_tab(tab_id, |tab| {
             tab.draft_context = (!context.is_empty()).then_some(context)

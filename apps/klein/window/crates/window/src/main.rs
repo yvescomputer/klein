@@ -46,6 +46,7 @@ fn main() {
         ..WindowOptions::default()
     };
     run(window, move || {
+        klein_welcome::let_pigment_live();
         klein_look::choose(|choice| *choice = klein_look::Choice::klein(dark));
         let keep = std::env::var_os(KEEP).map_or_else(Keep::in_memory, Keep::in_file);
         let app = App::new(klein, keep);

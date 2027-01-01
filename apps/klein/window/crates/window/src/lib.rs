@@ -48,6 +48,7 @@ const THEME_KEY: &str = "klein:theme-tokens";
 pub fn root(app: App) -> El {
     klein_look::install();
     klein_kit::open_links_with(move |url| app.open_url(url));
+    klein_welcome::draw_pet_icons(app);
     paint(app);
     let root = col().fill().bg(|| tokens().background);
     let size = root.measured();

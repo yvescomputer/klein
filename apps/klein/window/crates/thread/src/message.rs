@@ -397,7 +397,7 @@ fn file(app: klein_app::App, one: &Attachment) -> El {
     if !lost && is_pdf_path(&one.name) && !one.path.is_empty() {
         // A PDF opens in the document pane, beside the chat.
         let path = one.path.clone();
-        return item_button(Kind::Inline, false, move || app.open_document(&path, None, None), |_| vec![chip(memo(foreground))]).title(format!("Open {} beside the chat", one.name));
+        return item_button(Kind::Inline, false, move || app.show_document(&path, None), |_| vec![chip(memo(foreground))]).title(format!("Open {} beside the chat", one.name));
     }
     chip(memo(foreground)).title(one.name.clone())
 }
@@ -501,7 +501,7 @@ fn mentioned(cx: &Cx, said: Signal<Said>) -> El {
             out = match what {
                 Err(path) => {
                     let app = cx.app;
-                    out.with(SpanStyle { underline: Some(Underline::default()), color: Some(foreground()), ..Default::default() }, |out| out.linked(move || app.open_document(&path, None, None), |out| out.with(SpanStyle { color: Some(foreground()), ..Default::default() }, |out| out.text(shown))))
+                    out.with(SpanStyle { underline: Some(Underline::default()), color: Some(foreground()), ..Default::default() }, |out| out.linked(move || app.show_document(&path, None), |out| out.with(SpanStyle { color: Some(foreground()), ..Default::default() }, |out| out.text(shown))))
                 }
                 Ok(Reference::PassageReference(passage)) => {
                     let quiet = klein_look::fade(foreground(), 0.74);
@@ -533,7 +533,7 @@ fn chip(cx: &Cx, one: &Reference, shown: &str, local: bool, ty: Type) -> El {
         Reference::Mention(Mention::Machine(_)) => Some(Box::new(move || app.show_machines(None, None))),
         Reference::Mention(Mention::File(file)) if local => {
             let path = file.path.clone();
-            Some(if is_pdf_path(&path) { Box::new(move || app.open_document(&path, None, None)) } else { Box::new(move || me.open_file(&path, None)) })
+            Some(if is_pdf_path(&path) { Box::new(move || app.show_document(&path, None)) } else { Box::new(move || me.open_file(&path, None)) })
         }
         _ => None,
     };

@@ -316,10 +316,8 @@ impl Ctx {
         let no_items = memo(move || tab.items.with(|items| items.is_empty()));
         let view = memo(move || Arc::new(tab.head.with(|tab| view_of(app, tab, hero, no_items.get()))));
 
-        let head = tab.head.peek();
         // What was typed before this composer replaced another, or before the tab was closed and opened again.
-        let reopened = head.reopened.as_ref().and_then(|r| r.draft.clone());
-        let initial = reopened.unwrap_or_else(|| app.draft_text(tab_id));
+        let initial = app.draft_text(tab_id);
         let buffer = TextBuffer::from(initial.as_str());
         let field = editor(&buffer);
         let editing = field.editing();

@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use hayai::{Scope, Signal, scope, signal};
 use klein_model::closed_tabs::{ClosedBatch, PaneSnapshot};
+use klein_model::composer_context::{add_context_item, item_references, reference_item};
 use klein_model::items::Timeline;
 use klein_model::project_groups::group_of;
 use klein_model::state::{Tabs, regroup_tabs};
@@ -95,7 +96,10 @@ impl App {
             .cloned()
     }
 
-    pub(crate) fn commit_tabs(self, next: Tabs) {
+    pub(crate) fn commit_tabs(self, mut next: Tabs) {
+        for tab in &mut next {
+            self.take_reopened(tab);
+        }
         let next = Arc::new(next);
         *self.store.tabs.borrow_mut() = next.clone();
         let mut gone = Vec::new();
@@ -144,6 +148,32 @@ impl App {
             self.after(1_000.0, move |_| drop(gone));
         }
         self.tabs_saved_later(&next);
+    }
+
+    /// What a chat comes back with is in its composer from the start, drawn by now or not. Once that holds something of
+    /// its own, or was emptied, it stays as it is.
+    fn take_reopened(self, tab: &mut Arc<Tab>) {
+        let Some(view) = tab.reopened.as_ref() else {
+            return;
+        };
+        if self.draft_texts.borrow().contains_key(&tab.id) {
+            return;
+        }
+        let text = view.draft.clone().unwrap_or_default();
+        self.draft_texts.borrow_mut().insert(tab.id.clone(), text);
+        if tab.chat_id.is_none() || tab.draft_context.is_some() {
+            return;
+        }
+        let context = view.context.clone().unwrap_or_else(|| {
+            let mut items = Vec::new();
+            for reference in view.references.iter().flatten() {
+                add_context_item(&mut items, reference_item(reference));
+            }
+            items
+        });
+        if !context.is_empty() {
+            Arc::make_mut(tab).draft_context = Some(context);
+        }
     }
 
     pub(crate) fn publish_active(self) {
@@ -223,7 +253,8 @@ impl App {
         self.closed.set(Arc::new(next));
     }
 
-    /// A chat's pane says how to read its draft and scroll as it closes; with `None` it is gone.
+    /// A pane that keeps its draft to itself says how to read it as the tab closes; with `None` it is gone. What goes
+    /// through `keep_draft_text` and the tab's context needs none.
     pub fn register_pane(self, tab_id: &str, read: Option<crate::app::ReadPane>) {
         let mut panes = self.panes.borrow_mut();
         match read {
@@ -244,10 +275,21 @@ impl App {
     pub(crate) fn pane_snapshot(self, tab_id: &str) -> Option<PaneSnapshot> {
         let read = self.panes.borrow().get(tab_id).cloned();
         let scroll = self.scrolls.borrow().get(tab_id).cloned();
-        if read.is_none() && scroll.is_none() {
+        let text = self.draft_texts.borrow().get(tab_id).cloned();
+        let context = self.tab_now(tab_id).and_then(|tab| tab.draft_context.clone());
+        // One never opened has nothing to say: what the service keeps for it stays.
+        if read.is_none() && scroll.is_none() && text.is_none() && context.is_none() {
             return None;
         }
-        let mut pane = read.map(|read| read()).unwrap_or_default();
+        let mut pane = read.map(|read| read()).unwrap_or_else(|| {
+            let context = context.unwrap_or_default();
+            PaneSnapshot {
+                draft: text.unwrap_or_default(),
+                references: item_references(&context),
+                context: Some(context),
+                ..PaneSnapshot::default()
+            }
+        });
         pane.scroll = pane.scroll.or_else(|| scroll.map(|read| read()));
         Some(pane)
     }
