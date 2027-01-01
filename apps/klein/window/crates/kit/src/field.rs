@@ -1,6 +1,6 @@
 //! Fields for text, and the labels over them.
 
-use crate::{base::*, button::{IconButton, Size}};
+use crate::{base::*, button::{IconButton, Size}, menu::{Entry, Menu, MenuItem}, place::At};
 use hayai::*;
 use klein_look::{Type, Typed, icons, motion, size, tokens, words};
 use std::rc::Rc;
@@ -119,6 +119,8 @@ impl TextField {
             e.editing().select(0..self.text.peek().len());
         }
         let (invalid, off) = (self.invalid, self.off);
+        let secret = self.password;
+        e.on_right_click(move |p| text_menu(e, secret, off.peek(), (p.wx, p.wy)));
         effect(move || {
             let bad = invalid.get();
             e.semantics(|s| s.invalid = bad);
@@ -140,6 +142,27 @@ impl TextField {
         e.border(1.0, fading(move || box_edge(invalid.get(), on.get(), over.get() && !off.get())));
         e.opacity(move || if off.get() { size::DISABLED_OPACITY } else { 1.0 })
     }
+}
+
+/// What the right button offers in a field, the same as Klein's own menu for text. It takes the place of Hayai's, which
+/// never comes back when it is opened from something built within `with_look`, as all dialogs are.
+fn text_menu(field: El, secret: bool, off: bool, at: (f32, f32)) {
+    let some = !field.editing().selected_text().is_empty();
+    let all = !field.editing().buffer().text().is_empty();
+    let entry = |name: &str, on: bool, command: EditCommand| {
+        MenuItem::new(name, move || {
+            // What is pasted goes to where the focus is.
+            field.focus();
+            field.editing().run(command.clone());
+        }).disabled(!on)
+    };
+    _ = Menu::new(At::Point(at.0, at.1), [
+        Entry::Item(entry("Cut", some && !off && !secret, EditCommand::Cut)),
+        Entry::Item(entry("Copy", some && !secret, EditCommand::Copy)),
+        Entry::Item(entry("Paste", !off, EditCommand::Paste)),
+        Entry::Separator,
+        Entry::Item(entry("Select All", all, EditCommand::SelectAll)),
+    ]).name("Edit text").open();
 }
 
 /// The edge of fields and of what looks like one.
