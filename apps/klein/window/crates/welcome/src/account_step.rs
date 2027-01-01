@@ -4,7 +4,7 @@
 use hayai::*;
 use klein_app::App;
 use klein_kit::{
-    Appearance, Button, CopyButton, Size, Variant, facts, radio, spinner,
+    Appearance, Button, CopyButton, Size, Variant, radio, spinner,
 };
 use klein_look::marks::brand_icon_in_color;
 use klein_look::motion::{EASE, SLOW, eased};
@@ -19,7 +19,7 @@ use klein_wire::{
 };
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc};
 
-use crate::accounts::{account_list, account_rows, switching_row};
+use crate::accounts::{account_list, account_rows, switching_in_setup};
 use crate::parts::{Body, alert, fold, hidden, line, peek, rise, status};
 use crate::setup::{
     AGENT_SETUP, account_name, agent_confirmed, agent_ready, install_command, setup_command,
@@ -369,7 +369,7 @@ fn account_row(own: Row) -> El {
         memo(move || chosen.with(|chosen| chosen.as_ref() == Some(&provider)))
     };
 
-    let brand = brand_icon_in_color(account_brand(&provider), 20.0).map(|brand| brand.color(|| tokens().muted));
+    let brand = brand_icon_in_color(account_brand(&provider), 20.0).map(|brand| hidden(brand.color(|| tokens().muted)));
     let narrow = narrow(400.0);
     let text = col()
         .grow()
@@ -381,8 +381,6 @@ fn account_row(own: Row) -> El {
     let head = row()
         .align(Align::Center)
         .gap_xy(12.0, 12.0)
-        .min_h(56.0)
-        .pad(0.0, 8.0)
         .children([
             row().center().size(20.0, 20.0).shrink(0.0).children(brand),
             text,
@@ -426,7 +424,7 @@ fn account_row(own: Row) -> El {
             body.mind(button.el(), Some(held))
         }
     };
-    wrapping(head, text, narrow);
+    let whole_head = wrapping(head, text, narrow, 56.0);
     let unsure = memo(move || !confirmed.get());
     // Both looks are one button to who uses the keyboard.
     let on_toggle = Rc::new(Cell::new(false));
@@ -514,7 +512,7 @@ fn account_row(own: Row) -> El {
         memo(move || several.with(|several| several.as_ref() == Some(&provider)))
     };
     let rows = list;
-    let agent = col().children([line(), head]);
+    let agent = col().children([line(), whole_head]);
     agent.child_if(listed, move || {
         col()
             .pad_each(32.0, 0.0, 0.0, 8.0)
@@ -522,7 +520,7 @@ fn account_row(own: Row) -> El {
     });
     agent.child_if(switching, move || {
         // It starts inside the room that is free under the accounts.
-        let row = switching_row(app);
+        let row = switching_in_setup(app);
         let (tall, place) = (row.measured(), col());
         place
             .h(move || Len::Px(tall.get().1))
@@ -541,7 +539,7 @@ pub(crate) fn narrow(wide: f32) -> Signal<bool> {
 }
 
 /// In the narrowest window what a row does comes under its words.
-pub(crate) fn wrapping(head: El, text: El, narrow: Signal<bool>) {
+pub(crate) fn wrapping(head: El, text: El, narrow: Signal<bool>, high: f32) -> El {
     let wide = head.measured();
     head.wrap();
     effect(move || {
@@ -553,6 +551,12 @@ pub(crate) fn wrapping(head: El, text: El, narrow: Signal<bool>) {
             text.w(0.0).shrink(1.0);
         }
     });
+    // Lines that may wrap are not centred in more height than they need, so that height is around them.
+    col()
+        .justify(Justify::Center)
+        .min_h(high)
+        .pad(0.0, 8.0)
+        .child(head)
 }
 /// The button of such a row.
 pub(crate) fn under(button: El, narrow: Signal<bool>) -> El {
@@ -576,12 +580,12 @@ fn detail(account: &str, status: Signal<ProviderStatus>) -> El {
                     (true, Some(false)) => "Installed, needs sign-in",
                     (true, _) => "Installed, sign-in not confirmed",
                 };
-                let whole = if agent == account {
-                    stands.to_owned()
-                } else {
-                    format!("{agent} · {stands}")
-                };
-                return vec![facts(whole, Type::META, muted)];
+                let stands = words(stands, Type::META).color(muted);
+                if agent == account {
+                    return vec![stands];
+                }
+                let agent = words(agent, Type::META).color(muted);
+                return vec![row().wrap().gap_xy(8.0, 0.0).children([agent, stands])];
             }
             // What follows keeps the room that stands for its dot.
             let after = |fact: String| {

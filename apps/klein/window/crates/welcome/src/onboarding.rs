@@ -602,12 +602,13 @@ fn foot(way: &Way) -> El {
         move || {
             let way = way.clone();
             // It reaches 8 past the column, so that its arrow stands nearer to the edge.
-            row().w(0.0).child(
+            row().child(
                 Button::new("Back")
                     .variant(Variant::Ghost)
                     .icon(icons::ARROW_LEFT, 16.0)
                     .on_click(move || way.back())
                     .el()
+                    .shrink(0.0)
                     .offset((-8.0, 0.0)),
             )
         }
@@ -615,7 +616,9 @@ fn foot(way: &Way) -> El {
     let strong = memo(move || index.get() == 0 || !confirmed.with(Vec::is_empty));
     let onward = {
         let way = way.clone();
+        let step = Cell::new(index.peek());
         move |strong: bool| {
+            let same_step = step.replace(index.peek()) == index.peek();
             let (words, act) = (way.clone(), way.clone());
             let button = Button::new(move || words.primary())
                 .size(Size::Lg)
@@ -627,8 +630,8 @@ fn foot(way: &Way) -> El {
                 .trail(|ink| klein_look::icon(icons::ARROW_RIGHT, 16.0).color(ink))
                 .on_click(move || act.next())
                 .el();
-            // The same button in another look: the keyboard stays on it.
-            if way.onward.replace(Some(button)).is_some_and(El::is_focused) {
+            // The same button in another look: the keyboard stays on it, unless the next step takes it.
+            if way.onward.replace(Some(button)).is_some_and(El::is_focused) && same_step {
                 button.focus();
             }
             button
@@ -759,8 +762,11 @@ fn welcome_step(way: &Way) -> El {
                         .child(words(DETAIL, Type::META).color(muted)),
                 ]),
             ]);
+        let over_tick = tick.hovered();
         label.on_event(move |event| match event {
             Event::Down(press) => press.button == PointerButton::Left,
+            // The box itself takes its own.
+            Event::Up(_) if over_tick.peek() => false,
             Event::Up(_) => {
                 tick.focus();
                 change(!on.peek());
@@ -787,7 +793,9 @@ fn welcome_step(way: &Way) -> El {
     let mark = col()
         .pad_each(0.0, 0.0, 0.0, 20.0)
         .visible(memo(move || window.get().0 < 900.0))
-        .child(row().child(marks::klein_mark_looking(40.0, one_blink())));
+        
+        // It stands on a line of text, which has room for what hangs below it.
+        .child(row().h(46.0).child(marks::klein_mark_looking(40.0, one_blink())));
     col().children([
         rise(hidden(mark), 0.0),
         rise(title("Welcome to Klein."), 0.035),
@@ -949,6 +957,11 @@ fn preview(theme: &ThemeSetting) -> El {
         let v = v.round() as u32;
         rgb(v << 16 | v << 8 | v)
     };
+    // A see-through colour, its last channel apart, on a grey.
+    let over = |(most, last): (f32, f32), part: f32, ground: f32| {
+        let mixed = |v: f32| (ground * (1.0 - part) + v * part).round() as u32;
+        rgb(mixed(most) << 16 | mixed(most) << 8 | mixed(last))
+    };
     let (light, dark) = match theme {
         ThemeSetting::Light => (true, false),
         ThemeSetting::Dark => (false, true),
@@ -959,14 +972,14 @@ fn preview(theme: &ThemeSetting) -> El {
         if dark {
             grey(LIGHT * (1.0 - part) + (LIGHT - 245.0).abs() * part)
         } else {
-            klein_look::mix(rgb(0x18181B), part, rgb(0xFCFCFC))
+            over((24.0, 27.0), part, LIGHT)
         }
     };
     let on_dark = move |part: f32| {
         if light {
             grey(DARK * (1.0 - part) + (245.0 - DARK) * part)
         } else {
-            klein_look::mix(rgb(0xF5F5F5), part, rgb(0x0B0B0B))
+            over((245.0, 245.0), part, DARK)
         }
     };
     // `linear-gradient(105deg, …)` over the whole picture, seen from a piece of it.
@@ -1036,27 +1049,24 @@ pub fn editor_options(
 }
 
 /// A row of the extras. `button` is at its end.
-fn extra(icon: El, name: El, detail: Option<El>, button: El, narrow_button: bool) -> El {
+fn extra(first: bool, icon: El, name: El, detail: Option<El>, button: El, narrow_button: bool) -> El {
     let narrow = narrow(400.0);
     let text = col().grow().min_w(0.0).child(name).children(detail);
     let icon = row()
         .center()
         .size(20.0, 20.0)
         .shrink(0.0)
-        .child(icon.color(|| tokens().muted));
+        .child(hidden(icon.color(|| tokens().muted)));
     let button = if narrow_button {
-        under(button, narrow)
+        under(row().child(button), narrow)
     } else {
         button
     };
     let all = row()
         .align(Align::Center)
         .gap_xy(12.0, 12.0)
-        .min_h(56.0)
-        .pad(0.0, 8.0)
         .children([icon, text, button]);
-    wrapping(all, text, narrow);
-    all
+    wrapping(all, text, narrow, if first { 56.0 } else { 55.0 })
 }
 
 fn extras_step(way: &Way) -> El {
@@ -1125,6 +1135,7 @@ fn extras_step(way: &Way) -> El {
         })
         .el();
         extra(
+            true,
             klein_look::icon(icons::FOLDER_PLUS, 20.0),
             name("Open a folder"),
             Some(detail),
@@ -1134,6 +1145,7 @@ fn extras_step(way: &Way) -> El {
     };
 
     let import = extra(
+        false,
         klein_look::icon(icons::DOWNLOAD, 20.0),
         name("Import past chats"),
         Some(words("From Claude Code or Codex.", Type::META).color(muted)),
@@ -1168,6 +1180,7 @@ fn extras_step(way: &Way) -> El {
         col().children([
             line(),
             extra(
+                false,
                 icon,
                 name("Code editor"),
                 None,
@@ -1251,6 +1264,7 @@ fn extras_step(way: &Way) -> El {
             body.mind(button.el(), Some(busy))
         });
         extra(
+            false,
             klein_look::icon(icons::TERMINAL, 20.0),
             named,
             Some(detail),

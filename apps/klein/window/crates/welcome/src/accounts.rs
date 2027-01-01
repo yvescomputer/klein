@@ -39,8 +39,29 @@ pub fn accounts_search() -> String {
     )
 }
 
-/// What happens once an account is used up. In Settings, and in the setup once there are two. Nothing until it is known.
+/// What happens once an account is used up, for Settings. Nothing until it is known.
 pub fn switching_row(app: App) -> El {
+    switching(app, |control, hint| SettingsRow::new("Switching accounts").hint(hint).el(control))
+}
+
+/// The same in the setup, once there are two: closer, and the control has a column of its own.
+pub(crate) fn switching_in_setup(app: App) -> El {
+    switching(app, |control, hint| {
+        let title = words("Switching accounts", Type::UI).color(|| tokens().foreground);
+        control.labelled_by(title).describe(hint);
+        let hint = words(hint, Type::META.line(20.0)).color(|| tokens().muted);
+        row()
+            .align(Align::Center)
+            .gap(16.0)
+            .pad(0.0, 5.0)
+            .children([
+                col().grow().w(0.0).gap(1.0).children([title, hint]),
+                row().justify(Justify::End).min_w(220.0).shrink(0.0).child(control),
+            ])
+    })
+}
+
+fn switching(app: App, row: impl Fn(El, Signal<String>) -> El + 'static) -> El {
     // It is the same for every provider.
     app.load_standing(&ProviderId::Claude);
     let chosen = signal(None::<AccountSwitching>);
@@ -66,9 +87,7 @@ pub fn switching_row(app: App) -> El {
                     }
                 });
             });
-            SettingsRow::new("Switching accounts")
-                .hint(move || switching_hint(&now()).to_owned())
-                .el(control)
+            row(control, memo(move || switching_hint(&now()).to_owned()))
         },
     )
 }
@@ -581,12 +600,10 @@ fn progress(app: App, here: Signal<Option<AccountSignIn>>) -> El {
     let secondary = || tokens().secondary;
     col().children([
         line(),
-        row()
+        col().justify(Justify::Center).min_h(43.0).pad(0.0, 4.0).child(row()
             .wrap()
             .align(Align::Center)
             .gap_xy(8.0, 4.0)
-            .min_h(43.0)
-            .pad(0.0, 4.0)
             .children([
                 status(row().align(Align::Center).gap(8.0).grow()).children([
                     spinner(14.0).color(secondary),
@@ -610,6 +627,6 @@ fn progress(app: App, here: Signal<Option<AccountSignIn>>) -> El {
                     .variant(Variant::Ghost)
                     .on_click(move || drop(app.accounts_stop()))
                     .el(),
-            ]),
+            ])),
     ])
 }
