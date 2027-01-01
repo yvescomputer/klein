@@ -36,7 +36,8 @@ fn decoded(source: &str) -> Option<Picture> {
         }).clone()
     })
 }
-fn base64(text: &str) -> Option<Vec<u8>> {
+/// The bytes of base64, also of the kind made for addresses. `None` for anything else.
+pub fn base64(text: &str) -> Option<Vec<u8>> {
     let (mut out, mut held, mut bits) = (Vec::with_capacity(text.len() * 3 / 4), 0_u32, 0);
     for byte in text.bytes() {
         let value = match byte {

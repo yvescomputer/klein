@@ -26,4 +26,5 @@ pub use markdown::{BlockCache, Html, escape_html, is_web, link_target, markdown_
 pub use ansi::{AnsiColor, AnsiSegment, AnsiStyle, ansi_text, parse_ansi};
 pub use code::{Code, CodeLine, Tint, code_text};
 pub use patch::{DiffKind, DiffLine, parse_patch, patch_has_positions, patch_note, patch_search_text};
+pub use lines::base64;
 pub use view::{CodeTools, Hooks, Ink, Look, Viz, markdown};
