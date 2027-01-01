@@ -5587,6 +5587,7 @@ function createWindow(): void {
     ipc: nativeIpc,
     options: { ...size, background },
     dark: () => nativeTheme.shouldUseDarkColors,
+    env: { ...process.env, KLEIN_WINDOW_KEEP: join(profile, "window.json") },
   });
   const electron = native ? undefined : new BrowserWindow({
     ...(!app.isPackaged && process.platform !== "darwin"
