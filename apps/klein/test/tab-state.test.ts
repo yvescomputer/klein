@@ -255,6 +255,29 @@ describe("messages a Stop left waiting", () => {
     expect(tab.queue).toEqual([prompt("a", { held: true }), prompt("b")]);
     expect(dropped).toEqual([]);
   });
+
+  it("run as the replay says after a lost connection, each once", () => {
+    const base = { provider: "codex" as const, sessionId: "session", timestamp: 100 };
+    const result = (turnId: string, text: string) => ({ turnId, text, filesChanged: [], stopReason: "completed" as const });
+    const streaming = applyToTab({ ...chat, local: false, running: true, queue: [prompt("b"), prompt("c"), prompt("never sent")] },
+      { ...base, type: "message.delta", turnId: "a", text: "Half " }, true);
+    const { tab, dropped } = restoreTab({ ...streaming, ended: true, lost: { reason: "", reattaching: true } }, {
+      sessionId: "session", running: true, activeTurnId: "b", queuedTurnIds: ["c"], settledTurnIds: ["a"], replayed: true,
+    }, 0);
+    expect(dropped.map((entry) => entry.turnId)).toEqual(["never sent"]);
+    expect(tab).toMatchObject({ ended: false, running: true });
+    expect(tab.lost).toBeUndefined();
+    const done = ([
+      { ...base, type: "message.delta", turnId: "a", text: "done" },
+      { ...base, type: "turn.completed", turnId: "a", result: result("a", "Half done") },
+      { ...base, type: "turn.started", turnId: "b" },
+      { ...base, type: "message.delta", turnId: "b", text: "Next" },
+    ] as Parameters<typeof applyToTab>[1][]).reduce((at, event) => applyToTab(at, event, true), tab);
+    expect(done.items.filter((item) => item.kind === "assistant" || item.kind === "user").map((item) => item.text))
+      .toEqual(["Half done", prompt("b").text, "Next"]);
+    expect(done.queue.map((entry) => entry.turnId)).toEqual(["c"]);
+    expect(done.running).toBe(true);
+  });
 });
 
 describe("local Codex async questions", () => {

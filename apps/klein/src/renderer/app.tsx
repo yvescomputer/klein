@@ -1298,12 +1298,12 @@ export function App() {
               : {}),
             items: [
               ...rest.items,
-              {
-                kind: "notice",
+              ...(restored.missedOutput === true ? [{
+                kind: "notice" as const,
                 id: nextId(),
-                level: "warning",
+                level: "warning" as const,
                 message: "Reconnected. Output from while the connection was down may be missing here.",
-              },
+              }] : []),
               ...(dropped.length > 0 ? [unsentNotice(dropped.length)] : []),
             ],
           };

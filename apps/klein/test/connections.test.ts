@@ -2,7 +2,7 @@ import { RemoteError } from "@klein-kit/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
-import { checkServer, ConnectionRegistry, migrateSavedUrl, reattachFailure, SERVER_REMOVED } from "../src/main/connections.js";
+import { checkServer, ConnectionRegistry, migrateSavedUrl, reattachFailure, SERVER_REMOVED, sessionUnreached } from "../src/main/connections.js";
 import type { ServerRecord, WorkspaceStore } from "../src/main/store.js";
 import type { ConnectionInfo } from "../src/shared/ipc.js";
 
@@ -354,5 +354,15 @@ describe("reattachFailure", () => {
   it("passes any other failure through", () => {
     expect(reattachFailure(new RemoteError("CONNECTION_LOST", "socket closed"))).toBe("socket closed");
     expect(reattachFailure("boom")).toBe("boom");
+  });
+});
+
+describe("sessionUnreached", () => {
+  it("tells a server that didn't answer from one that no longer has the session", () => {
+    for (const code of ["CONNECTION_LOST", "TIMEOUT", "INTERRUPTED", "UNAUTHORIZED"] as const) {
+      expect(sessionUnreached(new RemoteError(code, "no answer"))).toBe(true);
+    }
+    expect(sessionUnreached(new RemoteError("NOT_FOUND", "unknown session"))).toBe(false);
+    expect(sessionUnreached(new Error("This server was removed."))).toBe(false);
   });
 });
