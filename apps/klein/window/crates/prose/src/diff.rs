@@ -123,6 +123,15 @@ fn gutter(lines: &Rc<Vec<DiffLine>>, run: Range<usize>, look: DiffLook) -> El {
 /// The rows of a patch, in lines of 20. It scrolls sideways by itself when a line is longer than there is room; the numbers
 /// and signs stay. Up and down is for what is around it.
 pub fn diff_view(patch: impl Fn() -> Rc<str> + 'static, look: DiffLook) -> El {
+    diff_of(patch, look, None)
+}
+
+/// The same in a `view` that scrolls both ways, with its bars at its own edges. The numbers and signs stay in this one too.
+pub fn diff_in(view: El, patch: impl Fn() -> Rc<str> + 'static, look: DiffLook) -> El {
+    diff_of(patch, look, Some(view))
+}
+
+fn diff_of(patch: impl Fn() -> Rc<str> + 'static, look: DiffLook, view: Option<El>) -> El {
     let read = memo(move || {
         let patch = patch();
         (Rc::new(parse_patch(&patch)), patch_note(&patch))
@@ -134,11 +143,11 @@ pub fn diff_view(patch: impl Fn() -> Rc<str> + 'static, look: DiffLook) -> El {
             let said = said.unwrap_or_else(|| "No textual changes.".to_owned());
             return vec![note(move || said.clone())];
         }
-        vec![diff_rows(lines, said, look)]
+        vec![diff_rows(lines, said, look, view)]
     })
 }
 
-fn diff_rows(lines: Rc<Vec<DiffLine>>, said: Option<String>, look: DiffLook) -> El {
+fn diff_rows(lines: Rc<Vec<DiffLine>>, said: Option<String>, look: DiffLook, view: Option<El>) -> El {
     let limit = signal(LINE_BUDGET);
     let shown = {
         let lines = lines.clone();
@@ -175,11 +184,17 @@ fn diff_rows(lines: Rc<Vec<DiffLine>>, said: Option<String>, look: DiffLook) -> 
     // Each place keeps its element while more lines are added at the end.
     let key = |run: &Range<usize>| (run.start, run.end);
     let body = col().each(shown.clone(), key, text);
-    let scroller = col().scroll_x();
-    let (room, full) = (scroller.measured(), scroller.content_size());
-    effect(move || _ = body.min_w(room.get().0));
-    let over = memo(move || full.get().0 > room.get().0 + 0.5);
     let side = col().w(edge).each(shown, key, signs).pin(Some(0.0), Some(0.0), None, None).unselectable().click_through();
+    let (scroller, over) = if let Some(view) = view {
+        let at = view.scrolled();
+        effect(move || _ = side.pin(Some(at.get().0), Some(0.0), None, None));
+        (body.min_w(Len::Part(1.0)), signal(false))
+    } else {
+        let scroller = col().scroll_x();
+        let (room, full) = (scroller.measured(), scroller.content_size());
+        effect(move || _ = body.min_w(room.get().0));
+        (scroller.child(body), memo(move || full.get().0 > room.get().0 + 0.5))
+    };
     let count = lines.len();
     let more = move || {
         let left = LINE_BUDGET.min(count - limit.get().min(count));
@@ -188,7 +203,7 @@ fn diff_rows(lines: Rc<Vec<DiffLine>>, said: Option<String>, look: DiffLook) -> 
     let pad = look.pad;
     col().pad(0.0, pad)
         .children(said.map(|said| note(move || said.clone())))
-        .child(col().children([scroller.child(body), side]))
+        .child(col().children([scroller, side]))
         .child_if(move || limit.get() < count, move || {
             let over = signal(false);
             row().child(words(more, sans(size::TEXT_META, LINE)).color(move || if over.get() { tokens().foreground } else { tokens().muted }).pad(12.0, 8.0)
