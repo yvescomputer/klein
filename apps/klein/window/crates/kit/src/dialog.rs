@@ -32,6 +32,9 @@ impl Close {
     }
 }
 
+/// `--dialog-inset`: around what is in a dialog.
+pub const INSET: f32 = 20.0;
+
 /// `Dialog::new("Rename chat").open(|close| col().children(…))`
 #[must_use]
 pub struct Dialog {
@@ -41,6 +44,7 @@ pub struct Dialog {
     compact: bool,
     width: Option<f32>,
     height: Option<f32>,
+    bare: bool,
     alert: bool,
     closable: Signal<bool>,
     on_escape: Option<Rc<dyn Fn() -> bool>>,
@@ -50,7 +54,7 @@ impl Dialog {
     /// `label` is its name for a screen reader, usually its title.
     pub fn new<M>(label: impl Prop<String, M>) -> Dialog {
         Dialog {
-            sheet: Sheet::Dialog, label: live(label, String::new()), described: None, compact: false, width: None, height: None, alert: false, closable: signal(true), on_escape: None, on_close: Rc::new(|| ()),
+            sheet: Sheet::Dialog, label: live(label, String::new()), described: None, compact: false, width: None, height: None, bare: false, alert: false, closable: signal(true), on_escape: None, on_close: Rc::new(|| ()),
         }
     }
     pub fn sheet(self, sheet: Sheet) -> Dialog {
@@ -67,6 +71,10 @@ impl Dialog {
     /// This high where there is room, whatever is in it.
     pub fn height(self, height: f32) -> Dialog {
         Dialog { height: Some(height), ..self }
+    }
+    /// Without room around what is in it, for a dialog with parts that reach its edges. They keep `INSET` themselves.
+    pub fn bare(self) -> Dialog {
+        Dialog { bare: true, ..self }
     }
     /// `alertdialog`: it interrupts. `body` is read out with its name.
     pub fn alert(self, body: impl Into<String>) -> Dialog {
@@ -93,7 +101,7 @@ impl Dialog {
         let o = overlay(Anchor::Window).within(Align::Stretch, Align::Stretch).margin(0.0).modal(Color::CLEAR).motion(None)
             .may_close(move || !on_escape.as_ref().is_some_and(|f| f()) && closable.peek())
             .on_close(move || on_close())
-            .open(move || self.window(c, build));
+            .open(move || klein_look::on_glass(|| self.window(c, build)));
         close.0.set(Some(o));
         o
     }
@@ -117,7 +125,7 @@ impl Dialog {
             }
             _ => false,
         });
-        let (part, pad) = if sheet == Sheet::Workspace { (PAGE, 0.0) } else if sheet == Sheet::Palette { (DIALOG, 0.0) } else { (DIALOG, 20.0) };
+        let (part, pad) = if sheet == Sheet::Workspace { (PAGE, 0.0) } else if sheet == Sheet::Palette { (DIALOG, 0.0) } else { (DIALOG, if self.bare { 0.0 } else { INSET }) };
         let e = dialog_surface(size::RADIUS_XL, part).appear_sharp(Appear::Pop, BASE);
         // With no field to start in, the dialog holds the keyboard itself, without a ring. Whatever in it asks for it does so
         // later, and the last one gets it.
