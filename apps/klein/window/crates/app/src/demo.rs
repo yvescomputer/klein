@@ -8,6 +8,7 @@ use klein_model::panel_surfaces::{PanelAction, SingletonKind};
 use klein_model::time::now;
 use klein_wire::bridge::{Done, Listener};
 use klein_wire::*;
+use serde_json::json;
 
 use crate::App;
 use crate::keep::Keep;
@@ -15,8 +16,8 @@ use crate::keep::Keep;
 /// Once the demo's chat is the one in front.
 const PANEL_MS: f64 = 300.0;
 
-/// Stands where the service would. It knows the agent the demo's chats run on and keeps every other question waiting,
-/// as an unreachable service does.
+/// Stands where the service would. It knows the agent the demo's chats run on, has nothing where a service that was just
+/// set up has nothing, and keeps every other question waiting, as an unreachable service does.
 #[derive(Default)]
 pub struct DemoBridge {
     waiting: Mutex<Vec<Done>>,
@@ -54,6 +55,17 @@ impl Bridge for DemoBridge {
                 model_change_supported: true,
                 effort_supported: true,
             }))),
+            "worktrees:orphans" | "backdrops:list" => done(Ok(Payload::of(&json!([])))),
+            "chats:importable" => {
+                done(Ok(Payload::of(&json!({ "chats": [], "errors": [] }))));
+            }
+            "backdrops:search" => {
+                done(Ok(Payload::of(&json!({ "wallpapers": [], "page": 1, "lastPage": 1 }))));
+            }
+            // The demo's projects are only in the window.
+            "projects:setup" => done(Err(WireError::Service(
+                "That project no longer exists.".to_owned(),
+            ))),
             _ => self
                 .waiting
                 .lock()
