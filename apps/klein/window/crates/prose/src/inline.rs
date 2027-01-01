@@ -250,7 +250,7 @@ impl Set {
         let spacing = tracking * size;
         let color = setting.ink.of(tokens);
         let base = TextStyle {
-            font: fonts::font(face, size * scale, whole(size), top, Under::auto(size * scale)), size, weight, italic, tracking, line_height: line / size, tabular, color, align: setting.align,
+            font: fonts::font(face, whole(size), top, None), size, weight, italic, tracking, line_height: line / size, tabular, color, align: setting.align,
             wrap: setting.breaks, ellipsis: Ellipsis::None, tab: 4.0, ..Default::default()
         };
         let (mut text, mut parts, mut backs) = (String::new(), Vec::new(), Vec::new());
@@ -266,15 +266,15 @@ impl Set {
             };
             text.push_str(words);
             let own = size * look.size;
-            let (run_face, px) = (look.face.unwrap_or(face), own * scale);
+            let run_face = look.face.unwrap_or(face);
             let (mut above, mut below) = fonts::reach(own, line, scale);
             (above, below) = (above + look.rise * scale, below - look.rise * scale);
             // A run has one box to reach with: to the side it reaches out of the line, if it does.
             let rise = look.rise * scale;
             let top = if below > bottom { whole(own) - rise - below } else if above > top { above - rise } else { top - rise };
             let line = match to {
-                Some(_) => Under::fixed(3.0, 1.0, own),
-                None => Under::auto(px),
+                Some(_) => Some(Under::fixed(3.0, 1.0, own)),
+                None => (look.under || look.strike).then(|| Under::auto(own * scale)),
             };
             let pad = match look.chip {
                 Chip::Code => own * 0.32,
@@ -290,11 +290,11 @@ impl Set {
                 None => look.under.then(Underline::default),
             };
             let style = SpanStyle {
-                font: Some(fonts::font(run_face, px, whole(own), top, line)), size: Some(own), weight: (look.weight > 0.0).then_some(look.weight.max(weight)),
+                font: Some(fonts::font(run_face, whole(own), top, line)), size: Some(own), weight: (look.weight > 0.0).then_some(look.weight.max(weight)),
                 italic: look.italic.then_some(true), tracking: Some(spacing / own), color: ink, pad, underline, strike: look.strike, rise: look.rise / own, ..Default::default()
             };
             if look.chip != Chip::None {
-                let (above, below) = fonts::extent(own, scale);
+                let (above, below) = klein_look::extent(own * scale, scale);
                 let more = match look.chip {
                     Chip::Code => own * 0.1,
                     Chip::Key => own * 0.04 + 1.0,

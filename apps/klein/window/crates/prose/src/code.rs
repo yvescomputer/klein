@@ -2,7 +2,6 @@
 
 use crate::{
     Ink,
-    fonts::{self, Under},
     html::{Element, Node, parse},
     view::{BAR, CodeTools, Env},
 };
@@ -10,7 +9,7 @@ use hayai::*;
 use klein_look::{
     Type, icons,
     motion::{self, eased},
-    scale, size, tokens, words,
+    size, tokens, words,
 };
 use std::{ops::Range, rc::Rc, time::Duration};
 
@@ -152,9 +151,7 @@ pub fn code_lines(code: Signal<Rc<Code>>, wrapped: Signal<bool>, tab: f32) -> El
 fn language(name: impl Fn() -> String + 'static) -> El {
     let ty = Type::new(size::TEXT_META, 23.0);
     let style = move || {
-        let (scale, tokens) = (scale().get(), tokens());
-        let (above, _) = fonts::reach(ty.size, ty.line, scale);
-        TextStyle { font: fonts::font(ty.face, ty.size * scale, (ty.line * scale).round(), above, Under::auto(ty.size * scale)), ellipsis: Ellipsis::None, wrap: false, ..ty.style(tokens.muted) }
+        TextStyle { ellipsis: Ellipsis::None, wrap: false, ..ty.style(tokens().muted) }
     };
     let name = Rc::new(name);
     let words = name.clone();
