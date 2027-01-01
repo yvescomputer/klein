@@ -1,6 +1,6 @@
 # Where the state of the page went
 
-What held state or did something in `apps/klein/src/renderer`, and where this crate does it. Line numbers are those of the source when it was ported; what came into it later has none. Lines 247 to 3770 of app.tsx were compared with their port once more, function by function, and crates/app/tests/composer.rs holds what had been lost.
+What held state or did something in `apps/klein/src/renderer`, and where this crate does it. Line numbers are those of the source when it was ported; what came into it later has none. All of app.tsx and renderer.tsx was compared with its port once more, function by function; crates/app/tests/composer.rs, workspace.rs and around.rs hold what had been lost.
 
 How the parts translate:
 
@@ -420,7 +420,7 @@ How the parts translate:
 | 4702 | `removeProject` | callback | `remove_project` in projects.rs |
 | 4745 |  | effect | `follow_drafts` in saving.rs |
 | 4752 |  | effect | `answer_snapshot` in saving.rs |
-| 4767 |  | effect | `answer_flush`, `flush` and `leave` in saving.rs |
+| 4767 |  | effect | `answer_flush` and `flush` in saving.rs; the service asks for it before it closes or reloads the window |
 | 4781 | `builtTarget` | value | `active_target` in panel.rs |
 | 4782 | `activeTargetKey` | value | not needed: a target is compared by value |
 | 4785 | `activeTarget` | memo | `active_target` in panel.rs |
@@ -431,7 +431,7 @@ How the parts translate:
 | 4798 | `sessionKey` | value | `shell_of` in terminal.rs |
 | 4799 | `terminalCache` | memo | `shells` in app.rs |
 | 4800 |  | effect | `prune_terminals` in terminal.rs, from an effect in `follow` in boot.rs |
-| 4814 |  | effect | `close_terminals` in terminal.rs, called by `leave` in saving.rs |
+| 4814 |  | effect | none: the window hears nothing of its end, and the service ends a shell nobody read from for 45 s |
 | 4825 | `runActive` | value | signal `run_active`, kept by `check_run` in panel.rs |
 | 4827 | `elsewhereId` | value | `elsewhere` in panel.rs |
 | 4828 | `elsewhereOn` | value | `elsewhere` in panel.rs |
@@ -455,7 +455,7 @@ How the parts translate:
 | 4996 | `activeComputer` | value | `active_computer` in panel.rs |
 | 4997 | `activeDesktop` | value | `computer_followed` in panel.rs |
 | 4998 | `computerPaneOpen` | value | `computer_followed` in panel.rs |
-| 4999 | `pageVisible` | state | signal `visible`, set by `window_visible` in list.rs |
+| 4999 | `pageVisible` | state | signal `visible`, set by `window_visible` in list.rs. Hayai does not say when a window is minimized or hidden, so nothing sets it to false |
 | 5000 |  | effect | signal `visible`, set by `window_visible` in list.rs |
 | 5005 |  | effect | `watch_computer` in panel.rs, from an effect in `follow` in boot.rs |
 | 5015 |  | effect | listener in `listen` in events.rs that sets `themes` |
@@ -482,7 +482,7 @@ How the parts translate:
 | 5230 | `approvals` | value | signal `approvals` |
 | 5231 | `approvalsKey` | value | not needed: signal `approvals` is compared by value |
 | 5232 |  | effect | effect in `follow` in boot.rs that calls `pending_approvals` |
-| 5236 | `saveSettings` | callback | `save_settings` in saving.rs |
+| 5236 | `saveSettings` | callback | not needed: nothing in the page calls it, and the backgrounds go through `change_backdrop` |
 | 5251 | `settingsSave` | ref | the timer "settings" in `set_setting` in saving.rs, with `SETTINGS_MS` |
 | 5252 | `flushSettings` | value | `flush_settings` in saving.rs |
 | 5253 | `patchSettings` | callback | `patch_settings` in saving.rs |
@@ -522,19 +522,19 @@ How the parts translate:
 | 6075 | `returnDismissed` | value | `return_line` in list.rs |
 | 6077 | `dismissReturn` | callback | `dismiss_return` in list.rs |
 | 6079 | `reviewFromChat` | callback | `open_review` in panel.rs |
-| 6080 | `runFromChat` | callback | `run_in_panel` in panel.rs |
-| 6081 | `openChecklistPanel` | callback | `show_panel` in panel.rs |
+| 6080 | `runFromChat` | callback | `open_review` in panel.rs |
+| 6081 | `openChecklistPanel` | callback | `open_review` in panel.rs |
 | 6087 | `activeChecklist` | value | `active_checklist` in panel.rs |
 | 6088 | `activeChecklistProgress` | memo | the surface's: counted from `active_checklist` in panel.rs when it is drawn |
 | 6101 | `toggleChecklistStep` | callback | `toggle_step` in checklists.rs |
-| 6105 | `dispatchChecklistPrompt` | callback | `send_checklist_prompt` in checklists.rs |
+| 6105 | `dispatchChecklistPrompt` | callback | `send_checklist_prompt` in checklists.rs, on `dispatch_prompt` in commands.rs, which `/checklist` uses too |
 | 6120 | `runChecklistStep` | callback | `run_step` in checklists.rs |
 | 6130 | `planChecklistForActive` | callback | `plan_checklist` in checklists.rs |
 | 6140 | `continueRemainingChecklist` | callback | `continue_checklist` in checklists.rs |
 | 6152 | `handoffChecklistToProvider` | callback | `hand_off_checklist` in checklists.rs |
-| 6175 | `checkAgents` | callback | `recheck_agents` in providers.rs |
+| 6175 | `checkAgents` | callback | `picker_opened` in providers.rs |
 | 6180 | `openActiveFile` | callback | `open_active_file` in panel.rs |
-| 6188 | `connectionsById` | memo | `connection_names` in remote.rs |
+| 6188 | `connectionsById` | memo | `connection_label` in panel.rs |
 | 6192 | `projectsById` | memo | read off signal `projects` |
 | 6196 | `computerByChatId` | memo | `computer_chats` in panel.rs |
 | 6203 | `activeDraft` | value | `status` of signal `active_tab` |
@@ -549,11 +549,11 @@ How the parts translate:
 | 6239 | `projectPets` | memo | `pet_for` in pets.rs |
 | 6243 | `focusPetTab` | callback | `waiting_elsewhere` in pets.rs and `activate` in sessions.rs |
 | 6249 | `hatchPet` | callback | `hatch_pet` in pets.rs |
-| 6262 | `threadChats` | memo | `thread_options` in shown.rs |
+| 6262 | `threadChats` | memo | `open_chat_id` in sessions.rs, and signal `thread_attention` |
 | 6283 | `paneWidths` | value | `panes` in panel.rs, on `pane_widths.rs` in klein-model |
 | 6286 | `documentTab` | value | `document_in_front` in panel.rs; the surface decides what moves when it changes |
 | 6287 | `panelWidth` | value | `panes` in panel.rs |
-| 6290 | `wasDocumentTab` | ref | `document_in_front` in panel.rs; the surface decides what moves when it changes |
+| 6290 | `wasDocumentTab` | ref | not needed: ui/css/panel.css takes the transition of the panel's width back, so its edge moves at once |
 | 6297 | `panes` | value | `panes` in panel.rs |
 | 6304 | `petEnvironment` | value | signals `pets`, `settings` and `pet_waiting_tabs`, read by `pet_for` and `waiting_elsewhere` in pets.rs |
 | 6316 | `sidebarTabs` | value | signal `sidebar_tabs`, or those of `remote_view` |
@@ -562,11 +562,11 @@ How the parts translate:
 | 6320 | `chatActions` | memo | not needed: a surface calls the actions of `App` itself |
 | 6340 | `handleScopedAddProject` | callback | `scoped_add_project` in remote.rs |
 | 6350 | `handleSidePanelClose` | callback | `close_panel` in panel.rs |
-| 6351 | `handleSidePanelRunCommand` | callback | `run_command` in panel.rs |
+| 6351 | `handleSidePanelRunCommand` | callback | `run_in_panel` in panel.rs |
 | 6358 | `handleSidePanelRunSeedUsed` | callback | `run_seed_used` in panel.rs |
 | 6359 | `handleSidePanelStatus` | callback | `git_was_read` in panel.rs |
 | 6363 | `handleDocumentOpenExternally` | callback | `open_document_externally` in panel.rs |
-| 6371 | `handleComputerWatchWorkspace` | callback | `watch_computer` in panel.rs |
+| 6371 | `handleComputerWatchWorkspace` | callback | the surface's: the computer pane changes the setting with `set_setting` |
 | 6375 | `gitChangeCount` | memo | `panel_status` in panel.rs |
 | 6379 | `sidePanelStatus` | memo | `panel_status` in panel.rs |
 | 6388 | `sidePanelStoredWidth` | value | `resize_panel` in panel.rs |
@@ -578,7 +578,7 @@ How the parts translate:
 | 6422 | `activeComputerStalled` | value | signal `computer_stalled` |
 | 6423 | `sidePanelComputer` | memo | `active_computer` in panel.rs, with signals `computer` and `computer_stalled` |
 | 6441 | `activeChecklistProviders` | value | signal `providers` |
-| 6442 | `activeChecklistRunning` | value | `checklist_can_send` in shown.rs |
+| 6442 | `activeChecklistRunning` | value | the surface's: `running` of signal `active_tab`; whether steps can be sent is worked out there too |
 | 6443 | `activeTabIdForChecklist` | value | signal `active_tab_id` |
 | 6444 | `sidePanelChecklist` | memo | `active_checklist` in panel.rs and the actions of checklists.rs |
 | 6532 | `pinnedModels` | memo | `toggle_pinned_model` in saving.rs, on signal `settings` |
@@ -617,7 +617,7 @@ The functions written inside the markup (from line 6553) have these places; the 
 | Start pane | `onSetUpAccount`, `onShowWelcome` | `show_welcome` in commands.rs |
 | Start pane | `onDismissSignIn` | `dismiss_sign_in` in providers.rs |
 | Start pane | `onEffortChange`, `onModelChange`, `onAccountChange`, `onPickProvider` | `pick_draft_effort` in queue.rs, `pick_draft_model` in queue.rs, `pick_draft_account` in queue.rs, `pick_draft_provider` in queue.rs |
-| Panes | `mountedPanes` and their snapshots | `panes_mounted` in shown.rs, `register_pane` in tabs.rs |
+| Panes | `mountedPanes` and their snapshots | `panes_mounted` in shown.rs, `register_scroll` in tabs.rs |
 | Sidebar | `onReset`, `onResize` | `resize_sidebar` in panel.rs |
 | Welcome | `onAddProject`, `onInstallCli`, `onFinish` | `add_first_project` in projects.rs, `install_cli` in commands.rs, `finish_onboarding` in saving.rs |
 | Import dialog | `onOpen` | `open_imported` in shown.rs |
@@ -627,6 +627,21 @@ The functions written inside the markup (from line 6553) have these places; the 
 | Preset dialog | `onSubmit`, `onClose` | `finish_preset` in saving.rs, signal `preset_dialog` |
 | Rename dialog | `onSubmit`, `onClose` | `finish_rename` in chats.rs, `dismiss_rename` in chats.rs |
 | Launch note | its close button | `dismiss_launch_note` in words.rs |
+
+### What came into it later
+
+| Name | Where it went |
+| --- | --- |
+| `useWorkflowPick`, `useWorkflowPanel`, `OpenWorkflowContext` | `open_workflow` and `pick_workflow`, and `workflow` of `panel_status` in panel.rs |
+
+## renderer.tsx
+
+| What | Where it went |
+| --- | --- |
+| `restoreTheme` | the service says with the window's options whether it opens dark, and on which ground |
+| `adoptAmbientAnimations` | `ambient.rs` in klein-kit |
+| `loadMath` ahead of time | not needed: formulas are part of the program |
+| `ErrorBoundary` around the page, a chat and the side panel | none: a panic ends the program, and the service starts the window again as it does for a page that crashed |
 
 ## hooks.ts
 
