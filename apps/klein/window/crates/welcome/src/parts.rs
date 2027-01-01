@@ -150,3 +150,10 @@ pub(crate) fn fold(title: &str, body: impl Fn() -> El + 'static) -> El {
 pub(crate) fn peek<T: 'static, R>(signal: Signal<T>, read: impl FnOnce(&T) -> R) -> R {
     untrack(|| signal.with(read))
 }
+
+/// A signal nothing owns, for what every window and element shares.
+pub(crate) fn forever<T: 'static>(value: T) -> Signal<T> {
+    let (made, owner) = scope(|| signal(value));
+    std::mem::forget(owner);
+    made
+}
