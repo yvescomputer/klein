@@ -8,7 +8,6 @@ use klein_model::time::now;
 use klein_wire::*;
 
 use crate::App;
-use crate::sending::SendHow;
 
 /// What a tab's checklist is kept under: its chat, or the draft until there is one.
 fn list_key(tab: &Tab) -> String {
@@ -67,28 +66,9 @@ impl App {
         self.or_report(self.klein.checklists_clear(chat));
     }
 
-    /// Sends it where that can be done now, and otherwise leaves it in the composer.
-    fn send_checklist_prompt(self, tab_id: &str, text: String) {
-        let Some(tab) = self.tab_now(tab_id) else {
-            return;
-        };
-        let input = PromptInput {
-            text: text.clone(),
-            ..PromptInput::default()
-        };
-        if on_start_page(&tab) {
-            drop(self.send_from_draft(tab_id, input));
-        } else if tab.status == TabStatus::Live && !tab.ended {
-            let id = tab_id.to_owned();
-            self.send(tab_id, input, SendHow::default())
-                .then(move |sent| {
-                    if let Err(error) = sent {
-                        self.report(&id, &error);
-                    }
-                });
-        } else {
-            self.prefill_tab(tab_id, &text);
-        }
+    fn send_checklist_prompt(self, tab_id: &str, text: &str) {
+        let page = self.tab_now(tab_id).is_some_and(|tab| on_start_page(&tab));
+        self.dispatch_prompt(tab_id, text, page);
     }
 
     pub fn run_step(self, tab_id: &str, step: &ChecklistStep) {
@@ -98,14 +78,14 @@ impl App {
             "Work on this checklist step and update its status when done:\n- {}{note}",
             step.text
         );
-        self.send_checklist_prompt(tab_id, text);
+        self.send_checklist_prompt(tab_id, &text);
     }
 
     /// Asks the agent in front to write a checklist for this.
     pub fn plan_checklist(self, goal: &str) {
         if let Some(tab) = self.active_tab.peek() {
             let text = plan_checklist_prompt(goal, hayai::untrack(|| self.checklist_has_mcp(&tab)));
-            self.send_checklist_prompt(&tab.id, text);
+            self.send_checklist_prompt(&tab.id, &text);
         }
     }
 
@@ -130,7 +110,7 @@ impl App {
                 "Continue working through the remaining checklist items and update their status as you complete each one:\n{}",
                 left.join("\n")
             );
-            self.send_checklist_prompt(&tab.id, text);
+            self.send_checklist_prompt(&tab.id, &text);
         }
     }
 

@@ -1,6 +1,6 @@
 //! Other computers: their workspaces, their folders, and the servers themselves.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use klein_model::binding::{latest_local_project, without_archived};
@@ -112,8 +112,13 @@ impl App {
         if connection == LOCAL_CONNECTION_ID || !connected || self.fixture.get() {
             return;
         }
+        let asked_for = hayai::untrack(|| self.server_followed());
         self.ask(self.klein.list_server_folders(&connection))
             .then(move |folders| {
+                // With another chat in front, or the server gone and back, that look brings its own answer.
+                if hayai::untrack(|| self.server_followed()) != asked_for {
+                    return;
+                }
                 if let Ok(folders) = folders {
                     self.server_folders.update(|all| {
                         all.insert(connection, Arc::new(folders));
@@ -342,7 +347,7 @@ impl App {
                         all.insert(key, opened.chat.id.clone());
                     });
                     self.put_project(opened.project);
-                    self.put_chat(&opened.chat);
+                    self.put_chat_first(&opened.chat);
                     self.open_chat(&opened.chat);
                 }
                 Err(error) => self.report_launch(error),
@@ -810,12 +815,4 @@ impl App {
         asked.then(move |_| change(&id, false));
     }
 
-    /// A label for each connection, as the lists name them.
-    pub fn connection_names(self) -> HashMap<String, String> {
-        self.connections.with(|all| {
-            all.iter()
-                .map(|entry| (entry.id.clone(), entry.label.clone()))
-                .collect()
-        })
-    }
 }

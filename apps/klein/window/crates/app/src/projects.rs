@@ -446,6 +446,13 @@ impl App {
 
     /// Lists a chat as it is now.
     pub(crate) fn put_chat(self, chat: &ChatSummary) {
+        self.put_chat_first(chat);
+        self.chats
+            .update(|all| *all = Arc::new(sort_chats(all.as_slice())));
+    }
+
+    /// At the top of the saved chats, whatever their order.
+    pub(crate) fn put_chat_first(self, chat: &ChatSummary) {
         let mut all = vec![chat.clone()];
         all.extend(
             self.chats
@@ -454,7 +461,7 @@ impl App {
                 .filter(|entry| entry.id != chat.id)
                 .cloned(),
         );
-        self.chats.set(Arc::new(sort_chats(&all)));
+        self.chats.set(Arc::new(all));
     }
 
     // ---- a project's own ----
@@ -702,12 +709,6 @@ impl App {
     pub fn close_project_settings(self) {
         self.project_settings.set(None);
         self.settings_notice.set(None);
-    }
-
-    pub fn project_settings_for(self) -> Option<Project> {
-        let id = self.project_settings.get()?;
-        self.projects
-            .with(|projects| projects.iter().find(|project| project.id == id).cloned())
     }
 
     pub fn update_project(self, project_id: &str, changes: &ProjectChanges) -> Ask<Project> {

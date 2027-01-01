@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use klein_model::project_groups::group_of;
-use klein_model::state::{on_start_page, should_mount_tab_pane};
+use klein_model::state::should_mount_tab_pane;
 use klein_model::thread_mentions::ThreadOption;
 use klein_wire::TabStatus;
 
@@ -98,15 +98,6 @@ impl App {
                 .themes
                 .with(|all| all.iter().any(|own| own.id == theme));
         self.computer_accent.get().filter(|_| plain)
-    }
-
-    /// Whether a checklist's steps can be handed to the chat in front right now.
-    pub fn checklist_can_send(self) -> bool {
-        self.active_tab.with(|tab| {
-            tab.as_ref().is_some_and(|tab| {
-                on_start_page(tab) || (tab.status == TabStatus::Live && !tab.ended)
-            })
-        })
     }
 
     /// The chat in front is still being read: nothing of it is there yet.

@@ -37,7 +37,7 @@ impl App {
     /// Looks for the agents a connection can run. Rows already shown stay up while they are checked again, and only the
     /// latest look lands.
     pub fn refresh_providers(self, connection: &str) {
-        drop(self.detect_again(connection));
+        drop(self.look_for_agents(connection));
     }
 
     /// Looks for the agents on this computer once more, not taking the answer of a moment ago. Done when they are known.
@@ -45,11 +45,12 @@ impl App {
         let forgotten = self.agent_setup_forget();
         self.run_for(async move {
             forgotten.await?;
-            self.detect_again(LOCAL_CONNECTION_ID).await
+            self.look_for_agents(LOCAL_CONNECTION_ID).await
         })
     }
 
-    fn detect_again(self, connection: &str) -> Ask<()> {
+    /// The same, done when they are known or could not be read.
+    pub fn look_for_agents(self, connection: &str) -> Ask<()> {
         let run = {
             let mut runs = self.detect_run.borrow_mut();
             let run = runs.entry(connection.to_owned()).or_default();

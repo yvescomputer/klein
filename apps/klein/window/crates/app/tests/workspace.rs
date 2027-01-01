@@ -555,3 +555,59 @@ fn what_the_page_kept_is_there_in_the_next_window() {
     _ = std::fs::remove_dir_all(folder);
     assert!(front.is_some());
 }
+
+/// The folders of a computer are read for the chat in front. One that comes after another chat was opened is too late.
+#[test]
+fn folders_of_a_server_that_come_late_are_left_out() {
+    let service = service(&with_server("connected"));
+    service.hold("folders:server");
+    let mut world = World::with(service, Keep::in_memory());
+    world.app.activate("t2");
+    world.turn();
+    let folders = |path: &str| json!([{ "path": path, "name": "x" }]);
+    assert!(world.allow("folders:server", &folders("/srv/late")));
+    world.turn();
+    assert!(world.app.server_folders.peek().get("s1").is_none());
+    world.app.activate("t1");
+    world.turn();
+    assert!(world.allow("folders:server", &folders("/srv/now")));
+    world.turn();
+    assert_eq!(
+        world.app.server_folders.peek()["s1"][0].path,
+        "/srv/now"
+    );
+}
+
+/// A thread's tab can be there before the list has its chat.
+#[test]
+fn a_chat_named_in_a_message_opens_by_its_tab() {
+    let mut world = World::new();
+    world.app.chats.update(|chats| {
+        *chats = std::sync::Arc::new(
+            chats
+                .iter()
+                .filter(|chat| chat.id != "c2")
+                .cloned()
+                .collect(),
+        );
+    });
+    world.app.open_chat_id("c2");
+    world.turn();
+    assert_eq!(world.app.active_tab_id.peek().as_deref(), Some("t2"));
+}
+
+/// Someone who reads a chat and closes the window was there until then.
+#[test]
+fn a_chat_was_seen_until_the_window_closed() {
+    let mut world = World::new();
+    world.app.window_focus(true);
+    world.go(600_000);
+    drop(world.app.flush());
+    let kept = world
+        .app
+        .keep
+        .get(klein_model::chat_visits::VISITS_KEY)
+        .unwrap();
+    let kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
+    assert_eq!(kept["c1"]["seen"], json!(world.now() as u64), "{kept}");
+}

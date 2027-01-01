@@ -278,6 +278,7 @@ impl App {
 
     /// Saves whatever is still waiting, running turns' timelines included. For a quit, and the window closing.
     pub fn flush(self) -> Ask<()> {
+        self.seen_until_now();
         self.flush_sessions();
         let settings = self.flush_settings();
         let layout = self.save_layout();
@@ -297,12 +298,6 @@ impl App {
         })
     }
 
-    /// The window is going: everything is saved and its terminals end.
-    pub fn leave(self) -> Ask<()> {
-        self.close_terminals();
-        self.flush()
-    }
-
     // ---- settings ----
 
     fn take_settings(self, from: &Settings) {
@@ -315,23 +310,6 @@ impl App {
 
     pub(crate) fn settings_changed(self, settings: &Settings) {
         self.take_settings(settings);
-    }
-
-    /// Saves all of them as given, as the background dialog does.
-    pub fn save_settings(self, next: Settings) -> Ask<()> {
-        // This save carries the background too, and a trailing one sent after it would undo it.
-        self.cancel("backdrop");
-        // A fixture runs on default settings; saving them would write over the real ones.
-        if self.fixture.get() {
-            self.settings.set(Arc::new(next));
-            return Ask::ready(Ok(()));
-        }
-        let asked = self.ask(self.klein.save_settings(&next));
-        self.run_for(async move {
-            let saved = asked.await?;
-            self.settings.set(Arc::new(saved));
-            Ok(())
-        })
     }
 
     /// Applies a change at once and saves it shortly after the last one, so typing a command doesn't write the workspace

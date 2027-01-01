@@ -13,7 +13,6 @@ use klein_model::panel_surfaces::{
     Front, PanelAction, SAVE_DELAY_MS, STORAGE_KEY, SingletonKind, SurfaceKind,
 };
 use klein_model::shared::checklists::checklist_progress;
-use klein_model::shared::ipc::NO_PROJECT;
 use klein_model::state::{on_start_page, worktree_blocker};
 use klein_model::tab::Tab;
 use klein_model::tab_sidebar::branch_key;
@@ -392,29 +391,6 @@ impl App {
             .active_tab
             .with(|tab| tab.as_ref().and_then(|tab| Self::folder_part(tab)));
         own.or_else(|| self.active_project().map(|project| project.path))
-    }
-
-    /// What the side panel calls the folder it shows.
-    pub fn target_label(self) -> String {
-        let tab = self.active_tab.get();
-        let project = self.active_project().map(|project| project.name);
-        let Some(tab) = tab else {
-            return project.unwrap_or_default();
-        };
-        // Changes heads its page with the branch; naming it here too only truncated it.
-        if tab.execution.is_some() || tab.worktree.is_some() {
-            return format!("{} · worktree", project.as_deref().unwrap_or("Project"));
-        }
-        project.unwrap_or_else(|| {
-            let none = if tab.project_id == NO_PROJECT {
-                "No project"
-            } else if tab.local {
-                "No folder"
-            } else {
-                ""
-            };
-            none.to_owned()
-        })
     }
 
     pub fn elsewhere(self) -> Option<Elsewhere> {
