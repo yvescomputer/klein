@@ -2,23 +2,33 @@
 
 use crate::base::*;
 use hayai::*;
-use klein_look::{Type, size, tokens, words};
+use std::cell::Cell;
+use klein_look::{Type, found::{self, Mark}, size, tokens, words};
 
 /// `settings_row(SettingsRow::new("Notifications").hint("…"), |label| segmented(…).labelled_by(label))`
 #[must_use]
 pub struct SettingsRow {
-    title: Signal<String>,
-    hint: Option<Signal<String>>,
+    title: El,
+    hint: Option<(Signal<String>, Option<El>)>,
     more: Option<Signal<String>>,
     divided: bool,
+    slim: bool,
 }
 impl SettingsRow {
     pub fn new<M>(title: impl Prop<String, M>) -> SettingsRow {
-        SettingsRow { title: live(title, String::new()), hint: None, more: None, divided: false }
+        SettingsRow::of(found::title(words(title, Type::new(size::TEXT_UI, 20.0)).color(|| tokens().foreground)))
     }
-    /// One line. What it can cost or expose belongs here, and not under Learn more.
+    /// With a title that is more than a text.
+    pub fn of(title: El) -> SettingsRow {
+        SettingsRow { title, hint: None, more: None, divided: false, slim: false }
+    }
+    /// One line, or none while it is empty. What it can cost or expose belongs here, and not under Learn more.
     pub fn hint<M>(self, v: impl Prop<String, M>) -> SettingsRow {
-        SettingsRow { hint: Some(live(v, String::new())), ..self }
+        SettingsRow { hint: Some((live(v, String::new()), None)), ..self }
+    }
+    /// A hint that is more than a text, and what it says.
+    pub fn hint_of(self, said: impl Into<String>, hint: El) -> SettingsRow {
+        SettingsRow { hint: Some((signal(said.into()), Some(hint))), ..self }
     }
     /// The rest of the explanation, folded until asked for.
     pub fn more<M>(self, v: impl Prop<String, M>) -> SettingsRow {
@@ -29,24 +39,54 @@ impl SettingsRow {
         SettingsRow { divided: true, ..self }
     }
 
+    /// 40 high, for one of many.
+    pub fn slim(self) -> SettingsRow {
+        SettingsRow { slim: true, ..self }
+    }
+
     /// With the control, which gets its name and its description from the row.
     pub fn el(self, control: El) -> El {
-        let title = words(self.title, Type::new(size::TEXT_UI, 20.0)).color(|| tokens().foreground);
+        let title = self.title;
         control.labelled_by(title);
         let label = col().gap(1.0).shrink(1.0).min_w(0.0).child(title);
-        if let Some(h) = self.hint {
+        if let Some((h, el)) = self.hint {
             control.describe(h);
-            label.child(col().pad_each(0.0, 2.0, 0.0, 0.0).child(small(h)));
+            let el = el.unwrap_or_else(|| small(h));
+            label.child(col().pad_each(0.0, 2.0, 0.0, 0.0).child(el).visible(move || h.with(|h| !h.is_empty())));
         }
         if let Some(m) = self.more {
             label.child(learn_more(m));
         }
-        let top = if self.divided { 13.0 } else { 12.0 };
-        let e = row().align(Align::Center).justify(Justify::Between).gap(16.0).min_h(48.0).pad_each(0.0, top, 0.0, 12.0);
+        let (high, room) = if self.slim { (40.0, 6.0) } else { (48.0, 12.0) };
+        let top = if self.divided { room + 1.0 } else { room };
+        let e = row().align(Align::Center).justify(Justify::Between).min_h(high).pad_each(0.0, top, 0.0, room);
+        let control = row().align(Align::Center).justify(Justify::End).gap(8.0).shrink(0.0).max_w(280.0).child(control);
+        // In a narrow window the control goes under what it is for when that would have less than 155 left.
+        let (all, wide, own) = (window_size(this_window()), e.measured(), control.measured());
+        let narrow = memo(move || all.get().0 <= 850.0);
+        let wraps = Cell::new(false);
+        effect(move || {
+            if !wraps.get() && !narrow.get() {
+                _ = e.gap(16.0);
+                return;
+            }
+            if !wraps.replace(true) {
+                e.wrap().gap_xy(16.0, 8.0);
+                label.shrink(0.0);
+            }
+            let (wide, left) = (wide.get().0, wide.get().0 - 16.0 - own.get().0);
+            if wide > 0.0 {
+                // A little less than there is, or rounding alone would wrap it.
+                label.w(if narrow.get() && left < 155.0 { wide } else { (left - 0.1).max(0.0) });
+            }
+        });
+        if let Some(mark) = found::item(e) {
+            e.child(col().click_through().pin(Some(-10.0), Some(0.0), Some(-10.0), Some(0.0)).bg(move || if mark.get() == Mark::Current { tokens().hover } else { Color::CLEAR }));
+        }
         if self.divided {
             e.child(col().click_through().pin(Some(0.0), Some(0.0), Some(0.0), None).h(1.0).bg(|| tokens().hairline));
         }
-        e.children([label, row().align(Align::Center).justify(Justify::End).gap(8.0).shrink(0.0).max_w(280.0).child(control)])
+        e.children([label, control])
     }
 }
 
@@ -72,5 +112,5 @@ pub fn settings_group(rows: impl IntoIterator<Item = El>) -> El {
 
 /// Names the group after it.
 pub fn settings_subhead<M>(s: impl Prop<String, M>) -> El {
-    col().pad_each(0.0, 36.0, 0.0, 4.0).child(words(s, Type::new(size::TEXT_TITLE, 20.0).weight(size::MEDIUM).tracking(-0.005)).color(|| tokens().foreground).role(Role::Heading))
+    col().pad_each(0.0, 36.0, 0.0, 4.0).child(found::title(words(s, Type::new(size::TEXT_TITLE, 20.0).weight(size::MEDIUM).tracking(-0.005)).color(|| tokens().foreground).role(Role::Heading)))
 }

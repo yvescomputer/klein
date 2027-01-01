@@ -100,6 +100,9 @@ impl TextField {
         if let Some(n) = self.name {
             e.label(n);
         }
+        if !self.password {
+            klein_look::found::field(e, self.text, self.hint.unwrap_or_else(|| signal(String::new())));
+        }
         if let Some(h) = self.hint {
             e.hint(h);
         }

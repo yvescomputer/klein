@@ -169,7 +169,7 @@ impl Typed for El {
 
 /// A text, set.
 pub fn words<M>(s: impl Prop<String, M>, t: Type) -> El {
-    text(s).typed(t)
+    crate::found::found(s).typed(t)
 }
 
 #[cfg(test)]

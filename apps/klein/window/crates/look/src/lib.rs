@@ -7,9 +7,11 @@
 //! * `icons`, `marks`: Klein's icons, and the logos of agents and editors.
 //! * `motion`: times and curves, and how things come into view.
 //! * `surface`: shadows and frosted glass.
+//! * `found`: what a search on a page finds and marks.
 
 pub mod color;
 mod fonts;
+pub mod found;
 mod generated {
     pub mod actions;
     pub mod icons;
