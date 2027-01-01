@@ -206,7 +206,7 @@ pub fn diff_stat(additions: impl Fn() -> u32 + 'static, deletions: impl Fn() -> 
         .child_if(move || deletions.get() > 0, move || words(move || format!("−{}", deletions.get()), ty).color(move || tokens().rose).one_line())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum FileStatus {
     Added,
     #[default]

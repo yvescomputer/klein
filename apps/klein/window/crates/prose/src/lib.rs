@@ -24,6 +24,6 @@ pub use diff::{ChangedFile, DiffLook, FileRow, FileStatus, MAX_ROWS, diff_stat, 
 pub use highlight::{Highlighted, highlight, highlight_auto, known};
 pub use markdown::{BlockCache, Html, escape_html, is_web, link_target, markdown_blocks, tame_html, without_codex_directives};
 pub use ansi::{AnsiColor, AnsiSegment, AnsiStyle, ansi_text, parse_ansi};
-pub use code::{Code, CodeLine, Tint, code_text};
+pub use code::{Code, CodeLine, Tint, code_lines, code_text};
 pub use patch::{DiffKind, DiffLine, parse_patch, patch_has_positions, patch_note, patch_search_text};
 pub use view::{CodeTools, Hooks, Ink, Look, Viz, markdown};
