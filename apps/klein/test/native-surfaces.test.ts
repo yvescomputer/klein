@@ -259,6 +259,25 @@ describe("NativeSurfaces", () => {
     expect(on("klein:surface-frame")).toHaveLength(2);
   });
 
+  it("draws a remote screen in a page that takes its frames and nothing else", async () => {
+    const all = surfaces();
+    all.open({ id: "screen", kind: "screen", width: 160, height: 90 });
+    await settle();
+    const page = await fake.viz!({ url: "klein-viz://page/screen" });
+    expect(page.headers.get("content-security-policy")).toContain("default-src 'none'; script-src 'unsafe-inline'");
+    expect(await page.text()).toContain("new VideoDecoder(");
+    const { webContents } = fake.windows[0];
+    webContents.executeJavaScript.mockClear();
+    all.message("screen", { type: "theme" });
+    expect(webContents.executeJavaScript).not.toHaveBeenCalled();
+    all.message("screen", { type: "frame", seq: 1, keyframe: true, data: "AAAA" });
+    expect(webContents.executeJavaScript).toHaveBeenCalledOnce();
+    const say = (message: object) => webContents.debugger.emit("message", {}, "Runtime.bindingCalled", { name: "kleinPost", payload: JSON.stringify({ message, active: false }) });
+    sent.length = 0;
+    for (const type of ["drawn", "followup", "size"]) say({ type });
+    expect(on("klein:surface-message").map(({ payload }) => payload.message.type)).toEqual(["drawn", "size"]);
+  });
+
   it("loads a visualization again as a new page, with its html, size and place", async () => {
     const all = surfaces();
     all.open({ ...html, width: 30, height: 20 });

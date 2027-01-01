@@ -156,7 +156,7 @@ fn service(tab: &Value) -> FakeBridge {
     service.answer("chats:list", &json!([])).answer("session:release", &true).answer("timeline:change", &json!([])).answer("providers:detect", &json!([]));
     service.answer("providers:models", &json!({ "models": [], "modelChangeSupported": true, "effortSupported": true }));
     service.answer("sites:list", &json!([])).answer("viz:state", &Value::Null);
-    for quiet in ["window:ready", "session:warm", "timeline:save", "layout:save", "draft:save", "app:pending-approvals", "viz:set-state"] {
+    for quiet in ["remote:open", "window:ready", "session:warm", "timeline:save", "layout:save", "draft:save", "app:pending-approvals", "viz:set-state"] {
         service.answer(quiet, &Value::Null);
     }
     service

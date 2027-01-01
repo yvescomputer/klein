@@ -15,7 +15,7 @@ import { actOnPage, MAX_VIEWS, PAGE_PREFERENCES, pageState, panelBrowserUrl, pan
 import { MEDIA_SCHEME_PRIVILEGES } from "./media.js";
 import { VIZ_FRAME_CSP, vizDocument } from "./viz-frame.js";
 
-export type SurfaceKind = "browser" | "viz" | "document" | "html" | "video";
+export type SurfaceKind = "browser" | "viz" | "document" | "html" | "video" | "screen";
 
 export interface SurfaceOpen {
   id: string;
@@ -451,6 +451,80 @@ addEventListener("resize", size);
 </script>`;
 }
 
+const SCREEN_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'";
+
+/**
+ * The picture of a remote screen (renderer/remote-video.ts), for a window that can't decode H.264 itself: each frame is
+ * drawn as soon as it is decoded, and said to be drawn once it is, or once it can't be.
+ */
+const SCREEN_PAGE = `<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%}</style>
+<canvas></canvas><script>
+const canvas = document.querySelector("canvas");
+let decoder, codec, session, waiting = true;
+// The session goes with every word: what is late from the one before it is nobody's.
+const say = (message) => postMessage({ kleinViz: 1, session, ...message }, "*");
+const close = () => {
+  const old = decoder;
+  decoder = undefined;
+  if (old && old.state !== "closed") old.close();
+};
+const lost = (seq) => {
+  close();
+  codec = undefined;
+  waiting = true;
+  if (seq !== undefined) say({ type: "drawn", seq });
+  say({ type: "lost" });
+};
+const draw = (picture) => {
+  const { displayWidth: width, displayHeight: height } = picture;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+    say({ type: "size", width, height });
+  }
+  canvas.getContext("2d", { alpha: false }).drawImage(picture, 0, 0);
+};
+const configure = (next) => {
+  if (!next || (next === codec && decoder?.state === "configured")) return;
+  close();
+  codec = next;
+  const own = new VideoDecoder({
+    output(picture) {
+      if (decoder === own) draw(picture);
+      picture.close();
+      if (decoder === own) say({ type: "drawn", seq: picture.timestamp });
+    },
+    error() { if (decoder === own) lost(); },
+  });
+  decoder = own;
+  own.configure({ codec, optimizeForLatency: true });
+};
+addEventListener("message", ({ data: message }) => {
+  if (message?.type !== "frame") return;
+  const { seq, keyframe } = message;
+  if (message.session !== session) {
+    close();
+    ({ session } = message);
+    codec = undefined;
+    waiting = true;
+  }
+  try {
+    if (keyframe) configure(message.codec);
+    if ((waiting && !keyframe) || !decoder) return say({ type: "drawn", seq });
+    waiting = false;
+    const data = Uint8Array.from(atob(message.data), (char) => char.charCodeAt(0));
+    decoder.decode(new EncodedVideoChunk({ type: keyframe ? "key" : "delta", timestamp: seq, data }));
+  } catch {
+    lost(seq);
+  }
+});
+say({ type: "ready" });
+</script>`;
+
+/** What a page may say to the window, and the window to a page. */
+const SAYS: Partial<Record<SurfaceKind, readonly string[]>> = { document: ["ready", "missing"], screen: ["ready", "drawn", "lost", "size"] };
+const HEARS: Partial<Record<SurfaceKind, readonly string[]>> = { screen: ["frame"] };
+
 /** An image the chat shows, for a window that can't load it from its address. */
 export async function readMedia(source: unknown, fetch: typeof net.fetch = net.fetch): Promise<Uint8Array> {
   if (typeof source !== "string" || !/^(klein-media|https?):\/\//i.test(source)) throw new Error("This image can't be loaded.");
@@ -497,7 +571,7 @@ function framePolicy(headers: Headers): Headers {
 
 /** Hears what a visualization posts to its chat, which here is the page itself. Runs where the page can't reach it. */
 const LISTEN = `addEventListener("message", (event) => {
-  if (event.source !== window || !event.data || event.data.kleinViz !== 1 || event.data.type === "init" || event.data.type === "theme") return;
+  if (event.source !== window || !event.data || event.data.kleinViz !== 1 || ["init", "theme", "frame"].includes(event.data.type)) return;
   try { kleinPost(JSON.stringify({ message: event.data, active: navigator.userActivation.isActive })); } catch {}
 })`;
 
@@ -617,6 +691,10 @@ export class NativeSurfaces {
       this.#pages.set(id, { html: videoPage(String(url)), policy: VIDEO_CSP, source: String(url) });
       return `${VIZ_SCHEME}://${HTML_HOST}/${encodeURIComponent(id)}`;
     }
+    if (kind === "screen") {
+      this.#pages.set(id, { html: SCREEN_PAGE, policy: SCREEN_CSP });
+      return `${VIZ_SCHEME}://${HTML_HOST}/${encodeURIComponent(id)}`;
+    }
     const host = URL.canParse(String(url)) && new URL(String(url)).protocol === `${VIZ_SCHEME}:` ? new URL(String(url)).hostname : "";
     if (kind === "viz" ? host === "v" || host === "codex" : kind === "document" && host === "document") return String(url);
     throw new Error("This page can't be shown.");
@@ -695,16 +773,16 @@ export class NativeSurfaces {
       if (isWeb(message.href) && (!document || active)) void shell.openExternal(message.href);
     } else if (message?.type === "error") {
       if (!document) console.warn("klein: a visualization reported an error.");
-    } else if (["ready", "missing", ...(document ? [] : ["size", "state", "followup"])].includes(message?.type)) {
+    } else if ((SAYS[surface.kind] ?? ["ready", "missing", "size", "state", "followup"]).includes(message?.type)) {
       this.send("klein:surface-message", { id: surface.id, message });
     }
   }
 
-  /** The chat's theme and saved state for a visualization (VizHostMessage). */
+  /** The chat's theme and saved state for a visualization (VizHostMessage), and the frames of a remote screen. */
   message(id: string, message: unknown): void {
     const surface = this.#surfaces.get(id);
-    const type = (message as { type?: unknown } | null)?.type;
-    if (surface === undefined || surface.kind === "browser" || (type !== "init" && type !== "theme")) return;
+    const type = String((message as { type?: unknown } | null)?.type);
+    if (surface === undefined || surface.kind === "browser" || !(HEARS[surface.kind] ?? ["init", "theme"]).includes(type)) return;
     const json = JSON.stringify({ ...(message as object), kleinViz: 1 });
     void surface.contents.executeJavaScript(`window.postMessage(${json}, "*")`).catch(() => undefined);
   }

@@ -572,6 +572,11 @@ impl App {
         self.ask(self.klein.pause_computer(chat_id))
     }
 
+    /// Answers a card that is not on screen here: its chat hears it from the service.
+    pub fn answer_computer(self, prompt_id: &str, answer: &PromptAnswer) -> Ask<()> {
+        self.ask(self.klein.respond_computer(prompt_id, answer))
+    }
+
     /// The user takes the desktop over where it is shown; `take_over_computer` opens its pane as well.
     pub fn take_over_desktop(self, chat_id: &str) -> Ask<()> {
         self.ask(self.klein.take_over_computer(chat_id))

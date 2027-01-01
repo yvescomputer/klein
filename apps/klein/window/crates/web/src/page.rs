@@ -258,9 +258,8 @@ impl Page {
         }
     }
 
-    /// An element that shows it while `shown`. It has no size of its own. `wheel` says whether the page takes the wheel;
-    /// where it doesn't, what is around it scrolls.
-    pub fn view<M, N>(&self, name: impl Prop<String, M>, shown: impl Prop<bool, N>, wheel: impl Fn() -> bool + 'static) -> El {
+    /// Only its picture, while `shown`. It has no size of its own, and what is done to it stays here.
+    pub fn picture<M>(&self, shown: impl Prop<bool, M>) -> El {
         let inner = &self.0;
         let number = inner.count.get() + 1;
         inner.count.set(number);
@@ -281,8 +280,14 @@ impl Page {
             _ = VIEWS.try_with(|all| all.borrow_mut().retain(|(of, _)| *of != number));
             views.update(|all| all.retain(|of| of.number != number));
         });
+        el
+    }
 
-        let look = inner.cursor;
+    /// An element that shows it while `shown`. It has no size of its own. `wheel` says whether the page takes the wheel;
+    /// where it doesn't, what is around it scrolls.
+    pub fn view<M, N>(&self, name: impl Prop<String, M>, shown: impl Prop<bool, N>, wheel: impl Fn() -> bool + 'static) -> El {
+        let el = self.picture(shown);
+        let look = self.0.cursor;
         effect(move || _ = el.cursor(look.get()));
         let (pointing, page) = (Pointing::default(), self.clone());
         el.clip().focusable().focus_ring(false).role(Role::Group).label(name);

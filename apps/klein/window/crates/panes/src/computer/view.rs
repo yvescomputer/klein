@@ -14,6 +14,7 @@ use klein_look::{Type, size, tokens, words};
 use klein_wire::{ComputerActionPoint, ComputerActionRect, ComputerEvent, ComputerFrame, ComputerInput, ComputerInputDownOrUp, ComputerInputDownOrUpType, ComputerInputKey, ComputerInputMove, ComputerInputScroll, DomKey, PointerButton as Button};
 
 use super::{META, Now};
+use crate::moves::Moves;
 
 /// The latest picture of a desktop, with its size and the agent's pointer that came with it.
 #[derive(Clone, PartialEq)]
@@ -180,9 +181,7 @@ fn cursor(pointer: Signal<Option<(f64, f64)>>, at: impl Fn(f64, f64) -> (f32, f3
 struct Seat {
     app: App,
     chat: Rc<str>,
-    /// A move that waits for the next frame: the last one wins.
-    next: Rc<Cell<Option<(f64, f64)>>>,
-    timer: Rc<Cell<Option<Timer>>>,
+    moves: Moves,
     /// Buttons held on the desktop.
     held: Rc<RefCell<Vec<Button>>>,
 }
@@ -190,22 +189,6 @@ struct Seat {
 impl Seat {
     fn send(&self, input: &ComputerInput) {
         self.app.computer_input(&self.chat, input);
-    }
-    fn queue(&self, to: (f64, f64)) {
-        self.next.set(Some(to));
-        if let Some(timer) = self.timer.take() {
-            return self.timer.set(Some(timer));
-        }
-        let own = self.clone();
-        self.timer.set(Some(after(Duration::from_millis(16), move || own.flush())));
-    }
-    fn flush(&self) {
-        if let Some(timer) = self.timer.take() {
-            timer.stop();
-        }
-        if let Some((x, y)) = self.next.take() {
-            self.send(&ComputerInput::Move(ComputerInputMove { x, y }));
-        }
     }
     fn button(&self, button: Button, down: bool) {
         let kind = if down { ComputerInputDownOrUpType::Down } else { ComputerInputDownOrUpType::Up };
@@ -232,7 +215,9 @@ fn button(of: PointerButton) -> Option<Button> {
 
 fn pad(way: &Way, size: Signal<Option<(f64, f64)>>, focused: Signal<bool>, hand_back: Signal<Option<El>>) -> El {
     let app = way.now.app;
-    let seat = Seat { app, chat: way.chat.clone(), next: Rc::default(), timer: Rc::default(), held: Rc::default() };
+    let chat = way.chat.clone();
+    let moves = Moves::new(move |(x, y)| app.computer_input(&chat, &ComputerInput::Move(ComputerInputMove { x, y })));
+    let seat = Seat { app, chat: way.chat.clone(), moves, held: Rc::default() };
     let pad = col().grow().cursor(Cursor::Arrow).focusable().focus_ring(false).role(Role::Group);
     pad.label("Agent desktop. Press Control Alt Escape to focus Klein controls.");
     let room = pad.measured();
@@ -247,7 +232,7 @@ fn pad(way: &Way, size: Signal<Option<(f64, f64)>>, focused: Signal<bool>, hand_
         Event::Move(at) => {
             seen.set((at.x, at.y));
             if let Some(to) = to(at.x, at.y) {
-                own.queue(to);
+                own.moves.queue(to);
             }
             !own.held.borrow().is_empty()
         }
@@ -255,8 +240,7 @@ fn pad(way: &Way, size: Signal<Option<(f64, f64)>>, focused: Signal<bool>, hand_
             seen.set((at.x, at.y));
             pad.focus();
             if let Some(to) = to(at.x, at.y) {
-                own.next.set(Some(to));
-                own.flush();
+                own.moves.now(to);
             }
             if let Some(button) = button(at.button) {
                 own.held.borrow_mut().push(button.clone());
@@ -265,7 +249,7 @@ fn pad(way: &Way, size: Signal<Option<(f64, f64)>>, focused: Signal<bool>, hand_
             true
         }
         Event::Up(at) => {
-            own.flush();
+            own.moves.flush();
             if let Some(button) = button(at.button) {
                 own.held.borrow_mut().retain(|held| *held != button);
                 own.button(button, false);
@@ -286,8 +270,7 @@ fn pad(way: &Way, size: Signal<Option<(f64, f64)>>, focused: Signal<bool>, hand_
         if steps != 0.0 {
             let (x, y) = last.get();
             if let Some(to) = to(x, y) {
-                own.next.set(Some(to));
-                own.flush();
+                own.moves.now(to);
             }
             own.send(&ComputerInput::Scroll(ComputerInputScroll { dx: 0.0, dy: f64::from(steps.clamp(-10.0, 10.0)) }));
         }
@@ -325,9 +308,6 @@ fn pad(way: &Way, size: Signal<Option<(f64, f64)>>, focused: Signal<bool>, hand_
         }
     });
     on_cleanup(move || {
-        if let Some(timer) = seat.timer.take() {
-            timer.stop();
-        }
         if captured.get() {
             app.capture_computer_keys(false);
         }

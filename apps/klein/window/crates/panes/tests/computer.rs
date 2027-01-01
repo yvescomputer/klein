@@ -128,7 +128,7 @@ fn takes_over_types_and_hands_back() {
     let pad = world.window.get("Agent desktop. Press Control Alt Escape to focus Klein controls.");
     assert_eq!(world.window.focused(), Some(pad), "it has the keys at once");
     assert!(world.window.find("Keys go to the desktop").is_some());
-    assert_eq!(world.service.heard_on("computer:capture-keys").last().unwrap()[0], true);
+    assert_eq!(world.service.heard_on("computer:capture-keys").last().unwrap()[0]["capture"], true);
 
     let area = pad.bounds();
     world.window.move_to(area.x + area.w / 2.0, area.y + area.h / 2.0);
@@ -158,7 +158,7 @@ fn takes_over_types_and_hands_back() {
     world.go(40);
     assert_eq!(world.window.focused(), Some(world.window.get_role(Role::Button, "Hand back")));
     assert!(world.window.find("Focus the desktop to type into it").is_some());
-    assert_eq!(world.service.heard_on("computer:capture-keys").last().unwrap()[0], false);
+    assert_eq!(world.service.heard_on("computer:capture-keys").last().unwrap()[0]["capture"], false);
     press(&mut world, "Hand back");
     assert_eq!(world.service.heard_on("computer:hand-back").len(), 1);
     tell(&mut world, &json!({ "desktop": desktop() }));

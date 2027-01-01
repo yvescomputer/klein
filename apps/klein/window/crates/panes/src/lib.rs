@@ -3,6 +3,8 @@
 mod browser;
 mod computer;
 mod documents;
+mod moves;
+mod remote;
 mod scroll;
 mod terminal;
 mod within;
@@ -11,6 +13,7 @@ use hayai::*;
 use klein_app::App;
 
 pub use computer::paired_computer_access;
+pub use remote::remote_screen;
 pub use terminal::{machine_terminal, terminal};
 
 /// The surface with this key of klein_model::panel_surfaces, if it is one of these kinds.

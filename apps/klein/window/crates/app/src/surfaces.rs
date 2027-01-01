@@ -19,6 +19,8 @@ pub enum SurfaceKind {
     Html(String),
     /// A `klein-media:` or web address, played with the browser's controls.
     Video(String),
+    /// A remote screen, drawn from the frames it is sent.
+    Screen,
 }
 
 /// In logical pixels, and how many of the screen's go to one of them.
@@ -155,16 +157,17 @@ impl App {
         size: SurfaceSize,
     ) -> Ask<PanelBrowserState> {
         let (kind, source, from) = match kind {
-            SurfaceKind::Browser(url) => ("browser", "url", url),
-            SurfaceKind::Visualization(url) => ("viz", "url", url),
-            SurfaceKind::Document(url) => ("document", "url", url),
-            SurfaceKind::Html(html) => ("html", "html", html),
-            SurfaceKind::Video(url) => ("video", "url", url),
+            SurfaceKind::Browser(url) => ("browser", "url", url.as_str()),
+            SurfaceKind::Visualization(url) => ("viz", "url", url.as_str()),
+            SurfaceKind::Document(url) => ("document", "url", url.as_str()),
+            SurfaceKind::Html(html) => ("html", "html", html.as_str()),
+            SurfaceKind::Video(url) => ("video", "url", url.as_str()),
+            SurfaceKind::Screen => ("screen", "url", ""),
         };
         let mut page = json!({
             "id": id, "kind": kind, "width": size.width, "height": size.height, "scale": size.scale,
         });
-        page[source] = Value::from(from.as_str());
+        page[source] = Value::from(from);
         self.ask(self.klein.ask("surface:open", Args::new().with(page)))
     }
 
