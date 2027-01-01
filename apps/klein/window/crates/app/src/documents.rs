@@ -203,7 +203,7 @@ impl App {
     }
 
     /// The folder a chat's agent works in, to name a file inside it by its relative path.
-    pub(crate) fn folder_of(self, tab: &Tab) -> Option<String> {
+    pub fn folder_of(self, tab: &Tab) -> Option<String> {
         let worktree = tab.worktree.as_ref().map(|worktree| worktree.path.clone());
         let execution = tab
             .execution

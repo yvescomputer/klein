@@ -344,6 +344,10 @@ signals! {
     settled: bool = false;
     /// The window's own size in logical pixels. The window sets it.
     window_width: f64 = 1280.0;
+    /// How much of the chat in front its composer covers at the foot. The window sets it.
+    composer_room: f64 = 0.0;
+    /// What the pinned context takes from the right of the chat's column. The window sets it.
+    aside_room: f64 = 0.0;
     /// Physical pixels to a logical one. The window sets it.
     window_scale: f64 = 1.0;
     /// Whether the window has the keyboard. The window sets it, through `window_focus`.
@@ -388,6 +392,8 @@ signals! {
     run_seed: Option<RunSeed> = None;
     model_nudge: Option<Nudge> = None;
     side_nudge: Option<Nudge> = None;
+    /// An agent of a chat, by its item's id, to be opened and scrolled to.
+    agent_nudge: Option<Nudge> = None;
     /// The chat in front is asked to open its find bar; each of these counts up.
     find_nudge: u64 = 0;
     document_find_nudge: u64 = 0;
@@ -471,6 +477,8 @@ signals! {
 
 /// How to read a chat's pane as it closes: its draft, and where it was scrolled to.
 pub type ReadPane = Rc<dyn Fn() -> PaneSnapshot>;
+/// Where a chat is scrolled to as it closes.
+pub type ReadScroll = Rc<dyn Fn() -> klein_wire::ReopenedViewScroll>;
 
 /// What the list's own way back does, when it isn't only about shelves.
 pub(crate) type Undoing = Rc<dyn Fn(App)>;
@@ -524,6 +532,7 @@ pub struct Core {
     pub(crate) saved_drafts: RefCell<HashMap<String, String>>,
     pub(crate) drafts_ready: Cell<bool>,
     pub(crate) panes: RefCell<HashMap<String, ReadPane>>,
+    pub(crate) scrolls: RefCell<HashMap<String, ReadScroll>>,
     /// Worktree setups a chat's notice waits on, by run: the tab it is in.
     pub(crate) setup_runs: RefCell<HashMap<String, String>>,
     /// Runs that ended before anything waited on them, oldest first.
@@ -646,6 +655,7 @@ impl App {
                 saved_drafts: RefCell::default(),
                 drafts_ready: Cell::new(false),
                 panes: RefCell::default(),
+                scrolls: RefCell::default(),
                 setup_runs: RefCell::default(),
                 ended_runs: RefCell::default(),
                 computer_prompts: RefCell::default(),
