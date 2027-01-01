@@ -155,15 +155,26 @@ impl World {
     }
 
     pub fn unstarted(service: FakeBridge, keep: Keep) -> Self {
+        Self::drawn(service, keep, (1280.0, 800.0), |_| hayai::col())
+    }
+
+    /// With `build` in a window of this size.
+    pub fn drawn(
+        service: FakeBridge,
+        keep: Keep,
+        size: (f32, f32),
+        build: impl FnOnce(App) -> hayai::El,
+    ) -> Self {
         pin_clock(Some(NOW));
         let (to, from) = (
             std::rc::Rc::new(std::cell::Cell::new(None)),
             service.clone(),
         );
         let slot = to.clone();
-        let window = TestApp::new(1280.0, 800.0, move || {
-            slot.set(Some(App::new(Klein::new(from), keep)));
-            hayai::col()
+        let window = TestApp::new(size.0, size.1, move || {
+            let app = App::new(Klein::new(from), keep);
+            slot.set(Some(app));
+            build(app)
         });
         Self {
             service,
