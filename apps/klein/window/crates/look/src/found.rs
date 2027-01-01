@@ -245,7 +245,7 @@ impl Page {
 fn here() -> Option<(Page, u32)> {
     let page = PAGE.with(|p| p.borrow().upgrade())?;
     let mark = untrack(|| theme().disabled);
-    (mark <= MARK).then(|| (Page(page), (MARK - mark) as u32))
+    (mark <= MARK).then_some((Page(page), (MARK - mark) as u32))
 }
 
 /// A part of a text with a look of its own, and what a press on it does.

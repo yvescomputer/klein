@@ -156,7 +156,7 @@ fn text_menu(field: El, secret: bool, off: bool, at: (f32, f32)) {
         MenuItem::new(name, move || {
             // What is pasted goes to where the focus is.
             field.focus();
-            field.editing().run(command.clone());
+            field.editing().run(command);
         }).disabled(!on)
     };
     _ = Menu::new(At::Point(at.0, at.1), [
