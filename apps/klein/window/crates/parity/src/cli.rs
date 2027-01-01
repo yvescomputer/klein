@@ -156,7 +156,7 @@ pub fn run_one(args: &Args, theme: &str, part: &str, state: &str, build: &dyn Fn
 pub fn hold(args: &Args, theme: &str, part: &str, state: &str, app: &mut TestApp) -> Result<Report, String> {
     let want = Reference::open(&args.dir, theme)?.shot(part, state)?;
     let got = drawn::shot(app, want.size);
-    held(args, theme, part, state, &want, &got)
+    hold(args, theme, part, state, &want, &got)
 }
 
 fn look(args: &Args, theme: &str, part: &str, state: &str, build: Build) -> Result<(Report, Vec<String>), String> {
@@ -167,10 +167,11 @@ fn look(args: &Args, theme: &str, part: &str, state: &str, build: Build) -> Resu
         (None, Some(build)) => tour::walk(&reference, part, state, theme == "dark", build)?,
         (None, None) => return Err("there is nothing to draw".into()),
     };
-    Ok((held(args, theme, part, state, &want, &got)?, problems))
+    Ok((hold(args, theme, part, state, &want, &got)?, problems))
 }
 
-fn held(args: &Args, theme: &str, part: &str, state: &str, want: &Shot, got: &Shot) -> Result<Report, String> {
+/// Compares two pictures of a state, such as one of `shot` with one that no walk reaches, and writes pictures if `out` is set.
+pub fn hold(args: &Args, theme: &str, part: &str, state: &str, want: &Shot, got: &Shot) -> Result<Report, String> {
     if (want.picture.w, want.picture.h) != (got.picture.w, got.picture.h) {
         return Err(format!("the pictures have different sizes: {:?} and {:?}", want.picture, got.picture));
     }

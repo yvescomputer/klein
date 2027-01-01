@@ -12,14 +12,15 @@ import type { PanelBrowserAction, PanelBrowserState } from "../shared/ipc.js";
 import { VIZ_SCHEME } from "../shared/visualizations.js";
 import type { NativeIpc } from "./native-window.js";
 import { actOnPage, MAX_VIEWS, PAGE_PREFERENCES, pageState, panelBrowserUrl, panelSession, watchPage } from "./panel-browser.js";
+import { MEDIA_SCHEME_PRIVILEGES } from "./media.js";
 import { VIZ_FRAME_CSP, vizDocument } from "./viz-frame.js";
 
-export type SurfaceKind = "browser" | "viz" | "document" | "html";
+export type SurfaceKind = "browser" | "viz" | "document" | "html" | "video" | "screen";
 
 export interface SurfaceOpen {
   id: string;
   kind: SurfaceKind;
-  /** A web address for a browser tab, a klein-viz: URL for a visualization or document. */
+  /** A web address for a browser tab, a klein-viz: URL for a visualization or document, a web or klein-media: one for a video. */
   url?: string;
   /** The page itself, for `html`. */
   html?: string;
@@ -65,6 +66,7 @@ const MAX_SIDE = 8192;
 /** Hidden visualizations kept alive; the chat asks for one again when it scrolls back. */
 const MAX_HIDDEN = 24;
 const MAX_HTML_BYTES = 32 * 1024 * 1024;
+const MAX_MEDIA_BYTES = 64 * 1024 * 1024;
 const FRAMES_PARTITION = "klein-surfaces";
 const PDF_PARTITION = "klein-pdf";
 /** Where `html` surfaces are served from: a name klein-viz: URLs don't use. */
@@ -425,8 +427,117 @@ interface Surface {
   cdp: Cdp;
 }
 
+/** A page kept here. One of Klein's own has its policy with it, and nothing of a visualization around it. */
+interface FramePage {
+  html: string;
+  policy?: string;
+  /** The address a video was asked for by, to make its page again. */
+  source?: string;
+}
+
+const VIDEO_CSP = `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src ${MEDIA_SCHEME_PRIVILEGES.scheme}: https: http:`;
+
+/** A video with the browser's own controls. It says how high it wants to be, or that it can't be shown, as a visualization does. */
+function videoPage(source: string): string {
+  const url = source.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  return `<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}video{display:block;width:100%;height:100%}</style>
+<video src="${url}" controls playsinline preload="metadata"></video><script>
+const video = document.querySelector("video");
+const say = (message) => postMessage({ kleinViz: 1, ...message }, "*");
+const size = () => { if (video.videoWidth > 0) say({ type: "size", height: (innerWidth * video.videoHeight) / video.videoWidth }); };
+video.addEventListener("loadedmetadata", size);
+video.addEventListener("error", () => say({ type: "missing" }));
+addEventListener("resize", size);
+say({ type: "ready" });
+</script>`;
+}
+
+const SCREEN_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'";
+
+/**
+ * The picture of a remote screen (renderer/remote-video.ts), for a window that can't decode H.264 itself: each frame is
+ * drawn as soon as it is decoded, and said to be drawn once it is, or once it can't be.
+ */
+const SCREEN_PAGE = `<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%}</style>
+<canvas></canvas><script>
+const canvas = document.querySelector("canvas");
+let decoder, codec, session, waiting = true;
+// The session goes with every word: what is late from the one before it is nobody's.
+const say = (message) => postMessage({ kleinViz: 1, session, ...message }, "*");
+const close = () => {
+  const old = decoder;
+  decoder = undefined;
+  if (old && old.state !== "closed") old.close();
+};
+const lost = (seq) => {
+  close();
+  codec = undefined;
+  waiting = true;
+  if (seq !== undefined) say({ type: "drawn", seq });
+  say({ type: "lost" });
+};
+const draw = (picture) => {
+  const { displayWidth: width, displayHeight: height } = picture;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+    say({ type: "size", width, height });
+  }
+  canvas.getContext("2d", { alpha: false }).drawImage(picture, 0, 0);
+};
+const configure = (next) => {
+  if (!next || (next === codec && decoder?.state === "configured")) return;
+  close();
+  codec = next;
+  const own = new VideoDecoder({
+    output(picture) {
+      if (decoder === own) draw(picture);
+      picture.close();
+      if (decoder === own) say({ type: "drawn", seq: picture.timestamp });
+    },
+    error() { if (decoder === own) lost(); },
+  });
+  decoder = own;
+  own.configure({ codec, optimizeForLatency: true });
+};
+addEventListener("message", ({ data: message }) => {
+  if (message?.type !== "frame") return;
+  const { seq, keyframe } = message;
+  if (message.session !== session) {
+    close();
+    ({ session } = message);
+    codec = undefined;
+    waiting = true;
+  }
+  try {
+    if (keyframe) configure(message.codec);
+    if ((waiting && !keyframe) || !decoder) return say({ type: "drawn", seq });
+    waiting = false;
+    const data = Uint8Array.from(atob(message.data), (char) => char.charCodeAt(0));
+    decoder.decode(new EncodedVideoChunk({ type: keyframe ? "key" : "delta", timestamp: seq, data }));
+  } catch {
+    lost(seq);
+  }
+});
+say({ type: "ready" });
+</script>`;
+
+/** What a page may say to the window, and the window to a page. */
+const SAYS: Partial<Record<SurfaceKind, readonly string[]>> = { document: ["ready", "missing"], screen: ["ready", "drawn", "lost", "size"] };
+const HEARS: Partial<Record<SurfaceKind, readonly string[]>> = { screen: ["frame"] };
+
+/** An image the chat shows, for a window that can't load it from its address. */
+export async function readMedia(source: unknown, fetch: typeof net.fetch = net.fetch): Promise<Uint8Array> {
+  if (typeof source !== "string" || !/^(klein-media|https?):\/\//i.test(source)) throw new Error("This image can't be loaded.");
+  const answer = await fetch(source, { credentials: "omit", referrerPolicy: "no-referrer" });
+  if (!answer.ok || Number(answer.headers.get("content-length")) > MAX_MEDIA_BYTES) throw new Error("This image can't be loaded.");
+  const bytes = new Uint8Array(await answer.arrayBuffer());
+  if (bytes.byteLength > MAX_MEDIA_BYTES) throw new Error("This image can't be loaded.");
+  return bytes;
+}
+
 /** Visualizations and documents: a session with nothing in it, and only klein-viz: pages, each an origin of its own. */
-function framesSession(pages: ReadonlyMap<string, string>): Electron.Session {
+function framesSession(pages: ReadonlyMap<string, FramePage>): Electron.Session {
   const session = electronSession.fromPartition(FRAMES_PARTITION);
   if (session.protocol.isProtocolHandled(VIZ_SCHEME)) return session;
   session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -436,14 +547,18 @@ function framesSession(pages: ReadonlyMap<string, string>): Electron.Session {
   session.protocol.handle(VIZ_SCHEME, async (request) => {
     const url = new URL(request.url);
     if (url.hostname === HTML_HOST) {
-      const html = pages.get(decodeURIComponent(url.pathname.slice(1)));
-      if (html === undefined) return new Response(null, { status: 404 });
-      return new Response(vizDocument(html), { headers: framePolicy(new Headers({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store" })) });
+      const page = pages.get(decodeURIComponent(url.pathname.slice(1)));
+      if (page === undefined) return new Response(null, { status: 404 });
+      const headers = new Headers({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      if (page.policy !== undefined) headers.set("content-security-policy", page.policy);
+      return new Response(page.policy === undefined ? vizDocument(page.html) : `<!doctype html><meta charset="utf-8">${page.html}`, { headers: framePolicy(headers) });
     }
     // Klein's own handler (visualizations.ts) is on the default session.
     const answer = await net.fetch(request.url);
     return new Response(answer.body, { status: answer.status, headers: framePolicy(new Headers(answer.headers)) });
   });
+  // Only a video's own page may ask for one; the others' policy has no klein-media: in it.
+  session.protocol.handle(MEDIA_SCHEME_PRIVILEGES.scheme, (request) => net.fetch(request.url, { headers: request.headers }));
   return session;
 }
 
@@ -457,7 +572,7 @@ function framePolicy(headers: Headers): Headers {
 
 /** Hears what a visualization posts to its chat, which here is the page itself. Runs where the page can't reach it. */
 const LISTEN = `addEventListener("message", (event) => {
-  if (event.source !== window || !event.data || event.data.kleinViz !== 1 || event.data.type === "init" || event.data.type === "theme") return;
+  if (event.source !== window || !event.data || event.data.kleinViz !== 1 || ["init", "theme", "frame"].includes(event.data.type)) return;
   try { kleinPost(JSON.stringify({ message: event.data, active: navigator.userActivation.isActive })); } catch {}
 })`;
 
@@ -465,7 +580,7 @@ const isWeb = (url: unknown): url is string => typeof url === "string" && /^http
 
 export class NativeSurfaces {
   readonly #surfaces = new Map<string, Surface>();
-  readonly #pages = new Map<string, string>();
+  readonly #pages = new Map<string, FramePage>();
   readonly #pdf: PdfPages;
 
   constructor(private readonly send: SurfaceSend, private readonly options: { appDir: string; scale: () => number }) {
@@ -493,6 +608,7 @@ export class NativeSurfaces {
     });
     ipc.handle("panel-browser:act", (_event, { id, action, url }) => this.navigate(String(id), String(action), url));
     ipc.on("panel-browser:close", (_event, { id }) => this.close(String(id)));
+    ipc.handle("media:read", (_event, { source }) => readMedia(source));
     ipc.handle("pdf:open", (_event, { id, bytes }) => this.#pdf.open(String(id), bytes));
     ipc.handle("pdf:render", (_event, { id, ...request }) => this.#pdf.render(String(id), request as PdfRender));
     ipc.handle("pdf:text", (_event, { id, page }) => this.#pdf.text(String(id), page));
@@ -568,7 +684,16 @@ export class NativeSurfaces {
     if (kind === "browser") return panelBrowserUrl(String(url ?? "")) ?? "about:blank";
     if (kind === "html") {
       if (typeof html !== "string" || Buffer.byteLength(html) > MAX_HTML_BYTES) throw new Error("This page can't be shown.");
-      this.#pages.set(id, html);
+      this.#pages.set(id, { html });
+      return `${VIZ_SCHEME}://${HTML_HOST}/${encodeURIComponent(id)}`;
+    }
+    if (kind === "video") {
+      if (!/^(klein-media|https?):\/\//i.test(String(url))) throw new Error("This page can't be shown.");
+      this.#pages.set(id, { html: videoPage(String(url)), policy: VIDEO_CSP, source: String(url) });
+      return `${VIZ_SCHEME}://${HTML_HOST}/${encodeURIComponent(id)}`;
+    }
+    if (kind === "screen") {
+      this.#pages.set(id, { html: SCREEN_PAGE, policy: SCREEN_CSP });
       return `${VIZ_SCHEME}://${HTML_HOST}/${encodeURIComponent(id)}`;
     }
     const host = URL.canParse(String(url)) && new URL(String(url)).protocol === `${VIZ_SCHEME}:` ? new URL(String(url)).hostname : "";
@@ -649,16 +774,16 @@ export class NativeSurfaces {
       if (isWeb(message.href) && (!document || active)) void shell.openExternal(message.href);
     } else if (message?.type === "error") {
       if (!document) console.warn("klein: a visualization reported an error.");
-    } else if (["ready", "missing", ...(document ? [] : ["size", "state", "followup"])].includes(message?.type)) {
+    } else if ((SAYS[surface.kind] ?? ["ready", "missing", "size", "state", "followup"]).includes(message?.type)) {
       this.send("klein:surface-message", { id: surface.id, message });
     }
   }
 
-  /** The chat's theme and saved state for a visualization (VizHostMessage). */
+  /** The chat's theme and saved state for a visualization (VizHostMessage), and the frames of a remote screen. */
   message(id: string, message: unknown): void {
     const surface = this.#surfaces.get(id);
-    const type = (message as { type?: unknown } | null)?.type;
-    if (surface === undefined || surface.kind === "browser" || (type !== "init" && type !== "theme")) return;
+    const type = String((message as { type?: unknown } | null)?.type);
+    if (surface === undefined || surface.kind === "browser" || !(HEARS[surface.kind] ?? ["init", "theme"]).includes(type)) return;
     const json = JSON.stringify({ ...(message as object), kleinViz: 1 });
     void surface.contents.executeJavaScript(`window.postMessage(${json}, "*")`).catch(() => undefined);
   }
@@ -718,10 +843,10 @@ export class NativeSurfaces {
     if (surface.kind !== "browser") {
       // Loaded again in place it would be white for good (clearBackground).
       const { kind, width, height, scale, visible, next } = surface;
-      const html = this.#pages.get(id);
-      const address = next || surface.contents.getURL();
+      const page = this.#pages.get(id);
+      const address = page?.source ?? (next || surface.contents.getURL());
       this.close(id);
-      const state = this.open({ id, kind, width, height, scale, url: address, ...(html !== undefined ? { html } : {}) });
+      const state = this.open({ id, kind, width, height, scale, url: address, ...(page !== undefined ? { html: page.html } : {}) });
       this.show(id, visible);
       return state;
     }

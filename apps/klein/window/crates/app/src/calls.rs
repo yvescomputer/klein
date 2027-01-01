@@ -9,7 +9,7 @@ use crate::ask::Ask;
 
 impl App {
     /// Hears events for as long as the scope it is called in is there.
-    fn hear_here<T: Send + 'static>(
+    pub(crate) fn hear_here<T: Send + 'static>(
         self,
         listen: impl FnOnce(&Klein, Box<dyn Fn(T) + Send + Sync>) -> Subscription,
         heard: impl Fn(T) + 'static,
@@ -576,6 +576,16 @@ impl App {
     /// Pause holds the agent's next step; resumeComputer lets it go on.
     pub fn pause_computer(self, chat_id: &str) -> Ask<()> {
         self.ask(self.klein.pause_computer(chat_id))
+    }
+
+    /// Answers a card that is not on screen here: its chat hears it from the service.
+    pub fn answer_computer(self, prompt_id: &str, answer: &PromptAnswer) -> Ask<()> {
+        self.ask(self.klein.respond_computer(prompt_id, answer))
+    }
+
+    /// The user takes the desktop over where it is shown; `take_over_computer` opens its pane as well.
+    pub fn take_over_desktop(self, chat_id: &str) -> Ask<()> {
+        self.ask(self.klein.take_over_computer(chat_id))
     }
 
     /// Gives the desktop back to the agent (answering its handoff card, if one waits).

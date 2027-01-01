@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const fake = vi.hoisted(() => ({ windows: [] as any[], external: [] as string[], viz: undefined as undefined | ((request: { url: string }) => Promise<Response>) }));
+const fake = vi.hoisted(() => ({ windows: [] as any[], external: [] as string[], sessions: new Map<string, unknown>(), viz: undefined as undefined | ((request: { url: string }) => Promise<Response>) }));
 
 vi.mock("electron", async () => {
   const { EventEmitter: Emitter } = await import("node:events");
@@ -47,20 +47,21 @@ vi.mock("electron", async () => {
     let handled = false;
     return Object.assign(new Emitter(), {
       setPermissionRequestHandler: () => undefined, setPermissionCheckHandler: () => undefined, setSpellCheckerEnabled: () => undefined,
-      protocol: { isProtocolHandled: () => handled, handle: (_scheme: string, handler: any) => { handled = true; fake.viz = handler; } },
+      protocol: { isProtocolHandled: () => handled, handle: (scheme: string, handler: any) => { handled = true; if (scheme === "klein-viz") fake.viz = handler; } },
     });
   };
-  const sessions = new Map<string, unknown>();
+  const sessions = fake.sessions;
   return {
     BrowserWindow: FakeWindow,
     WebContentsView: class {},
     net: { fetch: async () => new Response("<html>", { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'" } }) },
     session: { fromPartition: (name: string) => sessions.get(name) ?? (sessions.set(name, session()), sessions.get(name)) },
     shell: { openExternal: (url: string) => { fake.external.push(url); } },
+    protocol: { handle: () => undefined },
   };
 });
 
-const { cursorName, keyCode, NativeSurfaces, PageInput, Picture, validInput } = await import("../src/main/native-surfaces.js");
+const { cursorName, keyCode, NativeSurfaces, PageInput, Picture, readMedia, validInput } = await import("../src/main/native-surfaces.js");
 
 const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 const fill = (width: number, height: number, value: number) => new Uint8Array(width * height * 4).fill(value);
@@ -180,6 +181,7 @@ describe("NativeSurfaces", () => {
   });
   beforeEach(() => {
     fake.windows.length = fake.external.length = sent.length = 0;
+    fake.sessions.clear();
   });
   const html = { id: "v", kind: "html" as const, html: "<p>Hi</p>", width: 2, height: 2 };
 
@@ -197,7 +199,7 @@ describe("NativeSurfaces", () => {
 
   it("opens only the addresses each kind has", () => {
     const all = surfaces();
-    for (const [kind, url] of [["viz", "https://example.com"], ["viz", "klein-viz://document/x"], ["viz", "klein-viz://page/x"], ["document", "klein-viz://v/x"], ["document", "file:///x"], ["other", "klein-viz://v/x"], ["viz", undefined]]) {
+    for (const [kind, url] of [["viz", "https://example.com"], ["viz", "klein-viz://document/x"], ["viz", "klein-viz://page/x"], ["document", "klein-viz://v/x"], ["document", "file:///x"], ["video", "file:///x.mp4"], ["video", "klein-viz://v/x"], ["other", "klein-viz://v/x"], ["viz", undefined]]) {
       expect(() => all.open({ id: "x", kind: kind as "viz", ...(url ? { url } : {}), width: 1, height: 1 })).toThrow("can't be shown");
     }
     expect(fake.windows).toHaveLength(0);
@@ -218,6 +220,26 @@ describe("NativeSurfaces", () => {
     expect(blocked).toHaveBeenCalled();
   });
 
+  it("plays a video in a page that may load nothing else, and makes that page again", async () => {
+    const all = surfaces();
+    all.open({ id: "film", kind: "video", url: 'https://example.com/a.mp4?a="1"&b=2', width: 160, height: 90 });
+    await settle();
+    const page = await fake.viz!({ url: "klein-viz://page/film" });
+    expect(page.headers.get("content-security-policy")).toBe("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src klein-media: https: http:; sandbox allow-scripts");
+    expect(await page.text()).toContain('<video src="https://example.com/a.mp4?a=&quot;1&quot;&amp;b=2" controls');
+    all.navigate("film", "reload");
+    expect((await fake.viz!({ url: "klein-viz://page/film" })).status).toBe(200);
+  });
+
+  it("reads an image for the window, and only from where the chat may show one", async () => {
+    const fetch = vi.fn(async (_source: string, _options: object) => new Response(new Uint8Array([1, 2])));
+    expect(await readMedia("klein-media://files/x", fetch as never)).toEqual(new Uint8Array([1, 2]));
+    expect(fetch.mock.calls[0]).toEqual(["klein-media://files/x", { credentials: "omit", referrerPolicy: "no-referrer" }]);
+    await expect(readMedia("file:///etc/passwd", fetch as never)).rejects.toThrow("can't be loaded");
+    await expect(readMedia("https://example.com", (async () => new Response(null, { status: 404 })) as never)).rejects.toThrow("can't be loaded");
+    await expect(readMedia("https://example.com", (async () => new Response("", { headers: { "content-length": "99999999" } })) as never)).rejects.toThrow("can't be loaded");
+  });
+
   it("sends one frame at a time, then the newest", async () => {
     surfaces().open(html);
     const { webContents } = fake.windows[0];
@@ -235,6 +257,25 @@ describe("NativeSurfaces", () => {
     expect(on("klein:surface-frame")[1]!.payload).toMatchObject({ dirty: [0, 0, 1, 1], pixels: new Uint8Array([4, 4, 4, 4]) });
     on("klein:surface-frame")[1]!.done!();
     expect(on("klein:surface-frame")).toHaveLength(2);
+  });
+
+  it("draws a remote screen in a page that takes its frames and nothing else", async () => {
+    const all = surfaces();
+    all.open({ id: "screen", kind: "screen", width: 160, height: 90 });
+    await settle();
+    const page = await fake.viz!({ url: "klein-viz://page/screen" });
+    expect(page.headers.get("content-security-policy")).toContain("default-src 'none'; script-src 'unsafe-inline'");
+    expect(await page.text()).toContain("new VideoDecoder(");
+    const { webContents } = fake.windows[0];
+    webContents.executeJavaScript.mockClear();
+    all.message("screen", { type: "theme" });
+    expect(webContents.executeJavaScript).not.toHaveBeenCalled();
+    all.message("screen", { type: "frame", seq: 1, keyframe: true, data: "AAAA" });
+    expect(webContents.executeJavaScript).toHaveBeenCalledOnce();
+    const say = (message: object) => webContents.debugger.emit("message", {}, "Runtime.bindingCalled", { name: "kleinPost", payload: JSON.stringify({ message, active: false }) });
+    sent.length = 0;
+    for (const type of ["drawn", "followup", "size"]) say({ type });
+    expect(on("klein:surface-message").map(({ payload }) => payload.message.type)).toEqual(["drawn", "size"]);
   });
 
   it("loads a visualization again as a new page, with its html, size and place", async () => {

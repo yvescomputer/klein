@@ -26,6 +26,7 @@ mod seen;
 mod tour;
 
 pub use cli::{Args, hold, main, run_one, without_a_window};
+pub use drawn::shot;
 pub use compare::{Finding, Report, compare};
 pub use reference::{Clock, Reference};
 pub use seen::{Css, Item, Kind, Shot};
