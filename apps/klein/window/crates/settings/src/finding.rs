@@ -144,6 +144,15 @@ impl Finding {
         });
     }
 
+    /// Something was searched for that is in the fields for adding a computer, which are shown then.
+    pub fn asks_for_setup(&self) -> Signal<bool> {
+        let needle = self.needle;
+        memo(move || needle.with(|n| {
+            ["code", "manual", "klein://", "token", "certificate", "address"].iter().any(|s| n.contains(s))
+                || ["server", "computer", "connection"].iter().any(|s| n.contains(&format!("add {s}")) || n.contains(&format!("add a {s}")))
+        }))
+    }
+
     /// Builds the page with what is found on it marked.
     pub fn page(&self, view: El, build: impl FnOnce() -> El) -> El {
         self.view.set(Some(view));

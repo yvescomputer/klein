@@ -37,11 +37,13 @@ pub fn page_in(app: App, section: &str, place: MachinesPlace) -> El {
         _ => col(),
     }
 }
+/// The last thing asked for. It is forgotten as Settings close, and the page that is just going must not be built again then.
 fn request_of(app: App) -> Signal<u64> {
-    memo(move || app.settings_target.with(|t| match t {
-        SettingsTarget::Machine { request, .. } | SettingsTarget::Account { request, .. } => *request,
-        SettingsTarget::Section(_) => 0,
-    }))
+    let last = std::cell::Cell::new(0);
+    memo(move || {
+        app.settings_target.with(|t| if let SettingsTarget::Machine { request, .. } | SettingsTarget::Account { request, .. } = t { last.set(*request) });
+        last.get()
+    })
 }
 
 /// What paired devices may do here, for the dialog that pairs them. Each row takes the 12 above it itself.

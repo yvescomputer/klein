@@ -110,7 +110,7 @@ pub fn machines(app: App, place: MachinesPlace) -> El {
 fn list(app: App, place: MachinesPlace, access: Access, opens: Opens, error: Signal<String>) -> El {
     let here = memo(move || app.machines.with(|m| m.machines.iter().find(|m| m.connection.kind == ConnectionInfoKind::Local).map_or("Checking…".to_owned(), machine_line)));
     let shell = opens.terminal.clone();
-    let this = row().align(Align::Center).gap(10.0).pad(0.0, 12.0).children([
+    let this = findable(row().align(Align::Center).gap(10.0).pad(0.0, 12.0)).children([
         klein_look::icon(icons::LAPTOP, 16.0).color(muted).shrink(0.0),
         col().gap(2.0).grow().min_w(0.0).children([words("This computer", Type::UI).color(foreground), server_line(here, String::new)]),
         Button::new("Open terminal").size(Size::Sm).icon(icons::SQUARE_TERMINAL, 14.0).on_click(move || shell("local")).el(),

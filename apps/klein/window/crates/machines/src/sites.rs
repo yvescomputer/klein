@@ -157,7 +157,7 @@ fn site(app: App, s: Signal<SiteSummary>, above: Signal<bool>, left: Signal<Opti
     acts.child(CopyButton::new("Copy link", move || Some(s.with(|s| s.url.clone()))).el());
     acts.child(IconButton::painted("Open", |ink| klein_look::icon(icons::EXTERNAL_LINK, 14.0).color(ink)).on_click(go).el().role(Role::Link));
 
-    let e = col().gap(8.0).role(Role::Group).label(move || s.with(|s| s.title.clone())).child(row().align(Align::Center).justify(Justify::Between).wrap().gap_xy(16.0, 16.0).min_w(0.0).children([words_of.min_w(180.0), acts]));
+    let e = findable(col().gap(8.0).role(Role::Group).label(move || s.with(|s| s.title.clone()))).child(row().align(Align::Center).justify(Justify::Between).wrap().gap_xy(16.0, 16.0).min_w(0.0).children([words_of.min_w(180.0), acts]));
     effect(move || _ = e.pad_each(0.0, if above.get() { 13.0 } else { 12.0 }, 0.0, 12.0));
     e.child(col().click_through().pin(Some(0.0), Some(0.0), Some(0.0), None).h(1.0).bg(hairline).visible(above));
     e.child_if(editing, move || {

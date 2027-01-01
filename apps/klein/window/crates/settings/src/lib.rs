@@ -20,6 +20,7 @@ use finding::Finding;
 use hayai::*;
 use klein_app::{App, SettingsSection, SettingsTarget};
 use klein_kit::*;
+use klein_machines::MachinesPlace;
 use klein_look::{icons::{self, Icon}, tokens};
 use ui::*;
 
@@ -79,11 +80,14 @@ fn open(app: App) -> Overlay {
         }
     });
 
+    let place = MachinesPlace { reveal: find.asks_for_setup(), ..MachinesPlace::new() };
     let (list, searching, side, escape, go, page, keys) = (find.clone(), find.clone(), find.clone(), find.clone(), find.clone(), find.clone(), find.clone());
     WorkspaceDialog::new("Settings", move || list.sections(), current, move |id| go.go(section_of(&id)))
         .close_label("Close settings")
         .filtered(move || searching.searching())
         .sidebar(move || side.field())
+        .filled(place.filled)
+        .expanded(place.expanded)
         .on_escape(move || escape.escape())
         .on_close(move || app.close_settings())
         .open(move |id, Page { view }| {
@@ -91,11 +95,12 @@ fn open(app: App) -> Overlay {
             let (find, agents) = (page.clone(), agents);
             find.clone().page(view, move || {
                 let all = window_size(this_window());
-                let content = col().gap(20.0);
+                let content = col().gap(20.0).grow();
                 effect(move || {
                     let w = all.get().0;
-                    let inset = if w <= 620.0 { 16.0 } else if w <= 850.0 { 22.0 } else { 32.0 };
-                    content.pad_each(inset, 8.0, inset - 6.0, inset);
+                    let large = place.expanded.get();
+                    let inset = if w <= 620.0 { 16.0 } else if large { 24.0 } else if w <= 850.0 { 22.0 } else { 32.0 };
+                    content.pad_each(inset, if large { inset } else { 8.0 }, inset - 6.0, inset);
                 });
                 content.children([notice(app), save_error(app)]);
                 content.children(match section_of(&id) {
@@ -107,7 +112,7 @@ fn open(app: App) -> Overlay {
                     SettingsSection::Computer => vec![computer::page(app)],
                     SettingsSection::Usage => vec![usage::page(app)],
                     SettingsSection::Help => vec![help::about(app), help::page(app)],
-                    _ => vec![klein_machines::page(app, &id)],
+                    _ => vec![klein_machines::page_in(app, &id, place)],
                 })
             })
         })

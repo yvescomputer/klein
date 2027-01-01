@@ -43,6 +43,8 @@ pub struct Dialog {
     described: Option<String>,
     compact: bool,
     width: Option<f32>,
+    /// Takes the whole window but for the margin.
+    expanded: Signal<bool>,
     height: Option<f32>,
     bare: bool,
     alert: bool,
@@ -55,7 +57,7 @@ impl Dialog {
     /// `label` is its name for a screen reader, usually its title.
     pub fn new<M>(label: impl Prop<String, M>) -> Dialog {
         Dialog {
-            sheet: Sheet::Dialog, label: live(label, String::new()), described: None, compact: false, width: None, height: None, bare: false, alert: false, closable: signal(true), on_escape: None, on_dismiss: None, on_close: Rc::new(|| ()),
+            sheet: Sheet::Dialog, label: live(label, String::new()), described: None, compact: false, width: None, expanded: signal(false), height: None, bare: false, alert: false, closable: signal(true), on_escape: None, on_dismiss: None, on_close: Rc::new(|| ()),
         }
     }
     pub fn sheet(self, sheet: Sheet) -> Dialog {
@@ -114,7 +116,7 @@ impl Dialog {
     fn window(self, close: Close, build: impl FnOnce(Close) -> El) -> El {
         let root = col().fill();
         let all = root.measured();
-        let (sheet, closable, on_dismiss) = (self.sheet, self.closable, self.on_dismiss);
+        let (sheet, closable, on_dismiss, expanded) = (self.sheet, self.closable, self.on_dismiss, self.expanded);
         // Only once it was there without the blur can it go out of focus.
         let (pressed, c) = (Cell::new(false), close.clone());
         let back = defocused().keep_focus().on_event(move |e| match e {
@@ -172,11 +174,12 @@ impl Dialog {
                     (p, if sheet == Sheet::Palette { (h * 0.12).min(112.0) } else { p }, p)
                 }
             };
+            let most = if expanded.get() { f32::INFINITY } else { most };
             let (wide, room) = ((w - 2.0 * x).min(most).max(0.0), (h - top - low).max(0.0));
             e.w(wide).max_h(room);
             inside.max_h(room);
             if let Some(want) = want {
-                let high = if sheet == Sheet::Workspace && w <= 620.0 { room } else { want.min(room) };
+                let high = if expanded.get() || sheet == Sheet::Workspace && w <= 620.0 { room } else { want.min(room) };
                 e.h(high);
                 inside.h(high);
             }
@@ -399,6 +402,7 @@ pub struct WorkspaceDialog {
     current: Signal<String>,
     select: Rc<dyn Fn(String)>,
     sidebar: Option<Build>,
+    filled: Signal<bool>,
     dialog: Dialog,
 }
 /// What a workspace dialog gives to those who built it.
@@ -412,7 +416,7 @@ impl WorkspaceDialog {
     pub fn new<M>(label: impl Into<String>, sections: impl Prop<Vec<Section>, M>, current: Signal<String>, select: impl Fn(String) + 'static) -> WorkspaceDialog {
         let label = label.into();
         WorkspaceDialog {
-            dialog: Dialog::new(label.clone()).sheet(Sheet::Workspace), label, close_label: "Close".into(), sections: live(sections, vec![]), filtered: signal(false), current, select: Rc::new(select), sidebar: None,
+            dialog: Dialog::new(label.clone()).sheet(Sheet::Workspace), label, close_label: "Close".into(), sections: live(sections, vec![]), filtered: signal(false), current, select: Rc::new(select), sidebar: None, filled: signal(false),
         }
     }
     /// Over the list of pages: a search field.
@@ -422,6 +426,14 @@ impl WorkspaceDialog {
     /// The pages listed are those a search found.
     pub fn filtered<M>(self, v: impl Prop<bool, M>) -> WorkspaceDialog {
         WorkspaceDialog { filtered: live(v, false), ..self }
+    }
+    /// While the page is as high as the dialog, at least, and what grows in it does.
+    pub fn filled(self, v: Signal<bool>) -> WorkspaceDialog {
+        WorkspaceDialog { filled: v, ..self }
+    }
+    /// While the page takes the place of its title and the list of pages too, in a dialog as large as the window lets it be.
+    pub fn expanded(self, v: Signal<bool>) -> WorkspaceDialog {
+        WorkspaceDialog { dialog: Dialog { expanded: v, ..self.dialog }, ..self }
     }
     pub fn close_label(self, s: impl Into<String>) -> WorkspaceDialog {
         WorkspaceDialog { close_label: s.into(), ..self }
@@ -436,7 +448,8 @@ impl WorkspaceDialog {
 
     /// `page` builds what is on the page with this id, each time another is shown.
     pub fn open(self, page: impl Fn(String, Page) -> El + 'static) -> Overlay {
-        let WorkspaceDialog { label, close_label, sections, filtered, current, select, sidebar, dialog } = self;
+        let WorkspaceDialog { label, close_label, sections, filtered, current, select, sidebar, filled, dialog } = self;
+        let expanded = dialog.expanded;
         let all = window_size(this_window());
         dialog.open(move |close| {
             let narrow = memo(move || all.get().0 <= 620.0);
@@ -448,18 +461,20 @@ impl WorkspaceDialog {
             let nav_all = (label.clone(), select.clone(), sidebar);
             let nav = move |narrow: bool| {
                 let (label, select, sidebar) = nav_all.clone();
-                let e = col().gap(12.0).role(Role::Group).label(format!("{label} navigation"));
+                let name = format!("{label} navigation");
+                let e = col().gap(12.0);
                 e.children(sidebar.map(|f| f()));
+                let shown = memo(move || !expanded.get());
                 if narrow {
-                    return col().bg(|| tokens().well).children([e.pad(8.0, 8.0), col().h(1.0).bg(|| tokens().hairline)]);
+                    return col().visible(shown).bg(|| tokens().well).children([e.pad(8.0, 8.0), col().h(1.0).bg(|| tokens().hairline)]).role(Role::Group).label(name);
                 }
                 e.pad_each(10.0, 14.0, 10.0, 0.0).grow().min_w(0.0).child(section_nav(sections, filtered, current, select, region));
-                let whole = row().shrink(0.0).bg(|| tokens().well).children([e, col().w(1.0).bg(|| tokens().hairline)]);
-                whole.w(move || if less.get() { 178.0 } else { 208.0 })
+                let whole = row().visible(shown).shrink(0.0).bg(|| tokens().well).children([e, col().w(1.0).bg(|| tokens().hairline)]);
+                whole.w(move || if less.get() { 178.0 } else { 208.0 }).role(Role::Group).label(name)
             };
 
             let main = col().grow().min_w(0.0).min_h(0.0);
-            let head = row().align(Align::Center).gap(8.0).shrink(0.0).z(1);
+            let head = row().visible(move || !expanded.get()).align(Align::Center).gap(8.0).shrink(0.0).z(1);
             effect(move || {
                 let inset = if narrow.get() { 16.0 } else if less.get() { 22.0 } else { 32.0 };
                 if narrow.get() { head.min_h(48.0).pad_each(inset, 8.0, 10.0, 8.0) } else { head.min_h(60.0).pad_each(inset, 14.0, 14.0, 6.0) };
@@ -478,6 +493,8 @@ impl WorkspaceDialog {
                 let view = col().scroll().scrollbars(Bars::Never).contain_scroll().grow().min_h(0.0).focusable().focus_ring(false).role(Role::Group).label(title);
                 region.set(Some(view));
                 let content = col().pad_each(0.0, 0.0, Bar::PAGE.strip, 0.0).child(page(id, Page { view })).appear(Appear::In, BASE);
+                let high = view.measured();
+                effect(move || _ = content.min_h(if filled.get() { high.get().1 } else { 0.0 }));
                 view.child(content);
                 col().grow().min_h(0.0).children([view, strip(view), scrollbar(view, Bar::PAGE)])
             });

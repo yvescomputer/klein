@@ -21,7 +21,8 @@ fn small() -> Type {
     Type::new(size::TEXT_META, 18.125).body()
 }
 fn said<M>(s: impl Prop<String, M>) -> El {
-    words(s, small()).color(|| tokens().muted)
+    // Hayai makes lines whole pixels high, and several of these would come out too high up.
+    words(s, small()).color(|| tokens().muted).min_h(18.125)
 }
 
 /// Tokens the short way, on to billions: a month of cache reads easily gets there.
