@@ -196,9 +196,9 @@ fn a_computer_that_could_not_say_its_agents_is_not_asked_with_every_word() {
     });
     let mut world = World::with(bridge, Keep::in_memory());
     let asked = |world: &World| world.service.heard_on("providers:detect").len();
+    let before = asked(&world);
     world.app.send("t1", says("Go"), SendHow::default());
     world.go(100);
-    let before = asked(&world);
     world.event("s-c1", json!({ "type": "turn.started", "turnId": "t" }));
     for word in ["One", " two", " three"] {
         world.event(

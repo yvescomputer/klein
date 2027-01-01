@@ -77,6 +77,23 @@ fn keeps_the_choice_of_the_last_window_and_leaves_out_what_has_nowhere_to_run() 
 }
 
 #[test]
+fn a_layout_written_otherwise_opens_its_chats_all_the_same() {
+    let mut start = workspace();
+    let layout = start["layout"].as_object_mut().unwrap();
+    layout.insert("chatFilter".to_owned(), json!({ "provider": "claude" }));
+    layout.insert("projectOrder".to_owned(), json!([7, "p2", "p1"]));
+    layout.insert("collapsed".to_owned(), json!("p2"));
+    layout.insert("sidebarWidth".to_owned(), json!("wide"));
+    let world = World::of(&start);
+    assert_eq!(world.app.boot_error.peek(), None);
+    assert_eq!(world.app.tabs_now().len(), 2);
+    let filter = world.app.chat_filter.peek();
+    assert!(filter.provider.is_some() && filter.idle_projects);
+    assert_eq!(hayai::untrack(|| world.app.project_order()).first().map(String::as_str), Some("p2"));
+    assert_eq!(world.app.sidebar_width.peek(), None);
+}
+
+#[test]
 fn an_empty_workspace_is_welcomed_on_a_new_chat() {
     let mut start = workspace();
     for (key, value) in [

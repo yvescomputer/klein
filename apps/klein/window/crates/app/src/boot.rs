@@ -31,6 +31,38 @@ use crate::convert::{context_of, read_as};
 /// The branches wait this long for the restored chat, should its history never come.
 const FIRST_CHAT_MS: f64 = 4_000.0;
 
+/// Takes out of a saved layout what an older Klein, or a hand, wrote otherwise: that is left at its default, and the
+/// chats open all the same.
+fn readable(layout: &mut Value) {
+    let Some(layout) = layout.as_object_mut() else {
+        return;
+    };
+    for name in ["sidebarWidth", "sidePanelWidth", "documentPanelWidth"] {
+        if layout.get(name).is_some_and(|width| !width.is_number()) {
+            layout.remove(name);
+        }
+    }
+    for name in ["projectOrder", "collapsed"] {
+        match layout.get_mut(name) {
+            Some(Value::Array(ids)) => ids.retain(Value::is_string),
+            Some(_) => _ = layout.remove(name),
+            None => {}
+        }
+    }
+    match layout.get_mut("chatFilter") {
+        Some(Value::Object(filter)) => {
+            if !filter.get("provider").is_some_and(Value::is_string) {
+                filter.remove("provider");
+            }
+            // Listed unless it was switched off.
+            let idle = filter.get("idleProjects") != Some(&Value::Bool(false));
+            filter.insert("idleProjects".to_owned(), Value::Bool(idle));
+        }
+        Some(_) => _ = layout.remove("chatFilter"),
+        None => {}
+    }
+}
+
 /// The workspace, with the tabs that showed a workflow run: only the JSON says so.
 struct Saved {
     info: Bootstrap,
@@ -39,7 +71,8 @@ struct Saved {
 
 impl<'de> serde::Deserialize<'de> for Saved {
     fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(from)?;
+        let mut value = Value::deserialize(from)?;
+        readable(&mut value["layout"]);
         let tabs = value["layout"]["tabs"].as_array();
         let runs = tabs
             .into_iter()
