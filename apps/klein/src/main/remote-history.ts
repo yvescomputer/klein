@@ -50,12 +50,14 @@ export function remoteTimeline(saved: SavedTimeline): { items: TimelineItem[]; u
         break;
       }
       case "subagent": {
-        const { subId, name, task, native, status, startedAt, endedAt, summary } = row;
+        const { subId, name, task, native, status, startedAt, endedAt, summary, agentKind, workflow, phase, model, usage, posts } = row;
         if (!Array.isArray(row.items)) break;
         items.push({
           id, kind, subId, native, status, startedAt,
           ...(name ? { name } : {}), ...(task ? { task } : {}), ...(summary ? { summary } : {}),
-          ...(endedAt !== undefined ? { endedAt } : {}),
+          ...(endedAt !== undefined ? { endedAt } : {}), ...(agentKind ? { agentKind } : {}),
+          ...(workflow ? { workflow } : {}), ...(phase !== undefined ? { phase } : {}), ...(model ? { model } : {}),
+          ...(usage ? { usage } : {}), ...(Array.isArray(posts) ? { posts } : {}),
           items: remoteTimeline({ items: row.items, userOffset: 0 }).items,
         });
         break;

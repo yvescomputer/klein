@@ -2662,7 +2662,7 @@ button.image-board-more:hover {
   color: inherit;
 }
 
-/* A remote chat's files can't be opened from here: the link is just its text. */
+/* Where files can't be opened, the link is just its text. */
 .markdown[data-files="off"] a[data-file] {
   color: inherit;
   cursor: text;

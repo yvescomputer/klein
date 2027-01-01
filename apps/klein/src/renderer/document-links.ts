@@ -32,6 +32,16 @@ export function withoutPage(link: string): string {
   return link.replace(/(\.pdf)#page=\d+$/i, "$1");
 }
 
+/** A file link in a reply from another computer, as a path from the folder its chat works in when it is in there. */
+export function remotePath(link: string, folder: string | undefined): string {
+  const windows = folder !== undefined && /^(?:[a-z]:[\\/]|\\\\)/i.test(folder);
+  const slashed = (path: string) => (windows ? path.replaceAll("\\", "/") : path);
+  const path = slashed(withoutPage(link).replace(/(.):\d+(?::\d+)?$/, "$1"));
+  const root = folder === undefined ? undefined : `${slashed(folder).replace(/\/+$/, "")}/`;
+  const inside = root !== undefined && (windows ? path.toLowerCase().startsWith(root.toLowerCase()) : path.startsWith(root));
+  return (inside ? path.slice(root.length) : path).replace(/^(?:\.\/)+/, "");
+}
+
 /** Whether a file name or path is a PDF. */
 export function isPdfPath(path: string): boolean {
   return /\.pdf$/i.test(path);

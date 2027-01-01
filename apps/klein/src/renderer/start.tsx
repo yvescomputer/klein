@@ -222,6 +222,7 @@ export const StartPage = memo(
           effortSupported={cached?.effortSupported ?? false}
           fastMode={fastMode}
           fileTarget={local && project !== undefined ? { projectId } : null}
+          remoteTarget={!local && !projectless && project !== undefined ? { projectId } : null}
           focusRequest={0}
           focused={active}
           mode={raised ? mode : runsIn}

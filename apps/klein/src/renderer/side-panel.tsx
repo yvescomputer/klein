@@ -20,11 +20,13 @@ import {
   Terminal,
   Trash2,
   Upload,
+  Workflow,
   X,
 } from "./icons/index.js";
 import { Button, Checkbox, IconButton, TextArea, TextField } from "./controls.js";
 import { NO_PROJECT } from "../shared/ipc.js";
 import type { DirTarget, FileDiff, GitFile, GitStatus, MergePreview, RunEnd, WorktreeInfo } from "../shared/ipc.js";
+import type { RemoteFileRequest } from "./remote-files.js";
 import type { TerminalCache } from "./terminal.js";
 import { MergeCard } from "./merge-card.js";
 import { parseAnsi, type AnsiSegment, type AnsiStyle } from "./ansi.js";
@@ -221,8 +223,11 @@ export const SidePanel = memo(function SidePanel({
   executionCwd,
   copyId,
   elsewhere,
+  remoteFile,
+  onRemoteFileOpened,
   refreshKey,
   checklist,
+  workflow,
   computer,
   documentPane,
   terminalCache,
@@ -248,10 +253,15 @@ export const SidePanel = memo(function SidePanel({
   copyId?: string | undefined;
   /** The chat's folder when it is on another computer. */
   elsewhere?: { connectionId: string; chatId: string; label: string } | undefined;
+  /** A file there that a link in the chat asked for, until it shows. */
+  remoteFile?: RemoteFileRequest | undefined;
+  onRemoteFileOpened?: () => void;
   /** Bumped when something (a finished turn, a restore) likely changed the files. */
   refreshKey: number;
   /** Live interactive checklist for the active chat. */
   checklist?: ReactNode;
+  /** The agents of a workflow, swarm or Ultra run, when the chat has had one. */
+  workflow?: ReactNode;
   /** The Computer pane, when the chat can use the computer. */
   computer: ReactNode;
   /** The document pane (PDFs and HTML beside the chat), when the chat can open them. */
@@ -305,6 +315,8 @@ export const SidePanel = memo(function SidePanel({
     switch (surface.kind) {
       case "checklist":
         return checklist !== null && checklist !== undefined;
+      case "workflow":
+        return workflow !== null && workflow !== undefined;
       case "computer":
         return computer !== null && computer !== undefined;
       case "document":
@@ -371,6 +383,17 @@ export const SidePanel = memo(function SidePanel({
       onSelect: () => onPanel({ type: "show", kind: "checklist" }),
     },
     {
+      key: "workflow",
+      label: status.workflow?.label ?? "Workflow",
+      description: "The agents of a run, and what each does",
+      icon: <Workflow size={16} />,
+      letter: "W",
+      available: workflow !== null && workflow !== undefined,
+      reason: "Shows up once the chat runs a workflow, a swarm or Ultra.",
+      open: has("workflow"),
+      onSelect: () => onPanel({ type: "show", kind: "workflow" }),
+    },
+    {
       key: "document",
       label: "Document",
       description: "PDFs and HTML beside the chat",
@@ -414,7 +437,7 @@ export const SidePanel = memo(function SidePanel({
     }
     if (target === null && elsewhere !== undefined) {
       const { connectionId, chatId } = elsewhere;
-      if (surface.kind === "files") return <Suspense fallback={null}><RemoteFiles chatId={chatId} key={chatId} refreshKey={refreshKey} /></Suspense>;
+      if (surface.kind === "files") return <Suspense fallback={null}><RemoteFiles chatId={chatId} key={chatId} refreshKey={refreshKey} open={remoteFile} {...(onRemoteFileOpened && { onOpened: onRemoteFileOpened })} /></Suspense>;
       if (surface.kind === "run" && terminalCache !== undefined) {
         return (
           <div className="run">
@@ -436,6 +459,8 @@ export const SidePanel = memo(function SidePanel({
     switch (surface.kind) {
       case "checklist":
         return checklist;
+      case "workflow":
+        return workflow;
       case "computer":
         return computer;
       case "document":

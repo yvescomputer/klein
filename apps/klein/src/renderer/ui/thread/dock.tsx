@@ -2,7 +2,7 @@ import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUpRight, Bot, Check, ChevronDown, CircleStop, Locate, MessageCircleQuestion, ShieldQuestion, Terminal, X } from "../../icons/index.js";
 import { PROVIDER_LABELS } from "../../../shared/ipc.js";
-import { backgroundAgents, dockSummary, listAgents, type AgentEntry } from "../../agents.js";
+import { backgroundAgents, dockSummary, listAgents, withoutWorkflowAgents, type AgentEntry } from "../../agents.js";
 import type { Attention } from "../../attention.js";
 import { BrandIcon, modelBrand } from "../../brand-icons.js";
 import { IconButton, ItemButton } from "../../controls.js";
@@ -13,6 +13,8 @@ import { subagentSummary, type TurnBlock } from "../../workgroups.js";
 import { PaneAside } from "../aside-host.js";
 import { DockSection } from "../composer.js";
 import { agentMeta, Meta, useSecondClock } from "./meta.js";
+import { isWorkflow } from "../../workflows.js";
+import { WorkflowAgents } from "./workflow.js";
 
 function StatusGlyph({ entry, needs }: { entry: AgentEntry; needs: Attention | undefined }) {
   const { item } = entry;
@@ -148,7 +150,9 @@ function DockRow({
                 <Markdown text={summary.text} />
               </Folded>
             )}
-            {steps.length > 0 && (
+            {isWorkflow(item) ? (
+              <WorkflowAgents run={item} />
+            ) : steps.length > 0 && (
               <div className="subagent-steps">
                 <StepTimeline items={steps} running={running} />
               </div>
@@ -206,7 +210,7 @@ export const BackgroundDock = memo(function BackgroundDock({
   onShowAgent: (entry: AgentEntry) => void;
 }) {
   const aside = useContext(PaneAside);
-  const all = useMemo(() => listAgents(turns), [turns]);
+  const all = useMemo(() => withoutWorkflowAgents(listAgents(turns)), [turns]);
   // The margin has room for every running agent, not only those that outlive their turn.
   const live = useMemo(
     () => (aside !== null ? all.filter((entry) => entry.item.status === "running") : backgroundAgents(turns, turnRunning)),

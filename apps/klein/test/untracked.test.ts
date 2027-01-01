@@ -369,7 +369,8 @@ describe.runIf(process.platform === "linux")("snapshots of untracked files", () 
       await checked();
       await checked();
     }
-  });
+    // Thirty snapshots, each in several git processes: over the default 5s on a busy runner.
+  }, 20_000);
 
   it("reads again what git would now store differently", async () => {
     await committed({ "a.txt": "a\n" });

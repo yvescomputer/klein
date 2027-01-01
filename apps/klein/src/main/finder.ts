@@ -17,6 +17,11 @@ const MAX_LISTED_FILES = 60_000;
 const WALK_CONCURRENCY = 16;
 const SKIPPED_DIRS = new Set([".git", "node_modules", "dist", "build", ".next", "target", ".venv", "__pycache__"]);
 
+/** Whether a folder walk takes a file, or goes into a folder, of this name. */
+export function mentionable(name: string, folder: boolean): boolean {
+  return (!name.startsWith(".") || name === ".github") && !(folder && SKIPPED_DIRS.has(name));
+}
+
 const fileCache = new Map<string, { at: number; files: Promise<string[]> }>();
 const commandCache = new Map<string, { at: number; commands: Promise<CustomCommand[]> }>();
 /** Each listing's candidates, built once rather than on every keystroke. */
@@ -61,10 +66,10 @@ function listAll(dir: string): Promise<string[]> {
             .then((entries) => {
               for (const entry of entries) {
                 if (found.length >= MAX_LISTED_FILES) break;
-                if (entry.name.startsWith(".") && entry.name !== ".github") continue;
+                if (!mentionable(entry.name, entry.isDirectory())) continue;
                 const full = join(next.path, entry.name);
                 if (entry.isDirectory()) {
-                  if (next.depth < 8 && !SKIPPED_DIRS.has(entry.name)) {
+                  if (next.depth < 8) {
                     queue.push({ path: full, depth: next.depth + 1 });
                   }
                 } else if (entry.isFile()) {

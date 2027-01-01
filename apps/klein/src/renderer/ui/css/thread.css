@@ -687,6 +687,155 @@ button.message-report:hover {
   line-height: 21px;
 }
 
+/* A run of many agents: its line, a mark per agent, and the agents at work. */
+
+.workflow-title {
+  color: var(--foreground);
+  font-size: inherit;
+  font-weight: var(--medium);
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow .subagent-line > .workflow-title {
+  flex: 0 1 auto;
+}
+
+.workflow-bar {
+  display: flex;
+  gap: 2px;
+  margin: 4px 0 8px;
+}
+
+.workflow-bar > span {
+  background: var(--pressed);
+  border-radius: var(--radius-xs);
+  flex: 1 1 0;
+  height: 4px;
+  min-width: 2px;
+}
+
+.workflow-bar > [data-standing="done"] {
+  background: color-mix(in oklab, var(--foreground) 48%, var(--shade));
+}
+
+.workflow-bar > [data-standing="stopped"] {
+  background: color-mix(in oklab, var(--foreground) 26%, var(--shade));
+}
+
+.workflow-bar > [data-standing="running"] {
+  background: var(--accent);
+}
+
+.workflow-bar > [data-standing="waiting"] {
+  background: var(--p-amber);
+}
+
+.workflow-bar > [data-standing="failed"] {
+  background: var(--p-rose);
+}
+
+.workflow-list {
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+.workflow-group + .workflow-group {
+  margin-top: 12px;
+}
+
+.workflow-phase {
+  color: var(--muted);
+  display: flex;
+  font-size: var(--text-meta);
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.workflow-phase-name {
+  color: var(--secondary);
+  font-weight: var(--medium);
+}
+
+.workflow-row {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  display: flex;
+  gap: 10px;
+  margin: 0 -8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  text-align: left;
+  width: calc(100% + 16px);
+}
+
+.workflow-row:is(button):hover {
+  background: var(--hover);
+}
+
+.workflow-row[data-selected="true"] {
+  background: var(--selected);
+}
+
+.workflow-mark {
+  display: inline-grid;
+  flex: none;
+  height: 14px;
+  place-items: center;
+  width: 14px;
+}
+
+.workflow-glyph[data-standing="failed"],
+.workflow-end[data-standing="failed"],
+.subagent-meta > [data-standing="failed"] {
+  color: var(--p-rose);
+}
+
+.workflow-glyph[data-standing="waiting"],
+.workflow-end[data-standing="waiting"],
+.subagent-meta > [data-standing="waiting"] {
+  color: var(--p-amber);
+}
+
+.workflow-name {
+  color: var(--foreground);
+  flex: 0 1 auto;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-panel .workflow-name {
+  max-width: none;
+}
+
+.workflow-name:is([data-standing="queued"], [data-standing="stopped"]) {
+  color: var(--muted);
+}
+
+.workflow-now {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-end {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.workflow-more {
+  color: var(--muted);
+  padding: 4px 0 4px 24px;
+}
+
 /* A failed step and a failed turn say so in the text colour of failure, with
    no box behind it. */
 .notice {

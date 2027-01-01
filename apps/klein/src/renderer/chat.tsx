@@ -91,6 +91,7 @@ import { SIDE_EVENT, SideChat, type SideRequest, type SideRequestDetail } from "
 import { getTimelineMeta } from "./timeline.js";
 import { ChatLayout } from "./ui/thread/layout.js";
 import { Subagent } from "./ui/thread/subagent.js";
+import { isWorkflow } from "./workflows.js";
 import { ContextHandoff, Permission, TurnWork } from "./ui/thread/work.js";
 import { awaitsAgent } from "./held-prompts.js";
 import { connectionLine, handoffBlocker, PROVIDER_LABELS, type AgentChoice, type Tab } from "./state.js";
@@ -945,10 +946,14 @@ function ChatPane({
 
   /** Set for a chat that runs on a paired computer: what it shows is fetched from there. */
   const remoteChatId = tab.local ? undefined : tab.chatId;
+  const remoteTarget = useMemo(
+    () => (remoteChatId !== undefined ? { projectId: tab.projectId, chatId: remoteChatId } : null),
+    [remoteChatId, tab.projectId],
+  );
   const readImage = useMemo(() => {
-    const target = fileTarget ?? (remoteChatId !== undefined ? { projectId: tab.projectId, chatId: remoteChatId } : null);
+    const target = fileTarget ?? remoteTarget;
     return target !== null ? (path: string) => window.klein.readToolImage(target, path) : undefined;
-  }, [fileTarget, remoteChatId, tab.projectId]);
+  }, [fileTarget, remoteTarget]);
 
   const live = tab.status === "live" && !tab.ended;
   const selection = tab.handoff ?? tab;
@@ -1264,7 +1269,7 @@ function ChatPane({
           <RecoveryContext.Provider value={recovering}>
             <RevealContext.Provider value={revealBus}>
               <ShowCallContext.Provider value={showCallRow}>
-              <OpenFileContext.Provider value={tab.local ? openLink : undefined}>
+              <OpenFileContext.Provider value={tab.local || remoteChatId !== undefined ? openLink : undefined}>
                 <ToolImageContext.Provider value={readImage}>
                 <RemoteChatContext.Provider value={remoteChatId}>
                 <ProjectScopeContext.Provider value={tab.local && tab.projectId !== NO_PROJECT && tab.mode !== "read-only"}>
@@ -1543,6 +1548,7 @@ function ChatPane({
           {...(composerBanner !== undefined ? { banner: composerBanner } : {})}
           prefill={tab.prefill}
           fileTarget={fileTarget}
+          remoteTarget={tab.projectId === NO_PROJECT ? null : remoteTarget}
           builtins={builtins}
           agents={agents}
           history={history}
@@ -2194,6 +2200,15 @@ const TurnSection = memo(function TurnSection({
   const words = useMemo(() => (turn.running && !stepsOpen && turn.user !== null && !turn.tail.some((row) => row.kind === "assistant") ? latestWords(turn.work) : undefined),
     [stepsOpen, turn.running, turn.tail, turn.user, turn.work]);
 
+  // A run of many agents is what the turn is about while it goes on, and can outlast it: it stays in sight too.
+  const runs = useMemo(
+    () => (stepsOpen || turn.user === null ? [] : turn.work.filter((row) => row.kind === "subagent" && isWorkflow(row) && (turn.running || row.status === "running"))),
+    [stepsOpen, turn.running, turn.user, turn.work],
+  );
+
+  // Where it started, while the turn goes on. Nothing stands under a finished reply.
+  const belowWords = (run: TimelineRow) => turn.running && turn.late?.includes(run.id) === true;
+
   const base = useContext(PathBaseContext);
   const step = turn.running ? turn.tail.some((item) => item.kind === "assistant" && item.streaming) ? "Writing" : currentStep(turn.work, base) : undefined;
 
@@ -2260,6 +2275,7 @@ const TurnSection = memo(function TurnSection({
       {mediaPreview}
       {[
         ...(words !== undefined ? [renderTimelineRow(words, true, -1, workPrefixCtx)] : []),
+        ...runs.filter((run) => !belowWords(run)).map((run) => renderTimelineRow(run, true, -1, workPrefixCtx)),
         ...turn.tail.map((item, index) =>
         renderTimelineRow(
           item,
@@ -2270,6 +2286,7 @@ const TurnSection = memo(function TurnSection({
             ? { images: boardImages(item.id, turn.work), visualizations: boardVisualizations(item.id, turn.work) }
             : undefined,
         )),
+        ...runs.filter(belowWords).map((run) => renderTimelineRow(run, true, -1, workPrefixCtx)),
       ]}
     </div>
   );
