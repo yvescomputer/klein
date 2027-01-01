@@ -574,7 +574,7 @@ pub(crate) fn field(c: Ctx) -> El {
             let rest = c.completion.get();
             if rest.is_empty() { String::new() } else { format!("Press Tab to complete: {}{rest}", c.value.get()) }
         })
-        .on_key(move |k| k.down && c.field_press(k))
+        .on_key(move |k| k.down && (c.first.peek().is_some_and(|first| first(k)) || c.field_press(k)))
         .on_paste(move |p| c.vim.peek().line().is_none() && c.paste(&p));
     let held = Cell::new(None);
     field.on_event(move |e| c.chip_pointer(e, over, &held));

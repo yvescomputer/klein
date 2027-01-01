@@ -1061,6 +1061,7 @@ dependencies = [
  "klein-kit",
  "klein-look",
  "klein-model",
+ "klein-welcome",
  "klein-wire",
  "serde_json",
 ]
@@ -1190,6 +1191,7 @@ dependencies = [
  "klein-kit",
  "klein-look",
  "klein-model",
+ "klein-panes",
  "klein-prose",
  "klein-web",
  "klein-wire",

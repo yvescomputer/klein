@@ -14,7 +14,6 @@ use klein_wire::{PrCheck, PrCheckState};
 
 use crate::base::*;
 use crate::data::{RowData, Said};
-use crate::pet::list_pet;
 
 const STATE: Type = Type::new(size::TEXT_META, 20.0).body().tabular();
 
@@ -199,7 +198,7 @@ pub fn chat_row(ui: Ui, zone: Part, room: f32, data: Signal<RowData>) -> El {
         said.with(|said| {
             let mut line = vec![];
             if let Some((pet, state)) = &said.pet {
-                line.push(row().h(20.0).pad_each(0.0, 0.0, 6.0, 0.0).offset((-4.0, 0.0)).child(list_pet(app, pet, *state)));
+                line.push(row().h(20.0).pad_each(0.0, 0.0, 6.0, 0.0).offset((-4.0, 0.0)).child(klein_welcome::list_pet(app, pet, signal(*state))));
             }
             let weight = if said.attention.is_some() { size::MEDIUM } else { 400.0 };
             let draft = said.draft;
