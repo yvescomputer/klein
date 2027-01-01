@@ -777,6 +777,11 @@ impl App {
         self.tell(self.klein.stop_mobile());
     }
 
+    /// The same for the dialog, which stays open when that failed.
+    pub fn turn_off_mobile(self) -> Ask<()> {
+        self.ask(self.klein.stop_mobile())
+    }
+
     /// Unpairs every phone, once confirmed; the dialog shows the new code, or says the server is off.
     pub fn revoke_mobile(self) {
         self.question(Confirm {
