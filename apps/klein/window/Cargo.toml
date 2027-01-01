@@ -22,6 +22,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+# It works on pictures pixel by pixel.
+[profile.dev.package.klein-welcome]
+opt-level = 2
 [profile.release]
 lto = "thin"
 codegen-units = 4
