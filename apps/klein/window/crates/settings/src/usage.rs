@@ -98,7 +98,7 @@ pub fn page(app: App) -> El {
     let shown = memo(move || missing.with(|m| PROVIDER_LABELS.iter().filter(|p| !m.contains(&p.0)).map(|p| p.0.clone()).collect::<Vec<_>>()));
     let cards = col().gap(40.0);
     cards.each(shown, |p| p.as_str().to_string(), move |p| { let p = p.peek(); card(app, p.clone(), memo(move || known(&p))) });
-    let refresh = IconButton::painted("Refresh usage", move |ink| turning(icons::REFRESH_CW, move || app.usage_loading.get()).color(ink)).tip("Refresh").disabled(app.usage_loading).on_click(move || app.load_usage()).el();
+    let refresh = IconButton::painted("Refresh usage", move |ink| turning(icons::REFRESH_CW, move || app.usage_loading.get(), ink)).tip("Refresh").disabled(app.usage_loading).on_click(move || app.load_usage()).el();
     let intro = row().wrap().align(Align::Center).grow().min_w(0.0).children([
         words("Provider limits and local token counts.\u{a0}", Type::UI.line(20.0)).color(|| tokens().muted),
         Button::new("Manage accounts").variant(Variant::Link).on_click(move || app.open_accounts(None)).el(),
@@ -126,7 +126,7 @@ fn card(app: App, p: ProviderId, state: Signal<UsageRead>) -> El {
     let plan = move |f: fn(&PlanUsage) -> Option<String>| state.with(|s| s.plan.as_ref().and_then(f));
     let name = label.clone();
     let head = row().align(Align::Baseline).gap(10.0).pad_each(0.0, 0.0, 0.0, 11.0).children([
-        marks::provider_brand(p.as_str()).and_then(|b| marks::brand_icon(b, 16.0)).unwrap_or_else(col).color(|| tokens().foreground).shrink(0.0),
+        marks::provider_brand(p.as_str()).and_then(|b| marks::brand_icon(b, 16.0)).unwrap_or_else(col).color(|| tokens().foreground).shrink(0.0).align_self(Align::Center),
         klein_look::found::title(words(name, Type::new(size::TEXT_TITLE, 20.0).weight(size::MEDIUM).tracking(-0.005)).color(|| tokens().foreground).role(Role::Heading)),
     ]);
     let badge = memo(move || plan(|p| p.plan.clone()));

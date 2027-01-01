@@ -31,7 +31,7 @@ pub fn page(app: App) -> El {
     col().children([
         settings_group([SettingsRow::new("Mode").hint(only).el(mode), SettingsRow::new("Background").divided().el(background)]),
         // Its words end where the rows do, and not its wash.
-        row().align(Align::Center).justify(Justify::Between).gap(8.0).pad_each(0.0, 36.0, 0.0, 0.0).children([title, col().grow().h(28.0).child(folder.pin(None, Some(0.0), Some(-10.0), None))]),
+        row().align(Align::Center).justify(Justify::Between).gap(8.0).pad_each(0.0, 36.0, 0.0, 0.0).children([col().pad_each(0.0, 0.0, 0.0, 4.0).child(title), col().grow().h(28.0).child(folder.pin(None, Some(0.0), Some(-10.0), None))]),
         themes::picker(app, title),
         presets::page(app),
         pets::page(app),

@@ -128,7 +128,7 @@ impl Models {
         col().children([
             settings_group([
                 SettingsRow::new("Default model").hint(move || if wanted.with(Option::is_some) && selected.with(Option::is_none) && !pending() { "Unavailable. New chats use a fallback.".into() } else { String::new() })
-                    .el(self.picker(catalogs, selected, pick)),
+                    .el(row().child(self.picker(catalogs, selected, pick))),
                 SettingsRow::new("Reasoning effort").divided().el(effort),
             ]),
             settings_subhead("Providers"),

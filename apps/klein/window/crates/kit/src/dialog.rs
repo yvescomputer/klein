@@ -101,7 +101,7 @@ impl Dialog {
         let o = overlay(Anchor::Window).within(Align::Stretch, Align::Stretch).margin(0.0).modal(Color::CLEAR).motion(None)
             .may_close(move || !on_escape.as_ref().is_some_and(|f| f()) && closable.peek())
             .on_close(move || on_close())
-            .open(move || klein_look::on_glass(|| self.window(c, build)));
+            .open(move || if self.sheet == Sheet::Workspace { self.window(c, build) } else { klein_look::on_glass(|| self.window(c, build)) });
         close.0.set(Some(o));
         o
     }

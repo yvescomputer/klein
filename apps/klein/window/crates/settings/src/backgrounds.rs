@@ -293,7 +293,7 @@ fn tile(p: &Picking, key: &str, t: Signal<Tile>) -> El {
     };
     whole.children([
         use_it,
-        col().click_through().fill().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child_if(works, || turning(icons::LOADER_CIRCLE, || true).size(16.0, 16.0).color(|| rgb(0xFFFFFF))),
+        col().click_through().fill().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child_if(works, || spinner(16.0).color(|| rgb(0xFFFFFF))),
         ring(0.0, 2.0, Box::new(move || if selected.get() || feel.key() { tokens().popover } else { Color::CLEAR })),
         ring(2.0, 1.5, Box::new(move || if selected.get() && !feel.key() { tokens().foreground } else { Color::CLEAR })),
         ring(2.0, 2.0, Box::new(move || if feel.key() { tokens().focus_ring } else { Color::CLEAR })),
@@ -334,7 +334,7 @@ fn head(p: &Picking, close: Close) -> El {
         row().align(Align::Center).gap(8.0).h(32.0).grow().min_w(0.0).color(|| tokens().muted).on_event(move |e| matches!(e, Event::Down(_)) && { field.focus(); true }).children([
             klein_look::icon(icons::SEARCH, 14.0).color(|| tokens().muted).shrink(0.0),
             field,
-            when(move || loading.get(), || turning(icons::LOADER_CIRCLE, || true).color(|| tokens().muted)),
+            when(move || loading.get(), || turning(icons::LOADER_CIRCLE, || true, fading(|| tokens().muted))),
         ]),
         when(move || view.get() == View::Search, move || IconButton::painted("Shuffle", |ink| klein_look::icon(icons::SHUFFLE, 14.0).color(ink)).on(random).pressed(random).tip(move || if random.get() { "Back to best matches" } else { "Shuffle" }.to_string()).on_click(move || {
             random.update(|r| *r = !*r);

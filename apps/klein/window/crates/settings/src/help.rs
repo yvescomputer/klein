@@ -119,7 +119,7 @@ pub fn about(app: App) -> El {
             None | Some((UpdateStatusState::Unsupported, _)) => col(),
             Some((s, _)) => {
                 let checking = s == UpdateStatusState::Checking;
-                Button::new("Check now").lead(move |ink| turning(icons::REFRESH_CW, move || checking).color(ink)).disabled(checking || s == UpdateStatusState::Downloading)
+                Button::new("Check now").lead(move |ink| turning(icons::REFRESH_CW, move || checking, ink)).disabled(checking || s == UpdateStatusState::Downloading)
                     .on_click(move || app.check_for_updates().then(|_| ())).el()
             }
         });
@@ -155,7 +155,7 @@ pub fn page(app: App) -> El {
     let hint = col().children([
         words("Draft includes Klein version and platform.", Type::META).color(|| tokens().muted),
         row().align(Align::Center).children([
-            words("For private feedback, email ", Type::META).color(|| tokens().muted),
+            words("For private feedback, email\u{a0}", Type::META).color(|| tokens().muted),
             Button::new(SUPPORT_EMAIL).variant(Variant::Link).size(Size::Sm).on_click(move || write(Draft::Email)).el(),
         ]),
     ]);
@@ -175,7 +175,7 @@ pub fn page(app: App) -> El {
             col().role(Role::List).children(shortcuts(&app.platform.peek()).into_iter().enumerate().map(|(i, (name, keys))| {
                 let line = row().align(Align::Center).justify(Justify::Between).gap(10.0).role(Role::ListItem).children([
                     words(name, Type::UI.line(20.0)).color(|| tokens().foreground).shrink(1.0).min_w(0.0),
-                    kbd(keys).color(|| tokens().muted).shrink(0.0),
+                    words(keys, Type::new(size::TEXT_UI, 20.0).body().tabular()).color(|| tokens().muted).one_line().shrink(0.0),
                 ]);
                 if i == 0 { line.pad(0.0, 10.0) } else { line.pad_each(0.0, 11.0, 0.0, 10.0).child(col().click_through().pin(Some(0.0), Some(0.0), Some(0.0), None).h(1.0).bg(|| tokens().hairline)) }
             })),

@@ -52,13 +52,13 @@ pub fn buttons(all: impl IntoIterator<Item = El>) -> El {
 
 /// The mark of an agent in its colours.
 pub fn agent_mark(provider: &ProviderId, size: f32) -> El {
-    marks::agent_brand(provider.as_str()).and_then(|b| marks::brand_icon_in_color(b, size)).unwrap_or_else(col).shrink(0.0)
+    marks::agent_brand(provider.as_str()).and_then(|b| marks::brand_icon_in_color(b, size)).unwrap_or_else(col).color(|| tokens().foreground).shrink(0.0)
 }
 
 /// An icon before the words of a button that turns while `on`.
-pub fn turning(i: Icon, on: impl Fn() -> bool + 'static) -> El {
+pub fn turning(i: Icon, on: impl Fn() -> bool + 'static, ink: Ink) -> El {
     let on = memo(on);
-    row().size(14.0, 14.0).shrink(0.0).swap(on, move |on| if on { spin(i) } else { klein_look::icon(i, 14.0) })
+    row().size(14.0, 14.0).shrink(0.0).swap(on, move |on| if on { spin(i) } else { klein_look::icon(i, 14.0) }.color(ink.clone()))
 }
 fn spin(i: Icon) -> El {
     let e = klein_look::icon(i, 14.0);

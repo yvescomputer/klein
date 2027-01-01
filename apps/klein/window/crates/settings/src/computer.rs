@@ -6,8 +6,8 @@ use hayai::*;
 use klein_app::App;
 use klein_kit::*;
 use klein_look::{Type, Typed, found::{self, Piece}, icons, size, tokens, words};
-use klein_wire::{
-    AppAccess, AppClass, BrowserOverview, BrowserSiteAccess, ComputerApp, ComputerEvent, ComputerOmarchy, ComputerOmarchyBind, ComputerOmarchyPlugin, ComputerOverview, ComputerSettings, ComputerState, ConfirmRisky,
+use klein_wire::{SuspendedApp, 
+    AppAccess, AppClass, BrowserOverview, BrowserSiteAccess, ComputerApp, ComputerEvent, ComputerOmarchy, ComputerOmarchyBind, ComputerOmarchyPlugin, ComputerOverview, ComputerSettings, ConfirmRisky,
     OpenComputerPrivacyPermission, RequestComputerPermissionPermission,
 };
 use std::rc::Rc;
@@ -89,9 +89,10 @@ pub fn page(app: App) -> El {
         _ => "Agents use a private desktop in the background.",
     }.to_string();
     let m = me.clone();
-    let master = SettingsRow::new(move || if unsupported.get() && browser.get() { "Let agents use your browser".to_string() } else { "Let agents use this computer".into() }).loose().hint(what).el(row().swap(nothing, move |nothing| {
+    let whole = move || if unsupported.get() && browser.get() { "Let agents use your browser" } else { "Let agents use this computer" }.to_string();
+    let master = SettingsRow::new(whole).loose().hint(what).el(row().swap(nothing, move |nothing| {
         let m = m.clone();
-        if nothing { done("Unavailable") } else { toggle(on, false, move |on| m.change(|s| s.enabled = on)).label("Let agents use this computer") }
+        if nothing { done("Unavailable") } else { toggle(on, false, move |on| m.change(|s| s.enabled = on)).label(whole) }
     }));
     let m = me.clone();
     let risky = when(move || on.get() && !nothing.get(), move || {
@@ -112,16 +113,27 @@ pub fn page(app: App) -> El {
     });
     let reason = memo(move || o.with(|o| o.as_ref().filter(|o| !unsupported.get() && (!o.support.available || o.support.macos.is_some())).and_then(|o| o.support.reason.clone())));
 
+    // A row has a line above it after another row, and none after a sentence or a folded part.
+    let failed = me.failure;
+    let after_text = memo(move || reason.with(Option::is_some) || failed.with(Option::is_some));
+    let asks = memo(move || o.with(|o| o.as_ref().and_then(|o| o.support.macos.as_ref()).is_some_and(|m| m.helper && !(m.accessibility && m.screen_recording))));
+    let needs = memo(move || desktops.get() && missing.with(|m| !m.is_empty()));
+    let runs = memo(move || on.get() && (paused.get() || active.get()));
+    let halted = memo(move || if on.get() && (mac.get() || unsupported.get() && browser.get()) { state.with(|s| s.as_ref().and_then(|s| s.suspended.clone())).unwrap_or_default() } else { vec![] });
+    let first = memo(move || !needs.get() && (asks.get() || !after_text.get()));
+    let second = memo(move || first.get() || runs.get());
+    let third = memo(move || second.get() || halted.with(|h| !h.is_empty()));
+
     let (a, b, c, d, e, f) = (me.clone(), me.clone(), me.clone(), me.clone(), me.clone(), me.clone());
     col().children([
         master, risky, paired,
         when(move || reason.with(Option::is_some), move || attention(move || reason.get().unwrap_or_default(), false)),
         failure(me.failure),
-        when(move || mac.get(), move || permissions(a.clone())),
-        when(move || desktops.get() && missing.with(|m| !m.is_empty()), move || requirements(o, missing)),
-        when(move || on.get() && (paused.get() || active.get()), move || agents(b.clone(), running, paused, desktops)),
-        when(move || on.get() && (mac.get() || unsupported.get() && browser.get()), move || suspended(c.clone(), state)),
-        when(move || browser.get(), move || your_browser(d.clone(), settings)),
+        when(move || mac.get(), move || permissions(a.clone(), memo(move || !after_text.get()))),
+        when(move || needs.get(), move || requirements(o, missing)),
+        when(move || runs.get(), move || agents(b.clone(), first, running, paused, desktops)),
+        suspended(c, second, halted),
+        when(move || browser.get(), move || your_browser(d.clone(), third, settings)),
         when(move || on.get() && o.with(Option::is_some) && !unsupported.get(), move || apps(e.clone(), settings, mac)),
         when(move || on.get() && o.with(Option::is_some) && desktops.get(), move || omarchy(f.clone())),
     ])
@@ -161,7 +173,11 @@ fn requirements(o: Signal<Option<ComputerOverview>>, missing: Signal<Vec<klein_w
             let all = move || whole.get().unwrap_or_default();
             col().pad_each(14.0, 0.0, 0.0, 0.0).gap(4.0).children([
                 words("Everything missing:", ui()).color(|| tokens().muted),
-                row().align(Align::Center).gap(8.0).children([col().shrink(1.0).min_w(0.0).child(row().dynamic(move || vec![command(all()).shrink(1.0)])), CopyButton::new("Copy the install command", move || Some(all())).el()]),
+                // Its box keeps 40 free for the button.
+                row().align(Align::Center).gap(8.0).pad_each(0.0, 0.0, 4.0, 0.0).dynamic(move || {
+                    let all = all();
+                    vec![command(all.clone()).shrink(1.0), CopyButton::new("Copy the install command", move || Some(all.clone())).el()]
+                }),
             ])
         }));
         col().pad_each(0.0, 0.0, 0.0, 4.0).child(list)
@@ -173,20 +189,20 @@ fn ui() -> Type {
 
 /// macOS: Klein Computer's two permissions until they are given, each with the system's own question and a way to its list.
 /// Screen Recording counts once the helper starts again, which looking again does.
-fn permissions(me: Here) -> El {
+fn permissions(me: Here, line: Signal<bool>) -> El {
     let failed = signal(None::<String>);
     let given = { let o = me.overview; memo(move || o.with(|o| o.as_ref().and_then(|o| o.support.macos.as_ref()).filter(|m| m.helper).map_or((true, true), |m| (m.accessibility, m.screen_recording)))) };
-    let one = move |me: Here, title: &'static str, missing: &'static str, ask: RequestComputerPermissionPermission, open: OpenComputerPrivacyPermission| {
+    let one = move |me: Here, line: Signal<bool>, title: &'static str, missing: &'static str, ask: RequestComputerPermissionPermission, open: OpenComputerPrivacyPermission| {
         let other = me.clone();
-        SettingsRow::new(title).loose().hint(missing).divided().el(buttons([
+        SettingsRow::new(title).loose().hint(missing).divided_if(line).el(buttons([
             Button::new("Request").name(format!("Request {title}")).on_click(move || me.act_into(failed, me.app.request_computer_permission(&ask))).el(),
             Button::new("Open System Settings").name(format!("Open System Settings for {title}")).on_click(move || other.act_into(failed, other.app.open_computer_privacy(&open))).el(),
         ]))
     };
     let (a, b, again) = (me.clone(), me.clone(), me);
     col().children([
-        when(move || !given.get().0, move || one(a.clone(), "Accessibility", "Lets Klein Computer read and control app windows.", RequestComputerPermissionPermission::Accessibility, OpenComputerPrivacyPermission::Accessibility)),
-        when(move || !given.get().1, move || one(b.clone(), "Screen Recording", "Captures only the window the agent uses. Otherwise, agents see only UI elements.", RequestComputerPermissionPermission::ScreenRecording, OpenComputerPrivacyPermission::ScreenRecording)),
+        when(move || !given.get().0, move || one(a.clone(), line, "Accessibility", "Lets Klein Computer read and control app windows.", RequestComputerPermissionPermission::Accessibility, OpenComputerPrivacyPermission::Accessibility)),
+        when(move || !given.get().1, move || one(b.clone(), memo(move || line.get() || !given.get().0), "Screen Recording", "Captures only the window the agent uses. Otherwise, agents see only UI elements.", RequestComputerPermissionPermission::ScreenRecording, OpenComputerPrivacyPermission::ScreenRecording)),
         when(move || given.get() != (true, true), move || {
             let again = again.clone();
             SettingsRow::new("Permissions").loose().hint("Checking restarts Klein Computer to apply Screen Recording access.").divided().el(Button::new("Check again").on_click(move || again.load()).el())
@@ -195,10 +211,10 @@ fn permissions(me: Here) -> El {
     ])
 }
 
-fn agents(me: Here, running: Signal<usize>, paused: Signal<bool>, desktops: Signal<bool>) -> El {
+fn agents(me: Here, line: Signal<bool>, running: Signal<usize>, paused: Signal<bool>, desktops: Signal<bool>) -> El {
     let hint = move || if paused.get() { "Paused".into() } else if running.get() > 0 { format!("{} running.", running.get()) } else { "An agent is using your apps or browser.".into() };
     let (a, b) = (me.clone(), me);
-    SettingsRow::new(move || if running.get() > 0 { "Agent desktops".to_string() } else { "Agents".into() }).loose().hint(hint).divided().el(row().align(Align::Center).children([
+    SettingsRow::new(move || if running.get() > 0 { "Agent desktops".to_string() } else { "Agents".into() }).loose().hint(hint).divided_if(line).el(row().align(Align::Center).children([
         row().swap(paused, move |paused| {
             let a = a.clone();
             if paused { Button::new("Resume").on_click(move || a.act(a.app.resume_computer(None))).el() } else { Button::new("Stop all").on_click(move || a.act(a.app.stop_computer(None, None))).el() }
@@ -210,13 +226,13 @@ fn agents(me: Here, running: Signal<usize>, paused: Signal<bool>, desktops: Sign
     ]))
 }
 
-fn suspended(me: Here, state: Signal<Option<ComputerState>>) -> El {
-    let all = memo(move || state.with(|s| s.as_ref().and_then(|s| s.suspended.clone()).unwrap_or_default()));
+fn suspended(me: Here, line: Signal<bool>, all: Signal<Vec<SuspendedApp>>) -> El {
     let e = col();
     e.each(all, |s| s.pid as i64, move |s| {
         let (me, pid, o) = (me.clone(), s.peek().pid, me.overview);
+        let line = memo(move || line.get() || all.with(|a| a.first().is_some_and(|f| f.pid != pid)));
         let name = move || s.with(|s| s.name.clone().or_else(|| o.with(|o| o.as_ref().and_then(|o| o.apps.iter().find(|a| Some(&a.id) == s.app_id.as_ref()).map(|a| a.name.clone())))).or_else(|| s.app_id.clone()).unwrap_or_else(|| format!("process {}", s.pid)));
-        SettingsRow::new(move || format!("Suspended: {}", name())).loose().hint(move || s.with(|s| s.reason.clone())).divided().el(Button::new("Resume").on_click(move || me.act(me.app.resume_computer_app(Some(pid)))).el())
+        SettingsRow::new(move || format!("Suspended: {}", name())).loose().hint(move || s.with(|s| s.reason.clone())).divided_if(line).el(Button::new("Resume").on_click(move || me.act(me.app.resume_computer_app(Some(pid)))).el())
     });
     e
 }
@@ -236,7 +252,7 @@ fn site_of(typed: &str) -> Option<String> {
     (address || host.len() <= 253 && host.split('.').all(label)).then(|| host.to_string())
 }
 
-fn your_browser(me: Here, settings: Signal<ComputerSettings>) -> El {
+fn your_browser(me: Here, line: Signal<bool>, settings: Signal<ComputerSettings>) -> El {
     let (failed, working) = (signal(None::<String>), signal(false));
     let o = me.overview;
     let b = move || o.with(|o| o.as_ref().and_then(|o| o.browser.clone())).unwrap_or_default();
@@ -324,7 +340,7 @@ fn your_browser(me: Here, settings: Signal<ComputerSettings>) -> El {
         ])
     });
     col().children([
-        SettingsRow::new("Agents in your browser").loose().hint(hint).divided().el(control),
+        SettingsRow::new("Agents in your browser").loose().hint(hint).divided_if(line).el(control),
         when(move || none.get(), || note("No Chromium, Chrome, Brave, Edge or Vivaldi profile on this computer.")),
         failure(failed),
         when(move || how.get() == (false, true), move || steps(app, b)),

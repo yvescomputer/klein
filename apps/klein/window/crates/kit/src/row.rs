@@ -11,7 +11,7 @@ pub struct SettingsRow {
     title: El,
     hint: Option<(Signal<String>, Option<El>)>,
     more: Option<Signal<String>>,
-    divided: bool,
+    divided: Signal<bool>,
     slim: bool,
     loose: bool,
 }
@@ -21,7 +21,7 @@ impl SettingsRow {
     }
     /// With a title that is more than a text.
     pub fn of(title: El) -> SettingsRow {
-        SettingsRow { title, hint: None, more: None, divided: false, slim: false, loose: false }
+        SettingsRow { title, hint: None, more: None, divided: signal(false), slim: false, loose: false }
     }
     /// One line, or none while it is empty. What it can cost or expose belongs here, and not under Learn more.
     pub fn hint<M>(self, v: impl Prop<String, M>) -> SettingsRow {
@@ -37,7 +37,11 @@ impl SettingsRow {
     }
     /// A line between it and the row right above. The first has none, nor has one after a disclosure.
     pub fn divided(self) -> SettingsRow {
-        SettingsRow { divided: true, ..self }
+        SettingsRow { divided: signal(true), ..self }
+    }
+    /// The same where what is above it comes and goes.
+    pub fn divided_if(self, on: Signal<bool>) -> SettingsRow {
+        SettingsRow { divided: on, ..self }
     }
 
     /// 40 high, for one of many.
@@ -53,7 +57,12 @@ impl SettingsRow {
     /// With the control, which gets its name and its description from the row.
     pub fn el(self, control: El) -> El {
         let title = self.title;
-        control.labelled_by(title);
+        // A button says itself what it does.
+        let mut role = Role::None;
+        control.semantics(|s| role = s.role);
+        if role != Role::Button {
+            control.labelled_by(title);
+        }
         let label = col().gap(1.0).shrink(1.0).min_w(0.0).child(title);
         if let Some((h, el)) = self.hint {
             control.describe(h);
@@ -64,8 +73,8 @@ impl SettingsRow {
             label.child(learn_more(m));
         }
         let (high, room) = if self.slim { (40.0, 6.0) } else { (48.0, 12.0) };
-        let top = if self.divided { room + 1.0 } else { room };
-        let e = row().align(Align::Center).justify(Justify::Between).min_h(high).pad_each(0.0, top, 0.0, room);
+        let divided = self.divided;
+        let e = row().align(Align::Center).justify(Justify::Between).min_h(high);
         let control = row().align(Align::Center).justify(Justify::End).gap(8.0).shrink(0.0).max_w(280.0).child(control);
         // In a narrow window the control goes under what it is for when that would have less than 155 left.
         let (all, wide, own) = (window_size(this_window()), e.measured(), control.measured());
@@ -86,17 +95,20 @@ impl SettingsRow {
                 label.w(if narrow.get() && left < 155.0 { wide } else { (left - 0.1).max(0.0) });
             }
         });
-        let line = col().click_through().pin(Some(0.0), Some(0.0), Some(0.0), None).h(1.0).bg(|| tokens().hairline).visible(self.divided);
+        let line = col().click_through().pin(Some(0.0), Some(0.0), Some(0.0), None).h(1.0).bg(|| tokens().hairline).visible(divided);
         e.child(line);
-        if let Some(mark) = found::item(e) {
+        let (loose, mark) = (self.loose, found::item(e));
+        effect(move || {
+            let out = if loose && mark.is_some_and(|m| m.get() != Mark::None) { -10.0 } else { 0.0 };
+            e.pad_each(out, if divided.get() { room + 1.0 } else { room }, out, room);
+            line.pin(Some(out), Some(0.0), Some(out), None);
+        });
+        if let Some(mark) = mark {
             let wash = col().click_through().bg(move || if mark.get() == Mark::Current { tokens().hover } else { Color::CLEAR });
             e.child(wash);
-            let loose = self.loose;
             effect(move || {
-                let out = if loose && mark.get() != Mark::None { -10.0 } else { 0.0 };
-                e.pad_each(out, top, out, room);
-                wash.pin(Some(out - 10.0), Some(0.0), Some(out - 10.0), Some(0.0));
-                line.pin(Some(out), Some(0.0), Some(out), None);
+                let out = if loose && mark.get() != Mark::None { -20.0 } else { -10.0 };
+                wash.pin(Some(out), Some(0.0), Some(out), Some(0.0));
             });
         }
         e.children([label, control])
