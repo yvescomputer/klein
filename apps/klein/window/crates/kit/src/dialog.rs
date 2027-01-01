@@ -41,7 +41,6 @@ pub struct Dialog {
     compact: bool,
     width: Option<f32>,
     height: Option<f32>,
-    top: f32,
     alert: bool,
     closable: Signal<bool>,
     on_escape: Option<Rc<dyn Fn() -> bool>>,
@@ -51,7 +50,7 @@ impl Dialog {
     /// `label` is its name for a screen reader, usually its title.
     pub fn new<M>(label: impl Prop<String, M>) -> Dialog {
         Dialog {
-            sheet: Sheet::Dialog, label: live(label, String::new()), described: None, compact: false, width: None, height: None, top: 20.0, alert: false, closable: signal(true), on_escape: None, on_close: Rc::new(|| ()),
+            sheet: Sheet::Dialog, label: live(label, String::new()), described: None, compact: false, width: None, height: None, alert: false, closable: signal(true), on_escape: None, on_close: Rc::new(|| ()),
         }
     }
     pub fn sheet(self, sheet: Sheet) -> Dialog {
@@ -68,10 +67,6 @@ impl Dialog {
     /// This high where there is room, whatever is in it.
     pub fn height(self, height: f32) -> Dialog {
         Dialog { height: Some(height), ..self }
-    }
-    /// This much over what is in it, rather than 20: under a row of buttons, which bring their own.
-    pub fn top(self, top: f32) -> Dialog {
-        Dialog { top, ..self }
     }
     /// `alertdialog`: it interrupts. `body` is read out with its name.
     pub fn alert(self, body: impl Into<String>) -> Dialog {
@@ -134,7 +129,7 @@ impl Dialog {
             s.el
         } else {
             // Rounded as well, so that what fills it to its corners stays in them.
-            let list = col().pad_each(pad, pad.min(self.top), pad, pad).gap(12.0).radius(size::RADIUS_XL).clip().shrink(1.0).min_h(0.0).child(build(close).shrink(1.0).min_h(0.0));
+            let list = col().pad(pad, pad).gap(12.0).radius(size::RADIUS_XL).clip().shrink(1.0).min_h(0.0).child(build(close).shrink(1.0).min_h(0.0));
             e.child(list);
             list
         };

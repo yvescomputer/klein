@@ -437,9 +437,9 @@ impl Picking {
 }
 
 pub fn backgrounds(app: App) -> Overlay {
-    Dialog::new("Background").width(1112.0).top(16.0).on_close(move || app.backgrounds_open.set(false)).open(move |close| {
+    Dialog::new("Background").width(1112.0).bare().on_close(move || app.backgrounds_open.set(false)).open(move |close| {
         let p = Picking::new(app);
-        let e = col().gap(16.0).children([head(&p, close), wall(&p), foot(&p)]);
+        let e = col().pad_each(INSET, 16.0, INSET, INSET).gap(16.0).children([head(&p, close), wall(&p), foot(&p)]);
         // To the sliders and the choices first, which use the arrows themselves.
         e.on_key(move |k| p.arrow(k))
     })
