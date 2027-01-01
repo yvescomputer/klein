@@ -15,8 +15,8 @@ use crate::keep::Keep;
 /// Once the demo's chat is the one in front.
 const PANEL_MS: f64 = 300.0;
 
-/// Stands where the service would. It knows the agent the demo's chats run on and keeps every other question waiting,
-/// as an unreachable service does.
+/// Stands where the service would. It knows the agent the demo's chats run on, finds none of its folders, and keeps every
+/// other question waiting, as an unreachable service does.
 #[derive(Default)]
 pub struct DemoBridge {
     waiting: Mutex<Vec<Done>>,
@@ -54,6 +54,15 @@ impl Bridge for DemoBridge {
                 model_change_supported: true,
                 effort_supported: true,
             }))),
+            // None of its folders is there, and the service says so.
+            _ if ["git:", "files:", "run:"]
+                .iter()
+                .any(|part| channel.starts_with(part)) =>
+            {
+                done(Err(WireError::Service(
+                    "That project no longer exists.".to_owned(),
+                )));
+            }
             _ => self
                 .waiting
                 .lock()
