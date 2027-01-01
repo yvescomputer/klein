@@ -1889,6 +1889,10 @@ export interface SessionRestored {
   settledTurnIds: string[];
   /** Prompts the server steered into a running or settled turn while detached. */
   steeredTurnIds?: string[];
+  /** Everything it did while detached follows as events. */
+  replayed?: boolean;
+  /** It couldn't replay that, and something ran there. */
+  missedOutput?: boolean;
 }
 
 /** Event envelope pushed from main to renderer. `raw` is stripped before IPC. */

@@ -96,7 +96,7 @@ import { islandToast, notifyKind } from "../shared/island.js";
 import type { IslandActionId } from "../shared/island.js";
 import { ThemeLibrary } from "./themes.js";
 import { HATCHERY, PetLibrary } from "./pets.js";
-import { ConnectionRegistry, reattachFailure, SERVER_REMOVED, toRemoteSessionSummary } from "./connections.js";
+import { ConnectionRegistry, reattachFailure, SERVER_REMOVED, sessionUnreached, toRemoteSessionSummary } from "./connections.js";
 import type { Connection, InitialPromptPayload } from "./connections.js";
 import { withDeadline } from "./deadline.js";
 import { generateTitle, suggestFollowUp, summarizeReply } from "./text-model.js";
@@ -424,13 +424,24 @@ interface Live {
   reportedModel?: string;
 }
 
+interface Detached {
+  chatId: string;
+  connectionId: string;
+  /** The last event the chat got: what follows it is still to come. */
+  lastSeq?: number;
+  /** Prompts sent there that hadn't started. */
+  pending: Live["pending"];
+}
+
 const live = new Map<string, Live>();
 /** What to send when Retry is pressed in a chat whose agent starts again on other accounts, by chat. */
 const retryPrompts = new Map<string, RetryPrompt>();
 /** Idle agents still on their way out, by chat: the next start of the chat waits for them. */
 const ending = new Map<string, Promise<void>>();
 /** Remote sessions whose mirror dropped with the connection; reattached when it returns. */
-const detached = new Map<string, { chatId: string; connectionId: string }>();
+const detached = new Map<string, Detached>();
+/** How soon a reattach that got no answer is tried again while connected. */
+const REATTACH_RETRY_MS = 5_000;
 /** Once quitting, sessions ending is expected and nothing is reported or reattached. */
 let quitPhase: "running" | "cleaning" | "done" = "running";
 /** The user agreed to stop running work, so closing and quitting go ahead. */
@@ -1189,7 +1200,11 @@ async function startIn(
           permissionMode,
           cursorOnly: existing.hostedLastSeq !== undefined,
         })
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          // It may still run there: resuming it would skip what it did meanwhile.
+          if (sessionUnreached(error)) throw error;
+          return undefined;
+        })
     : undefined;
   const resumed = !source && !relocation && hosted === undefined && existing?.nativeSessionId !== undefined;
   let session: AgentSession | undefined;
@@ -1973,7 +1988,11 @@ function sessionLost(sessionId: string, entry: Live, reason: string): void {
   const connection = connections.get(entry.connectionId);
   const reattaching = connection.info.kind === "remote" && connection.available;
   if (reattaching) {
-    detached.set(sessionId, { chatId: entry.chatId, connectionId: entry.connectionId });
+    const { lastSeq } = entry.session as AgentSession & { lastSeq?: number };
+    detached.set(sessionId, {
+      chatId: entry.chatId, connectionId: entry.connectionId, pending: entry.pending,
+      ...(lastSeq !== undefined ? { lastSeq } : {}),
+    });
   }
   // Its server was removed: say that, not what the dropped link said.
   const removed = connection.info.kind === "remote" && !connection.available;
@@ -1993,7 +2012,7 @@ async function reattach(connectionId: string): Promise<void> {
   const connection = connections.get(connectionId);
   // Removed meanwhile: nothing is left to reattach them through.
   if (!connection.available) return;
-  const targets: Array<[string, { chatId: string; connectionId: string }]> = [];
+  const targets: Array<[string, Detached]> = [];
   for (const [sessionId, entry] of [...detached]) {
     if (entry.connectionId !== connectionId) continue;
     detached.delete(sessionId);
@@ -2004,17 +2023,33 @@ async function reattach(connectionId: string): Promise<void> {
       try {
         const chat = store.chat(entry.chatId);
         machines.assertChat(chat);
-        const session = await connection.attach(sessionId, chat?.hostedLastSeq, {
+        // Where this window stopped, not where the timeline was last saved:
+        // the turn on screen would come again. Not only the cursor either,
+        // since the queue and the turns that ended are told below.
+        const session = await connection.attach(sessionId, entry.lastSeq, {
           ...(chat?.mode !== undefined ? { permissionMode: chat.mode } : {}),
-          cursorOnly: chat?.hostedLastSeq !== undefined,
+          cursorOnly: false,
         });
         if (quitPhase !== "running") return;
+        const mirror = session as AgentSession & {
+          replay?: "cursor" | "snapshot";
+          activeTurnId?: string;
+          settledTurnIds?: readonly string[];
+          steeredTurnIds?: readonly string[];
+        };
+        // Prompts whose start is still to come, in the queue or the replay.
+        const coming = new Set(session.queuedTurns.map((queued) => queued.turnId));
+        if (mirror.replay === "cursor") {
+          for (const turnId of [mirror.activeTurnId, ...(mirror.settledTurnIds ?? []), ...(mirror.steeredTurnIds ?? [])]) {
+            if (turnId !== undefined) coming.add(turnId);
+          }
+        }
         const attached: Live = {
           session,
           chatId: entry.chatId,
           connectionId,
           checkpoints: Promise.resolve(undefined),
-          pending: new Map(),
+          pending: new Map([...entry.pending].filter(([turnId]) => coming.has(turnId))),
           approvals: new Map(),
           preparing: new Map(),
           before: new Map(),
@@ -2032,12 +2067,7 @@ async function reattach(connectionId: string): Promise<void> {
         const currentChat = store.chat(entry.chatId);
         if (currentChat !== undefined) mobileSessions.bind(currentChat, session);
         pump(attached);
-        // The reattached mirror replays nothing, so say where its turns stand.
-        const mirror = session as AgentSession & {
-          activeTurnId?: string;
-          settledTurnIds?: readonly string[];
-          steeredTurnIds?: readonly string[];
-        };
+        // Say where its turns stand; what it did meanwhile follows when it can be replayed.
         const restored: SessionRestored = {
           sessionId: session.id,
           running: mirror.activeTurnId !== undefined,
@@ -2048,11 +2078,24 @@ async function reattach(connectionId: string): Promise<void> {
           ...(mirror.steeredTurnIds !== undefined && mirror.steeredTurnIds.length > 0
             ? { steeredTurnIds: [...mirror.steeredTurnIds] }
             : {}),
+          ...(mirror.replay === "cursor" ? { replayed: true } : {}),
+          ...(missedOutput(session, currentChat?.transcript ?? [], entry.lastSeq) ? { missedOutput: true } : {}),
         };
         sessionEvents.flush();
         send("klein:session-restored", restored);
       } catch (error) {
-        const lost: SessionLost = { sessionId, reason: reattachFailure(error), reattaching: false };
+        if (quitPhase !== "running") return;
+        // No answer, so the session may still run there: once more when the
+        // connection is back, or shortly if it never went.
+        const reattaching = sessionUnreached(error) && connection.available && store.chat(entry.chatId) !== undefined
+          && ![...live.values()].some((other) => other.chatId === entry.chatId);
+        if (reattaching) {
+          detached.set(sessionId, entry);
+          setTimeout(() => {
+            if (connection.info.status === "connected") void reattach(connectionId);
+          }, REATTACH_RETRY_MS).unref();
+        }
+        const lost: SessionLost = { sessionId, reason: reattachFailure(error), reattaching };
         sessionEvents.flush();
         send("klein:session-lost", lost);
       }
@@ -4372,7 +4415,7 @@ function registerIpc(): void {
     const rows = await write();
     // The timeline is saved between turns, so it holds everything the remote
     // mirror has seen: the next launch replays from here.
-    const hosted = chat.hostedSessionId !== undefined ? live.get(chat.hostedSessionId)?.session : undefined;
+    const hosted = chat.hostedSessionId !== undefined ? live.get(chat.hostedSessionId)?.session ?? detached.get(chat.hostedSessionId) : undefined;
     const lastSeq = (hosted as { lastSeq?: unknown } | undefined)?.lastSeq;
     if (typeof lastSeq === "number" && lastSeq !== chat.hostedLastSeq) {
       store.updateChat(chatId, { hostedLastSeq: lastSeq });
@@ -6252,7 +6295,10 @@ async function startUp(): Promise<void> {
       const was = connectedServers.has(info.id);
       if (info.status === "connected") connectedServers.add(info.id);
       else connectedServers.delete(info.id);
-      if (info.kind === "remote" && info.status === "connected" && !was) void refreshRepos(info.id);
+      if (info.kind === "remote" && info.status === "connected" && !was) {
+        void refreshRepos(info.id);
+        void reattach(info.id);
+      }
     },
     (connectionId) => void reattach(connectionId),
     (update) => send("klein:remote-workspace", update),
