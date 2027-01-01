@@ -351,6 +351,9 @@ fn tools(b: &Browser) -> El {
     let (me, filter, hidden, listing) = (b.clone(), b.filter, b.hidden, b.listing);
     let input = TextField::new(filter).inline().label("Filter folders").hint("Filter").el().grow().min_w(0.0);
     input.on_key(move |k| {
+        if !k.down {
+            return false;
+        }
         if !matches!(k.key, Key::Down | Key::Enter) {
             return false;
         }
@@ -427,7 +430,8 @@ fn the_list(b: &Browser, server: &str) -> El {
     let (whole, view) = scrolling(content, 12.0, 0.0, 0.0);
     b.list.set(Some(view));
     let me = b.clone();
-    view.grow().focusable().role(Role::List).label("Folders").on_key(move |k| view.focused().peek() && me.key(k));
+    let on = view.focused();
+    view.grow().focusable().role(Role::List).label("Folders").on_key(move |k| k.down && on.peek() && me.key(k));
     effect(move || {
         let on = loading.get();
         view.semantics(|s| s.busy = on);

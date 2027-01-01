@@ -155,7 +155,19 @@ impl World {
         world
     }
 
+    /// With something of a test's own under the dialogs.
+    pub fn beside(build: impl FnOnce(App) -> hayai::El + 'static) -> Self {
+        let mut world = Self::build(service(&workspace()), Keep::in_memory(), Parts::default(), build);
+        world.app.start();
+        world.go(100);
+        world
+    }
+
     pub fn unstarted(service: FakeBridge, keep: Keep, parts: Parts) -> Self {
+        Self::build(service, keep, parts, |_| hayai::col())
+    }
+
+    fn build(service: FakeBridge, keep: Keep, parts: Parts, under: impl FnOnce(App) -> hayai::El + 'static) -> Self {
         pin_clock(Some(NOW));
         let (to, from) = (
             std::rc::Rc::new(std::cell::Cell::new(None)),
@@ -169,7 +181,7 @@ impl World {
             }
             let app = App::new(Klein::new(from), keep);
             slot.set(Some(app));
-            hayai::col().fill().child(klein_dialogs::layer_with(app, parts))
+            hayai::col().fill().child(under(app)).child(klein_dialogs::layer_with(app, parts))
         });
         Self {
             service,

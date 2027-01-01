@@ -121,6 +121,9 @@ fn palette(app: App, close: Close) -> El {
         input.hint_color(rgb(0x757575));
     });
     input.role(Role::ComboBox).expanded(true).on_key(move |k| {
+        if !k.down {
+            return false;
+        }
         let now = cursor.peek() as i64;
         // Home and End move in the words once there are some; with Ctrl they always jump.
         let jump = k.mods.ctrl || k.mods.meta || query.with(String::is_empty);

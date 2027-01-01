@@ -267,6 +267,8 @@ fn backgrounds(app: App, done: impl Fn() + 'static) -> Overlay {
         let grid = grid(6).rows(vec![Track::Fr(1.0); 4]).gap(8.0).w(Len::Part(1.0)).aspect(2.22).shrink(1.0).min_h(0.0).opacity(motion::eased(move || if loading.get() { 0.45 } else { 1.0 }, motion::BASE, motion::EASE_CSS))
             .each(tiles, |t| t.key.clone(), move |t| tile(&me, t))
             .child_if(add, move || from_disk(&me2))
+            // A row with nothing in it would not count, and the others would grow. The last cell keeps all four.
+            .child_if(memo(move || tiles.with(Vec::len) + usize::from(add.get()) < PAGE), || col().cell(5, 3))
             .child(col().pin(Some(0.0), Some(0.0), None, None).child_if(empty, move || words(none, Type::UI).color(|| tokens().muted)));
         let body = col().shrink(1.0).min_h(0.0).gap(16.0).pad_each(0.0, 16.0, 0.0, 20.0).children([
             col().shrink(0.0).pad(20.0, 0.0).child(head(&w, close.act())),
@@ -274,7 +276,7 @@ fn backgrounds(app: App, done: impl Fn() + 'static) -> Overlay {
             col().shrink(0.0).child(foot(&w, empty)),
         ]);
         // The arrows turn the pages. The words being typed, the sliders and the choices take theirs first.
-        body.on_key(move |k| turns(&me3, k))
+        body.on_key(move |k| k.down && turns(&me3, k))
     })
 }
 
@@ -295,7 +297,7 @@ fn head(w: &Work, close: impl Fn() + 'static) -> El {
         page.set(1);
         saved.set(false);
     }).el().grow().min_w(0.0);
-    input.on_key(move |k| query.with(String::is_empty) && turns(&me, k));
+    input.on_key(move |k| k.down && query.with(String::is_empty) && turns(&me, k));
     let (me, on) = (w.clone(), input.focused());
     effect(move || if on.get() && saved.peek() { untrack(|| me.turn_to(false)) });
     input.color(move || if saved.get() { tokens().muted } else { tokens().foreground });

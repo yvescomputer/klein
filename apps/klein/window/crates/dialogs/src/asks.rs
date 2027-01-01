@@ -64,6 +64,9 @@ fn hatch(app: App, done: impl Fn() + 'static) -> Overlay {
             note("Claude draws it in a new chat with the hatch-pet skill, which takes a while. It shows up in Settings when it's done."),
             TextField::new(name).label("Name").hint("Name (optional)").autofocus().on_submit(move |_| enter()).el(),
             TextField::area(looks, 4).label("What it looks like").hint("What it looks like: a sleepy capybara in a raincoat, pixel art. Or leave it to Claude.").el().on_key(move |k| {
+                if !k.down {
+                    return false;
+                }
                 let send = k.key == Key::Enter && (k.mods.ctrl || k.mods.meta);
                 if send {
                     keys();
