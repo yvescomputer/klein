@@ -69,6 +69,20 @@ fn the_list_goes_and_comes_back() {
     assert!(there(&world, Role::Group, "Chats"));
 }
 
+/// The title bar has buttons above the page, and the welcome is above them.
+#[test]
+fn nothing_of_the_window_is_reached_through_the_welcome() {
+    let mut world = open(WIDE);
+    world.app.show_welcome(klein_app::Onboarding::Welcome);
+    world.go(600);
+    world.window.click_at(28.0, 24.0);
+    world.window.click_at(1412.0, 24.0);
+    world.go(400);
+    let panes = world.app.panes();
+    assert!(panes.chats_shown, "the list went away behind the welcome");
+    assert_eq!(world.app.panel_place(), klein_app::PanelPlace::Shut);
+}
+
 #[test]
 fn the_list_is_as_wide_as_it_was_dragged() {
     let mut world = open(WIDE);

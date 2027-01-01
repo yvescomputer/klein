@@ -19,5 +19,5 @@ pub fn lay(app: App, body: El) {
     body.child(klein_settings::settings(app));
     body.child(klein_dialogs::layer_with(app, parts));
     // Over all of them: it is there before anything else can be done.
-    body.child(klein_welcome::welcome(app));
+    body.child(klein_welcome::welcome(app).z(250));
 }

@@ -11,6 +11,23 @@ Electron (src/main)                                   klein-window (this folder)
   offscreen web pages               --- pictures ->   klein-web   browser tabs, visualizations, HTML documents, PDF
 ```
 
+## Running it
+
+Klein opens the React page unless told otherwise. To get this window in a checkout:
+
+```sh
+pnpm install
+cargo build --release --manifest-path apps/klein/window/Cargo.toml -p klein-window
+KLEIN_WINDOW=hayai pnpm app          # PowerShell: $env:KLEIN_WINDOW = "hayai"; pnpm app
+```
+
+It needs Rust 1.93 or newer, and on Linux pkg-config and Wayland's development files: `libwayland-dev` on Debian and Ubuntu,
+`wayland-devel` on Fedora, `wayland` on Arch. Like `pnpm app` always does, it uses the Klein-dev profile, which both windows share.
+Leave the variable away to go back.
+
+`HAYAI_PLATFORM=x11` picks X11 where there is Wayland too. `KLEIN_WINDOW_BIN` takes a program from elsewhere, such as from a
+`CARGO_TARGET_DIR` of your own. A packaged Klein has this window only if it was built with `KLEIN_BUILD_WINDOW=1`.
+
 ## Crates
 
 | Crate | Has | From |
@@ -46,3 +63,6 @@ closing, in a few seconds.
 
 `test/ui/window-picture.sh [picture.png]` (THEME, KLEIN_WINDOW_BIN) starts the same service and the real klein-window under
 Xvfb, and saves a picture of the screen.
+
+`test/ui/bench/run.sh [results.json]` starts Klein with each window in turn and measures both from outside: the time until the
+window stands, memory, load at rest, and the time from a key to its letter on the screen.
