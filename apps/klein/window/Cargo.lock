@@ -713,6 +713,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
+
+[[package]]
 name = "klein-app"
 version = "0.0.0"
 dependencies = [
@@ -911,6 +917,8 @@ name = "klein-welcome"
 version = "0.0.0"
 dependencies = [
  "hayai-ui",
+ "image-webp",
+ "jpeg-encoder",
  "klein-app",
  "klein-kit",
  "klein-look",
@@ -918,7 +926,11 @@ dependencies = [
  "klein-parity",
  "klein-prose",
  "klein-wire",
+ "png",
  "serde_json",
+ "skrifa",
+ "zeno",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -1620,6 +1632,19 @@ checksum = "fe0bb60b4d32f2b470fe03345e9595395ea33f6ae1e41d2b2d83a8d7efe03fab"
 dependencies = [
  "adler32furious",
  "crc32fast",
+]
+
+[[package]]
+name = "skrifa"
+version = "0.50.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe"
+dependencies = [
+ "bytemuck",
+ "once_cell",
+ "read-fonts",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]

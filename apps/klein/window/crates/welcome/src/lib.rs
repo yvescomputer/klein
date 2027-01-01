@@ -2,14 +2,17 @@
 
 mod account_step;
 mod accounts;
+mod backdrop;
 mod onboarding;
 mod parts;
 mod pigment;
+mod pixels;
 pub mod setup;
 
 use hayai::*;
 use klein_app::App;
 
+pub use backdrop::{backdrop, backdrop_thumbnail, has_backdrop};
 pub use onboarding::editor_options;
 pub use accounts::{AccountList, account_list, account_rows, accounts_search, switching_row};
 
@@ -20,9 +23,4 @@ pub fn welcome(app: App) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .visible(shown)
         .child_if(shown, move || onboarding::onboarding(app))
-}
-
-/// The picture or colour behind everything.
-pub fn backdrop(_app: App) -> El {
-    col()
 }
