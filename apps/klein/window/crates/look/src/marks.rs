@@ -22,6 +22,10 @@ fn find(list: &'static [(&str, Logo)], name: &str) -> Option<&'static Logo> {
 pub fn brand_icon(brand: &str, size: f32) -> Option<El> {
     find(BRANDS, brand).map(|l| show(l, size))
 }
+/// The drawing itself, for where only that will do, such as a sign in an editor.
+pub fn brand_svg(brand: &str) -> Option<&'static str> {
+    find(BRANDS, brand).map(|l| l.svg)
+}
 /// The same in its own colours, where it has some.
 pub fn brand_icon_in_color(brand: &str, size: f32) -> Option<El> {
     find(BRANDS_IN_COLOR, brand).or_else(|| find(BRANDS, brand)).map(|l| show(l, size))
