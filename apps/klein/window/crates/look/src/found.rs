@@ -126,6 +126,7 @@ impl Page {
     }
     /// Builds what is searched.
     pub fn build(&self, build: impl FnOnce() -> El) -> El {
+        crate::tokens::hayai_looks();
         with_look(Look::Hayai.dark(false).change(|t| t.disabled = MARK), build)
     }
     /// Counts up when there is other text on the page.

@@ -270,15 +270,20 @@ thread_local!(static GLASS: Cell<bool> = const { Cell::new(false) });
 /// Hayai hands the look of `with_look` down to all that is built in it, also later. This one only says where it is.
 const ON_GLASS: Color = hayai::rgb(0x010203);
 
-/// What `build` makes stands on glass, as dialogs do: what is behind it is not ours to choose, so the quiet grey is one
-/// step stronger there. The same as `--muted: var(--secondary)` on an element of the stylesheet.
-pub fn on_glass(build: impl FnOnce() -> El) -> El {
+/// To be called before the first `with_look`, and not within one, where Hayai's `menu_look` never comes back.
+pub(crate) fn hayai_looks() {
     if !GLASS.replace(true) {
         // Asking for a look of Hayai's for the first time also gives its menus that look, and ours are to stay.
         let menus = menu_look();
         kit::set_look(Look::Hayai.dark(true));
         set_menu_look(menus);
     }
+}
+
+/// What `build` makes stands on glass, as dialogs do: what is behind it is not ours to choose, so the quiet grey is one
+/// step stronger there. The same as `--muted: var(--secondary)` on an element of the stylesheet.
+pub fn on_glass(build: impl FnOnce() -> El) -> El {
+    hayai_looks();
     kit::with_look(Look::Hayai.change(|t| t.surface = ON_GLASS), build)
 }
 
