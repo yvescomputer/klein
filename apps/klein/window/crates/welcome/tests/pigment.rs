@@ -125,7 +125,7 @@ fn until(w: &mut Welcome, is: impl Fn(&mut Welcome) -> bool) {
 #[test]
 fn a_window_shows_it_where_something_can_draw_it() {
     ANY_CARD.store(true, Ordering::Relaxed);
-    let can = Bed::new(&Tape::new().segments, (16, 16), true).is_some();
+    let can = Bed::new(&Tape::klein().segments, (16, 16), true).is_some();
     let_pigment_live();
     let mut w = Welcome::new(true, 1000.0, 700.0, 1.0);
     let blue = |p: &Picture, x: u32, y: u32| {

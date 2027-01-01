@@ -41,7 +41,7 @@ fn pictures(part: &Value, theirs: &Path, mine: &Path, software: bool) {
     let size = (side("w"), side("h"));
     let real = (f64::from(size.0), f64::from(size.1));
     let mut scene = Scene::new(part["calm"] == true, Chance(7), |_| ());
-    let mut bed = Bed::new(&Tape::new().segments, size, software).expect("a graphics card");
+    let mut bed = Bed::new(&Tape::klein().segments, size, software).expect("a graphics card");
     let (mut now, mut awake, mut nap) = (1000.0, true, f64::MAX);
     let mut last = vec![];
     for act in part["acts"].as_array().unwrap() {

@@ -66,7 +66,7 @@ fn round(v: f64) -> f64 {
 /// Numbers from 0 to 1, as good as chance (mulberry32).
 pub struct Chance(pub u32);
 impl Chance {
-    pub fn next(&mut self) -> f64 {
+    pub fn roll(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x6D2B_79F5);
         let a = self.0;
         let mut t = (a ^ (a >> 15)).wrapping_mul(1 | a);
@@ -94,16 +94,16 @@ impl Dust {
             if self.0.len() >= DUST {
                 return;
             }
-            let (sin, cos) = (chance.next() * TAU).sin_cos();
-            let out = (0.25 + chance.next()) * force;
+            let (sin, cos) = (chance.roll() * TAU).sin_cos();
+            let out = (0.25 + chance.roll()) * force;
             // Most of it is grit that falls straight back; a little hangs in the light.
-            let fine = chance.next() < 0.3;
+            let fine = chance.roll() < 0.3;
             self.0.push(Mote {
                 at: [x + cos * 0.2, y + sin * 0.2, 0.02],
-                way: [cos * out, sin * out, (0.4 + chance.next() * 1.3) * force],
-                size: if fine { 0.04 + chance.next() * 0.09 } else { 0.005 + chance.next() * 0.012 },
+                way: [cos * out, sin * out, (0.4 + chance.roll() * 1.3) * force],
+                size: if fine { 0.04 + chance.roll() * 0.09 } else { 0.005 + chance.roll() * 0.012 },
                 age: 0.0,
-                life: if fine { 1.2 + chance.next() * 1.6 } else { 0.5 + chance.next() * 0.7 },
+                life: if fine { 1.2 + chance.roll() * 1.6 } else { 0.5 + chance.roll() * 0.7 },
             });
         }
     }
@@ -181,7 +181,7 @@ pub struct Scene {
 impl Scene {
     /// `calm` shows where everything ends up, without getting there.
     pub fn new(calm: bool, chance: Chance, cue: impl FnMut(Cue) + 'static) -> Scene {
-        let tape = Tape::new();
+        let tape = Tape::klein();
         let dot = tape.pose(tape.rest);
         Scene {
             calm,
@@ -395,7 +395,7 @@ impl Scene {
             air = pose.air;
             heading = [pose.dx, pose.dy];
             if pose.air == 0.0 && head > before && !calm {
-                let count = if self.chance.next() < dt * 330.0 { 1 + round(dt * 260.0) as usize } else { 0 };
+                let count = if self.chance.roll() < dt * 330.0 { 1 + round(dt * 260.0) as usize } else { 0 };
                 self.dust.puff(&mut self.chance, pose.x, pose.y, count, 0.75);
             }
         }
@@ -482,7 +482,7 @@ impl Scene {
         let blinked = now - self.blink_at;
         let lid = if calm || !(0.0..=190.0).contains(&blinked) { 1.0 } else { (blinked / 190.0 - 0.5).abs() * 2.0 };
         if blinked > 190.0 {
-            self.blink_at = now + 2200.0 + self.chance.next() * 3600.0;
+            self.blink_at = now + 2200.0 + self.chance.roll() * 3600.0;
         }
         if lid < 1.0 {
             moving = true;

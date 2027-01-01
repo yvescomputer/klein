@@ -103,7 +103,7 @@ pub(crate) fn pigment(
     let moves = memo(move || state.get() != Scene::Still);
     if moves.peek() {
         let shown = living(el, state, step, memo(ready), muted, pointer, taken);
-        el.child_if(moves, move || shown());
+        el.child_if(moves, shown);
     }
     el.child(
         col()
@@ -264,7 +264,7 @@ fn living(
 
 /// Draws one picture after the other for as long as something moves, each when the last one is on the screen.
 fn draw(told: mpsc::Receiver<Say>, to: Mailbox<Painted>, calm: bool, opens: scene::Step, muted: bool) {
-    let tape = tape::Tape::new();
+    let tape = tape::Tape::klein();
     let Some(mut bed) = bed::Bed::new(&tape.segments, (2, 2), ANY_CARD.load(Ordering::Relaxed)) else {
         return to.send(Painted::Nothing);
     };

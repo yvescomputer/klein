@@ -526,7 +526,6 @@ fn the_steps(way: &Way) -> El {
 /// Three words along the column; the one you are on is the bright one.
 fn top(way: &Way) -> El {
     let index = way.index;
-    let window = window_size(this_window());
     let steps = {
         let way = way.clone();
         row()
@@ -557,10 +556,9 @@ fn top(way: &Way) -> El {
         .children([steps, row().grow()])
         .child_if(memo(move || index.get() == 0), skip);
     effect(move || {
-        let side = if window.get().0 <= 400.0 { 14.0 } else { 24.0 };
         // The button's words end where the column does.
         let out = if index.get() == 0 { 10.0 } else { 0.0 };
-        bar.pad_each(side, 56.0, side - out, 0.0);
+        bar.pad_each(24.0, 56.0, 24.0 - out, 0.0);
     });
     bar
 }

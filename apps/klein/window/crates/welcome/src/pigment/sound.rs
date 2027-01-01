@@ -593,7 +593,7 @@ pub struct Score {
 
 impl Score {
     pub fn new(rate: f64, muted: bool, mut chance: Chance) -> Score {
-        let mut white = |_| (chance.next() * 2.0 - 1.0) as f32;
+        let mut white = |_| (chance.roll() * 2.0 - 1.0) as f32;
         let noise = (0..rate as usize * 2).map(&mut white).collect();
         let long = (rate * 4.5).round() as usize;
         let mut hall = [vec![], vec![]].map(|_: Vec<f64>| {
@@ -602,7 +602,7 @@ impl Score {
                 .map(|i| {
                     let t = i as f64 / long as f64;
                     // The tail gets duller as it dies, as it does in a room.
-                    soft += (chance.next() * 2.0 - 1.0 - soft) * (0.75 - 0.65 * t);
+                    soft += (chance.roll() * 2.0 - 1.0 - soft) * (0.75 - 0.65 * t);
                     soft * (1.0 - t).powf(3.2)
                 })
                 .collect::<Vec<f64>>()
@@ -633,7 +633,7 @@ impl Score {
     }
 
     fn hiss(&mut self, from: f64, until: f64) -> Node {
-        let at = (self.chance.next() * self.rate).round() as usize % self.noise.len();
+        let at = (self.chance.roll() * self.rate).round() as usize % self.noise.len();
         Node::Hiss { at, from, until }
     }
     fn bell(&mut self, pitch: f64, at: f64, level: f64, side: f64) {
@@ -738,9 +738,9 @@ impl Score {
         self.voices.push(through(voices.collect(), [Stage::Filter(Filter::new(Pass::Low, 0.8), open)]));
         // Light falling: high notes scattered further and further apart.
         for i in 0..18 {
-            let pick = [24.0, 28.0, 31.0, 36.0, 38.0, 40.0, 43.0][(self.chance.next() * 7.0) as usize];
+            let pick = [24.0, 28.0, 31.0, 36.0, 38.0, 40.0, 43.0][(self.chance.roll() * 7.0) as usize];
             let i = f64::from(i);
-            let side = self.chance.next() * 1.6 - 0.8;
+            let side = self.chance.roll() * 1.6 - 0.8;
             self.bell(note(pick), at + 0.12 + (i / 18.0).powf(1.6) * 4.2, 0.06 * (1.0 - i / 24.0), side);
         }
     }
