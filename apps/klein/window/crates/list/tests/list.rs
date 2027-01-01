@@ -229,3 +229,14 @@ fn a_chat_at_work_says_so() {
     assert!(world.window.find("Approval").is_some());
     world.window.assert_accessible();
 }
+
+#[test]
+fn a_new_chat_from_the_menu_is_in_the_project_of_the_row() {
+    let mut world = open(&named(workspace()), 900.0);
+    world.window.right_click(tab(&world, "Retry the fetch"));
+    world.go(300);
+    world.window.click(starts(&world, Role::MenuItem, "New chat"));
+    world.go(300);
+    let front = world.front();
+    assert_eq!((front.project_id.as_str(), &front.status), ("p1", &klein_wire::TabStatus::Draft));
+}

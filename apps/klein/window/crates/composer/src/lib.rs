@@ -335,7 +335,7 @@ fn after_box(c: Ctx) -> El {
         } else if let Some(why) = app.worktree_blocked().filter(|_| here) {
             Some(Word::InPlace(why.to_owned()))
         } else {
-            let changed = app.git_info().map_or(0, |g| g.files.iter().map(|f| &f.path).collect::<std::collections::HashSet<_>>().len());
+            let changed = app.git_info().map_or(0, |g| g.files.len());
             (here && changed > 0).then_some(Word::LeftBehind(changed))
         }
     });

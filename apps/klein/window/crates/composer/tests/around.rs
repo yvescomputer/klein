@@ -417,3 +417,20 @@ fn fits_a_new_chat_in_a_narrow_window() {
         assert!(r.x >= 0.0 && r.x + r.w <= 720.0 && r.y >= 0.0 && r.y + r.h <= 520.0, "{name} {r:?}");
     }
 }
+
+#[test]
+fn a_start_that_failed_for_the_sign_in_says_so_once() {
+    let mut w = start();
+    w.service.answer("providers:detect", &json!([{ "provider": "claude", "installed": true, "authenticated": false }]));
+    w.app.refresh_providers("local");
+    w.go(300);
+    assert!(w.window.find("Claude Code may be signed out.").is_some(), "{}", w.window.tree());
+    let page = w.front().id.clone();
+    w.service.fail_once("session:start-and-prompt", "Not logged in. Please run /login");
+    drop(w.app.send_from_draft(&page, says("Hello")));
+    w.go(600);
+    assert!(w.window.find("Claude Code is signed out.").is_some(), "{}", w.window.tree());
+    assert!(w.window.find("Claude Code may be signed out.").is_none());
+    w.press("Open setup");
+    assert_eq!(w.app.onboarding.peek(), Some(klein_app::Onboarding::Welcome));
+}

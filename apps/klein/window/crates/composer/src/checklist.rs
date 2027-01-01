@@ -64,7 +64,7 @@ impl List {
         // The panel has it already.
         let shut = memo(move || !app.active_panel.with(|p| p.active_surface().is_some_and(|s| s.id() == "checklist")));
         vec![
-            row().child_if(shut, move || IconButton::new("Open checklist panel", icons::PANEL_RIGHT_OPEN).size(Size::Xs).tip("Open checklist panel").on_click(move || app.show_panel(klein_model::panel_surfaces::SingletonKind::Checklist)).el()),
+            row().child_if(shut, move || IconButton::new("Open checklist panel", icons::PANEL_RIGHT_OPEN).size(Size::Xs).tip("Open checklist panel").on_click(move || app.open_review(klein_model::panel_surfaces::SingletonKind::Checklist)).el()),
             row().child_if(done, move || {
                 let away = putting_away.clone();
                 IconButton::new("Hide completed checklist bar", icons::X).size(Size::Xs).tip("Hide").on_click(move || {

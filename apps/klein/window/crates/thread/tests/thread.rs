@@ -476,3 +476,22 @@ fn the_keyboard_and_a_screen_reader_get_everywhere_in_a_narrow_window() {
         }
     }
 }
+
+#[test]
+fn looking_again_for_an_agent_says_what_it_found() {
+    let mut world = open(long(1), WIDE);
+    running(&mut world);
+    world.event("s-c1", json!({ "type": "turn.failed", "turnId": "t", "error": { "message": "Not logged in. Please run /login" } }));
+    world.go(400);
+    press(&mut world, "Show details");
+    let asked = world.service.heard_on("providers:detect").len();
+    press(&mut world, "Check again");
+    assert_eq!(world.service.heard_on("providers:detect").len(), asked + 1);
+    assert!(there(&world, "Signed in"), "{}", world.window.tree());
+    world.service.answer("providers:detect", &json!([{ "provider": "claude", "installed": true, "authenticated": false }]));
+    press(&mut world, "Check again");
+    assert!(there(&world, "Still signed out"), "{}", world.window.tree());
+    world.service.fail_once("providers:detect", "No answer.");
+    press(&mut world, "Check again");
+    assert!(there(&world, "Couldn't check"), "{}", world.window.tree());
+}

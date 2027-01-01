@@ -88,7 +88,7 @@ pub fn accounts(app: App) -> El {
     let e = col().gap(24.0).child(switching_row(app));
     e.child(col().gap(24.0).each(move || shown.get(), |p| p.as_str().to_owned(), move |p| group(app, p.peek(), adding)).visible(memo(move || !shown.with(Vec::is_empty))));
     e.child_if(memo(move || !missing.with(String::is_empty)), move || {
-        row().wrap().gap_xy(Type::UI.size * 0.27, 0.0).children([words(move || format!("Not set up here: {}.", missing.get()), Type::UI).color(muted), Button::new("Open setup").variant(Variant::Link).on_click(move || app.show_welcome(Onboarding::Account)).el()])
+        row().wrap().gap_xy(Type::UI.size * 0.27, 0.0).children([words(move || format!("Not set up here: {}.", missing.get()), Type::UI).color(muted), Button::new("Open setup").variant(Variant::Link).on_click(move || app.show_welcome(Onboarding::Welcome)).el()])
     });
     e.child(disclosure("Use an API key or another profile", None, signal(false), key_form(app)))
 }

@@ -222,7 +222,7 @@ fn recovery(c: Ctx, a: Agent, problem: Option<Problem>, message: Option<String>,
         actions.child(act("Open Machines", move || app.show_machines(None, None)));
     }
     if guided {
-        actions.child(act("Open setup", move || app.show_welcome(Onboarding::Account)));
+        actions.child(act("Open setup", move || app.show_welcome(Onboarding::Welcome)));
     }
     if let Some(again) = &again {
         actions.child(again());
@@ -326,6 +326,12 @@ pub(crate) fn errors(c: Ctx) -> El {
 /// What `build` makes of a value while there is one.
 pub(crate) fn row_of<T: PartialEq + Clone + 'static>(value: Signal<Option<T>>, build: impl Fn(T) -> El + 'static) -> El {
     col().dynamic(move || value.get().map(&build).into_iter().collect::<Vec<_>>())
+}
+
+/// The start of this new chat failed because its agent is signed out.
+pub(crate) fn start_wants_sign_in(c: Ctx) -> bool {
+    let Some(message) = c.tab.head.with(|tab| tab.error.clone()) else { return false };
+    agent(c).is_some_and(|a| start_problem(&message, a.machine.is_some().then_some(a.offline)) == Some(Problem::SignIn))
 }
 
 /// Under a new chat's box, when its start failed.

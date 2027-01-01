@@ -25,7 +25,7 @@ struct Away {
 }
 
 pub fn page(app: App) -> El {
-    let all = memo(move || app.chats.with(|chats| app.projects.with(|projects| {
+    let all = memo(move || app.chats.with(|chats| {
         let away: Vec<ChatSummary> = chats.iter().filter(|c| c.archived == Some(true)).cloned().collect();
         let mut under: HashMap<&str, usize> = HashMap::new();
         let mut own: Vec<&ChatSummary> = vec![];
@@ -34,9 +34,9 @@ pub fn page(app: App) -> El {
             if parent.id == c.id { own.push(c) } else { *under.entry(&parent.id).or_default() += 1 }
         }
         own.sort_by(|a, b| when_archived(b).total_cmp(&when_archived(a)));
-        let project = |c: &ChatSummary| if c.project_id == NO_PROJECT { "No project".into() } else { projects.iter().find(|p| p.id == c.project_id).map_or(String::new(), |p| p.name.clone()) };
+        let project = |c: &ChatSummary| if c.project_id == NO_PROJECT { "No project".into() } else { app.project_look(&c.project_id).map_or(String::new(), |look| look.0) };
         Arc::new(own.into_iter().map(|c| Away { chat: c.clone(), project: project(c), under: under.get(c.id.as_str()).copied().unwrap_or(0) }).collect::<Vec<_>>())
-    })));
+    }));
     let none = memo(move || all.with(|a| a.is_empty()));
     col().swap(none, move |none| if none { note("Nothing archived. An archived chat waits here until you restore or delete it.") } else { list(app, all) })
 }
@@ -103,7 +103,10 @@ fn line(app: App, a: Signal<Away>, picked: Signal<HashSet<String>>) -> El {
     let pick = checkbox(move || if picked.with(|p| p.contains(&mine)) { Tick::On } else { Tick::Off }, false, move |_| picked.update(|p| if !p.remove(&toggled) { p.insert(toggled.clone()); }))
         .label(move || format!("Select \u{201c}{}\u{201d}", title.get()));
     let open = item_button(Kind::Inline, false, move || {
-        app.open_chat(&a.peek().chat);
+        // Settings goes first, as its rows go with the chat.
+        let chat = a.peek().chat.clone();
+        app.close_settings();
+        app.open_chat(&chat);
     }, |_| vec![col().grow().min_w(0.0).children([
         words(title, Type::new(size::TEXT_UI, 20.0)).color(|| tokens().foreground).one_line(),
         words(meta, Type::new(size::TEXT_META, 18.0)).color(|| tokens().muted).one_line().title(move || a.with(|a| time::date_and_clock(&time::local(when_archived(&a.chat))))),

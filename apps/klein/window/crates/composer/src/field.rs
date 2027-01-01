@@ -281,7 +281,8 @@ impl Ctx {
         self.image_warning().filter(|(_, key)| !key.is_empty() && self.hidden_image.with(|h| h.as_ref() != Some(key)))
     }
     pub(crate) fn shows_sign_in(self) -> bool {
-        self.hero && self.view.with(|v| v.provider.as_ref().is_some_and(|p| {
+        // Said once: a start that failed for the sign-in has the same steps under the box.
+        self.hero && !crate::errors::start_wants_sign_in(self) && self.view.with(|v| v.provider.as_ref().is_some_and(|p| {
             v.agents.providers.as_ref().is_some_and(|all| all.iter().any(|s| s.provider == *p && s.installed && s.authenticated == Some(false)))
                 && !self.app.sign_in_dismissed.with(|all| all.get(&v.connection_id).is_some_and(|d| d.contains(p.as_str())))
         }))
