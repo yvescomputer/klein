@@ -17,6 +17,8 @@ pub enum SurfaceKind {
     Visualization(String),
     Document(String),
     Html(String),
+    /// A `klein-media:` or web address, played with the browser's controls.
+    Video(String),
 }
 
 /// In logical pixels, and how many of the screen's go to one of them.
@@ -157,6 +159,7 @@ impl App {
             SurfaceKind::Visualization(url) => ("viz", "url", url),
             SurfaceKind::Document(url) => ("document", "url", url),
             SurfaceKind::Html(html) => ("html", "html", html),
+            SurfaceKind::Video(url) => ("video", "url", url),
         };
         let mut page = json!({
             "id": id, "kind": kind, "width": size.width, "height": size.height, "scale": size.scale,
@@ -251,6 +254,12 @@ impl App {
             },
             heard,
         );
+    }
+
+    /// An image the chat shows, by the `klein-media:` or web address a page would load it from.
+    pub fn read_media(self, source: &str) -> Ask<Bytes> {
+        let args = Args::new().with(json!({ "source": source }));
+        self.ask(self.klein.ask("media:read", args))
     }
 
     /// Every page's size. Fails with "password" for a locked document.

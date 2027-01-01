@@ -221,6 +221,19 @@ impl App {
             })
     }
 
+    /// Puts a question someone else thought of, such as a visualization, into a chat's message box for the user to send.
+    pub fn refer_to(self, tab_id: &str, text: &str) {
+        self.update_tab(tab_id, |tab| {
+            let quote = Reference::Text(text.to_owned());
+            tab.prefill = Some(with_prefill(
+                tab.prefill.as_ref(),
+                vec![quote],
+                vec![],
+                now(),
+            ));
+        });
+    }
+
     /// Hands the chat in front a passage or a region. Fails with why it can't.
     pub fn ask_about(self, asked: DocumentAsk) -> Ask<()> {
         let Some(tab) = self.active_tab.peek() else {
