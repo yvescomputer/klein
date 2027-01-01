@@ -385,3 +385,24 @@ fn without_an_agent_it_says_what_to_install_and_looks_again() {
     w.go(600);
     assert!(w.has(Role::Button, "Check again"));
 }
+
+/// As the page's test of the same: the other computer lists its files, and nothing else of its folder is read.
+#[test]
+fn finds_files_to_mention_in_a_chat_on_another_computer_without_reading_commands_there() {
+    let mut start = workspace();
+    start["connections"] = json!([machine("local", "studio", "connected"), machine("box", "Workshop", "connected")]);
+    start["chats"][0]["connectionId"] = json!("box");
+    start["layout"]["tabs"][0]["connectionId"] = json!("box");
+    let mut w = open_with(service(&start), WIDE);
+    w.service.answer("files:list", &json!([{ "path": "docs/plan.md", "directory": false }]));
+    w.types("@pl");
+    w.go(400);
+    let asked = w.service.heard_on("files:list");
+    assert_eq!(asked.last().unwrap()[0], json!({ "target": { "projectId": "p1", "chatId": "c1" }, "query": "pl" }));
+    w.keys("enter");
+    w.go(200);
+    assert_eq!(w.text(), "@docs/plan.md ");
+    w.types("/");
+    w.go(400);
+    assert!(w.service.heard_on("commands:list").is_empty());
+}

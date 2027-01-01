@@ -8,6 +8,7 @@ use klein_app::App;
 use klein_kit::{Bar, Button, ConfirmDialog, Kind, Size, Tip, facts, item_button, beside_bars, scrollbar, spinner};
 use klein_look::icons;
 use klein_look::{Type, size, tokens, words};
+use klein_model::document_links::is_elsewhere;
 use klein_model::machine_status::bytes;
 use klein_model::time;
 use klein_prose::{MAX_ROWS, diff_stat};
@@ -42,16 +43,27 @@ pub fn remote_files(app: App, chat_id: String) -> El {
     let list = signal(None::<Rc<MachineFilesResult>>);
     let preview = signal(None::<Rc<MachineFileResult>>);
     let here = here();
+    // A file that a link in the chat names is what it starts with, and each new one shows.
+    let mine = chat_id.clone();
+    effect(move || {
+        let Some(asked) = app.remote_file.get().filter(|asked| asked.chat_id == mine) else { return };
+        let above = if is_elsewhere(&asked.path) { String::new() } else { asked.path.rsplit_once('/').map_or(String::new(), |(above, _)| above.to_owned()) };
+        file.set(asked.path);
+        path.set(above);
+        app.remote_file.set(None);
+    });
     let turn = Rc::new(Cell::new(0_u64));
     // The row a closed file or folder was opened from gets the keyboard back.
     let returning = Rc::new(RefCell::new(None::<String>));
     let rows = Rc::new(RefCell::new(Vec::<El>::new()));
 
+    // Where a file's folder is only matters once the file is closed.
+    let wanted = memo(move || file.with(|file| if file.is_empty() { (path.get(), String::new()) } else { (String::new(), file.clone()) }));
     let (chat, alive) = (chat_id.clone(), here.clone());
     effect(move || {
         app.side_version();
         tick.get();
-        let (folder, open) = (path.get(), file.get());
+        let (folder, open) = wanted.get();
         let now = turn.get() + 1;
         turn.set(now);
         let (chat, alive, turn) = (chat.clone(), alive.clone(), turn.clone());
@@ -61,7 +73,10 @@ pub fn remote_files(app: App, chat_id: String) -> El {
             list.set(None);
             preview.set(None);
             let current = move || alive.get() && turn.get() == now;
-            if open.is_empty() {
+            // The other computer gives out only what is in the chat's folder.
+            if is_elsewhere(&open) {
+                error.set(Some("This file is outside the chat's folder, so it can't be shown from here. Ask the agent what it says.".to_owned()));
+            } else if open.is_empty() {
                 app.machines_files(&BrowseLocation { chat_id: chat, path: folder }).then(move |found| {
                     if current() {
                         match found {
@@ -101,7 +116,7 @@ pub fn remote_files(app: App, chat_id: String) -> El {
         .disabled(at_top)
         .on_click(go_up)
         .el();
-    let place = memo(move || format!("/{}", if file.with(String::is_empty) { path.get() } else { file.get() }));
+    let place = memo(move || if file.with(|file| is_elsewhere(file)) { file.get() } else { format!("/{}", if file.with(String::is_empty) { path.get() } else { file.get() }) });
     let head = row().align(Align::Center).gap(10.0).pad(EDGE, 0.0).children([
         up,
         row().grow().min_w(0.0).role(Role::Status).label(place).live(Say::Polite).child(words(place, TEXT).color(foreground).shrink(1.0)),

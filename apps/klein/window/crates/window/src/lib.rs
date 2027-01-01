@@ -319,11 +319,11 @@ fn chat(app: App, id: &str, active: Signal<bool>, rise: Signal<f32>, pet: Rc<dyn
         Rc::new(move |key: &KeyEvent| klein_thread::answers_key(&id, key) || keys::pressed(app, key))
     };
     let (own, asked) = (id.to_owned(), id.to_owned());
-    let (keys, show_agent, steps) = (thread.keys, thread.show_agent, thread.steps);
+    let (keys, show_agent, steps, agents) = (thread.keys, thread.show_agent, thread.steps, thread.agents);
     let drawn = steps.clone();
     e.child_if(klein_thread::composer_shown(app, id), move || {
         klein_composer::composer_in(app, &own, Around {
-            pane: Some(e), first: Some(first.clone()), keys: Some(keys.clone()), show_agent: Some(show_agent.clone()), steps: Some(steps.clone()),
+            pane: Some(e), first: Some(first.clone()), keys: Some(keys.clone()), show_agent: Some(show_agent.clone()), steps: Some(steps.clone()), agents: Some(agents.clone()),
             docked: Some(app.context_docked), aside: Some(memo(move || app.aside_room.get() as f32)), quote: Some(quote), height: Some(covers), pet: Some(pet.clone()),
         }).pin(Some(0.0), None, Some(0.0), Some(0.0)).z(5)
     });

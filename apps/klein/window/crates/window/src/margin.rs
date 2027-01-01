@@ -10,7 +10,7 @@ use klein_app::App;
 use klein_kit::{IconButton, Kind, OrbState, Size, Tip, collapse, item_button, orb, underlined};
 use klein_look::motion::{BASE, EASE_CSS, FAST, eased};
 use klein_look::{Type, icon, icons, mix, size, tokens, words};
-use klein_model::agents::{AgentEntry, list_agents};
+use klein_model::agents::{AgentEntry, list_agents, without_workflow_agents};
 use klein_model::attention::Attention;
 use klein_model::item_words::{self, agent_meta, subagent_label, subagent_state};
 use klein_model::panel_surfaces::SingletonKind;
@@ -93,7 +93,7 @@ pub fn background(context: Context, id: &str, kept: Margins) -> El {
     let Some(own) = app.tab_signals(id) else { return col() };
     let (head, items) = (own.head, own.items);
     let running = memo(move || head.with(|tab| tab.running));
-    let all = memo(move || items.with(|items| list_agents(&split_turns(&group_timeline(items), running.get()))));
+    let all = memo(move || items.with(|items| without_workflow_agents(list_agents(&split_turns(&group_timeline(items), running.get())))));
     let live = memo(move || all.with(|all| all.iter().filter(|entry| runs(entry)).map(|entry| entry.item().id.clone()).collect::<Vec<_>>()));
     let tab: Arc<str> = id.into();
     {

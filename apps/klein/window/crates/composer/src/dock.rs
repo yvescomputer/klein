@@ -44,7 +44,7 @@ impl Tasks {
     pub fn new(app: App, tab: klein_app::TabSignals) -> Tasks {
         let running = memo(move || tab.head.with(|t| t.running));
         let turns = turns_of(tab, running);
-        let all = memo(move || turns.with(|t| list_agents(t)));
+        let all = memo(move || turns.with(|t| without_workflow_agents(list_agents(t))));
         let live = memo(move || turns.with(|t| background_agents(t, running.get())));
         let ids = |list: &Vec<AgentEntry>| list.iter().map(|e| e.item().id.clone()).collect::<Vec<_>>();
         let tracked = signal(live.with_peek(ids));
@@ -233,14 +233,19 @@ fn dock_row(t: Tasks, around: Rc<Around>, entry: Signal<AgentEntry>, open: Signa
             let from = report.with(|r| r.as_ref().and_then(|r| r.1.clone()));
             e.item().items.iter().filter(|i| from.as_deref() != Some(i.id())).cloned().collect::<Vec<Item>>()
         }));
-        let draw = around.steps.clone();
+        // A run of many agents is not its steps but who is in it.
+        let drawn = if entry.with_peek(|e| e.item().workflow.is_some()) {
+            around.agents.as_ref().map(|draw| draw(memo(move || entry.with(|e| e.row().clone()))))
+        } else {
+            around.steps.as_ref().map(|draw| draw(steps, running))
+        };
         col().gap(8.0).pad_each(34.0, 4.0, 8.0, 8.0)
             .child_if(cut, move || words(brief.clone().unwrap_or_default(), if shell { Type::new(size::TEXT_META, 21.0).body().mono() } else { ROW.line(21.0) }).color(|| tokens().muted).selectable())
             .child_if(move || report.with(Option::is_some), move || {
                 let text: Signal<Rc<str>> = memo(move || report.with(|r| r.as_ref().map_or("", |r| r.0.as_str()).into()));
                 folded(klein_prose::markdown(move || text.get(), || false, klein_prose::Look::NARRATION, klein_prose::Hooks::default()).selectable())
             })
-            .children(draw.map(|draw| draw(steps, running)))
+            .children(drawn)
     };
     col().shrink(0.0).child(line).child_if(body, move || collapse(shown, false, detail.clone()))
 }

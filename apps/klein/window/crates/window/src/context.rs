@@ -12,7 +12,7 @@ use klein_look::icons::{ActionIcon, Icon, action_icon};
 use klein_look::motion::{BASE, EASE, FAST, eased};
 use klein_look::surface::{FROST, Surfaces};
 use klein_look::{Type, icon, icons, size, tokens, words};
-use klein_model::agents::{AgentEntry, list_agents, sort_agents};
+use klein_model::agents::{AgentEntry, list_agents, sort_agents, without_workflow_agents};
 use klein_model::chat_files::{ChatFile, chat_files};
 use klein_model::composer_extras::{UsageLevel, compact, reset_label, usage_level, usage_rows, window_name};
 use klein_model::context_card::{ASIDE_FROM, ContextCard, EDGE, PINNED_KEY};
@@ -584,7 +584,7 @@ fn facts(context: Context, id: &str) -> El {
 
     let agents = memo(move || {
         let running = head_of.with(|tab| tab.running);
-        items.with(|items| sort_agents(&list_agents(&split_turns(&group_timeline(items), running))))
+        items.with(|items| sort_agents(&without_workflow_agents(list_agents(&split_turns(&group_timeline(items), running)))))
     });
     let at_work = memo(move || agents.with(|all| all.iter().any(|entry| entry.item().status == RunStatus::Running)));
     let tick = signal(now());

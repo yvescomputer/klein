@@ -1120,6 +1120,7 @@ dependencies = [
  "klein-model",
  "klein-panes",
  "klein-prose",
+ "klein-thread",
  "klein-web",
  "klein-wire",
  "serde",

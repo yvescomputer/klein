@@ -18,6 +18,7 @@ serde_json.workspace = true
 klein-prose = { path = "../prose" }
 klein-web = { path = "../web" }
 klein-panes = { path = "../panes" }
+klein-thread = { path = "../thread" }
 
 [dev-dependencies]
 serde.workspace = true

@@ -139,7 +139,7 @@ pub(crate) fn subagent(cx: &Cx, row: Signal<It>) -> El {
             cx.mark(&format!("{name}:summary"), folded(&cx, &format!("{name}:summary"), 10.0, 21.0, |body, toggle| col().children([body, toggle]), text))
         });
         let cx = me.clone();
-        all.child_if(any, move || work::steps(&cx, steps, move || line.with(|line| line.running)))
+        all.child_if(any, move || work::steps(&cx, steps, move || line.with(|line| line.running), false))
     };
     let all = col().min_w(0.0).child(outset(row_().children([button, way]))).child(fold(move || open.get() && opens.get(), || false, false, body));
     cx.mark(&id, cx.arrive(&id, all))

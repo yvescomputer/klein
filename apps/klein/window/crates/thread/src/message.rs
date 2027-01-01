@@ -33,13 +33,17 @@ fn show_in_folder(platform: &str) -> &'static str {
     }
 }
 
-/// A file link's right-click menu.
+/// A file link's right-click menu. Programs here can't open a file on another computer.
 fn file_menu(cx: &Cx, path: &str, at: (f32, f32)) {
     let entry = |label: &str, action: FileLinkAction| {
         let (cx, path) = (cx.clone(), path.to_owned());
         Entry::Item(MenuItem::new(label, move || cx.open_file(&path, Some(action.clone()))))
     };
     let folder = cx.app.platform.with(|platform| show_in_folder(platform));
+    if !cx.is(|facts| facts.local) {
+        Menu::new(At::Point(at.0, at.1), [entry("Open", FileLinkAction::Open), entry("Copy path", FileLinkAction::Copy)]).open();
+        return;
+    }
     Menu::new(At::Point(at.0, at.1), [
         entry("Open", FileLinkAction::Open),
         entry("Open in editor", FileLinkAction::Editor),
@@ -52,12 +56,12 @@ fn file_menu(cx: &Cx, path: &str, at: (f32, f32)) {
 
 /// What links, pictures and pages in this chat's texts do. `tip` is told what the link under the pointer says.
 pub(crate) fn hooks(cx: &Cx, tip: Signal<String>) -> Hooks {
-    let local = cx.is(|facts| facts.local);
+    let (local, files) = cx.facts.with(|facts| (facts.local, facts.local || facts.chat_id.is_some()));
     let (app, tab) = (cx.app, cx.id.clone());
     let (open, menu) = (cx.clone(), cx.clone());
     Hooks {
-        open_file: local.then(|| Rc::new(move |path: &str| open.open_file(path, Some(FileLinkAction::Open))) as Rc<dyn Fn(&str)>),
-        file_menu: local.then(|| Rc::new(move |path: &str, at| file_menu(&menu, path, at)) as Rc<dyn Fn(&str, (f32, f32))>),
+        open_file: files.then(|| Rc::new(move |path: &str| open.open_file(path, Some(FileLinkAction::Open))) as Rc<dyn Fn(&str)>),
+        file_menu: files.then(|| Rc::new(move |path: &str, at| file_menu(&menu, path, at)) as Rc<dyn Fn(&str, (f32, f32))>),
         view_image: Some(Rc::new(move |name, source| if let Some(image) = klein_prose::data_picture(source) { images::view(app, name, image) })),
         viz: local.then(|| Rc::new(move |viz: &klein_prose::Viz| klein_web::visualization(app, &tab, &viz.source)) as Rc<dyn Fn(&klein_prose::Viz) -> El>),
         link_tip: Some(Rc::new(move |words, _| tip.set(words.unwrap_or_default()))),
@@ -217,13 +221,20 @@ pub(crate) fn user(cx: &Cx, turn: Signal<Turn>) -> El {
         inside.child_if(edits, move || editor(&write, &name, said, editing, back.clone()));
         let name = id.clone();
         inside.child_if(move || !edits.get() && said.with(|said| !said.text.is_empty()), move || {
-            let first = said.peek();
             let content = if theirs { prose(&drawn, move || said.with(|said| Rc::from(said.text.as_str())), || false, Look { ty: Type::new(size::TEXT_BODY, 22.0).body(), ink: klein_prose::Ink::Text }) } else { mentioned(&drawn, said) };
-            let _ = first;
-            let cx = drawn.clone();
+            let (cx, tall) = (drawn.clone(), content.measured());
             drawn.mark(&name, folded(&cx, &name, 12.0, 22.0, move |body, more| {
                 let bubble = col().min_w(0.0).radius(size::CARD_RADIUS).children([body, more]);
-                if theirs { bubble.pad(14.0, 10.0).bg(|| tokens().well) } else { bubble.pad(14.0, 9.0).bg(|| tokens().message_surface) }
+                if theirs {
+                    return bubble.pad(14.0, 10.0).bg(|| tokens().well);
+                }
+                // In the page a message with a line that had to be broken is as wide as it may be, not as its longest line.
+                let broken = memo(move || tall.get().1 > 22.0 * said.with(|said| said.text.split('\n').count()) as f32 + 1.0);
+                effect(move || {
+                    bubble.w(if broken.get() { Len::Part(1.0) } else { Len::Auto });
+                    inside.w(if broken.get() { Len::Part(1.0) } else { Len::Auto });
+                });
+                bubble.pad(14.0, 9.0).bg(|| tokens().message_surface)
             }, content))
         });
     }
@@ -531,6 +542,7 @@ fn mentioned(cx: &Cx, said: Signal<Said>) -> El {
 }
 
 fn chip(cx: &Cx, one: &Reference, shown: &str, local: bool, ty: Type) -> El {
+    let files = local || cx.is(|facts| facts.chat_id.is_some());
     let (app, me) = (cx.app, cx.clone());
     let open: Option<Box<dyn Fn()>> = match one {
         Reference::ThreadReference(thread) => {
@@ -538,9 +550,9 @@ fn chip(cx: &Cx, one: &Reference, shown: &str, local: bool, ty: Type) -> El {
             Some(Box::new(move || app.open_chat_id(&chat)))
         }
         Reference::Mention(Mention::Machine(_)) => Some(Box::new(move || app.show_machines(None, None))),
-        Reference::Mention(Mention::File(file)) if local => {
+        Reference::Mention(Mention::File(file)) if files => {
             let path = file.path.clone();
-            Some(if is_pdf_path(&path) { Box::new(move || app.open_document(&path, None, None)) } else { Box::new(move || me.open_file(&path, None)) })
+            Some(if local && is_pdf_path(&path) { Box::new(move || app.open_document(&path, None, None)) } else { Box::new(move || me.open_file(&path, None)) })
         }
         _ => None,
     };

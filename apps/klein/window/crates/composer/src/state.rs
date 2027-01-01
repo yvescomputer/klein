@@ -68,7 +68,10 @@ pub(crate) struct View {
     pub native_steering: bool,
     pub joins: bool,
     pub history: bool,
+    /// The chat's folder, when it is on this computer.
     pub files: Option<DirTarget>,
+    /// Where `@` looks for files, here or on another computer.
+    pub mentions: Option<DirTarget>,
     pub delegates: bool,
     pub agents: Agents,
     /// A new chat without a folder that still needs one.
@@ -234,6 +237,7 @@ fn view_of(app: App, tab: &klein_model::state::Tab, hero: bool, no_items: bool) 
             native_steering: false,
             joins: false,
             history: false,
+            mentions: (project && !projectless).then(|| DirTarget { project_id: tab.project_id.clone(), chat_id: None }),
             files: (local && project).then(|| DirTarget { project_id: tab.project_id.clone(), chat_id: None }),
             delegates: local && can_delegate(provider.as_ref()),
             agents: Agents {
@@ -292,6 +296,11 @@ fn view_of(app: App, tab: &klein_model::state::Tab, hero: bool, no_items: bool) 
         native_steering: tab.steering == Some(TabSteering::Native),
         joins: tab.joins_turns == Some(true),
         history: !no_items,
+        mentions: if tab.local {
+            app.target_of(tab)
+        } else {
+            tab.chat_id.clone().filter(|_| tab.project_id != NO_PROJECT).map(|chat| DirTarget { project_id: tab.project_id.clone(), chat_id: Some(chat) })
+        },
         files: app.target_of(tab).filter(|_| tab.local),
         delegates: tab.local && tab.started_by.is_none() && can_delegate(Some(&provider)),
         agents: Agents {

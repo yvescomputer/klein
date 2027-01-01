@@ -27,8 +27,10 @@ mod subagent;
 mod summary;
 mod turn;
 mod work;
+mod workflow;
 
 pub use merge::MergeCard;
+pub use workflow::workflow_panel;
 
 use hayai::*;
 use klein_app::App;
@@ -90,6 +92,9 @@ pub type Quote = Rc<dyn Fn(&str, Option<&str>, bool)>;
 /// Draws the steps of an agent; the signal says whether it is still at them.
 pub type Steps = Rc<dyn Fn(Signal<Vec<Item>>, Signal<bool>) -> El>;
 
+/// Draws the agents of a run, each of which opens in the side panel.
+pub type Agents = Rc<dyn Fn(Signal<Item>) -> El>;
+
 /// A chat with what its composer and its side chats ask of it.
 pub struct Conversation {
     pub el: El,
@@ -100,6 +105,7 @@ pub struct Conversation {
     /// Goes to an agent at its place.
     pub show_agent: Rc<dyn Fn(&AgentEntry)>,
     pub steps: Steps,
+    pub agents: Agents,
     /// What links and pictures in texts about this chat do.
     pub prose: Hooks,
 }
@@ -123,7 +129,8 @@ pub fn conversation(app: App, id: &str, quote: Signal<Option<Quote>>) -> Option<
         keys: Rc::new(move |key| scroll.press(&key)),
         show_agent: Rc::new(move |entry| shown.show_entry(entry)),
         prose: message::hooks(&beside, signal(String::new())),
-        steps: Rc::new(move |items, running| work::steps(&beside, move || items.get(), move || running.get())),
+        steps: Rc::new(move |items, running| work::steps(&beside, move || items.get(), move || running.get(), false)),
+        agents: Rc::new(move |run| workflow::agents(app, memo(move || cx::It(run.get())))),
     })
 }
 

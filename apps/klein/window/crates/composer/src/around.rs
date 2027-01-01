@@ -8,6 +8,9 @@ use std::rc::Rc;
 /// Draws an agent's steps as the thread does; the signal says whether it is still at them.
 pub type Steps = Rc<dyn Fn(Signal<Vec<Item>>, Signal<bool>) -> El>;
 
+/// Draws the agents of a run of many, as the thread does.
+pub type RunAgents = Rc<dyn Fn(Signal<Item>) -> El>;
+
 /// Puts a passage of the conversation in the message: its words, a note on it, and whether to go to the field.
 pub type Quote = Rc<dyn Fn(&str, Option<&str>, bool)>;
 
@@ -30,6 +33,7 @@ pub struct Around {
     /// Shows an agent at its place in the conversation.
     pub show_agent: Option<Rc<dyn Fn(&AgentEntry)>>,
     pub steps: Option<Steps>,
+    pub agents: Option<RunAgents>,
     /// The context card is pinned beside the column, and lists the agents and the checklist there instead of here.
     pub docked: Option<Signal<bool>>,
     /// What the context card takes from the right of the column.

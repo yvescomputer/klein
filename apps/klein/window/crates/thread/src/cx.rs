@@ -133,6 +133,16 @@ impl Cx {
         }))
     }
 
+    /// For what an agent did, drawn beside the chat and apart from it: paths are whole there, and nothing of the chat's
+    /// folder opens or shows.
+    pub fn beside(app: App) -> Cx {
+        let tab = app.no_tab();
+        Cx(Rc::new(Inner {
+            app, id: "".into(), tab, base: signal(PathBase::default()), facts: signal(Facts::default()), turns: signal(vec![]), open: Kept::new(), chosen: Kept::new(), texts: Kept::new(), picks: Kept::new(), pages: Kept::new(),
+            scroll: Rc::new(Scroll::new()), flash: signal(None), quote: signal(None), notes: Annotator::new(signal(false), |_, _, _| {}), seen: RefCell::default(), marks: RefCell::default(), folds: RefCell::default(),
+        }))
+    }
+
     pub fn is(&self, what: impl Fn(&Facts) -> bool) -> bool {
         self.facts.with(what)
     }
