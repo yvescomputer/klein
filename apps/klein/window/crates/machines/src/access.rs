@@ -120,11 +120,16 @@ impl Place {
         let title = words(title, Type::UI).color(foreground);
         control.labelled_by(title).describe(hint);
         // A row outside of Settings gives its control 220, whatever is left for the words.
-        row().align(Align::Center).justify(Justify::Between).gap(16.0).min_h(40.0).pad(0.0, 5.0).children([
+        over(row().align(Align::Center).justify(Justify::Between).gap(16.0).min_h(40.0).pad(0.0, 5.0).children([
             col().gap(1.0).shrink(1.0).min_w(0.0).children([title, words(hint, SMALL).color(secondary)]),
             row().justify(Justify::End).w(220.0).shrink(0.0).child(control),
-        ])
+        ]))
     }
+}
+
+/// The gap of a dialog. A row has it itself, so that one that isn't there leaves none.
+fn over(e: El) -> El {
+    col().pad_each(0.0, 12.0, 0.0, 0.0).child(e)
 }
 
 /// The one choice about paired devices. Main asks before it gives them more.
@@ -154,7 +159,7 @@ pub fn paired_rows(access: Access, place: Place) -> El {
     let quiet: Out = if place == Place::Page { muted } else { secondary };
     all.child_if(memo(move || why.with(Option::is_some)), move || {
         let said = move || format!("This screen can’t be shared. {}", why.get().unwrap_or_default());
-        if place == Place::Page { note(said, 6.0) } else { words(said, Type::UI).color(quiet) }
+        if place == Place::Page { note(said, 6.0) } else { over(words(said, Type::UI).color(quiet)) }
     });
     let lacks = memo(move || {
         let on = access.with(|o| o.access.screen);
@@ -167,7 +172,7 @@ pub fn paired_rows(access: Access, place: Place) -> El {
         let again = Button::new("Check again").on_click(move || access.load()).el();
         place.row("Permissions", || "Look for Klein Computer in System Settings → Privacy & Security.".into(), again).named(again, "Check again")
     });
-    all.child_if(memo(move || error.with(|e| !e.is_empty())), move || big_failure(move || error.get()));
+    all.child_if(memo(move || error.with(|e| !e.is_empty())), move || if place == Place::Page { big_failure(error) } else { over(big_failure(error)) });
     all
 }
 pub trait Named {

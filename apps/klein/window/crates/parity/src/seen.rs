@@ -53,6 +53,8 @@ pub struct Item {
     /// It never looks the same twice.
     pub moving: bool,
     pub css: Option<Css>,
+    /// A control that a `<label>` may name. The layouts of Electron don't say which one does, so `name` is only what is in it.
+    pub labelled: bool,
 }
 
 /// A window at one moment.

@@ -7,7 +7,7 @@ import { memo, useContext, useDeferredValue, useEffect, useMemo, useRef, useStat
 import { createPortal } from "react-dom";
 import { Bot, CodeXml, FileDiff as ChangesIcon, FileText, Folder, Gauge, GitBranch, GitPullRequest, PanelCard, PanelCardPinned, Terminal, Timer } from "../icons/index.js";
 import type { BranchInfo, DirTarget, FileDiff, GitStatus, MergePreview, PrState } from "../../shared/ipc.js";
-import { listAgents, SHOW_AGENT_EVENT, sortAgents, type AgentEntry, type ShowAgentDetail } from "../agents.js";
+import { listAgents, SHOW_AGENT_EVENT, sortAgents, withoutWorkflowAgents, type AgentEntry, type ShowAgentDetail } from "../agents.js";
 import { chatFiles } from "../chat-files.js";
 import { resetLabel, usageLevel, usageRows, windowName } from "../composer-extras.js";
 import { IconButton, ItemButton } from "../controls.js";
@@ -194,7 +194,7 @@ function Facts({ tab, git, target, refreshKey, actions = [], context, folder, op
   const merge = useGitRead<MergePreview | null>(tab.worktree ? window.klein.mergePreview : undefined, target, key);
   // The reply being written comes first.
   const items = useDeferredValue(tab.items);
-  const agents = useMemo(() => sortAgents(listAgents(splitTurns(groupTimeline(items), tab.running))), [items, tab.running]);
+  const agents = useMemo(() => sortAgents(withoutWorkflowAgents(listAgents(splitTurns(groupTimeline(items), tab.running)))), [items, tab.running]);
   const files = useMemo(() => chatFiles(items), [items]);
   const { few: fewFiles, more: moreFiles } = useFew(files);
   const [filesOpen, setFilesOpen] = useState(true);

@@ -43,14 +43,14 @@ pub mod presets;
 
 pub use app::{
     App, Confirm, Core, GitRead, KnownModels, LaunchNote, LaunchTone, ListView, MobileDialog,
-    Nudge, Onboarding, PresetDialog, ProjectMenu, ReadPane, Rename, RunSeed, SettingsNotice,
+    Nudge, Onboarding, PresetDialog, ProjectMenu, ReadPane, Rename, RemoteFile, RunSeed, SettingsNotice,
     SettingsSection, SettingsTarget, Signals, TabMenu, UndoNote, UsageRead,
 };
 pub use ask::{Answer, Ask};
 pub use censor::censor;
 pub use commands::PaletteAction;
 pub use demo::DemoBridge;
-pub use dictation::{Dictation, DictationPhase, Microphone, Recording};
+pub use dictation::{DICTATION_RATE, DICTATION_SECONDS, Dictation, DictationPhase, Microphone, Recording};
 pub use documents::{DocumentAsk, DocumentOpen};
 pub use events::SUMMARY_MIN_CHARS;
 pub use keep::Keep;

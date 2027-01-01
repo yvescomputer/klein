@@ -365,7 +365,7 @@ impl IconButton {
                 rgb(0xFFFFFF)
             } else if danger && (feel.hover() || feel.key()) {
                 t.danger
-            } else if feel.hover() || held() || feel.key() {
+            } else if feel.hover() || held() {
                 t.foreground
             } else {
                 t.muted

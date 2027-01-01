@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::items::*;
 use crate::reveal;
 use crate::shared::image_reads::image_input_path;
+use crate::workflows::workflow_agents;
 use crate::workgroups::{TimelineRow, TurnBlock, pluralize};
 
 /// One subagent (or background shell, or workflow) the chat started, wherever it sits in the thread.
@@ -84,6 +85,16 @@ pub fn list_agents(turns: &[Arc<TurnBlock>]) -> Vec<AgentEntry> {
     out
 }
 
+/// The entries without the agents inside a workflow, which its own entry stands for.
+pub fn without_workflow_agents(mut entries: Vec<AgentEntry>) -> Vec<AgentEntry> {
+    entries.retain(|entry| {
+        entry
+            .parent()
+            .is_none_or(|parent| parent.workflow.is_none())
+    });
+    entries
+}
+
 /// Running first (oldest on top, as they started), then the rest newest first.
 pub fn sort_agents(entries: &[AgentEntry]) -> Vec<AgentEntry> {
     let (mut running, mut settled): (Vec<_>, Vec<_>) =
@@ -134,6 +145,14 @@ pub fn turn_agent_summary(work: &[TimelineRow]) -> Option<String> {
         .iter()
         .filter_map(|row| row.item()?.subagent())
         .filter(|agent| !is_shell(agent))
+        .flat_map(|agent| {
+            let inside: Vec<_> = workflow_agents(agent).collect();
+            if agent.workflow.is_some() && !inside.is_empty() {
+                inside
+            } else {
+                vec![agent]
+            }
+        })
         .collect();
     if agents.is_empty() {
         return None;

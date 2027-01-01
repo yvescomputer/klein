@@ -111,6 +111,15 @@ module.exports = async ({ js, ready, click, key, type, menu, wait, shot, web }) 
     await step("tab menu", () => press(/Files|Changes|Run/, "[role=tablist]", "context"));
     await step("maximize", () => press(/maximi[sz]e|fill|expand/i), { esc: 0 });
   }
+  // A chat with a run of many agents under way: in the thread, beside it, and with everything opened.
+  const runs = { claude: /^Check the offline queue/, codex: /^profile_windows/, antigravity: /^@docs/ };
+  if (runs[part]) {
+    await step("run", async () => {}, { esc: 0 });
+    await step("run launcher", () => press(/^Show side panel/), { esc: 0 });
+    await step("run panel", () => press(/^Open in the side panel/, "#workspace"), { esc: 0 });
+    await step("run agent", () => press(runs[part]), { esc: 0 });
+    await step("run opened", expandAll, { esc: 0 });
+  }
   writeFileSync(`/shots/tour-${part}.json`, JSON.stringify({ seen, problems }, null, 1));
   console.log("tour", part, new Set(Object.values(seen).flat()).size, "controls", problems.length ? "problems: " + problems.join("; ") : "");
   if (process.env.STUDIO_SHOT !== "0") await shot("tour-" + part);

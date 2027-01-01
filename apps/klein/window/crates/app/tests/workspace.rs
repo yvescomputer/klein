@@ -4,7 +4,8 @@ mod common;
 
 use common::*;
 use klein_app::{App, Keep, SendHow};
-use klein_wire::TabStatus;
+use klein_model::panel_surfaces::{Front, SingletonKind, SurfaceKind};
+use klein_wire::{FileLinkAction, TabStatus};
 use serde_json::json;
 
 #[test]
@@ -238,13 +239,84 @@ fn a_chat_whose_server_went_away_goes_on_when_it_is_back() {
     let tab = world.tab("t1");
     assert!(tab.ended && !tab.running && tab.lost.as_ref().unwrap().reattaching);
     world.emit("klein:connection", &machine("s1", "workshop", "connected"));
-    world.emit("klein:session-restored", &json!({ "sessionId": "s-c1", "running": true, "activeTurnId": turn, "queuedTurnIds": [], "settledTurnIds": [] }));
+    world.emit("klein:session-restored", &json!({ "sessionId": "s-c1", "running": true, "activeTurnId": turn, "queuedTurnIds": [], "settledTurnIds": [], "missedOutput": true }));
     let tab = world.tab("t1");
     assert!(!tab.ended && tab.running && tab.lost.is_none());
     assert_eq!(
         world.rows("t1").last().unwrap(),
         "notice: Reconnected. Output from while the connection was down may be missing here."
     );
+}
+
+#[test]
+fn a_server_that_sent_again_what_was_missed_leaves_no_note() {
+    let mut world = World::of(&with_server("connected"));
+    world.app.send("t1", says("Go"), SendHow::default());
+    world.turn();
+    let turn = world.last_turn();
+    world.event("s-c1", json!({ "type": "turn.started", "turnId": turn }));
+    world.emit(
+        "klein:session-lost",
+        &json!({ "sessionId": "s-c1", "reason": "Connection lost", "reattaching": true }),
+    );
+    let before = world.rows("t1");
+    world.emit("klein:session-restored", &json!({ "sessionId": "s-c1", "running": true, "activeTurnId": turn, "queuedTurnIds": [], "settledTurnIds": [], "replayed": true }));
+    assert_eq!(world.rows("t1"), before);
+}
+
+/// As `remote-scope.test.tsx`.
+#[test]
+fn another_computer_is_asked_once_when_it_comes_into_view_and_when_it_connects_never_as_it_fails() {
+    let mut world = World::of(&with_server("closed"));
+    let asked = |world: &World| world.service.heard_on("servers:workspace").len();
+    let status = |world: &mut World, status: &str| {
+        world.emit("klein:connection", &machine("s1", "workshop", status));
+    };
+    assert_eq!(asked(&world), 0);
+    // Out of reach: looking at it tries once, and each failed attempt changes its state.
+    world.app.switch_workspace("s1");
+    world.turn();
+    for _ in 0..5 {
+        status(&mut world, "connecting");
+        status(&mut world, "closed");
+    }
+    status(&mut world, "blocked");
+    assert_eq!(asked(&world), 1);
+    for now in ["connected", "reconnecting", "connected"] {
+        status(&mut world, now);
+    }
+    assert_eq!(asked(&world), 3);
+    // Coming back to it asks again.
+    world.app.switch_workspace("local");
+    world.turn();
+    status(&mut world, "closed");
+    world.app.switch_workspace("s1");
+    world.turn();
+    assert_eq!(asked(&world), 4);
+}
+
+/// The chat of `with_server` works in a folder of that server.
+fn in_a_folder(folder: &str) -> World {
+    let mut start = with_server("connected");
+    start["projects"][0]["path"] = json!(folder);
+    World::of(&start)
+}
+
+#[test]
+fn a_file_link_of_a_chat_on_another_computer_goes_to_the_side_panel() {
+    let mut world = in_a_folder("/srv/atlas");
+    let app = world.app;
+    app.open_file("t1", Some("/srv/atlas/src/a.ts:12"), Some(&FileLinkAction::Open));
+    world.turn();
+    let asked = app.remote_file.peek().unwrap();
+    assert_eq!((asked.chat_id.as_str(), asked.path.as_str()), ("c1", "src/a.ts"));
+    assert_eq!(app.active_panel.peek().front(), Some(Front::Tab(SurfaceKind::One(SingletonKind::Files))));
+    assert!(world.service.heard_on("editor:open").is_empty());
+    for (link, whole) in [("src/a.ts:12", "/srv/atlas/src/a.ts"), ("/tmp/report.md", "/tmp/report.md")] {
+        app.open_file("t1", Some(link), Some(&FileLinkAction::Copy));
+        world.turn();
+        assert_eq!(world.window.clipboard, whole);
+    }
 }
 
 #[test]

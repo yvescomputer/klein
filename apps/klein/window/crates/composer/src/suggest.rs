@@ -13,8 +13,9 @@ use crate::actions::Suggestion;
 use crate::field::mention_icon;
 use crate::state::*;
 
-const UI: Type = Type::new(size::TEXT_UI, 20.0).body();
-const META: Type = Type::new(size::TEXT_META, 18.0).body();
+// The rows are buttons, which do not inherit the letter spacing.
+const UI: Type = Type::new(size::TEXT_UI, 20.0);
+const META: Type = Type::new(size::TEXT_META, 18.0);
 const MOST: f32 = 360.0;
 
 fn builtin_icon(name: &str) -> Icon {
@@ -191,12 +192,12 @@ fn menu(c: Ctx, anchor: El, natural: Signal<f32>, most: Signal<f32>) -> Overlay 
                     "No matching commands".into()
                 } else if let Some(e) = error.get() {
                     format!("Couldn't list files: {e}")
-                } else if c.view.with(|v| v.files.is_none()) {
+                } else if c.view.with(|v| v.mentions.is_none()) {
                     "No matches".into()
                 } else {
                     "No matching files".into()
                 }
-            }, UI).color(move || if error.with(Option::is_some) && !loading.get() && !command.get() { tokens().rose } else { tokens().muted }).pad(10.0, 6.0).role(Role::Status)
+            }, UI.body()).color(move || if error.with(Option::is_some) && !loading.get() && !command.get() { tokens().rose } else { tokens().muted }).pad(10.0, 6.0).role(Role::Status)
         }));
         let s = scroller(inside, Bar::MENU);
         s.el.shrink(1.0).min_h(0.0);

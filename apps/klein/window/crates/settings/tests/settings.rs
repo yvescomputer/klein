@@ -150,6 +150,46 @@ fn being_sent_to_an_account_forgets_the_search() {
     assert_eq!((page(&w), listed(&w).len()), ("Accounts".into(), 11));
 }
 
+/// A computer paired with this one, and a terminal that only fills its place.
+fn with_workshop() -> World {
+    let s = service(&with(|w| w["connections"].as_array_mut().unwrap().push(json!({ "id": "r1", "kind": "remote", "label": "workshop", "url": "https://workshop:7443", "status": "connected" }))));
+    s.answer("machines:call", &json!({ "machines": [{ "connection": { "id": "local", "kind": "local", "label": "studio", "status": "connected" } }] }));
+    World::at(s, S::Machines)
+}
+
+#[test]
+fn a_terminal_fills_the_page_and_then_the_window() {
+    let mut w = with_workshop();
+    klein_machines::draw_terminals_with(|_, place| {
+        let (expanded, close) = (place.expanded, place.close);
+        hayai::col().grow().role(Role::Group).label("Console").children([
+            klein_kit::Button::new("Expand").on_click(move || expanded.set(true)).el(),
+            klein_kit::Button::new("Leave").on_click(move || close()).el(),
+        ])
+    });
+    w.press(Role::Button, "Open terminal");
+    let (dialog, console) = (w.all(Role::Dialog)[0].bounds, w.named(Role::Group, "Console").bounds());
+    // Under the title and over the room below the page.
+    assert!((console.h - (dialog.h - 60.0 - 8.0 - 32.0)).abs() < 1.0, "{console:?} in {dialog:?}");
+    w.press(Role::Button, "Expand");
+    let (dialog, console) = (w.all(Role::Dialog)[0].bounds, w.named(Role::Group, "Console").bounds());
+    assert!(dialog.w > 1180.0 && dialog.h > 780.0, "{dialog:?}");
+    assert!((console.x - dialog.x - 24.0).abs() < 1.0 && (console.y - dialog.y - 24.0).abs() < 1.0 && (console.h - dialog.h + 48.0).abs() < 1.0, "{console:?} in {dialog:?}");
+    assert!(w.find(Role::Button, "General").is_none() && w.find(Role::Button, "Close settings").is_none());
+    w.press(Role::Button, "Leave");
+    assert!(w.all(Role::Dialog)[0].bounds.w <= 940.0);
+    w.says("This computer");
+    assert_eq!(page(&w), "Machines");
+}
+
+#[test]
+fn a_search_for_what_adding_a_computer_asks_shows_its_fields() {
+    let mut w = with_workshop();
+    let before = w.all(Role::TextInput).len();
+    search(&mut w, "certificate");
+    assert!(w.all(Role::TextInput).len() > before, "{}", w.window.tree());
+}
+
 #[test]
 fn a_change_is_on_screen_at_once_and_saved_a_moment_later() {
     let mut w = World::at(service(&workspace()), S::Chats);
@@ -212,4 +252,18 @@ fn the_page_under_it_scrolls_and_starts_over_with_each_section() {
     w.app.open_settings_at(S::Chats);
     w.go(400);
     assert!(w.named(Role::Switch, "Composer suggestions").bounds().y > low.y);
+}
+
+#[test]
+fn a_page_chosen_with_the_keyboard_has_the_keyboard() {
+    let mut w = World::at(service(&workspace()), S::General);
+    let chats = w.named(Role::Button, "Chats");
+    chats.focus();
+    w.go(60);
+    w.key(Key::Enter);
+    w.go(100);
+    assert_eq!(page(&w), "Chats");
+    assert!(!chats.is_focused(), "it stays on the list");
+    w.press(Role::Button, "Appearance");
+    assert!(w.named(Role::Button, "Appearance").is_focused(), "the pointer took the keyboard away");
 }

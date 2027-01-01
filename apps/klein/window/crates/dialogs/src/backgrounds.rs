@@ -18,7 +18,7 @@ const REST: Duration = Duration::from_millis(350);
 const FROM_DISK: &str = "import";
 
 pub fn watch(app: App) {
-    follow(move || app.backgrounds_open.get().then_some(()), move || app.backgrounds_open.set(false), move |(), done| backgrounds(app, move || done()));
+    follow(app, move || app.backgrounds_open.get().then_some(()), move || app.backgrounds_open.set(false), move |(), done| backgrounds(app, move || done()));
 }
 
 #[derive(Clone, PartialEq)]
@@ -59,7 +59,11 @@ struct Work {
     /// Counts what was chosen: a download that took long applies only if nothing else was chosen since.
     turn: Rc<Cell<u32>>,
     starring: Rc<RefCell<HashSet<String>>>,
-    pictures: Rc<RefCell<HashMap<String, Signal<Option<Picture>>>>>,
+    pictures: Rc<RefCell<HashMap<String, (Signal<Option<Picture>>, Scope)>>>,
+    /// Images that a small picture was asked of here, once each.
+    drawn: Rc<RefCell<HashSet<String>>>,
+    /// The last key was Tab.
+    tabbed: Rc<Cell<bool>>,
     there: Rc<dyn Fn() -> bool>,
 }
 
@@ -180,22 +184,53 @@ impl Work {
     /// Its picture, which is asked for once.
     fn picture(&self, t: &Tile) -> Signal<Option<Picture>> {
         if let Some(p) = self.pictures.borrow().get(&t.key) {
-            return *p;
+            return p.0;
         }
-        let p = signal(None);
-        self.pictures.borrow_mut().insert(t.key.clone(), p);
+        // It is not the first tile's own: that goes as the page is turned, and the next one asks here.
+        let (p, keep) = scope(|| signal(None));
+        self.pictures.borrow_mut().insert(t.key.clone(), (p, keep));
         let there = self.there.clone();
-        let show = move |b: Option<Bytes>| if let Some(b) = b.filter(|_| there()) {
+        let show = move |b: Result<Bytes, String>| if let Ok(b) = b && there() {
             p.set(Some(picture(b.to_vec())));
         };
         let inline = |s: &str| data_picture(s).map(|d| p.set(Some(d))).is_some();
         match (&t.wallpaper, &t.entry) {
-            (Some(w), _) => if !inline(&w.thumb) && !w.thumb.is_empty() { self.app.wallhaven_thumb(w).then(move |b| show(b.ok())) },
-            // The service makes none of a WebP. That it is all of the image and no small one of it is not to be seen.
-            (_, Some(e)) => if !inline(&e.thumb) { self.app.read_backdrop(&e.id).then(move |b| show(b.ok().flatten())) },
+            (Some(w), _) => if !inline(&w.thumb) && !w.thumb.is_empty() { self.app.wallhaven_thumb(w).then(show) },
+            (_, Some(e)) => _ = inline(&e.thumb),
             _ => {}
         }
         p
+    }
+    /// Images the service can't read (WebP) come without a small picture. It is made here, one after the other, and kept.
+    fn draw_missing(&self) {
+        let me = self.clone();
+        effect(move || {
+            let all: Vec<String> = me.library.with(|l| l.iter().filter(|e| e.thumb.is_empty() && !me.drawn.borrow().contains(&e.id)).map(|e| e.id.clone()).collect());
+            me.drawn.borrow_mut().extend(all.iter().cloned());
+            untrack(|| me.clone().draw(all.into_iter()));
+        });
+    }
+    fn draw(self, mut ids: std::vec::IntoIter<String>) {
+        let Some(id) = ids.next() else { return };
+        let app = self.app;
+        klein_welcome::backdrop_thumbnail(app, &id.clone(), move |made| {
+            if !(self.there)() {
+                return;
+            }
+            let Some((jpeg, resolution)) = made else { return self.draw(ids) };
+            app.save_backdrop_thumb(&id, &jpeg, &resolution).then(move |saved| {
+                if !(self.there)() {
+                    return;
+                }
+                if let Ok(Some(saved)) = saved {
+                    if let Some((p, _)) = self.pictures.borrow().get(&saved.id) {
+                        p.set(data_picture(&saved.thumb));
+                    }
+                    self.library.update(|l| if let Some(e) = l.iter_mut().find(|e| e.id == saved.id) { *e = saved });
+                }
+                self.draw(ids);
+            });
+        });
     }
     fn search(&self) {
         let me = self.clone();
@@ -245,13 +280,14 @@ fn backgrounds(app: App, done: impl Fn() + 'static) -> Overlay {
     Dialog::new("Background").width(1112.0).bare().on_close(done).open(move |close| {
         let w = Work {
             app, saved: signal(false), query: signal(String::new()), random: signal(false), page: signal(1), found: signal(Found { wallpapers: vec![], last: 1 }), loading: signal(false), library: signal(vec![]),
-            busy: signal(None), error: signal(None), seed: Rc::default(), turn: Rc::default(), starring: Rc::default(), pictures: Rc::default(), there: Rc::new(here()),
+            busy: signal(None), error: signal(None), seed: Rc::default(), turn: Rc::default(), starring: Rc::default(), pictures: Rc::default(), drawn: Rc::default(), tabbed: Rc::default(), there: Rc::new(here()),
         };
         // Closing takes back what is still loading. It could otherwise switch the background on again that was just switched off.
         let turn = w.turn.clone();
         on_cleanup(move || turn.set(turn.get() + 1));
         let me = w.clone();
         app.list_backdrops().then(move |l| if let Ok(l) = l && (me.there)() { me.library.set(l) });
+        w.draw_missing();
         w.search();
 
         let me = w.clone();
@@ -276,7 +312,12 @@ fn backgrounds(app: App, done: impl Fn() + 'static) -> Overlay {
             col().shrink(0.0).child(foot(&w, empty)),
         ]);
         // The arrows turn the pages. The words being typed, the sliders and the choices take theirs first.
-        body.on_key(move |k| k.down && turns(&me3, k))
+        body.on_key(move |k| {
+            if k.down {
+                me3.tabbed.set(k.key == Key::Tab);
+            }
+            k.down && turns(&me3, k)
+        })
     })
 }
 
@@ -299,9 +340,12 @@ fn head(w: &Work, close: impl Fn() + 'static) -> El {
     }).el().grow().min_w(0.0);
     input.on_key(move |k| k.down && query.with(String::is_empty) && turns(&me, k));
     let (me, on) = (w.clone(), input.focused());
-    effect(move || if on.get() && saved.peek() { untrack(|| me.turn_to(false)) });
     input.color(move || if saved.get() { tokens().muted } else { tokens().foreground });
-    let search = row().align(Align::Center).h(32.0).grow().min_w(0.0).cursor(Cursor::Text).children([
+    let search = row();
+    let over = search.hovered();
+    // Not when it only has the keyboard because what had it is gone, such as a tile.
+    effect(move || if on.get() && saved.peek() && (over.peek() || me.tabbed.get()) { untrack(|| me.turn_to(false)) });
+    search.align(Align::Center).h(32.0).grow().min_w(0.0).cursor(Cursor::Text).children([
         row().shrink(0.0).pad_each(0.0, 0.0, 8.0, 0.0).child(row_icon(icons::SEARCH, 14.0)), input,
         row().shrink(0.0).child_if(loading, || row().pad_each(8.0, 0.0, 0.0, 0.0).child(spinner(14.0).color(|| tokens().muted))),
     ]);
@@ -431,6 +475,6 @@ fn foot(w: &Work, empty: Signal<bool>) -> El {
     col().children([
         pager,
         col().pad_each(0.0, 8.0, 0.0, 0.0).child(look),
-        col().child_if(memo(move || error.with(Option::is_some) && !empty.get()), move || inset(words(move || error.get().unwrap_or_default(), small).color(|| tokens().rose).selectable().one_line().title(move || error.get().unwrap_or_default())).pad_each(20.0, 8.0, 20.0, 0.0)),
+        col().child_if(memo(move || error.with(Option::is_some) && !empty.get()), move || inset(words(move || error.get().unwrap_or_default(), small).color(|| tokens().rose).selectable().one_line().title(move || error.get().unwrap_or_default()).role(Role::Alert)).pad_each(20.0, 8.0, 20.0, 0.0)),
     ])
 }

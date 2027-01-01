@@ -646,5 +646,664 @@
     "untracked": false
    }
   ]
+ },
+ "workflows": {
+  "claude": {
+   "provider": "claude",
+   "title": "Review the sync engine before 2.0",
+   "items": [
+    {
+     "kind": "user",
+     "id": "item-demo-34",
+     "text": "Use a workflow to review the sync engine before 2.0. Check every finding before you report it.",
+     "at": 1699999670000,
+     "turnId": "fixture-turn"
+    },
+    {
+     "kind": "assistant",
+     "id": "item-demo-35",
+     "text": "I'll scan four areas in parallel, have a second agent try to disprove each finding, then write up what holds.",
+     "streaming": false
+    },
+    {
+     "kind": "subagent",
+     "id": "item-demo-36",
+     "subId": "fixture-run",
+     "native": true,
+     "name": "Review the sync engine",
+     "background": true,
+     "agentKind": "workflow",
+     "workflow": {
+      "type": "workflow",
+      "phases": [
+       {
+        "title": "Scan"
+       },
+       {
+        "title": "Verify"
+       },
+       {
+        "title": "Report"
+       }
+      ]
+     },
+     "status": "running",
+     "startedAt": 1699999748000,
+     "items": [
+      {
+       "kind": "subagent",
+       "id": "item-demo-37",
+       "subId": "fixture-run:0",
+       "native": true,
+       "name": "Conflict handling",
+       "phase": 0,
+       "model": "claude-opus-5-6",
+       "status": "success",
+       "startedAt": 1699999748000,
+       "items": [],
+       "usage": {
+        "toolCalls": 23
+       },
+       "endedAt": 1699999844000,
+       "summary": "Two writes in the same millisecond keep the older one: `merge.ts` compares with `<=`."
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-38",
+       "subId": "fixture-run:1",
+       "native": true,
+       "name": "Offline queue",
+       "phase": 0,
+       "model": "claude-opus-5-6",
+       "status": "success",
+       "startedAt": 1699999748000,
+       "items": [],
+       "usage": {
+        "toolCalls": 14
+       },
+       "endedAt": 1699999822000,
+       "summary": "The queue is replayed twice after a crash between send and ack."
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-39",
+       "subId": "fixture-run:2",
+       "native": true,
+       "name": "Retry and backoff",
+       "phase": 0,
+       "model": "claude-opus-5-6",
+       "status": "success",
+       "startedAt": 1699999749000,
+       "items": [],
+       "usage": {
+        "toolCalls": 9
+       },
+       "endedAt": 1699999807000,
+       "summary": "No findings. The backoff is capped and has jitter."
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-40",
+       "subId": "fixture-run:3",
+       "native": true,
+       "name": "Clock drift",
+       "phase": 0,
+       "model": "claude-opus-5-6",
+       "status": "success",
+       "startedAt": 1699999749000,
+       "items": [],
+       "usage": {
+        "toolCalls": 19
+       },
+       "endedAt": 1699999865000,
+       "summary": "A device 5 minutes ahead wins every conflict."
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-41",
+       "subId": "fixture-run:4",
+       "native": true,
+       "name": "Check conflict handling",
+       "task": "Try to disprove each conflict-handling finding. Reproduce it with a test before you call it confirmed.",
+       "phase": 1,
+       "model": "claude-opus-5-6",
+       "status": "running",
+       "startedAt": 1699999845000,
+       "items": [
+        {
+         "kind": "tool",
+         "id": "item-demo-42",
+         "toolId": "fixture-run:4:0",
+         "name": "Read",
+         "toolKind": "file_read",
+         "input": {
+          "file_path": "src/sync/merge.ts"
+         },
+         "output": "",
+         "status": "success"
+        },
+        {
+         "kind": "tool",
+         "id": "item-demo-43",
+         "toolId": "fixture-run:4:1",
+         "name": "Grep",
+         "toolKind": "search",
+         "input": {
+          "pattern": "resolveConflict"
+         },
+         "output": "",
+         "status": "success"
+        },
+        {
+         "kind": "tool",
+         "id": "item-demo-44",
+         "toolId": "fixture-run:4:2",
+         "name": "Edit",
+         "toolKind": "file_edit",
+         "input": {
+          "file_path": "test/merge.test.ts",
+          "old_string": "a",
+          "new_string": "b"
+         },
+         "output": "",
+         "status": "success"
+        },
+        {
+         "kind": "tool",
+         "id": "item-demo-45",
+         "toolId": "fixture-run:4:3",
+         "name": "Bash",
+         "toolKind": "shell",
+         "input": {
+          "command": "pnpm vitest run merge"
+         },
+         "output": "",
+         "status": "running"
+        }
+       ],
+       "usage": {
+        "toolCalls": 17
+       }
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-46",
+       "subId": "fixture-run:5",
+       "native": true,
+       "name": "Check the offline queue",
+       "phase": 1,
+       "model": "claude-opus-5-6",
+       "status": "success",
+       "startedAt": 1699999823000,
+       "items": [],
+       "usage": {
+        "toolCalls": 12
+       },
+       "endedAt": 1699999918000,
+       "summary": "Confirmed with a test that kills the process between send and ack."
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-47",
+       "subId": "fixture-run:6",
+       "native": true,
+       "name": "Check clock drift",
+       "task": "Try to disprove the clock-drift finding.",
+       "phase": 1,
+       "model": "claude-opus-5-6",
+       "status": "running",
+       "startedAt": 1699999867000,
+       "items": [
+        {
+         "kind": "tool",
+         "id": "item-demo-48",
+         "toolId": "fixture-run:6:0",
+         "name": "Grep",
+         "toolKind": "search",
+         "input": {
+          "pattern": "Date.now"
+         },
+         "output": "",
+         "status": "success"
+        },
+        {
+         "kind": "tool",
+         "id": "item-demo-49",
+         "toolId": "fixture-run:6:1",
+         "name": "Read",
+         "toolKind": "file_read",
+         "input": {
+          "file_path": "src/sync/clock.ts"
+         },
+         "output": "",
+         "status": "running"
+        }
+       ],
+       "usage": {
+        "toolCalls": 8
+       }
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-50",
+       "subId": "fixture-run:7",
+       "native": true,
+       "name": "Write the report",
+       "task": "Write up the findings that held, worst first.",
+       "phase": 2,
+       "model": "claude-opus-5-6",
+       "state": "queued",
+       "status": "running",
+       "startedAt": 1699999748000,
+       "items": [],
+       "usage": {
+        "toolCalls": 0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "codex": {
+   "provider": "codex",
+   "title": "Cold start got slower",
+   "items": [
+    {
+     "kind": "user",
+     "id": "item-demo-51",
+     "text": "Cold start got slower since 1.4. Find out why and fix it.",
+     "at": 1699999670000,
+     "turnId": "fixture-turn"
+    },
+    {
+     "kind": "assistant",
+     "id": "item-demo-52",
+     "text": "I've split this up: one agent bisects while the others trace the launch, measure the bundle and try Windows.",
+     "streaming": false
+    },
+    {
+     "kind": "subagent",
+     "id": "item-demo-53",
+     "subId": "fixture-run",
+     "native": true,
+     "background": true,
+     "agentKind": "workflow",
+     "workflow": {
+      "type": "ultra"
+     },
+     "status": "running",
+     "startedAt": 1699999813000,
+     "items": [
+      {
+       "kind": "subagent",
+       "id": "item-demo-54",
+       "subId": "fixture-run:0",
+       "native": true,
+       "name": "trace_launch",
+       "model": "gpt-6.3-astra",
+       "status": "success",
+       "startedAt": 1699999813000,
+       "items": [],
+       "usage": {
+        "toolCalls": 12
+       },
+       "endedAt": 1699999901000,
+       "summary": "The settings file is read three times before the first paint."
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-55",
+       "subId": "fixture-run:1",
+       "native": true,
+       "name": "bisect_1_4",
+       "model": "gpt-6.3-astra",
+       "status": "running",
+       "startedAt": 1699999828000,
+       "items": [
+        {
+         "kind": "tool",
+         "id": "item-demo-56",
+         "toolId": "fixture-run:1:0",
+         "name": "Read",
+         "toolKind": "file_read",
+         "input": {
+          "file_path": "scripts/bench.sh"
+         },
+         "output": "",
+         "status": "success"
+        },
+        {
+         "kind": "tool",
+         "id": "item-demo-57",
+         "toolId": "fixture-run:1:1",
+         "name": "Bash",
+         "toolKind": "shell",
+         "input": {
+          "command": "git bisect start main v1.4"
+         },
+         "output": "",
+         "status": "success"
+        },
+        {
+         "kind": "tool",
+         "id": "item-demo-58",
+         "toolId": "fixture-run:1:2",
+         "name": "Bash",
+         "toolKind": "shell",
+         "input": {
+          "command": "git bisect run ./bench.sh"
+         },
+         "output": "",
+         "status": "running"
+        }
+       ],
+       "usage": {
+        "toolCalls": 31
+       }
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-59",
+       "subId": "fixture-run:2",
+       "native": true,
+       "name": "measure_bundle",
+       "model": "gpt-6.3-astra",
+       "status": "success",
+       "startedAt": 1699999814000,
+       "items": [],
+       "usage": {
+        "toolCalls": 7
+       },
+       "endedAt": 1699999870000,
+       "summary": "The bundle grew by 1.1 MB, most of it the chart library."
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-60",
+       "subId": "fixture-run:3",
+       "native": true,
+       "name": "profile_windows",
+       "model": "gpt-6.3-astra",
+       "status": "error",
+       "startedAt": 1699999815000,
+       "items": [],
+       "usage": {
+        "toolCalls": 3
+       },
+       "endedAt": 1699999859000,
+       "summary": "No Windows machine is connected."
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-61",
+       "subId": "fixture-run:4",
+       "native": true,
+       "name": "draft_lazy_import",
+       "model": "gpt-6.3-astra",
+       "status": "running",
+       "startedAt": 1699999921000,
+       "items": [
+        {
+         "kind": "tool",
+         "id": "item-demo-62",
+         "toolId": "fixture-run:4:0",
+         "name": "Read",
+         "toolKind": "file_read",
+         "input": {
+          "file_path": "src/main/boot.ts"
+         },
+         "output": "",
+         "status": "success"
+        },
+        {
+         "kind": "tool",
+         "id": "item-demo-63",
+         "toolId": "fixture-run:4:1",
+         "name": "Edit",
+         "toolKind": "file_edit",
+         "input": {
+          "file_path": "src/main/boot.ts",
+          "old_string": "a",
+          "new_string": "b"
+         },
+         "output": "",
+         "status": "running"
+        }
+       ],
+       "usage": {
+        "toolCalls": 9
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "antigravity": {
+   "provider": "antigravity",
+   "title": "Port the notebook exporter",
+   "items": [
+    {
+     "kind": "user",
+     "id": "item-demo-64",
+     "text": "/swarm Port the notebook exporter to the new document model.",
+     "at": 1699999670000,
+     "turnId": "fixture-turn"
+    },
+    {
+     "kind": "assistant",
+     "id": "item-demo-65",
+     "text": "The swarm is running. Each worker owns its own files, and @verifier checks the work as it lands.",
+     "streaming": false
+    },
+    {
+     "kind": "subagent",
+     "id": "item-demo-66",
+     "subId": "fixture-run",
+     "native": true,
+     "name": "Port the notebook exporter",
+     "background": true,
+     "agentKind": "workflow",
+     "workflow": {
+      "type": "swarm"
+     },
+     "status": "running",
+     "startedAt": 1699999682000,
+     "items": [
+      {
+       "kind": "subagent",
+       "id": "item-demo-67",
+       "subId": "fixture-run:0",
+       "native": true,
+       "name": "@parser",
+       "task": "Own src/export/parse.ts. Give cells typed metadata.",
+       "model": "gemini-4-neon-high",
+       "status": "running",
+       "startedAt": 1699999682000,
+       "items": [
+        {
+         "kind": "tool",
+         "id": "item-demo-68",
+         "toolId": "fixture-run:0:0",
+         "name": "Read",
+         "toolKind": "file_read",
+         "input": {
+          "file_path": "src/export/parse.ts"
+         },
+         "output": "",
+         "status": "success"
+        },
+        {
+         "kind": "tool",
+         "id": "item-demo-69",
+         "toolId": "fixture-run:0:1",
+         "name": "Edit",
+         "toolKind": "file_edit",
+         "input": {
+          "file_path": "src/export/parse.ts",
+          "old_string": "a",
+          "new_string": "b"
+         },
+         "output": "",
+         "status": "success"
+        }
+       ],
+       "state": "waiting",
+       "usage": {
+        "toolCalls": 22
+       }
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-70",
+       "subId": "fixture-run:1",
+       "native": true,
+       "name": "@renderer",
+       "task": "Own src/export/render.ts. Leave the parser alone. Done when every sample notebook renders the same as before.",
+       "model": "gemini-4-neon-high",
+       "status": "running",
+       "startedAt": 1699999691000,
+       "items": [
+        {
+         "kind": "tool",
+         "id": "item-demo-71",
+         "toolId": "fixture-run:1:0",
+         "name": "Read",
+         "toolKind": "file_read",
+         "input": {
+          "file_path": "src/export/render.ts"
+         },
+         "output": "",
+         "status": "success"
+        },
+        {
+         "kind": "tool",
+         "id": "item-demo-72",
+         "toolId": "fixture-run:1:1",
+         "name": "Bash",
+         "toolKind": "shell",
+         "input": {
+          "command": "pnpm vitest run render"
+         },
+         "output": "",
+         "status": "success"
+        },
+        {
+         "kind": "tool",
+         "id": "item-demo-73",
+         "toolId": "fixture-run:1:2",
+         "name": "Edit",
+         "toolKind": "file_edit",
+         "input": {
+          "file_path": "src/export/render.ts",
+          "old_string": "a",
+          "new_string": "b"
+         },
+         "output": "",
+         "status": "running"
+        }
+       ],
+       "usage": {
+        "toolCalls": 41
+       }
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-74",
+       "subId": "fixture-run:2",
+       "native": true,
+       "name": "@api-tests",
+       "task": "Cover the export endpoint.",
+       "model": "gemini-4-neon-high",
+       "status": "running",
+       "startedAt": 1699999693000,
+       "items": [
+        {
+         "kind": "tool",
+         "id": "item-demo-75",
+         "toolId": "fixture-run:2:0",
+         "name": "Bash",
+         "toolKind": "shell",
+         "input": {
+          "command": "pnpm vitest run export"
+         },
+         "output": "",
+         "status": "running"
+        }
+       ],
+       "usage": {
+        "toolCalls": 18
+       }
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-76",
+       "subId": "fixture-run:3",
+       "native": true,
+       "name": "@docs",
+       "model": "gemini-4-neon-high",
+       "status": "success",
+       "startedAt": 1699999694000,
+       "items": [],
+       "usage": {
+        "toolCalls": 6
+       },
+       "endedAt": 1699999823000,
+       "summary": "The export guide describes the new model."
+      },
+      {
+       "kind": "subagent",
+       "id": "item-demo-77",
+       "subId": "fixture-run:4",
+       "native": true,
+       "name": "@verifier",
+       "task": "Check each diff as it lands.",
+       "model": "gemini-4-neon-high",
+       "status": "running",
+       "startedAt": 1699999888000,
+       "items": [
+        {
+         "kind": "tool",
+         "id": "item-demo-78",
+         "toolId": "fixture-run:4:0",
+         "name": "Read",
+         "toolKind": "file_read",
+         "input": {
+          "file_path": "src/export/parse.ts"
+         },
+         "output": "",
+         "status": "running"
+        }
+       ],
+       "usage": {
+        "toolCalls": 5
+       }
+      }
+     ],
+     "posts": [
+      {
+       "author": "@coordinator",
+       "text": "Own src/export/render.ts. Leave the parser alone.",
+       "at": 1700000000000,
+       "brief": true
+      },
+      {
+       "author": "@parser",
+       "text": "Cell metadata is typed now. @renderer can rely on `cell.kind`.",
+       "at": 1700000000000
+      },
+      {
+       "author": "@renderer",
+       "text": "Using it. Tables still differ in two samples.",
+       "at": 1700000000000
+      },
+      {
+       "author": "@verifier",
+       "text": "Checking the parser diff now.",
+       "at": 1700000000000
+      }
+     ]
+    }
+   ]
+  }
  }
 }

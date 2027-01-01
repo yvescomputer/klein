@@ -55,8 +55,8 @@ pub(crate) fn badge(c: Ctx, tabbed: Signal<bool>) -> El {
     slot.child_if(some, move || {
         let off = memo(move || c.stash_disabled());
         let fill = move || {
-            let under = crate::tab_ground();
-            if !tabbed.get() { return under }
+            let under = crate::tab_ground(c.app);
+            if !tabbed.get() || crate::over_picture(c.app) { return under }
             let x = tokens().exact;
             // The same words as the tab's ground with 3 % of the text over it.
             if tokens().dark { x.foreground.mix(0.05, x.shade).fade(0.903).into() } else { x.foreground.mix(0.064, x.background).into() }

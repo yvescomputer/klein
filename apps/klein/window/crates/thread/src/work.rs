@@ -8,7 +8,7 @@ use klein_prose::{DiffLook, Look, diff_view};
 use klein_wire::{ChecklistItemStatus, RunStatus, ToolKind};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-use crate::{bits::*, cx::{Cx, Group, It, Row, Untracked}, images::{self, Snapshot}, message::prose};
+use crate::{bits::*, cx::{Cx, Group, It, Row, Untracked}, images::{self, Snapshot}, message::prose, workflow::kind_of};
 
 pub(crate) fn mark_of(name: &str) -> El {
     if name == "KleinMark" {
@@ -26,10 +26,10 @@ fn tools(group: &WorkGroupRow) -> Vec<&ToolItem> {
     group.entries.iter().filter_map(|entry| entry.tool()).collect()
 }
 
-/// A run of tool calls behind one line that sums it up. A lone call is its own line.
-pub(crate) fn work_group(cx: &Cx, row: Signal<Group>, sticky: impl Fn() -> bool + 'static) -> El {
+/// A run of tool calls behind one line that sums it up. A lone call is its own line. `listed`: it starts open.
+pub(crate) fn work_group(cx: &Cx, row: Signal<Group>, listed: bool, sticky: impl Fn() -> bool + 'static) -> El {
     let id = row.peek().id.clone();
-    let chosen = cx.chosen.get(&reveal::group(&id), None);
+    let chosen = cx.chosen.get(&reveal::group(&id), listed.then_some(true));
     let lone = memo(move || row.with(|row| tools(row).len() == 1));
     let open = memo(move || lone.get() || chosen.get() == Some(true));
     let running = memo(move || {
@@ -60,7 +60,7 @@ pub(crate) fn work_group(cx: &Cx, row: Signal<Group>, sticky: impl Fn() -> bool 
                     words("\u{a0}", LINE).visible(move || sum.with(|(_, rest, _)| !rest.is_empty())),
                     whole(rest, move || sum.with(|(_, rest, _)| rest.clone())),
                 ]),
-                hayai::row().shrink(0.0).child_if(failed, || hayai::row().pad_each(-2.0, 0.0, 0.0, 0.0).child(klein_look::icon(icons::X, 12.0).color(|| tokens().rose))),
+                hayai::row().shrink(0.0).visible(failed).child_if(failed, || hayai::row().pad_each(-2.0, 0.0, 0.0, 0.0).child(klein_look::icon(icons::X, 12.0).color(|| tokens().rose))),
                 caret(feel, open, true, true),
             ]
         });
@@ -413,8 +413,9 @@ pub(crate) fn thought(cx: &Cx, row: Signal<It>, kept: bool) -> El {
     cx.mark(&id, cx.arrive(&id, shown))
 }
 
-/// What a subagent did, in rows like those around it. Its approvals are answered where it runs.
-pub(crate) fn steps(cx: &Cx, items: impl Fn() -> Vec<Item> + 'static, running: impl Fn() -> bool + 'static) -> El {
+/// What a subagent did, in rows like those around it. Its approvals are answered where it runs. Where the steps are what was
+/// asked to see, groups of them are `listed`.
+pub(crate) fn steps(cx: &Cx, items: impl Fn() -> Vec<Item> + 'static, running: impl Fn() -> bool + 'static, listed: bool) -> El {
     let before: RefCell<Vec<TimelineRow>> = RefCell::default();
     let rows = memo(move || {
         let next = keep_groups(&before.borrow(), group_timeline(&items()));
@@ -424,14 +425,15 @@ pub(crate) fn steps(cx: &Cx, items: impl Fn() -> Vec<Item> + 'static, running: i
     let running = memo(running);
     let last = memo(move || rows.with(|rows| rows.last().filter(|_| running.get()).map(|row| row.0.id().to_owned())));
     let me = cx.clone();
-    col().gap(6.0).each(rows, |row| (row.0.kind(), row.0.id().to_owned()), move |row| {
+    col().gap(6.0).each(rows, |row| (kind_of(&row.0), row.0.id().to_owned()), move |row| {
         let first = row.peek();
         let id = first.0.id().to_owned();
-        match first.0.kind() {
-            "group" => work_group(&me, group_of(row), move || last.with(|last| last.as_ref() == Some(&id))),
+        match kind_of(&first.0) {
+            "group" => work_group(&me, group_of(row), listed, move || last.with(|last| last.as_ref() == Some(&id))),
             "assistant" => narration(&me, item_of(row)),
             "reasoning" => thought(&me, item_of(row), true),
             "subagent" => crate::subagent::subagent(&me, item_of(row)),
+            "workflow" => crate::workflow::run(&me, item_of(row)),
             "plan" => plan(&me, item_of(row)),
             _ => crate::notice::notice(&me, row, |_| Default::default()),
         }

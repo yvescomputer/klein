@@ -1194,10 +1194,90 @@ pub struct AgentEventSubagentStarted {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent_id: Option<String>,
     pub subagent: SubagentInfo,
+    /// Unset means running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<SubagentState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub async_question: Option<PermissionRequest>,
 }
-fits! { AgentEventSubagentStarted, tags: [("type", &["subagent.started"])], needs: ["provider", "sessionId", "timestamp", "subagent"], knows: ["provider", "sessionId", "turnId", "timestamp", "raw", "subagentId", "type", "subagent", "asyncQuestion"] }
+fits! { AgentEventSubagentStarted, tags: [("type", &["subagent.started"])], needs: ["provider", "sessionId", "timestamp", "subagent"], knows: ["provider", "sessionId", "turnId", "timestamp", "raw", "subagentId", "type", "subagent", "state", "asyncQuestion"] }
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(
+    default,
+    rename_all = "camelCase",
+    tag = "type",
+    rename = "subagent.updated"
+)]
+pub struct AgentEventSubagentUpdated {
+    pub provider: ProviderId,
+    /// klein-kit session id (stable within a process; see `nativeSessionId` for resume).
+    pub session_id: String,
+    /// Turn the event belongs to, when it happened inside a turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+    /// When the SDK observed the event (ms since epoch).
+    pub timestamp: f64,
+    /// The untouched native payload this event was derived from.
+    /// Protocol fidelity contract: adapters must always populate this.
+    #[serde(
+        default,
+        deserialize_with = "crate::json::even_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub raw: Option<Value>,
+    /// Set when the event happened inside a subagent rather than the session's
+    /// own agent; holds the `SubagentInfo.id` of the closest enclosing subagent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent_id: Option<String>,
+    pub subagent: SubagentInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<SubagentState>,
+    /// Totals so far, as the provider counts them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<AgentEventSubagentUpdatedUsage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub async_question: Option<PermissionRequest>,
+}
+fits! { AgentEventSubagentUpdated, tags: [("type", &["subagent.updated"])], needs: ["provider", "sessionId", "timestamp", "subagent"], knows: ["provider", "sessionId", "turnId", "timestamp", "raw", "subagentId", "type", "subagent", "state", "usage", "asyncQuestion"] }
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(
+    default,
+    rename_all = "camelCase",
+    tag = "type",
+    rename = "workflow.message"
+)]
+pub struct AgentEventWorkflowMessage {
+    pub provider: ProviderId,
+    /// klein-kit session id (stable within a process; see `nativeSessionId` for resume).
+    pub session_id: String,
+    /// Turn the event belongs to, when it happened inside a turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+    /// When the SDK observed the event (ms since epoch).
+    pub timestamp: f64,
+    /// The untouched native payload this event was derived from.
+    /// Protocol fidelity contract: adapters must always populate this.
+    #[serde(
+        default,
+        deserialize_with = "crate::json::even_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub raw: Option<Value>,
+    /// Set when the event happened inside a subagent rather than the session's
+    /// own agent; holds the `SubagentInfo.id` of the closest enclosing subagent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent_id: Option<String>,
+    pub author: String,
+    pub text: String,
+    pub at: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub async_question: Option<PermissionRequest>,
+}
+fits! { AgentEventWorkflowMessage, tags: [("type", &["workflow.message"])], needs: ["provider", "sessionId", "timestamp", "author", "text", "at"], knows: ["provider", "sessionId", "turnId", "timestamp", "raw", "subagentId", "type", "author", "text", "at", "brief", "asyncQuestion"] }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -2226,6 +2306,35 @@ words! {
     }
 }
 
+/// Several agents a provider runs as one piece of work. Every provider's own
+/// form of it arrives the same way: a subagent of kind "workflow", whose agents
+/// are subagents started with its id as their `subagentId`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkflowInfo {
+    /// A Claude Code workflow script, an Antigravity swarm, or the agents Codex delegates to at Ultra effort.
+    pub r#type: WorkflowInfoType,
+    /// The phases it declared, in order. Absent where the provider has none (swarms and Ultra).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phases: Option<Vec<WorkflowPhase>>,
+}
+
+words! {
+    WorkflowInfoType {
+        Workflow = "workflow",
+        Swarm = "swarm",
+        Ultra = "ultra",
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkflowPhase {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
 words! {
     ChecklistItemStatus {
         Pending = "pending",
@@ -2322,6 +2431,8 @@ one_of! {
         PermissionResolved(AgentEventPermissionResolved),
         UsageUpdated(AgentEventUsageUpdated),
         SubagentStarted(AgentEventSubagentStarted),
+        SubagentUpdated(AgentEventSubagentUpdated),
+        WorkflowMessage(AgentEventWorkflowMessage),
         SubagentCompleted(AgentEventSubagentCompleted),
         ModeChanged(AgentEventModeChanged),
         EffortChanged(AgentEventEffortChanged),
@@ -2358,6 +2469,8 @@ impl AgentEvent {
             Self::PermissionResolved(shape) => Some(&shape.provider),
             Self::UsageUpdated(shape) => Some(&shape.provider),
             Self::SubagentStarted(shape) => Some(&shape.provider),
+            Self::SubagentUpdated(shape) => Some(&shape.provider),
+            Self::WorkflowMessage(shape) => Some(&shape.provider),
             Self::SubagentCompleted(shape) => Some(&shape.provider),
             Self::ModeChanged(shape) => Some(&shape.provider),
             Self::EffortChanged(shape) => Some(&shape.provider),
@@ -2395,6 +2508,8 @@ impl AgentEvent {
             Self::PermissionResolved(shape) => Some(&shape.session_id),
             Self::UsageUpdated(shape) => Some(&shape.session_id),
             Self::SubagentStarted(shape) => Some(&shape.session_id),
+            Self::SubagentUpdated(shape) => Some(&shape.session_id),
+            Self::WorkflowMessage(shape) => Some(&shape.session_id),
             Self::SubagentCompleted(shape) => Some(&shape.session_id),
             Self::ModeChanged(shape) => Some(&shape.session_id),
             Self::EffortChanged(shape) => Some(&shape.session_id),
@@ -2432,6 +2547,8 @@ impl AgentEvent {
             Self::PermissionResolved(shape) => shape.turn_id.as_ref(),
             Self::UsageUpdated(shape) => shape.turn_id.as_ref(),
             Self::SubagentStarted(shape) => shape.turn_id.as_ref(),
+            Self::SubagentUpdated(shape) => shape.turn_id.as_ref(),
+            Self::WorkflowMessage(shape) => shape.turn_id.as_ref(),
             Self::SubagentCompleted(shape) => shape.turn_id.as_ref(),
             Self::ModeChanged(shape) => shape.turn_id.as_ref(),
             Self::EffortChanged(shape) => shape.turn_id.as_ref(),
@@ -2469,6 +2586,8 @@ impl AgentEvent {
             Self::PermissionResolved(shape) => Some(&shape.timestamp),
             Self::UsageUpdated(shape) => Some(&shape.timestamp),
             Self::SubagentStarted(shape) => Some(&shape.timestamp),
+            Self::SubagentUpdated(shape) => Some(&shape.timestamp),
+            Self::WorkflowMessage(shape) => Some(&shape.timestamp),
             Self::SubagentCompleted(shape) => Some(&shape.timestamp),
             Self::ModeChanged(shape) => Some(&shape.timestamp),
             Self::EffortChanged(shape) => Some(&shape.timestamp),
@@ -2507,6 +2626,8 @@ impl AgentEvent {
             Self::PermissionResolved(shape) => shape.raw.as_ref(),
             Self::UsageUpdated(shape) => shape.raw.as_ref(),
             Self::SubagentStarted(shape) => shape.raw.as_ref(),
+            Self::SubagentUpdated(shape) => shape.raw.as_ref(),
+            Self::WorkflowMessage(shape) => shape.raw.as_ref(),
             Self::SubagentCompleted(shape) => shape.raw.as_ref(),
             Self::ModeChanged(shape) => shape.raw.as_ref(),
             Self::EffortChanged(shape) => shape.raw.as_ref(),
@@ -2545,6 +2666,8 @@ impl AgentEvent {
             Self::PermissionResolved(shape) => shape.subagent_id.as_ref(),
             Self::UsageUpdated(shape) => shape.subagent_id.as_ref(),
             Self::SubagentStarted(shape) => shape.subagent_id.as_ref(),
+            Self::SubagentUpdated(shape) => shape.subagent_id.as_ref(),
+            Self::WorkflowMessage(shape) => shape.subagent_id.as_ref(),
             Self::SubagentCompleted(shape) => shape.subagent_id.as_ref(),
             Self::ModeChanged(shape) => shape.subagent_id.as_ref(),
             Self::EffortChanged(shape) => shape.subagent_id.as_ref(),
@@ -2581,6 +2704,8 @@ impl AgentEvent {
             Self::PermissionResolved(shape) => shape.async_question.as_ref(),
             Self::UsageUpdated(shape) => shape.async_question.as_ref(),
             Self::SubagentStarted(shape) => shape.async_question.as_ref(),
+            Self::SubagentUpdated(shape) => shape.async_question.as_ref(),
+            Self::WorkflowMessage(shape) => shape.async_question.as_ref(),
             Self::SubagentCompleted(shape) => shape.async_question.as_ref(),
             Self::ModeChanged(shape) => shape.async_question.as_ref(),
             Self::EffortChanged(shape) => shape.async_question.as_ref(),
@@ -2687,6 +2812,15 @@ pub struct SubagentInfo {
     /// workflow script. Unset for an agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<SubagentInfoKind>,
+    /// The model it runs on, when the provider says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Set when `kind` is "workflow": what sort of run it is. Its agents are subagents scoped to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<WorkflowInfo>,
+    /// For an agent of a workflow with phases: which one it belongs to, as an index into `WorkflowInfo.phases`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<f64>,
 }
 
 words! {
@@ -2694,6 +2828,25 @@ words! {
         Shell = "shell",
         Workflow = "workflow",
     }
+}
+
+words! {
+    /// Where a subagent that hasn't finished is: not started yet, at work, or
+    /// asleep until another agent calls on it.
+    SubagentState {
+        Queued = "queued",
+        Running = "running",
+        Waiting = "waiting",
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AgentEventSubagentUpdatedUsage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<f64>,
 }
 
 words! {
@@ -4315,6 +4468,23 @@ pub struct TimelineItemSubagent {
     /// A background shell command, a workflow, or a Klein thread (a chat of its own) rather than an agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_kind: Option<TimelineItemSubagentAgentKind>,
+    /// Set for a run of many agents, whose agents are in `items`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<WorkflowInfo>,
+    /// An agent of such a run: which of the run's phases it is in, from zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// While `status` is running: it hasn't begun, or sleeps until another agent needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<TimelineItemSubagentState>,
+    /// As the provider counts them, which can be ahead of `items`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TimelineItemSubagentUsage>,
+    /// What the agents of a run posted to each other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posts: Option<Vec<WorkflowPost>>,
     /// A Klein thread's chat, which its card opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<TimelineItemSubagentChat>,
@@ -4328,7 +4498,7 @@ pub struct TimelineItemSubagent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
 }
-fits! { TimelineItemSubagent, tags: [("kind", &["subagent"])], needs: ["id", "subId", "native", "status", "startedAt", "items"], knows: ["kind", "id", "subId", "name", "task", "native", "background", "outlivedTurn", "agentKind", "chat", "status", "startedAt", "endedAt", "items", "summary"] }
+fits! { TimelineItemSubagent, tags: [("kind", &["subagent"])], needs: ["id", "subId", "native", "status", "startedAt", "items"], knows: ["kind", "id", "subId", "name", "task", "native", "background", "outlivedTurn", "agentKind", "workflow", "phase", "model", "state", "usage", "posts", "chat", "status", "startedAt", "endedAt", "items", "summary"] }
 
 words! {
     TimelineItemSubagentAgentKind {
@@ -4336,6 +4506,34 @@ words! {
         Workflow = "workflow",
         Thread = "thread",
     }
+}
+
+words! {
+    TimelineItemSubagentState {
+        Queued = "queued",
+        Waiting = "waiting",
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TimelineItemSubagentUsage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<f64>,
+}
+
+/// One post on a swarm's board.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkflowPost {
+    pub author: String,
+    pub text: String,
+    pub at: f64,
+    /// The coordinator telling a new worker what to do, which that worker's `task` says too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -7390,6 +7588,12 @@ pub struct SessionRestored {
     /// Prompts the server steered into a running or settled turn while detached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steered_turn_ids: Option<Vec<String>>,
+    /// Everything it did while detached follows as events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replayed: Option<bool>,
+    /// It couldn't replay that, and something ran there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missed_output: Option<bool>,
 }
 
 words! {

@@ -7,7 +7,7 @@ use std::{io::Read, panic::{AssertUnwindSafe, catch_unwind}, path::{Path, PathBu
 
 const USAGE: &str = "klein-parity <ref-dir> [options]
   --theme dark|light|both   dark
-  --part chat               only this part: chat, start, settings, dialogs, panels or surfaces
+  --part chat               only this part: chat, start, settings, dialogs, panels, surfaces, or claude, codex or antigravity for a run of agents
   --state navigation        only this state, by the name of its file
   --region x,y,w,h          only what is in there, in logical pixels
   --out dir                 pictures (Electron, Hayai, differences) and summary.json

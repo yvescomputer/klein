@@ -13,7 +13,7 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::Duration};
 const HURRIED: f64 = 1000.0;
 
 pub fn watch(app: App) {
-    follow(move || app.browsing.get(), move || app.close_folders(), move |connection, done| {
+    follow(app, move || app.browsing.get(), move || app.close_folders(), move |connection, done| {
         let server = server_name(app, &connection);
         folders(app, connection, server, move |path, failed| app.choose_folder(&path).then(move |r| if let Err(e) = r { failed(e) }), move || done())
     });
@@ -456,7 +456,7 @@ fn the_list(b: &Browser, server: &str) -> El {
 
 fn name_field(b: &Browser) -> El {
     let (me, busy, name, naming) = (b.clone(), b.busy, b.name, b.naming);
-    let e = TextField::new(name).inline().label("New folder name").hint("New folder name").autofocus().disabled(busy).on_submit(move |_| me.create()).el().grow();
+    let e = TextField::new(name).inline().label("New folder name").hint("New folder name").plain_hint().autofocus().disabled(busy).on_submit(move |_| me.create()).el().grow();
     let (on, had) = (e.focused(), Cell::new(false));
     effect(move || if had.replace(on.get()) && !on.get() && name.with(|n| n.trim().is_empty()) { naming.set(false) });
     row().align(Align::Center).gap(10.0).min_h(32.0).pad(8.0, 0.0).radius(size::ITEM_RADIUS).bg(|| tokens().selected).children([klein_look::icon(icons::FOLDER, 16.0).color(|| tokens().foreground).shrink(0.0), e])

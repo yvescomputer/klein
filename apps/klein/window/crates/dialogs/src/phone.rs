@@ -14,7 +14,7 @@ const SMALL: Type = Type::META.line(18.0);
 const FACT: Type = Type::META.line(20.0);
 
 pub fn watch(app: App, parts: Parts) {
-    follow(move || app.mobile_open.get(), move || app.mobile_open.set(None), move |first, done| {
+    follow(app, move || app.mobile_open.get(), move || app.mobile_open.set(None), move |first, done| {
         let parts = parts.clone();
         Dialog::new("Remote Access").width(420.0).bare().on_close(move || done()).open(move |close| {
             let p = Phone::new(app, first == MobileDialog::Revoke);
@@ -204,7 +204,7 @@ fn dialog(p: &Phone, close: impl Fn() + Clone + 'static, parts: &Parts) -> El {
                 p.start();
             }).el()),
             Foot::On => whole.child(row().grow().child(Button::new("Revoke all devices").variant(Variant::DangerGhost).disabled(move || p.busy.get() || pairing.with(Option::is_none)).on_click(move || {
-                let closed = counted(app);
+                let closed = app.counted();
                 ConfirmDialog::new("Revoke paired devices?", "All devices will disconnect and need to pair again.", "Revoke", move || p.revoke()).danger().on_close(closed).open();
             }).el())).child(stop()),
         }

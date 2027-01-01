@@ -156,10 +156,10 @@ fn a_visualization_says_how_high_it_is_and_gets_its_theme_and_state() {
     assert_eq!(world.service.heard_on("surface:message").last().unwrap()[0]["message"]["theme"]["dark"], !dark);
     klein_look::choose(|choice| choice.dark = dark);
 
-    // A question it asks waits in the message box.
+    // A question it asks waits with the message box, as a passage of a reply does, for the user to send.
     world.emit("klein:surface-message", &json!({ "id": id, "message": { "type": "followup", "prompt": " Why the dip? " } }));
     let tab = world.app.tab_now("t1").unwrap();
-    assert!(format!("{:?}", tab.prefill).contains("\"Why the dip?\""), "{:?}", tab.prefill);
+    assert!(format!("{:?}", tab.draft_context).contains("\"Why the dip?\""), "{:?}", tab.draft_context);
     world.window.assert_accessible();
 }
 

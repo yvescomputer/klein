@@ -506,7 +506,7 @@ pub fn apply_session_events(
 
 /// A remote session reattached: the server says which turn runs, which prompts it still queues and which turns it
 /// finished meanwhile. Queued prompts it started take their place in the conversation; the second list are the ones it
-/// never knew, which won't run.
+/// never knew, which won't run. When it replays what it did, those events place the prompts and end the turns.
 pub fn restore_tab(tab: &Tab, restored: &SessionRestored, at: f64) -> (Tab, Vec<QueuedPrompt>) {
     let has = |ids: &[String], entry: &QueuedPrompt| ids.contains(&entry.turn_id);
     let steered = |entry: &QueuedPrompt| {
@@ -521,6 +521,20 @@ pub fn restore_tab(tab: &Tab, restored: &SessionRestored, at: f64) -> (Tab, Vec<
             && (restored.active_turn_id.as_ref() == Some(&entry.turn_id) || settled(entry))
     };
     let queued = |entry: &QueuedPrompt| has(&restored.queued_turn_ids, entry);
+    let unknown = |entry: &&QueuedPrompt| !queued(entry) && !steered(entry) && !started(entry);
+    let dropped: Vec<QueuedPrompt> = tab.queue.iter().filter(unknown).cloned().collect();
+    // Events follow that place the prompts and end the turns.
+    if restored.replayed == Some(true) {
+        let queue = tab.queue.iter().filter(|entry| !unknown(entry));
+        let next = Tab {
+            lost: None,
+            ended: false,
+            running: restored.running,
+            queue: queue.cloned().collect(),
+            ..tab.clone()
+        };
+        return (next, dropped);
+    }
     let mut items = tab.items.clone();
     for entry in tab.queue.iter().filter(|entry| steered(entry)) {
         items = items.with_last(steer_item(entry, at));
@@ -556,6 +570,5 @@ pub fn restore_tab(tab: &Tab, restored: &SessionRestored, at: f64) -> (Tab, Vec<
         items,
         ..tab.clone()
     };
-    let unknown = |entry: &&QueuedPrompt| !queued(entry) && !steered(entry) && !started(entry);
-    (next, tab.queue.iter().filter(unknown).cloned().collect())
+    (next, dropped)
 }

@@ -46,6 +46,32 @@ pub fn without_page(link: &str) -> String {
         .into_owned()
 }
 
+/// A file link in a reply from another computer, as a path from the folder its chat works in when it is in there.
+pub fn remote_path(link: &str, folder: Option<&str>) -> String {
+    let windows =
+        folder.is_some_and(|folder| re!(r"(?i)^(?:[a-z]:[\\/]|\\\\)").is_match(folder));
+    let slashed = |path: &str| if windows { path.replace('\\', "/") } else { path.to_owned() };
+    let path = slashed(&re!(r"(.):\d+(?::\d+)?$").replace(&without_page(link), "$1"));
+    let root = folder.map(|folder| format!("{}/", slashed(folder).trim_end_matches('/')));
+    let inside = root.and_then(|root| {
+        let start = path.get(..root.len())?;
+        let same = if windows {
+            start.to_lowercase() == root.to_lowercase()
+        } else {
+            start == root
+        };
+        same.then(|| path[root.len()..].to_owned())
+    });
+    re!(r"^(?:\./)+")
+        .replace(&inside.unwrap_or(path), "")
+        .into_owned()
+}
+
+/// Whether a path names something that isn't in the folder of its chat.
+pub fn is_elsewhere(file: &str) -> bool {
+    re!(r"(?i)^(?:~?/|[a-z]:/|\.\./)").is_match(file)
+}
+
 /// Whether a file name or path is a PDF.
 pub fn is_pdf_path(path: &str) -> bool {
     re!(r"(?i)\.pdf$").is_match(path)

@@ -46,10 +46,13 @@ fn main() {
         ..WindowOptions::default()
     };
     run(window, move || {
-        klein_welcome::let_pigment_live();
         klein_look::choose(|choice| *choice = klein_look::Choice::klein(dark));
         let keep = std::env::var_os(KEEP).map_or_else(Keep::in_memory, Keep::in_file);
         let app = App::new(klein, keep);
+        // The sign of the opening moves and sounds only in the real program: this comes before the welcome is built.
+        klein_welcome::let_pigment_live();
+        klein_welcome::draw_pet_icons(app);
+        klein_window::connect_microphone(app);
         let root = klein_window::root(app);
         klein_window::host(app, root, maximized);
         app.start();

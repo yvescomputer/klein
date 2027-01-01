@@ -10,8 +10,8 @@ use std::{cell::Cell, rc::Rc};
 /// Takes what a dialog was opened for away again, unless it has been opened for something else since.
 pub type Done = Rc<dyn Fn()>;
 
-/// Shows a dialog while `wanted` has something, and another one when it has something else.
-pub fn follow<T: 'static>(wanted: impl Fn() -> Option<T> + 'static, clear: impl Fn() + 'static, open: impl Fn(T, Done) -> Overlay + 'static) {
+/// Shows a dialog while `wanted` has something, and another one when it has something else. It counts it among those that are open.
+pub fn follow<T: 'static>(app: App, wanted: impl Fn() -> Option<T> + 'static, clear: impl Fn() + 'static, open: impl Fn(T, Done) -> Overlay + 'static) {
     let (turn, shown, clear) = (Rc::new(Cell::new(0u32)), Cell::new(None::<Overlay>), Rc::new(clear));
     effect(move || {
         let want = wanted();
@@ -21,8 +21,13 @@ pub fn follow<T: 'static>(wanted: impl Fn() -> Option<T> + 'static, clear: impl 
             untrack(|| o.close());
         }
         if let Some(want) = want {
-            let (turn, clear) = (turn.clone(), clear.clone());
-            let done: Done = Rc::new(move || if turn.get() == mine { clear() });
+            let (turn, clear, closed) = (turn.clone(), clear.clone(), app.counted());
+            let done: Done = Rc::new(move || {
+                closed();
+                if turn.get() == mine {
+                    clear();
+                }
+            });
             shown.set(Some(untrack(|| open(want, done))));
         }
     });
@@ -34,13 +39,6 @@ pub fn here() -> impl Fn() -> bool + Clone + 'static {
     let gone = there.clone();
     on_cleanup(move || gone.set(false));
     move || there.get()
-}
-
-/// Counts a dialog the app itself does not know of among those that are open, until what comes back is called.
-pub fn counted(app: App) -> impl Fn() + 'static {
-    app.modals.update(|n| *n += 1);
-    let there = Cell::new(true);
-    move || if there.replace(false) { app.modals.update(|n| *n -= 1) }
 }
 
 /// What a dialog is about, under its title.

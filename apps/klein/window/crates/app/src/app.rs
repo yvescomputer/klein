@@ -22,6 +22,7 @@ use klein_model::shortcuts::ShortcutHeld;
 use klein_model::state::Tabs;
 use klein_model::stream_scheduler::StreamScheduler;
 use klein_model::tab::Tab;
+use klein_model::workflows::WorkflowPick;
 use klein_model::tabs_derived::{TabsDerived, derive_tabs};
 use klein_model::timeline_saves::TimelineSaves;
 use klein_wire::*;
@@ -352,6 +353,8 @@ signals! {
     aside_room: f64 = 0.0;
     /// The pinned context is in the margin, where it shows the checklist and the agents at work: the thread leaves them out.
     context_docked: bool = false;
+    /// Something was quoted in a chat's message: its thread goes to the end.
+    quote_nudge: Option<Nudge> = None;
     /// Physical pixels to a logical one. The window sets it.
     window_scale: f64 = 1.0;
     /// Whether the window has the keyboard. The window sets it, through `window_focus`.
@@ -359,7 +362,7 @@ signals! {
     /// Whether any of the window can be seen.
     visible: bool = true;
     prefers_dark: bool = false;
-    /// Modal dialogs the surfaces opened: app shortcuts don't act on what is behind one.
+    /// How many dialogs are open, each counted once with `counted`: shortcuts don't act on what is behind one.
     modals: u32 = 0;
 
     tab_menu: Option<TabMenu> = None;
@@ -391,6 +394,11 @@ signals! {
     /// The side panel of the chat in front.
     active_panel: PanelState = PanelState::default();
     side_refresh: u64 = 0;
+    /// The run of agents the Workflow tab shows, and the agent in it. A run is named by its own id, so a pick never
+    /// applies to another chat.
+    workflow_pick: Option<WorkflowPick> = None;
+    /// A file a link in a chat on another computer names, until the side panel shows it.
+    remote_file: Option<RemoteFile> = None;
     /// Live checklists by chat, or `draft:<tab id>` before a chat starts.
     checklists: HashMap<String, Arc<ChatChecklist>> = HashMap::new();
     run_seed: Option<RunSeed> = None;
@@ -479,6 +487,13 @@ signals! {
     /// Goes up when Klein itself started a command: whatever shows runs looks again.
     runs_started: u64 = 0;
     dictation: crate::dictation::Dictation = crate::dictation::Dictation::default();
+}
+
+/// A file in the folder of a chat that runs on another computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteFile {
+    pub chat_id: String,
+    pub path: String,
 }
 
 /// How to read a chat's pane as it closes: its draft, and where it was scrolled to.
@@ -590,6 +605,7 @@ pub struct Core {
     pub(crate) settings_saving: Cell<bool>,
     pub(crate) settings_waits: RefCell<Vec<crate::ask::Tell<()>>>,
     /// The remote workspace last read, and how its computer's connection stood then.
+    /// The workspace that was on screen when they were last looked at, and its computer's connection.
     pub(crate) remote_read: RefCell<Option<(String, Option<ConnectionStatus>)>>,
     /// The folder whose running command the bar shows, and that command.
     pub(crate) run_shown: RefCell<Option<(String, Option<String>)>>,

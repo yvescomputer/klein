@@ -14,7 +14,7 @@ use std::{cell::Cell, rc::Rc};
 const COLORS: [ProjectColor; 7] = [ProjectColor::Blue, ProjectColor::Violet, ProjectColor::Teal, ProjectColor::Green, ProjectColor::Amber, ProjectColor::Rose, ProjectColor::Slate];
 
 pub fn watch(app: App) {
-    follow(move || app.project_settings.get(), move || app.close_project_settings(), move |id, done| {
+    follow(app, move || app.project_settings.get(), move || app.close_project_settings(), move |id, done| {
         let project = app.projects.with(|p| p.iter().find(|p| p.id == id).cloned());
         settings(app, project.unwrap_or_default(), move || done())
     });
@@ -192,7 +192,7 @@ fn settings(app: App, project: Project, done: impl Fn() + 'static) -> Overlay {
             if !untrack(|| me.edited()) {
                 return false;
             }
-            let (closed, shut) = (counted(app), shut.clone());
+            let (closed, shut) = (app.counted(), shut.clone());
             ConfirmDialog::new("Discard changes?", format!("Your changes to {}'s settings haven't been saved.", me.project.name), "Discard", shut).danger().on_close(closed).open();
             true
         });
@@ -378,7 +378,7 @@ fn places(d: &Draft) -> El {
         me.error.set(None);
         let m = me.clone();
         if let Some(c) = me.project.connection_id.clone() {
-            let (closed, open) = (counted(app), Rc::new(Cell::new(None::<Overlay>)));
+            let (closed, open) = (app.counted(), Rc::new(Cell::new(None::<Overlay>)));
             let o = open.clone();
             open.set(Some(folders_of(app, c, move |path| {
                 m.add(path);
@@ -504,7 +504,7 @@ fn unused(d: &Draft) -> El {
     };
     let id = d.project.id.clone();
     within(setting("Unused worktrees", hint, Button::new("Clean up\u{2026}").icon(icons::TRASH2, 14.0).on_click(move || {
-        let (closed, load) = (counted(app), load.clone());
+        let (closed, load) = (app.counted(), load.clone());
         worktrees(app, Some(id.clone()), move || {
             closed();
             load();

@@ -574,17 +574,23 @@ pub(crate) fn field(c: Ctx) -> El {
             let rest = c.completion.get();
             if rest.is_empty() { String::new() } else { format!("Press Tab to complete: {}{rest}", c.value.get()) }
         })
-        .on_key(move |k| k.down && c.field_press(k))
+        .on_key(move |k| k.down && (c.first.peek().is_some_and(|first| first(k)) || c.field_press(k)))
         .on_paste(move |p| c.vim.peek().line().is_none() && c.paste(&p));
     let held = Cell::new(None);
-    field.on_event(move |e| c.chip_pointer(e, over, &held));
+    field.on_event(move |e| {
+        if matches!(e, Event::Down(_)) {
+            // The field keeps a press for itself, and the window counts them: Ctrl is not held by itself any more.
+            c.app.pointer_used();
+        }
+        c.chip_pointer(e, over, &held)
+    });
     effect(move || {
         field.highlight(highlight(c, over.get()));
     });
     effect(move || {
         let t = tokens();
         field.hint_color(t.muted);
-        field.selection_bg(t.exact.accent.fade(0.22).into());
+        field.selection_bg(t.exact.accent.fade(if c.vim_on.get() { 0.24 } else { 0.28 }).into());
         if c.vim_on.get() && !c.insert_mode.get() {
             // Vim's cursor covers the character it is on.
             field.caret(if field.focused().get() { t.exact.foreground.fade(0.5).into() } else { Color::CLEAR }, 8.0);

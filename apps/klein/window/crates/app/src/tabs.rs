@@ -67,6 +67,12 @@ impl App {
         signals.get(tab_id).map(|entry| entry.signals)
     }
 
+    /// The signals of no chat, for what is drawn like a part of one.
+    pub fn no_tab(self) -> TabSignals {
+        let none = Arc::new(Tab::default());
+        TabSignals { tab: signal(none.clone()), head: signal(none), items: signal(Timeline::default()) }
+    }
+
     pub(crate) fn active_id(self) -> Option<String> {
         self.active_tab_id.peek()
     }

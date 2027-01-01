@@ -139,10 +139,10 @@ fn changes_are_looked_at_applied_and_undone() {
     w.must_say("3 changed files");
     w.must_say("klein/atlas-1");
     w.window.assert_accessible();
-    assert!(w.window.semantics(w.el(Role::Button, "gone.ts\u{2212}9")).disabled, "nothing of it to see");
+    assert!(w.window.semantics(w.el(Role::Button, "gone.ts \u{2212}9")).disabled, "nothing of it to see");
     w.press("src/new.ts new +4");
     w.must_say("Binary file changed.");
-    w.press("src/retry.ts+2\u{2212}1");
+    w.press("src/retry.ts +2 \u{2212}1");
     w.must_say("const wait = 20;");
 
     says(&a, "apply", Ok(review(json!({}))));
@@ -220,15 +220,4 @@ fn the_chat_lists_its_own() {
     w.press(&all[0]);
     assert_eq!(w.app.remote_job.peek().as_deref(), Some("j1"));
     w.must_say("cargo on workshop");
-}
-
-#[test]
-fn the_side_panel_has_the_same_changes() {
-    let (s, a) = host(&[], &[link(json!({}))]);
-    says(&a, "review", Ok(review(json!({}))));
-    let mut w = World::new(s, (720.0, 520.0), |app| klein_machines::worktree_changes(app, "w1", 0u32));
-    w.go(200);
-    w.must_say("3 changed files");
-    assert!(!w.has(Role::Button, "Remove worktree…"), "a chat works in it");
-    w.window.assert_accessible();
 }

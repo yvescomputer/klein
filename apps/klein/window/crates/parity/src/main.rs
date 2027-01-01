@@ -6,7 +6,7 @@ fn main() -> std::process::ExitCode {
     klein_parity::main(|stage| {
         // What counts from now ("24m ago", the greeting) says what it said in Electron.
         klein_model::time::pin_clock(Some(stage.clock.loaded));
-        let app = App::demo_with((!stage.panels.is_empty()).then_some(stage.panels));
+        let app = App::demo_with((!stage.panels.is_empty()).then_some(stage.panels), stage.workflow());
         klein_model::time::pin_clock(Some(stage.clock.now));
         let dark = stage.dark;
         klein_look::choose(move |choice| choice.dark = dark);

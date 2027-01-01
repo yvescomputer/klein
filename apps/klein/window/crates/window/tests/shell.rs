@@ -379,3 +379,167 @@ fn the_panel_button_opens_and_shuts_it() {
     world.turn();
     assert!(there(&world, Role::Toggle, "Hide side panel"));
 }
+
+/// The same key again and again, as a keyboard sends it while it is held.
+fn repeat(world: &mut World, key: Key, mods: Mods) {
+    for repeat in [false, true, true, true] {
+        world.window.input(Input::Mods(mods));
+        world.window.input(Input::Key(KeyEvent { key: key.clone(), text: None, mods, down: true, repeat }));
+        world.turn();
+    }
+    world.window.input(Input::Key(KeyEvent { key, text: None, mods, down: false, repeat: false }));
+    world.window.input(Input::Mods(Mods::default()));
+    world.go(100);
+}
+fn write(world: &mut World, text: &str) {
+    let field = world.window.get_role(Role::TextInput, "Message");
+    world.window.click(field);
+    world.window.type_text(text);
+    world.turn();
+}
+
+#[test]
+fn a_held_shortcut_counts_once() {
+    let mut world = open(WIDE);
+    let (ctrl, both) = (Mods { ctrl: true, ..Mods::default() }, Mods { ctrl: true, shift: true, ..Mods::default() });
+    let asked = world.app.dictate_nudge.peek();
+    repeat(&mut world, Key::Char('h'), both);
+    assert_eq!(world.app.dictate_nudge.peek(), asked + 1);
+    repeat(&mut world, Key::Char('w'), ctrl);
+    assert_eq!(world.service.heard_on("chats:archive").len(), 1, "one chat put away, not all");
+    let before = world.app.tabs.peek().len();
+    repeat(&mut world, Key::Char('t'), ctrl);
+    assert_eq!(world.app.tabs.peek().len(), before + 1, "one chat made, not four");
+}
+
+#[test]
+fn the_composer_leaves_the_windows_keys_to_it() {
+    let mut world = open(WIDE);
+    write(&mut world, "Half a sentence");
+    world.window.keys("ctrl+pagedown");
+    world.turn();
+    assert_eq!(front(&world), "t2");
+    world.window.keys("ctrl+pageup");
+    world.turn();
+    assert_eq!(world.app.draft_text("t1"), "Half a sentence");
+    // Ctrl+A is the field's own, and still the window hears that Ctrl is not held by itself.
+    write(&mut world, ".");
+    let digits = |world: &World| world.window.tree().matches("text \"1\"").count();
+    hold(&mut world, CONTROL, true);
+    world.go(1000);
+    assert_eq!(digits(&world), 1);
+    world.window.key_with(Key::Char('a'), Mods { ctrl: true, ..Mods::default() });
+    world.go(200);
+    assert_eq!(digits(&world), 0);
+}
+
+#[test]
+fn a_closed_chat_comes_back_with_what_was_being_written() {
+    let mut world = open(WIDE);
+    write(&mut world, "Not sent yet");
+    world.app.refer_to("t1", "Done.");
+    world.go(100);
+    let before = world.app.tab_now("t1").unwrap().draft_context.clone();
+    assert!(before.as_ref().is_some_and(|context| context.len() == 1), "the passage is in the draft");
+    world.app.close_tab("t1");
+    world.go(300);
+    assert!(world.app.tab_now("t1").is_none());
+    world.window.keys("ctrl+shift+t");
+    world.go(600);
+    let back = front(&world);
+    assert_eq!(world.app.draft_text(&back), "Not sent yet");
+    let context = world.app.tab_now(&back).unwrap().draft_context.clone().unwrap_or_default();
+    assert!(context.len() == 1 && format!("{context:?}").contains("Done."), "{context:?}");
+    let field = world.window.get_role(Role::TextInput, "Message");
+    assert!(field.editing().buffer().text().to_string().contains("Not sent yet"), "{}", world.window.tree());
+}
+
+#[test]
+fn find_opens_over_the_pinned_context() {
+    let keep = Keep::in_memory();
+    keep.set("klein:context-pinned", "1");
+    let mut world = open_with(service(&workspace()), keep, WIDE);
+    let context = world.window.get_role(Role::Group, "Chat context");
+    let card = world.window.on_screen(context);
+    world.window.keys("ctrl+f");
+    world.go(400);
+    let field = world.window.get_role(Role::TextInput, "Find in chat");
+    world.window.type_text("Done");
+    world.go(300);
+    let close = world.window.get_role(Role::Button, "Close find");
+    let at = world.window.on_screen(close);
+    assert!(at.x > card.x && at.x + at.w < card.x + card.w && at.y > card.y, "it lies where the card is: {card:?} {at:?}");
+    assert!(field.is_focused());
+    world.window.assert_accessible();
+    // The press reaches the bar and not the card under it.
+    world.window.click(close);
+    world.go(400);
+    assert!(!there(&world, Role::TextInput, "Find in chat"));
+    // And it goes with its chat.
+    world.window.keys("ctrl+f");
+    world.go(400);
+    world.window.keys("ctrl+pagedown");
+    world.go(400);
+    assert!(!there(&world, Role::TextInput, "Find in chat"));
+}
+
+#[test]
+fn the_context_of_a_worktree_shows_its_merge() {
+    let mut given = workspace();
+    let worktree = json!({ "path": "/home/you/wt/retry", "branch": "klein/retry", "base": "main" });
+    given["chats"][0]["worktree"] = worktree.clone();
+    let bridge = service(&given);
+    bridge.answer_with("session:start", move |args| {
+        let mut started = started(&args.values[0]);
+        if args.values[0]["chatId"] == "c1" {
+            started["worktree"] = worktree.clone();
+        }
+        Ok(klein_wire::Payload::of(&started))
+    });
+    bridge.answer("git:status", &json!({ "isRepo": true, "branch": "klein/retry", "ahead": 0, "behind": 0, "files": [] })).answer("git:merge-preview", &json!({
+        "branch": "klein/retry", "base": "main", "ahead": 1, "behind": 0, "omitted": 0, "state": "clean", "dirty": false, "conflictCount": 0, "conflicts": [],
+        "commits": [{ "hash": "a1b2c3d4e5", "subject": "Wait longer", "author": "Ada", "at": 1_699_999_000, "lane": "branch" }],
+    }));
+    let keep = Keep::in_memory();
+    keep.set("klein:context-pinned", "1");
+    let world = open_with(bridge, keep, WIDE);
+    let tree = world.window.tree();
+    assert!(tree.contains("Wait longer"), "{tree}");
+    assert!(!there(&world, Role::Button, "Merge into main"), "merging is for the panel");
+    world.window.assert_accessible();
+}
+
+#[test]
+fn a_task_in_the_background_docks_on_the_composer_or_in_the_margin() {
+    const TASK: &str = "Research which directory sites list developer tools, how each one takes a new listing, what it asks for, how long a listing takes to appear there and who among them still answers letters";
+    let bridge = service(&workspace());
+    bridge.answer_with("chats:history", |_| Ok(klein_wire::Payload::of(&json!({ "transcript": [], "timeline": [
+        { "kind": "user", "id": "u", "text": "Look around", "turnId": "a" },
+        { "kind": "assistant", "id": "m", "text": "On it.", "streaming": false, "turnId": "a" },
+    ] }))));
+    let mut world = open_with(bridge, Keep::in_memory(), WIDE);
+    world.events("s-c1", [
+        json!({ "type": "turn.started", "turnId": "b" }),
+        json!({ "type": "subagent.started", "turnId": "b", "subagent": { "id": "g", "native": true, "background": true, "name": "general-purpose", "label": "general-purpose", "task": TASK } }),
+        ended("b"),
+    ]);
+    world.go(600);
+    assert!(there(&world, Role::Group, "Background activity"), "{}", world.window.tree());
+    world.window.assert_accessible();
+    // The line cuts the task short, so a press shows all of it under the line.
+    let lines = |world: &World| world.window.elements().iter().filter(|el| el.text.as_deref() == Some(TASK) && world.window.on_screen(el.el).h > 30.0).count();
+    assert_eq!(lines(&world), 0);
+    world.window.click(world.window.get_role(Role::Button, "Running"));
+    world.go(600);
+    let row = world.window.elements().into_iter().find(|el| el.role == Role::Button && el.name.starts_with("general-purpose Research") && world.window.semantics(el.el).expanded == Some(false)).expect("its row").el;
+    world.window.click(row);
+    world.go(600);
+    assert_eq!(lines(&world), 1, "{}", world.window.tree());
+    // Pinned, the margin has it, and the composer does without.
+    world.window.click(world.window.get_role(Role::Button, "Pin context"));
+    world.go(600);
+    assert!(world.app.context_docked.peek());
+    assert!(!there(&world, Role::Button, "Running"), "{}", world.window.tree());
+    let margin = world.window.get_role(Role::Group, "Background activity");
+    assert_eq!(world.window.on_screen(margin).w, 208.0);
+}

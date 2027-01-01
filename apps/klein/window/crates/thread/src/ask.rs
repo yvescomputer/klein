@@ -190,7 +190,7 @@ fn ask_line(cx: &Cx, id: &str, line: Line, busy: Signal<bool>, answers: Vec<El>,
     what.role(Role::Button).disabled(off).on_click(move || open.update(|open| *open = !*open)).unselectable();
     unfolds(what, signal(opens), open);
     let what = what.outline(size::RADIUS_MD, -size::FOCUS_RING, move || feel.key());
-    let top = row().wrap().align(Align::Center).gap_xy(8.0, 2.0).children([
+    let top = row().wrap().justify(Justify::End).align(Align::Center).gap_xy(8.0, 2.0).children([
         what.w(Len::Px(220.0)).grow(),
         row().gap(2.0).shrink(0.0).align(Align::Center).children(answers),
     ]);
@@ -217,7 +217,7 @@ fn printed(s: String, ty: Type, most: bool) -> El {
     let content = if link {
         let (url, over) = (s.clone(), signal(false));
         let el = klein_kit::underlined(s, ty, memo(foreground), 2.0, || true);
-        col().align(Align::Start).child(el.role(Role::Link).cursor(Cursor::Hand).on_hover(move |on| over.set(on)).on_click(move || request(Request::OpenUrl(url.clone()))))
+        col().align(Align::Start).child(el.role(Role::Link).cursor(Cursor::Hand).on_hover(move |on| over.set(on)).on_click(move || klein_kit::open_link(&url)))
     } else {
         sought(move || s.clone(), ty, false, || tokens().secondary)
     };
@@ -637,12 +637,9 @@ fn option_row(option: &klein_wire::PermissionQuestionOption, instant: bool, mult
     });
     let over = e.hovered();
     let key = e.focused_by_key();
-    e.radius(size::RADIUS_MD).min_h(36.0).pad(8.0, 8.0).label(option.label.clone());
+    e.radius(size::RADIUS_MD).min_h(36.0).pad(8.0, 8.0);
     e.bg(fading(move || if on.get() && !instant { tokens().selected } else if (over.get() || key.get()) && !busy.get() { tokens().hover } else { Color::CLEAR }));
     e.opacity(move || if busy.get() { 0.5 } else { 1.0 });
-    if let Some(description) = &option.description {
-        e.describe(description.clone());
-    }
     match (instant, multi) {
         (true, _) => e.describe("Sends this answer immediately"),
         (_, true) => e.role(Role::Checkbox).checked(on),

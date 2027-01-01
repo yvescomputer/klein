@@ -101,7 +101,7 @@ impl World {
         let window = TestApp::new(size.0, size.1, move || {
             let app = App::new(Klein::new(from), Keep::in_memory());
             slot.set(Some(app));
-            col().fill().bg(|| klein_look::tokens().background).child(klein_settings::settings(app))
+            col().fill().bg(|| klein_look::tokens().background).child(klein_settings::settings(app)).child(klein_dialogs::layer(app))
         });
         let mut w = World { service, app: to.get().unwrap(), window, now: NOW };
         w.app.start();

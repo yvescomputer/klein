@@ -142,8 +142,25 @@ fn computer() -> ComputerOverview {
     }
 }
 
+/// This computer, idle. Of the others the pictures of Electron know nothing.
+fn machines(connections: &[ConnectionInfo]) -> MachineSnapshot {
+    let here = connections
+        .iter()
+        .filter(|connection| connection.kind == ConnectionInfoKind::Local);
+    MachineSnapshot {
+        machines: here
+            .map(|connection| MachineView {
+                connection: connection.clone(),
+                health: Some(MachineHealth::default()),
+                ..MachineView::default()
+            })
+            .collect(),
+        ..MachineSnapshot::default()
+    }
+}
+
 impl Bridge for DemoBridge {
-    fn call(&self, channel: &str, _args: Args, done: Done) {
+    fn call(&self, channel: &str, args: Args, done: Done) {
         match channel {
             "providers:detect" => done(Ok(Payload::of(&providers()))),
             "providers:models" => done(Ok(Payload::of(&ProviderModels {
@@ -171,6 +188,30 @@ impl Bridge for DemoBridge {
             "files:list" | "commands:list" => done(Err(WireError::Service(
                 "That project no longer exists.".to_owned(),
             ))),
+            "documents:list" => done(Ok(Payload::of(&Vec::<String>::new()))),
+            // There is no folder to start a shell in either.
+            "machines:call"
+                if args.read::<String>(0).is_ok_and(|method| method == "terminal.open") =>
+            {
+                done(Err(WireError::Service(
+                    "That project no longer exists.".to_owned(),
+                )));
+            }
+            // Its other computer is only in the window, too.
+            "servers:mcp" => done(Err(WireError::Service(
+                "that server was removed".to_owned(),
+            ))),
+            "sites:list" => done(Ok(Payload::of(&Vec::<SiteSummary>::new()))),
+            "remote:overview" => done(Ok(Payload::of(&RemoteControlOverview {
+                screen: RemoteComputer {
+                    platform: Some(RemotePlatform::Linux),
+                    unavailable: Some(RemoteUnavailable::Unsupported),
+                    message: Some("Klein can't share this computer's screen.".to_owned()),
+                    ..RemoteComputer::default()
+                },
+                ..RemoteControlOverview::default()
+            }))),
+            "backdrops:read" => done(Ok(Payload::of(&demo_backdrop().and_then(|file| std::fs::read(file).ok()).map(Bytes::from)))),
             "backdrops:list" => done(Ok(Payload::of(&Vec::<BackdropEntry>::new()))),
             "backdrops:search" => done(Ok(Payload::of(&WallhavenPage {
                 page: 1.0,
@@ -207,6 +248,11 @@ impl Bridge for DemoBridge {
     fn on(&self, _channel: &str, _listener: Listener) -> Subscription {
         Subscription::default()
     }
+}
+
+/// `DEMO_BACKDROP` is the file of a picture to put behind the demo's window.
+fn demo_backdrop() -> Option<std::ffi::OsString> {
+    std::env::var_os("DEMO_BACKDROP").filter(|file| !file.is_empty())
 }
 
 /// `launcher`, or `review,browser:https://example.com,run^files`, where ^ stacks one under the rest.
@@ -251,18 +297,20 @@ fn panel_actions(wanted: &str) -> Vec<PanelAction> {
 }
 
 impl App {
-    /// The demo, with the panel `DEMO_PANEL` asks for.
+    /// The demo, with the panel `DEMO_PANEL` asks for, and the run of agents `DEMO_WORKFLOW` does.
     pub fn demo() -> Self {
-        let panel = std::env::var("DEMO_PANEL")
-            .ok()
-            .filter(|panel| !panel.is_empty());
-        Self::demo_with(panel.as_deref())
+        let asked = |name| std::env::var(name).ok().filter(|value: &String| !value.is_empty());
+        Self::demo_with(asked("DEMO_PANEL").as_deref(), asked("DEMO_WORKFLOW").as_deref())
     }
 
-    /// The demo, with a side panel as `DEMO_PANEL` writes it.
-    pub fn demo_with(panel: Option<&str>) -> Self {
+    /// The demo, with a side panel as `DEMO_PANEL` writes it, and in its first chat a run of claude, codex or antigravity.
+    pub fn demo_with(panel: Option<&str>, workflow: Option<&str>) -> Self {
         let app = Self::new(Klein::new(DemoBridge::default()), Keep::in_memory());
-        app.open_demo();
+        app.open_demo(workflow);
+        if demo_backdrop().is_some() {
+            let backdrop = BackdropSetting { enabled: true, image: "local-demo".to_owned(), rendering: BackdropRendering::Image, strength: 1.0, dim: 0.0, ..BackdropSetting::default() };
+            app.settings.update(|settings| Arc::make_mut(settings).backdrop = backdrop);
+        }
         if let Some(panel) = panel {
             let actions = panel_actions(panel);
             app.after(PANEL_MS, move |app| {
@@ -274,13 +322,14 @@ impl App {
         app
     }
 
-    fn open_demo(self) {
+    fn open_demo(self, workflow: Option<&str>) {
         self.fixture.set(true);
-        let demo = demo::load(now());
+        let demo = demo::load_with(now(), workflow);
         *self.fixture_git.borrow_mut() = Some(demo.git_status);
         hayai::untrack(|| {
             self.projects.set(Arc::new(demo.projects));
             self.chats.set(Arc::new(demo.chats));
+            self.machines.set(Arc::new(machines(&demo.connections)));
             self.connections.set(Arc::new(demo.connections));
             self.home_dir.set(demo.home_dir);
             self.checklists.set(HashMap::new());
@@ -334,5 +383,27 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn the_run_of_a_chat_names_its_tab_and_opens_in_the_side_panel() {
+        let mut app = None;
+        let _window = hayai::testing::TestApp::new(1280.0, 800.0, || {
+            app = Some(App::demo_with(None, Some("codex")));
+            hayai::col()
+        });
+        let app = app.unwrap();
+        hayai::untrack(|| {
+            assert_eq!(app.panel_status().workflow, Some(("Ultra", true)));
+            app.open_workflow("ultra", Some("agent"));
+            let front = app.active_panel.peek().front();
+            assert_eq!(front, Some(klein_model::panel_surfaces::Front::Tab(klein_model::panel_surfaces::SurfaceKind::One(SingletonKind::Workflow))));
+            // A pick in another chat is none here.
+            assert_eq!(app.panel_status().workflow, Some(("Ultra", true)));
+            let other = app.tabs_now().iter().find(|tab| tab.id != app.active_tab_id.peek().unwrap()).unwrap().id.clone();
+            app.activate(&other);
+            assert_eq!(app.panel_status().workflow, None);
+        });
+        app.close();
     }
 }

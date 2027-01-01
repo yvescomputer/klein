@@ -78,7 +78,7 @@ import {
   type ChecklistStepInput,
   type ChecklistStepPatch,
 } from "../shared/checklists.js";
-import { ThreadChatsContext, type ThreadChats } from "./items.js";
+import { copyToClipboard, ThreadChatsContext, type ThreadChats } from "./items.js";
 import { findNamedModel } from "../shared/model-names.js";
 import { archivedUnder, chatsOfProject, withSubthreadsOf } from "../shared/put-away.js";
 import { CHOOSE_MODEL_EVENT, EFFORT_LEVELS, type BuiltinCommand } from "./composer-extras.js";
@@ -124,11 +124,14 @@ import { frontKind, isSingletonKind, reducePanel, usePanels, type PanelAction } 
 import type { TerminalSessions } from "./terminal.js";
 import { runFolder, SidePanel, targetKey, useRunActive, useRunningProjects, type RunSeed, type SidePanelTab } from "./side-panel.js";
 import { useDocumentHost } from "./document-host.js";
-import { withoutPage } from "./document-links.js";
+import { remotePath, withoutPage } from "./document-links.js";
 import { DocumentPane, FIND_DOCUMENT_EVENT } from "./document-pane.js";
 import { requestSide } from "./side-chat.js";
 import { Shell } from "./ui/shell.js";
 import { ContextButton, type ChatAction } from "./ui/context.js";
+import { OpenWorkflowContext } from "./ui/thread/workflow.js";
+import { useWorkflowPanel, useWorkflowPick } from "./workflow-panel.js";
+import { workflowFixture } from "./fixture-workflows.js";
 import { fixtureFailedItems, fixtureGitStatus, fixtureItems, fixtureQuestionItems } from "./fixture.js";
 import { ConfirmDialog, ContextMenu, InputDialog, MENU_SEPARATOR } from "./menu.js";
 import { actionIcon } from "./menu-icons.js";
@@ -239,6 +242,7 @@ import type { RemoteControlState } from "../shared/remote.js";
 import { PinnedModelsContext, togglePinned, type PinnedModels } from "./pinned-models.js";
 import { ComposerPet, PetContext, petIcon, usePetEnvironment, type PetEnvironment } from "./pets.js";
 import { HatchPetDialog, hatchPrompt } from "./pet-settings.js";
+import { useRemoteScope } from "./remote-scope.js";
 import { applyTheme } from "./theme.js";
 import { MODE_OPTIONS, modeHolds, modeLabel, parseChatMode } from "../shared/chat-modes.js";
 import { createSettingsFlusher, mergeSettingsPatch, patchDelta, type SettingsPatch } from "./settings-patch.js";
@@ -1298,12 +1302,12 @@ export function App() {
               : {}),
             items: [
               ...rest.items,
-              {
-                kind: "notice",
+              ...(restored.missedOutput === true ? [{
+                kind: "notice" as const,
                 id: nextId(),
-                level: "warning",
+                level: "warning" as const,
                 message: "Reconnected. Output from while the connection was down may be missing here.",
-              },
+              }] : []),
               ...(dropped.length > 0 ? [unsentNotice(dropped.length)] : []),
             ],
           };
@@ -3394,10 +3398,27 @@ export function App() {
     shown: booted && sidePanel === "document",
   });
 
+  /** A file a link in a chat on another computer names, until the side panel shows it. */
+  const [remoteFile, setRemoteFile] = useState<{ chatId: string; path: string }>();
+  const remoteFileOpened = useCallback(() => setRemoteFile(undefined), []);
   /** The tab's folder, or a file in it, in the editor; a failure shows in the chat. */
   const openFile = useCallback(
     (tabId: string, path?: string, link?: FileLinkAction) => {
-      const target = targetOf(tabsRef.current.find((entry) => entry.id === tabId));
+      const tab = tabsRef.current.find((entry) => entry.id === tabId);
+      if (tab?.local === false && tab.chatId !== undefined && path !== undefined) {
+        const folder = tab.execution?.cwd ?? tab.worktree?.path
+          ?? projectsRef.current.find((entry) => entry.id === tab.projectId)?.path;
+        const file = remotePath(path, folder);
+        if (link === "copy") {
+          const absolute = /^(?:\/|[a-z]:\/)/i.test(file) || folder === undefined;
+          void copyToClipboard(absolute ? file : `${folder}/${file}`);
+          return;
+        }
+        setRemoteFile({ chatId: tab.chatId, path: file });
+        setSidePanel("files");
+        return;
+      }
+      const target = targetOf(tab);
       if (target === null) return;
       // Local HTML and PDF links open beside the chat. Explicit editor and system actions bypass the pane.
       if (path !== undefined && link === "open" && documents.openLink(path, target)) return;
@@ -3410,7 +3431,7 @@ export function App() {
             : window.klein.openInEditor(target, path);
       void opened.catch(reportLaunch);
     },
-    [reportLaunch, targetOf, documents.openLink],
+    [reportLaunch, targetOf, documents.openLink, setSidePanel],
   );
 
   const openReview = useCallback((tab: SidePanelTab = "review") => {
@@ -4196,11 +4217,7 @@ export function App() {
   }, [activeScopeConnection, workspaceScope]);
 
   // Fetch the selected remote computer's projects & sessions whenever we switch to it or it reconnects.
-  const scopeConnectionStatus = activeScopeConnection?.status;
-  useEffect(() => {
-    if (workspaceScope === LOCAL_CONNECTION_ID) return;
-    void loadRemoteWorkspace(workspaceScope);
-  }, [loadRemoteWorkspace, scopeConnectionStatus, workspaceScope]);
+  useRemoteScope(workspaceScope, activeScopeConnection?.status, loadRemoteWorkspace);
 
   const switchWorkspace = useCallback(
     (nextScope: string) => {
@@ -6376,14 +6393,19 @@ export function App() {
     () => (gitInfo !== null ? new Set(gitInfo.files.map((file) => file.path)).size : undefined),
     [gitInfo],
   );
+  const [workflowPick, openWorkflow, pickWorkflow] = useWorkflowPick(setSidePanel);
+  const workflow = useWorkflowPanel(activeTab?.items, activeTabId, workflowPick, pickWorkflow);
+  const workflowLabel = workflow?.label;
+  const workflowRunning = workflow?.running === true;
   const sidePanelStatus = useMemo(
     () => ({
+      ...(workflowLabel !== undefined ? { workflow: { label: workflowLabel, running: workflowRunning } } : {}),
       ...(gitChangeCount !== undefined ? { changes: gitChangeCount } : {}),
       running: runActive,
       checklist: { done: activeChecklistProgress.done, total: activeChecklistProgress.total },
       computerLive: activeComputer !== undefined,
     }),
-    [activeChecklistProgress.done, activeChecklistProgress.total, activeComputer, gitChangeCount, runActive],
+    [activeChecklistProgress.done, activeChecklistProgress.total, activeComputer, gitChangeCount, runActive, workflowLabel, workflowRunning],
   );
   const sidePanelStoredWidth = documentTab ? documentPanelWidth : sidePanelWidth;
   const sidePanelWidthSetter = documentTab ? setDocumentPanelWidth : setSidePanelWidth;
@@ -6759,6 +6781,7 @@ export function App() {
 
   return (
     <ThreadChatsContext.Provider value={threadChats}>
+    <OpenWorkflowContext.Provider value={openWorkflow}>
     <PetContext.Provider value={petEnvironment}>
     <PinnedModelsContext.Provider value={pinnedModels}>
     <Shell
@@ -6881,6 +6904,7 @@ export function App() {
         <ErrorBoundary fallback={SIDE_PANEL_CRASH}>
           <SidePanel
             checklist={sidePanelChecklist}
+            workflow={workflow?.panel}
             computer={sidePanelComputer}
             documentPane={sidePanelDocument}
             panel={activePanel}
@@ -6905,6 +6929,8 @@ export function App() {
             executionCwd={activeTab?.execution?.cwd}
             copyId={activeTab?.execution?.id}
             elsewhere={elsewhere}
+            remoteFile={remoteFile?.chatId === elsewhere?.chatId ? remoteFile : undefined}
+            onRemoteFileOpened={remoteFileOpened}
             onClose={handleSidePanelClose}
             onOpenFile={openActiveFile}
             onStatus={handleSidePanelStatus}
@@ -7294,6 +7320,7 @@ export function App() {
     />
     </PinnedModelsContext.Provider>
     </PetContext.Provider>
+    </OpenWorkflowContext.Provider>
     </ThreadChatsContext.Provider>
   );
 }
@@ -7485,6 +7512,7 @@ function loadFixture(
     queue: [],
     local: true,
   };
+  const workflow = workflowFixture(new URLSearchParams(window.location.search).get("workflow"));
   const list: Tab[] = [
     {
       ...base,
@@ -7496,6 +7524,7 @@ function loadFixture(
       sessionId: "s-1",
       title: "Add retry logic to the fetch helper",
       items: fixtureItems(),
+      ...workflow,
       running: true,
     },
     {
