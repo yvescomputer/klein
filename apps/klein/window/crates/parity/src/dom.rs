@@ -229,7 +229,8 @@ fn walk(n: &Value, up: &Around, out: &mut Vec<(Item, Vec<i32>)>, over: &mut Vec<
             (_, Some(t)) => (t.to_string(), kids(n).map(content).filter(|s| !s.trim().is_empty()).collect()),
         };
         if typed.is_some() && n["value"].is_null() {
-            others.push(Rect { w: 1.5, ..place });
+            // The caret, which Hayai stands on the edge and Chromium beside it.
+            others.push(Rect { x: place.x - 1.0, w: 2.5, ..place });
         }
         let first = if own.is_some() || typed.is_some() { n } else { parts[0] };
         out.push((Item { holes, rect: place, seen: cut(place, clip), ink: cut(place, clip), others, field: typed.is_some(), css: css(&first["style"], opacity).filter(|_| typed.is_none() || n["value"].is_string()), ..item(Kind::Text, "", name) }, z.clone()));
