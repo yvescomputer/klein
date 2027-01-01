@@ -128,6 +128,31 @@ pub fn soon(f: impl FnOnce() + 'static) {
     });
 }
 
+/// The press that closes a menu may be the one on its own button, whose click would then open it again.
+#[derive(Clone, Default)]
+pub struct Shutting(std::rc::Rc<(std::cell::Cell<bool>, std::cell::Cell<bool>)>);
+impl Shutting {
+    /// The menu closed just now.
+    pub fn closed(&self) {
+        let own = self.0.clone();
+        own.0.set(true);
+        soon(move || own.0.set(false));
+    }
+    pub fn watch(&self, button: El) {
+        let own = self.0.clone();
+        button.on_event(move |event| {
+            if let Event::Down(_) = event {
+                own.1.set(own.0.get());
+            }
+            false
+        });
+    }
+    /// Whether this click only closes.
+    pub fn take(&self) -> bool {
+        self.0.1.take()
+    }
+}
+
 /// Words on one line that end in dots where there is no more room.
 pub fn name<M>(s: impl Prop<String, M>, t: Type, ink: impl Fn() -> Color + 'static) -> El {
     words(s, t).color(ink).one_line().min_w(0.0).shrink(1.0)

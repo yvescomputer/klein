@@ -28,7 +28,7 @@ mod project;
 mod row;
 mod strips;
 
-pub use base::web_key;
+pub use base::{Shutting, web_key};
 
 use base::*;
 use data::{GroupData, Place, RowData, World};
@@ -242,7 +242,7 @@ pub fn sidebar(app: App) -> El {
     // What a drag can reach shows up at the foot, where it moves no row from under the pointer.
     for (to, label) in [(Destination::Pinned, "Pinned"), (Destination::Archived, "Archive")] {
         foot.child_if(memo(move || carries_chat.with(|id| id.as_ref().is_some_and(|id| app.can_move_row(id, to)))), move || {
-            let e = drawer_row(|_| vec![words(label, NAME).color(|| tokens().muted)], || ());
+            let e = drawer_row(None, |_| vec![words(label, NAME).color(|| tokens().muted)], || ());
             let over = e.drop_target(move |cargo: &ChatCargo, _| app.move_row(&cargo.0, to));
             inset(e.bg(move || if over.get() { tokens().selected } else { Color::CLEAR }))
         });
@@ -250,7 +250,7 @@ pub fn sidebar(app: App) -> El {
     let snoozed_count = memo(move || app.list.with(|list| list.shelves.on(Shelf::Snoozed).len()));
     let drawer_button = move |which: Drawer, name: &'static str, count: Signal<usize>, over: Signal<bool>| {
         let open = memo(move || drawer.get() == Some(which));
-        drawer_row(move |feel| {
+        drawer_row(Some(open), move |feel| {
             let ink = move || if open.get() || feel.hover() { tokens().foreground } else { tokens().muted };
             vec![
                 words(move || if which == Drawer::Snoozed && over.get() { snooze_label(ui) } else { name.to_owned() }, NAME).color(ink),
@@ -325,9 +325,10 @@ pub fn sidebar(app: App) -> El {
         }
         before.set(on);
     });
-    effect(move || if !shown.get() && nav.focused_by_key().peek() {
+    effect(move || if !shown.get() && keyed.peek() {
         app.focus_composer.update(|count| *count += 1);
     });
+    FIRST.set(ui.first.peek().map(|first| (first, keyed)));
     menus::watch(ui);
     nav
 }
@@ -362,19 +363,16 @@ fn nav_rows(ui: Ui, scoped: Signal<Option<String>>, narrowed: Signal<bool>, draw
     }));
     new.title(move || format!("New chat{}  {}", scoped.get().map(|name| format!(" in {name}")).unwrap_or_default(), app.keys(&MenuCommand::NewTab)));
     new.on_right_click(move |_| {
-        let at = new.bounds();
-        _ = Menu::new(At::Point(at.x, at.y + at.h + 4.0), menus::new_chat_in(app)).open();
+        _ = under(ui, new, menus::new_chat_in(app)).keyboard(true).open();
     });
     new.on_key(move |k| {
         let asks = k.down && (k.key == Key::F(10) && k.mods.shift || web_key(k) == "ContextMenu");
         if asks {
-            let at = new.bounds();
-            _ = Menu::new(At::Point(at.x, at.y + at.h + 4.0), menus::new_chat_in(app)).keyboard(true).open();
+            _ = under(ui, new, menus::new_chat_in(app)).keyboard(true).open();
         }
         asks
     });
     ui.first.set(Some(new));
-    FIRST.set(Some(new));
 
     let search = nav_button(icons::SEARCH, "Search", MenuCommand::Search, None, 20.0, Box::new(move || app.open_palette()));
     search.label("Search chats").title(move || format!("Search chats  {}", app.keys(&MenuCommand::Search)));
@@ -388,20 +386,29 @@ fn nav_rows(ui: Ui, scoped: Signal<Option<String>>, narrowed: Signal<bool>, draw
     let choice = memo(move || narrowed.get() || !menus::filters(app, projects_open.get(), || ()).is_empty());
     line.child_if(choice, move || {
         let open = signal(None::<Overlay>);
+        let shutting = Shutting::default();
+        let (closes, click, over) = (shutting.clone(), shutting.clone(), signal(false));
         let button = IconButton::painted("Filter chats", |_| icon(icons::LIST_FILTER, 14.0).color(|| tokens().secondary)).size(Size::Xs).expanded(move || open.get().is_some());
         let button = button.on_click(move || {
-            if let Some(menu) = open.peek() {
-                return menu.close();
+            if click.take() {
+                return;
             }
-            let Some(Overlayed { x, y }) = place_of(ui) else { return };
-            let scope = move || _ = Menu::new(At::Point(x, y), menus::only_from(app)).open();
+            let Some(button) = ui.filter.peek() else { return };
+            // A press of a key has no pointer on the button.
+            let keyboard = !over.peek();
+            let scope = move || _ = under(ui, button, menus::only_from(app)).keyboard(keyboard).open();
             let entries = untrack(|| menus::filters(app, projects_open.peek(), scope));
-            open.set(Some(Menu::new(At::Point(x, y), entries).on_close(move || {
-                // The press that closes it may be the one on this button, which would open it again.
-                soon(move || open.set(None))
+            open.set(Some(under(ui, button, entries).keyboard(keyboard).on_close({
+                let closes = closes.clone();
+                move || {
+                    closes.closed();
+                    open.set(None);
+                }
             }).open()));
         });
         let e = button.el().title(move || if narrowed.get() { "Filtered" } else { "Filter" }.to_owned()).keep_focus();
+        shutting.watch(e);
+        e.on_hover(move |on| over.set(on));
         e.pin(None, Some(3.0), Some(6.0), None);
         ui.filter.set(Some(e));
         e.child_if(narrowed, || icon(icons::LIST_FILTER, 14.0).color(|| tokens().computer_accent_text).pin(Some(5.0), Some(5.0), None, None))
@@ -409,14 +416,11 @@ fn nav_rows(ui: Ui, scoped: Signal<Option<String>>, narrowed: Signal<bool>, draw
     col().shrink(0.0).pad(INSET, 0.0).children([new, line])
 }
 
-struct Overlayed {
-    x: f32,
-    y: f32,
-}
-/// Under the filter button.
-fn place_of(ui: Ui) -> Option<Overlayed> {
-    let at = ui.filter.peek()?.bounds();
-    Some(Overlayed { x: at.x, y: at.y + at.h + 4.0 })
+/// A menu below a button of the list, and as wide as that.
+fn under(ui: Ui, button: El, entries: Vec<klein_kit::Entry>) -> Menu {
+    let at = button.bounds();
+    let wide = ui.views.with_peek(|views| views.get(&Part::List).map_or(200.0, |view| view.bounds().w));
+    Menu::new(At::Point(at.x, at.y + at.h + 4.0), entries).width(wide)
 }
 
 /// A row at the foot: text that opens upward.
@@ -425,8 +429,11 @@ fn inset(e: El) -> El {
     row().shrink(0.0).pad(INSET, 0.0).child(e.grow())
 }
 
-fn drawer_row(content: impl FnOnce(klein_kit::Feel) -> Vec<El>, act: impl Fn() + 'static) -> El {
+fn drawer_row(open: Option<Signal<bool>>, content: impl FnOnce(klein_kit::Feel) -> Vec<El>, act: impl Fn() + 'static) -> El {
     let button = wide(false, 30.0, PAD, 8.0, act, content);
+    if let Some(open) = open {
+        button.expanded(open);
+    }
     row().shrink(0.0).radius(size::RADIUS_MD).align(Align::Center).child(button.grow())
 }
 
@@ -447,7 +454,8 @@ thread_local! {
 /// Glides to its new place when a chat's state moves it, and fades in where it wasn't before.
 fn gliding(e: El) -> El {
     GLIDING.with(|all| all.borrow_mut().push(e));
-    on_cleanup(move || GLIDING.with(|all| all.borrow_mut().retain(|other| *other != e)));
+    // The window may outlive what this thread kept.
+    on_cleanup(move || _ = GLIDING.try_with(|all| all.borrow_mut().retain(|other| *other != e)));
     e
 }
 
@@ -529,13 +537,13 @@ fn in_sight(ui: Ui) -> Vec<String> {
 }
 
 thread_local! {
-    /// The button a list over the chat starts on.
-    static FIRST: std::cell::Cell<Option<El>> = const { std::cell::Cell::new(None) };
+    /// The button a list over the chat starts on, and whether the keyboard is in the list already.
+    static FIRST: std::cell::Cell<Option<(El, Signal<bool>)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Gives the list the keyboard, at its first button: it lies over the chat.
-pub fn take_focus(list: El) {
-    if let Some(first) = FIRST.get().filter(|_| !list.focused_by_key().peek()) {
+pub fn take_focus() {
+    if let Some((first, _)) = FIRST.get().filter(|(_, inside)| !inside.peek()) {
         first.focus();
     }
 }
