@@ -52,11 +52,17 @@ impl App {
             });
         }
         let connection = connection.to_owned();
+        self.detecting.update(|all| {
+            all.insert(connection.clone());
+        });
         self.ask(self.klein.detect_providers(&connection))
             .then(move |statuses| {
                 if self.detect_run.borrow().get(&connection) != Some(&run) {
                     return;
                 }
+                self.detecting.update(|all| {
+                    all.remove(&connection);
+                });
                 let statuses = if let Ok(statuses) = statuses {
                     // Signed in after all: should that change again, the note comes back.
                     self.sign_in_dismissed.update(|all| {

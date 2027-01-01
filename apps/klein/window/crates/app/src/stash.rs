@@ -89,4 +89,9 @@ impl App {
     pub fn stash_context(items: &[ComposerContextItem]) -> Vec<klein_wire::SavedDraftItem> {
         saved_context(items)
     }
+
+    /// The other way round: what a stashed message holds, as a composer has it.
+    pub fn stashed_context(message: &SavedDraftStash) -> Vec<ComposerContextItem> {
+        context_of(&message.context)
+    }
 }
