@@ -185,6 +185,15 @@ impl Bridge for DemoBridge {
             "projects:setup" => done(Err(WireError::Service(
                 "That project no longer exists.".to_owned(),
             ))),
+            // None of its folders is there, and the service says so.
+            _ if ["git:", "files:", "run:"]
+                .iter()
+                .any(|part| channel.starts_with(part)) =>
+            {
+                done(Err(WireError::Service(
+                    "That project no longer exists.".to_owned(),
+                )));
+            }
             _ => self
                 .waiting
                 .lock()

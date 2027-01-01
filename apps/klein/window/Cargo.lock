@@ -825,6 +825,7 @@ dependencies = [
  "klein-prose",
  "klein-web",
  "klein-wire",
+ "serde",
  "serde_json",
 ]
 

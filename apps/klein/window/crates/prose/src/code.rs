@@ -130,12 +130,17 @@ const TOGETHER: usize = 40;
 
 /// Code in lines of 20, in the colours of its parts.
 pub fn code_text(code: Signal<Rc<Code>>, wrapped: Signal<bool>) -> El {
+    code_lines(code, wrapped, 4.0)
+}
+
+/// The same with a tab as wide as this many letters.
+pub fn code_lines(code: Signal<Rc<Code>>, wrapped: Signal<bool>, tab: f32) -> El {
     let chunks = move || code.with(|code| code.lines.chunks(TOGETHER).map(<[CodeLine]>::to_vec).enumerate().collect::<Vec<_>>());
     col().each(chunks, |(at, _)| *at, move |chunk| {
         let lines = move || chunk.with(|(_, lines)| {
             lines.iter().enumerate().fold(Rich::new(), |rich, (at, line)| line.add_to(if at > 0 { rich.text("\n") } else { rich }))
         });
-        let style = move || TextStyle { wrap: wrapped.get(), ellipsis: Ellipsis::None, tab: 4.0, ..Type::CODE.style(tokens().foreground) };
+        let style = move || TextStyle { wrap: wrapped.get(), ellipsis: Ellipsis::None, tab, ..Type::CODE.style(tokens().foreground) };
         let text = rich(lines).text_as(style);
         #[cfg(test)]
         crate::reference::note(text, move || chunk.with(|(_, lines)| noted(lines, style())));

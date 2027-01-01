@@ -38,17 +38,42 @@ pub fn scroller(content: El, bar: Bar) -> Scroller {
 
 /// The bar for something that scrolls already. Goes in beside it, and keeps to the right edge of both.
 pub fn scrollbar(view: El, bar: Bar) -> El {
+    bar_along(view, bar, false)
+}
+
+/// The same for what scrolls sideways. It keeps to the lower edge.
+pub fn scrollbar_x(view: El, bar: Bar) -> El {
+    bar_along(view, bar, true)
+}
+
+/// Leaves the room for the bars of `view` that they have in Chromium, while there is something to scroll.
+pub fn beside_bars(view: El, bar: Bar) -> El {
+    let (size, all) = (view.measured(), view.content_size());
+    let over = memo(move || {
+        let (size, all) = (size.get(), all.get());
+        (all.0 > size.0 + 0.5, all.1 > size.1 + 0.5)
+    });
+    effect(move || {
+        let (across, down) = over.get();
+        view.pad_each(0.0, 0.0, if down { bar.strip } else { 0.0 }, if across { bar.strip } else { 0.0 });
+    });
+    view
+}
+
+fn bar_along(view: El, bar: Bar, across: bool) -> El {
     /// Chromium never makes one of its styled thumbs shorter.
     const LEAST: f32 = 20.0;
+    let way = move |(x, y): (f32, f32)| if across { x } else { y };
+    let go = move |to: f32| if across { view.scroll_to(Some(to), None, false) } else { view.scroll_to(None, Some(to), false) };
     let (at, size, all) = (view.scrolled(), view.measured(), view.content_size());
     // How long the thumb is, and where.
     let place = memo(move || {
-        let (h, whole) = (size.get().1, all.get().1);
+        let (h, whole) = (way(size.get()), way(all.get()));
         if whole <= h + 0.5 || h <= 0.0 {
             return None;
         }
         let long = (h * h / whole).max(LEAST).min(h);
-        Some((long, (at.get().1 / (whole - h)).clamp(0.0, 1.0) * (h - long)))
+        Some((long, (way(at.get()) / (whole - h)).clamp(0.0, 1.0) * (h - long)))
     });
     let (thumb, held) = (col(), signal(None::<f32>));
     let over = thumb.hovered();
@@ -57,32 +82,43 @@ pub fn scrollbar(view: El, bar: Bar) -> El {
         .bg(move || fade(tokens().foreground, if over.get() || held.get().is_some() { 0.24 } else { 0.12 }));
     effect(move || {
         let (long, y) = place.get().unwrap_or_default();
-        thumb.h(long).pin(Some(0.0), Some(y), Some(0.0), None);
+        if across {
+            thumb.w(long).pin(Some(y), Some(0.0), None, Some(0.0));
+        } else {
+            thumb.h(long).pin(Some(0.0), Some(y), Some(0.0), None);
+        }
     });
     let grip = Rc::new(Cell::new(0.0));
     let to = move |y: f32| {
-        let (h, whole) = (size.peek().1, all.peek().1);
+        let (h, whole) = (way(size.peek()), way(all.peek()));
         let Some((long, _)) = place.peek() else { return };
-        view.scroll_to(None, Some((y / (h - long).max(1.0)).clamp(0.0, 1.0) * (whole - h)), false);
+        go((y / (h - long).max(1.0)).clamp(0.0, 1.0) * (whole - h));
     };
     thumb.child(paint);
-    col().pin(None, Some(0.0), Some(0.0), None).w(bar.strip).h(move || if place.get().is_some() { size.get().1 } else { 0.0 }).clip().cursor(Cursor::Arrow).keep_focus()
+    let strip = col();
+    let long = move || if place.get().is_some() { way(size.get()) } else { 0.0 };
+    if across {
+        strip.pin(Some(0.0), None, None, Some(0.0)).h(bar.strip).w(long);
+    } else {
+        strip.pin(None, Some(0.0), Some(0.0), None).w(bar.strip).h(long);
+    }
+    strip.clip().cursor(Cursor::Arrow).keep_focus()
         .semantics(|s| s.hidden = true).child(thumb)
         .on_event(move |e| match e {
             Event::Down(p) if p.button == PointerButton::Left => {
-                let Some((long, y)) = place.peek() else { return false };
-                if p.y >= y && p.y < y + long {
-                    grip.set(p.y - y);
-                    held.set(Some(p.y));
+                let (Some((long, y)), here) = (place.peek(), way((p.x, p.y))) else { return false };
+                if here >= y && here < y + long {
+                    grip.set(here - y);
+                    held.set(Some(here));
                 } else {
                     // Beside the thumb it goes a page that way.
-                    let (h, now) = (size.peek().1, at.peek().1);
-                    view.scroll_to(None, Some((now + if p.y < y { -0.875 * h } else { 0.875 * h }).clamp(0.0, all.peek().1 - h)), false);
+                    let (h, now) = (way(size.peek()), way(at.peek()));
+                    go((now + if here < y { -0.875 * h } else { 0.875 * h }).clamp(0.0, way(all.peek()) - h));
                 }
                 true
             }
             Event::Move(p) if held.peek().is_some() => {
-                to(p.y - grip.get());
+                to(way((p.x, p.y)) - grip.get());
                 true
             }
             Event::Up(_) | Event::Cancel => {

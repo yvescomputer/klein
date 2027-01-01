@@ -19,7 +19,7 @@ fn list_key(tab: &Tab) -> String {
 
 impl App {
     /// Whether a chat's agent has Klein's own checklist tools.
-    pub(crate) fn checklist_has_mcp(self, tab: &Tab) -> bool {
+    pub fn checklist_has_mcp(self, tab: &Tab) -> bool {
         tab.connection_id == LOCAL_CONNECTION_ID
             && self
                 .checklist_provider(tab)
