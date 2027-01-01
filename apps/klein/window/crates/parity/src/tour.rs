@@ -248,6 +248,8 @@ impl Walk<'_> {
     fn rest(&mut self, ms: u64) {
         for _ in 0..3 {
             std::thread::sleep(Duration::from_millis(2));
+            // A picture behind the window takes longer to be drawn.
+            self.app.wait_background();
             self.app.advance_ms(ms / 3);
         }
     }
