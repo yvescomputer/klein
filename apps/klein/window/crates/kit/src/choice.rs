@@ -2,7 +2,7 @@
 
 use crate::base::*;
 use hayai::*;
-use klein_look::{Type, fade, motion::{self, BASE, EASE, FAST}, size, tokens, words};
+use klein_look::{Type, fade, icons::Icon, motion::{self, BASE, EASE, FAST}, size, tokens, words};
 use std::{cell::Cell, rc::Rc};
 
 // ---- Toggle ----
@@ -130,11 +130,16 @@ pub fn radio_keys(el: El) -> El {
 pub struct Segment<T> {
     pub value: T,
     pub label: String,
+    /// Drawn 14 wide before the label.
+    pub icon: Option<Icon>,
     pub disabled: bool,
 }
 impl<T> Segment<T> {
     pub fn new(value: T, label: impl Into<String>) -> Segment<T> {
-        Segment { value, label: label.into(), disabled: false }
+        Segment { value, label: label.into(), icon: None, disabled: false }
+    }
+    pub fn icon(self, icon: Icon) -> Segment<T> {
+        Segment { icon: Some(icon), ..self }
     }
 }
 
@@ -158,6 +163,9 @@ pub fn segmented<T: PartialEq + Clone + 'static, M>(options: impl IntoIterator<I
         o.bg(fading(move || if on() { tokens().pressed } else { Color::CLEAR }));
         o.opacity(move || if feel.off() { size::DISABLED_OPACITY } else { 1.0 });
         let ink = fading(move || if on() || feel.hover() { tokens().foreground } else { tokens().muted });
+        if let Some(i) = s.icon {
+            o.gap(5.0).child(klein_look::icon(i, 14.0).color(ink).shrink(0.0));
+        }
         o.child(words(s.label, Type::new(size::TEXT_META, 16.0).weight(450.0)).color(ink).one_line());
         e.child(ring(o, size::RADIUS_SM, 1.0, move || feel.key()));
     }
