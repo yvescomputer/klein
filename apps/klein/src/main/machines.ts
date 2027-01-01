@@ -4,7 +4,7 @@ import { RemoteError } from "@klein-kit/client";
 import { copyWorkspace, receiveChanges, type CommandRequest, type CommandResult, type CommandSummary, type WorkspaceChannel, type WorkspaceReview } from "@klein-kit/server";
 import {
   DEFAULT_WORKTREE_SETUP, LOCAL_CONNECTION_ID as LOCAL, NO_PROJECT, WORKTREE_SETUP_FILE,
-  type OrphanWorktree, type Project, type ProjectSetupInfo, type StartSessionRequest, type ToolImage, type WorktreeSetupReport,
+  type OrphanWorktree, type Project, type DirTarget, type FileMatch, type ProjectSetupInfo, type StartSessionRequest, type ToolImage, type WorktreeSetupReport,
 } from "../shared/ipc.js";
 import { imageInputPath } from "../shared/image-reads.js";
 import { pickedMachine, type BrowseLocation, type MachineCalls, type MachineJob, type MachineResult, type MachineRun, type WorkspaceLink } from "../shared/machines.js";
@@ -13,6 +13,7 @@ import { MachineFleet, message } from "./machine-fleet.js";
 import { machineChoices } from "./machine-routing.js";
 import type { ChatRecord } from "./store.js";
 import { withDeadline } from "./deadline.js";
+import { RemoteFinder } from "./remote-finder.js";
 import { remoteFile } from "./remote-media.js";
 import { MAX_TOOL_IMAGE_BYTES, sniffImage } from "./tool-images.js";
 import { filesToSend, projectSetupInfo, setupToRun, withinLimit } from "./worktree-setup.js";
@@ -45,6 +46,7 @@ export class Machines extends MachineFleet {
   #reviews = new Map<string, { from: string; to: string }>();
   #applying = new Set<string>();
   #syncing = new Map<string, Promise<WorkspaceReview>>();
+  #finder = new RemoteFinder();
 
   override async close() {
     const closing = super.close();
@@ -476,6 +478,19 @@ export class Machines extends MachineFleet {
   async files(params: BrowseLocation) {
     const { channel, cwd } = await this.#folder(params.chatId);
     return channel.request("workspace.files", { cwd, path: params.path });
+  }
+
+  /** Files matching an `@` in a chat or project on another computer; undefined when it is on this one. */
+  async findFiles({ projectId, chatId }: DirTarget, query: string): Promise<FileMatch[] | undefined> {
+    if (projectId === NO_PROJECT) return undefined;
+    const { connectionId, cwd } = this.source(projectId, chatId);
+    if (connectionId === LOCAL) return undefined;
+    if (chatId !== undefined) this.assertChat(this.options.store.chat(chatId));
+    // Typing in the composer is no reason to dial it.
+    const { status, label } = this.options.registry.require(connectionId).info;
+    if (status !== "connected") throw new Error(`${label} isn't connected.`);
+    const channel = await this.channel(connectionId);
+    return this.#finder.find(`${connectionId}\0${cwd}`, (path) => channel.request("workspace.files", { cwd, path }), query);
   }
 
   async previewFile(params: BrowseLocation) {

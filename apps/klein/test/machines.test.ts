@@ -270,6 +270,28 @@ it("browses remote files in chunks while excluding credentials, links and traver
   await expect(fleet.files({ ...query, chatId: "gone" })).rejects.toThrow();
 }, 15000);
 
+it("finds files to mention in a chat's folder on a paired computer", async () => {
+  await mkdir(join(source, "src", "pages"), { recursive: true });
+  await mkdir(join(source, "node_modules", "pages"), { recursive: true });
+  await writeFile(join(source, "src", "pages", "about.ts"), "");
+  await writeFile(join(source, "node_modules", "pages", "about.js"), "");
+  const target = { projectId: project.id, chatId: chat.id };
+  expect(await fleet.findFiles(target, "about")).toBeUndefined();
+  store.relocateChat(chat.id, "peer", "context");
+  const request = vi.spyOn(remote, "request");
+  const paths = async (query: string) => (await fleet.findFiles(target, query))?.map((match) => match.path);
+  expect(await paths("about")).toEqual(["src/pages/about.ts"]);
+  // One listing serves what is typed next.
+  const asked = request.mock.calls.length;
+  expect(await paths("")).toEqual(expect.arrayContaining(["note", "src/pages/about.ts"]));
+  expect(await paths(".env")).toEqual([]);
+  expect(request.mock.calls.length).toBe(asked);
+  // Out of reach, it says so rather than dial.
+  conn.status = "closed";
+  await expect(fleet.findFiles(target, "about")).rejects.toThrow("Desktop isn't connected.");
+  expect(request.mock.calls.length).toBe(asked);
+}, 15_000);
+
 it("sets a worktree up as the project says, and asks before files that look like secrets leave", async () => {
   await writeFile(join(source, ".gitignore"), "data.json\n.env.local\nbig/\n");
   await writeFile(join(source, "data.json"), "{}");

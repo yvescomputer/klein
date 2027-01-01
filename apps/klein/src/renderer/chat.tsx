@@ -945,10 +945,14 @@ function ChatPane({
 
   /** Set for a chat that runs on a paired computer: what it shows is fetched from there. */
   const remoteChatId = tab.local ? undefined : tab.chatId;
+  const remoteTarget = useMemo(
+    () => (remoteChatId !== undefined ? { projectId: tab.projectId, chatId: remoteChatId } : null),
+    [remoteChatId, tab.projectId],
+  );
   const readImage = useMemo(() => {
-    const target = fileTarget ?? (remoteChatId !== undefined ? { projectId: tab.projectId, chatId: remoteChatId } : null);
+    const target = fileTarget ?? remoteTarget;
     return target !== null ? (path: string) => window.klein.readToolImage(target, path) : undefined;
-  }, [fileTarget, remoteChatId, tab.projectId]);
+  }, [fileTarget, remoteTarget]);
 
   const live = tab.status === "live" && !tab.ended;
   const selection = tab.handoff ?? tab;
@@ -1543,6 +1547,7 @@ function ChatPane({
           {...(composerBanner !== undefined ? { banner: composerBanner } : {})}
           prefill={tab.prefill}
           fileTarget={fileTarget}
+          remoteTarget={tab.projectId === NO_PROJECT ? null : remoteTarget}
           builtins={builtins}
           agents={agents}
           history={history}
