@@ -14,3 +14,6 @@ klein-app = { path = "../app" }
 klein-model = { path = "../model" }
 klein-wire = { path = "../wire" }
 hayai.workspace = true
+serde_json.workspace = true
+klein-machines = { path = "../machines" }
+klein-welcome = { path = "../welcome" }

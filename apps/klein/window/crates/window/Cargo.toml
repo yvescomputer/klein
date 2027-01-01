@@ -19,8 +19,11 @@ klein-list = { path = "../list" }
 klein-thread = { path = "../thread" }
 klein-composer = { path = "../composer" }
 klein-panel = { path = "../panel" }
+klein-panes = { path = "../panes" }
 klein-settings = { path = "../settings" }
+klein-machines = { path = "../machines" }
 klein-dialogs = { path = "../dialogs" }
+klein-welcome = { path = "../welcome" }
 hayai.workspace = true
 serde_json.workspace = true
 

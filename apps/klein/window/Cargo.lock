@@ -734,6 +734,7 @@ dependencies = [
  "klein-model",
  "klein-prose",
  "klein-wire",
+ "serde_json",
 ]
 
 [[package]]
@@ -747,6 +748,7 @@ dependencies = [
  "klein-model",
  "klein-prose",
  "klein-wire",
+ "serde_json",
 ]
 
 [[package]]
@@ -768,6 +770,7 @@ dependencies = [
  "klein-look",
  "klein-model",
  "klein-wire",
+ "serde_json",
 ]
 
 [[package]]
@@ -776,6 +779,19 @@ version = "0.0.0"
 dependencies = [
  "hayai-ui",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "klein-machines"
+version = "0.0.0"
+dependencies = [
+ "hayai-ui",
+ "klein-app",
+ "klein-kit",
+ "klein-look",
+ "klein-model",
+ "klein-wire",
  "serde_json",
 ]
 
@@ -802,9 +818,26 @@ dependencies = [
  "klein-kit",
  "klein-look",
  "klein-model",
+ "klein-panes",
  "klein-prose",
  "klein-web",
  "klein-wire",
+ "serde_json",
+]
+
+[[package]]
+name = "klein-panes"
+version = "0.0.0"
+dependencies = [
+ "hayai-ui",
+ "klein-app",
+ "klein-kit",
+ "klein-look",
+ "klein-model",
+ "klein-prose",
+ "klein-web",
+ "klein-wire",
+ "serde_json",
 ]
 
 [[package]]
@@ -812,8 +845,10 @@ name = "klein-parity"
 version = "0.0.0"
 dependencies = [
  "hayai-ui",
+ "klein-app",
  "klein-look",
  "klein-model",
+ "klein-window",
  "serde_json",
 ]
 
@@ -836,8 +871,11 @@ dependencies = [
  "klein-app",
  "klein-kit",
  "klein-look",
+ "klein-machines",
  "klein-model",
+ "klein-welcome",
  "klein-wire",
+ "serde_json",
 ]
 
 [[package]]
@@ -852,6 +890,7 @@ dependencies = [
  "klein-prose",
  "klein-web",
  "klein-wire",
+ "serde_json",
 ]
 
 [[package]]
@@ -859,9 +898,24 @@ name = "klein-web"
 version = "0.0.0"
 dependencies = [
  "hayai-ui",
+ "klein-app",
+ "klein-kit",
  "klein-look",
+ "klein-model",
  "klein-wire",
- "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "klein-welcome"
+version = "0.0.0"
+dependencies = [
+ "hayai-ui",
+ "klein-app",
+ "klein-kit",
+ "klein-look",
+ "klein-model",
+ "klein-wire",
  "serde_json",
 ]
 
@@ -876,12 +930,15 @@ dependencies = [
  "klein-kit",
  "klein-list",
  "klein-look",
+ "klein-machines",
  "klein-model",
  "klein-panel",
+ "klein-panes",
  "klein-prose",
  "klein-settings",
  "klein-thread",
  "klein-web",
+ "klein-welcome",
  "klein-wire",
  "serde_json",
 ]

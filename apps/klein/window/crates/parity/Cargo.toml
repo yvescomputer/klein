@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+klein-window = { path = "../window" }
+klein-app = { path = "../app" }
 klein-model = { path = "../model" }
 klein-look = { path = "../look" }
 hayai.workspace = true

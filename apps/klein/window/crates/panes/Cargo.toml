@@ -1,0 +1,19 @@
+[package]
+name = "klein-panes"
+description = "What the side panel shows that is a window of its own: documents, browser, terminal, computer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+klein-look = { path = "../look" }
+klein-kit = { path = "../kit" }
+klein-app = { path = "../app" }
+klein-model = { path = "../model" }
+klein-wire = { path = "../wire" }
+hayai.workspace = true
+serde_json.workspace = true
+klein-prose = { path = "../prose" }
+klein-web = { path = "../web" }
