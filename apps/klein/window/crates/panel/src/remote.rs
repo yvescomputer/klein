@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use hayai::*;
 use klein_app::App;
-use klein_kit::{Bar, Button, ConfirmDialog, Kind, Size, Tip, Variant, facts, item_button, scrollbar, spinner};
+use klein_kit::{Bar, Button, ConfirmDialog, Kind, Size, Tip, Variant, facts, item_button, beside_bars, scrollbar, spinner};
 use klein_look::icons;
 use klein_look::{Type, size, tokens, words};
 use klein_model::machine_status::bytes;
@@ -25,7 +25,7 @@ const NOTE: Type = Type::new(size::TEXT_META, size::TEXT_META * 1.5).body();
 const LOG: Type = Type::new(size::TEXT_CODE, size::TEXT_CODE * 1.6).mono();
 
 fn selectable_words<M>(text: impl Prop<String, M>, ty: Type, ink: fn() -> Color) -> El {
-    row().selectable().child(words(text, ty).color(ink).shrink(1.0))
+    row().selectable().role(Role::Paragraph).child(words(text, ty).color(ink).shrink(1.0))
 }
 
 fn join(path: &str, name: &str) -> String {
@@ -145,7 +145,7 @@ pub fn remote_files(app: App, chat_id: String) -> El {
         }
     });
     let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).fill().child(col().gap(16.0).pad(0.0, 16.0).children([head, body]));
-    col().grow().min_h(0.0).children([view, scrollbar(view, Bar::PAGE)])
+    col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)])
 }
 
 fn file_shown(
@@ -173,7 +173,7 @@ fn file_shown(
     });
     let text = read.text.clone().unwrap_or_else(|| "Binary file".to_owned());
     col().pad(EDGE, 0.0).gap(16.0).children([
-        row().align(Align::Center).gap(10.0).children([row().grow().min_w(0.0).selectable().child(facts(about, NOTE, muted)), save.el()]),
+        row().align(Align::Center).gap(10.0).children([row().grow().min_w(0.0).selectable().role(Role::Paragraph).child(facts(about, NOTE, muted)), save.el()]),
         col().each(move || saved.get().into_iter().collect::<Vec<_>>(), Clone::clone, |saved| {
             let saved = saved.peek();
             row().pad_each(0.0, 0.0, 0.0, 16.0).role(Role::Status).live(Say::Polite).label(saved.clone()).child(selectable_words(saved, NOTE, muted).shrink(1.0))
@@ -462,5 +462,5 @@ pub fn link_changes(app: App, link: Signal<WorkspaceLink>, computer: Signal<Stri
         move || more_row(move || commits.with(|commits| commits.join("\n"))),
     );
     let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).fill().child(body);
-    col().grow().min_h(0.0).children([view, scrollbar(view, Bar::PAGE)])
+    col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)])
 }

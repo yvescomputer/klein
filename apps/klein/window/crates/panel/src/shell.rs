@@ -416,6 +416,13 @@ impl Frame {
                 }
                 Key::Delete | Key::Backspace => {
                     let Some(front) = own.front.peek() else { return false };
+                    // The keyboard leaves it first: of an element that is gone, Hayai forgets that it was there by a key.
+                    let visible = own.visible.peek();
+                    let at = visible.iter().position(|surface| surface.id() == front.id()).unwrap_or(0);
+                    let beside = visible.get(at + 1).or_else(|| visible.get(at.checked_sub(1)?));
+                    if let Some(tab) = beside.and_then(|surface| own.tab(surface.id())) {
+                        tab.focus();
+                    }
                     own.act(PanelAction::CloseSurface(front.id().to_owned()));
                     own.focus_front();
                 }

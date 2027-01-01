@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use hayai::*;
 use klein_app::{App, Nudge, Side, SidePhase};
-use klein_kit::{Appearance, Bar, Button, CopyButton, SendButton, Size, TextField, Tip, Variant, scrollbar, spinner};
+use klein_kit::{Appearance, Bar, Button, CopyButton, SendButton, Size, TextField, Tip, Variant, beside_bars, scrollbar, spinner};
 use klein_look::icons;
 use klein_look::motion::{BASE, EASE};
-use klein_look::surface::popover_surface;
-use klein_look::{Type, size, tokens, words};
+use klein_look::surface::{Surfaces, popover_surface};
+use klein_look::{Tokens, Type, size, tokens, words};
 use klein_model::item_words::{SideTurn, side_turns};
 use klein_model::items::{Item, TimelineItem};
 use klein_model::shared::ipc::provider_label;
@@ -27,7 +27,7 @@ const HIGHEST: f32 = 132.0;
 const QUESTION: Type = Type::new(size::TEXT_UI, 20.0).body();
 const EMPTY: Type = Type::new(size::TEXT_UI, size::TEXT_UI * 1.55).body();
 const KNOWS: Type = Type::new(size::TEXT_META, size::TEXT_META * 1.55).body();
-const ANSWER: Look = Look { ty: Type::new(size::TEXT_UI, size::TEXT_UI * 1.6).body(), ..Look::REPLY };
+const ANSWER: Look = Look::REPLY;
 
 /// What the transcript around a side chat does for it.
 #[derive(Clone)]
@@ -250,7 +250,7 @@ fn window(
         Part::Failed(why) => {
             let side = own.clone();
             row().wrap().align(Align::Center).gap(8.0).role(Role::Alert).live(Say::Now).label(why.clone()).children([
-                row().shrink(1.0).selectable().child(words(why, QUESTION).color(muted).shrink(1.0)),
+                row().shrink(1.0).selectable().role(Role::Paragraph).child(words(why, QUESTION).color(muted).shrink(1.0)),
                 Button::new("Try again").size(Size::Sm).icon(icons::ROTATE_CCW, 12.0).on_click(move || side.try_again()).el(),
             ])
         }
@@ -273,7 +273,7 @@ fn window(
             untrack(|| view.scroll_to(None, Some(end), false));
         }
     });
-    let body = col().shrink(1.0).min_h(0.0).children([view, scrollbar(view, Bar::PAGE)]);
+    let body = col().shrink(1.0).min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)]);
 
     let (sender, stopper) = (send, side.clone());
     let button = SendButton::new()
@@ -289,7 +289,8 @@ fn window(
 
     // ---- where it is ----
     let inside = col().shrink(1.0).min_h(0.0).radius(size::RADIUS_XL).clip().children([head, body, line, foot]);
-    let window = popover_surface(size::RADIUS_XL).z(20).role(Role::Dialog).label("Side chat").child(inside);
+    let lifted = |t: &Tokens| [Shadow { color: t.border, x: 0.0, y: 0.0, blur: 0.0, spread: 1.0 }, t.elevation_4[0], t.elevation_4[1]];
+    let window = popover_surface(size::RADIUS_XL).cast(lifted).z(20).role(Role::Dialog).label("Side chat").child(inside);
     let own_size = window.measured();
     let place = signal(app.side_place());
     let wide = |(w, h): (f32, f32)| (f64::from(w), f64::from(h));
@@ -349,6 +350,7 @@ fn question_shown(text: &str) -> El {
         .bg(|| tokens().message_surface)
         .pad(12.0, 6.0)
         .selectable()
+        .role(Role::Paragraph)
         .child(words(text.to_owned(), QUESTION).color(foreground).shrink(1.0))
 }
 
@@ -381,7 +383,7 @@ fn turn_shown(turns: Signal<Vec<SideTurn>>, at: usize, running: Signal<bool>, ho
             let quote = hooks.quote.clone();
             let done = memo(move || settled.get() && !streaming.get() && !text.with(String::is_empty));
             col()
-                .child(col().selectable().child(markdown(move || text.with(|text| Rc::from(text.as_str())), move || streaming.get(), ANSWER, hooks.prose.clone())))
+                .child(col().selectable().label("Answer").child(markdown(move || text.with(|text| Rc::from(text.as_str())), move || streaming.get(), ANSWER, hooks.prose.clone())))
                 .child_if(done, move || {
                     let quote = quote.clone();
                     row().align(Align::Center).gap(2.0).pad_each(0.0, 4.0, 0.0, 0.0).offset((-4.0, 0.0)).children([

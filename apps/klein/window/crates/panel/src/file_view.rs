@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use hayai::*;
 use klein_app::App;
-use klein_kit::{Bar, Button, CopyButton, Segment, Size, Tip, Variant, scrollbar, segmented};
+use klein_kit::{Bar, Button, CopyButton, Segment, Size, Tip, Variant, beside_bars, scrollbar, segmented_tight};
 use klein_look::icons;
 use klein_look::{Type, size, tokens, words};
 use klein_model::files_tree::{extension, file_name, size_label};
@@ -22,6 +22,9 @@ const MAX_COLOURED: usize = 200_000;
 const FIRST_LINES: usize = 4_000;
 /// How many line numbers are one element, as many as lines of the text are.
 const TOGETHER: usize = 40;
+
+/// Markdown as a page is set in the type of the window.
+const PAGE: Look = Look { ty: ROW.body(), ..Look::REPLY };
 
 fn language(path: &str) -> Option<String> {
     let own = extension(path);
@@ -133,13 +136,13 @@ pub fn file_view(app: App, target: DirTarget, id: String, path: String) -> El {
         ]),
         row().shrink(0.0).child_if(has, move || {
             let text = move || file.with(|file| file.as_ref().map_or(String::new(), |file| size_label(file.size)));
-            row().pad_each(0.0, 0.0, 8.0, 0.0).child(words(text, SMALL.tabular()).color(muted).one_line())
+            row().pad_each(0.0, 0.0, 8.0, 0.0).child(words(text, SMALL).color(muted).one_line())
         }),
     ]);
     if is_markdown {
         bar.child(row().shrink(0.0).child_if(has, move || {
             let options = vec![Segment::new(true, "Page"), Segment::new(false, "Source")];
-            let modes = segmented(options, move || page.get(), || false, move |to| page.set(to));
+            let modes = segmented_tight(options, move || page.get(), || false, move |to| page.set(to));
             row().pad_each(0.0, 0.0, 4.0, 0.0).child(modes.label("Markdown view"))
         }));
     }
@@ -178,7 +181,7 @@ pub fn file_view(app: App, target: DirTarget, id: String, path: String) -> El {
                     ..Hooks::default()
                 };
                 // 72 characters, each as wide as a nought.
-                col().max_w(72.0 * 0.6221 * Look::REPLY.ty.size).pad_each(EDGE, 16.0, EDGE, 32.0).selectable().child(markdown(text, || false, Look::REPLY, hooks))
+                col().max_w(72.0 * 0.6221 * PAGE.ty.size).pad_each(EDGE, 16.0, EDGE, 32.0).selectable().label("Page").child(markdown(text, || false, PAGE, hooks))
             }
             Shown::Source => source(file, name.clone(), drawn),
         },
@@ -207,7 +210,7 @@ pub fn file_view(app: App, target: DirTarget, id: String, path: String) -> El {
         }
         false
     });
-    col().grow().min_h(0.0).children([bar, col().grow().min_h(0.0).children([view, scrollbar(view, Bar::PAGE)])])
+    col().grow().min_h(0.0).children([bar, col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)])])
 }
 
 fn source(file: Signal<Option<Rc<PanelFile>>>, path: String, drawn: Signal<usize>) -> El {
@@ -229,12 +232,11 @@ fn source(file: Signal<Option<Rc<PanelFile>>>, path: String, drawn: Signal<usize
         move |block| {
             text(move || block.with(|(from, to)| digits(*from, *to)))
                 .text_as(|| TextStyle { align: 1.0, wrap: false, ..Type::CODE.tabular().style(tokens().muted) })
-                .w(Len::Part(1.0))
         },
     );
-    row().align(Align::Start).selectable().children([
+    row().align(Align::Start).selectable().label("Source").children([
         numbers,
-        col().pad_each(16.0, 12.0, 20.0, 20.0).child(code_lines(memo(move || code.with(|code| code.0.clone())), signal(false), 2.0)),
+        col().shrink(0.0).pad_each(16.0, 12.0, 20.0, 20.0).child(code_lines(memo(move || code.with(|code| code.0.clone())), signal(false), 2.0)),
     ])
 }
 

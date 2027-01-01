@@ -11,7 +11,7 @@ use klein_look::motion::{EASE, EASE_CSS, SLOW, eased};
 use klein_look::{Type, size, tokens, words};
 use klein_model::merge_graph::*;
 use klein_model::time::now;
-use klein_prose::{DiffLook, diff_view};
+use klein_prose::{DiffLook, diff_in};
 use klein_wire::{MergePreview, MergeState};
 
 use crate::parts::*;
@@ -95,7 +95,7 @@ impl Fade for El {
 
 fn aside(text: impl Fn() -> String + 'static) -> El {
     let text = memo(text);
-    row().pad_each(MERGE_RAIL as f32, 0.0, 0.0, 0.0).child(words(text, Type::META).color(muted))
+    row().pad_each(MERGE_RAIL as f32, 0.0, 0.0, 0.0).child(words(text, SMALL).color(muted))
 }
 
 fn tone_ink(tone: MergeTone) -> Color {
@@ -169,16 +169,16 @@ fn rail(paths: MergePaths, copy: Signal<MergeCopy>) -> El {
     let begun = signal(false);
     let drawn = eased(move || if begun.get() { 1.0 } else { 0.0 }, 0.8, EASE);
     begun.set(true);
-    let line = |d: &str, spur: bool| {
+    let line = |d: &str| {
         let points = points(d);
-        let ink = move || if spur { tokens().teal } else { tokens().exact.foreground.fade(0.28).into() };
+        let ink = || Color::from(tokens().exact.foreground.fade(0.28));
         path(move || part_of(&points, drawn.get())).stroked(Stroke::new(1.5).cap(Cap::Round), ink).size(width, height).pin(Some(0.0), Some(0.0), None, None)
     };
     let e = col().size(width, height).click_through().semantics(|s| s.hidden = true);
     if !paths.trunk.is_empty() {
-        e.child(line(&paths.trunk, false));
+        e.child(line(&paths.trunk));
     }
-    e.children(paths.branches.iter().map(|d| line(d, true)).collect::<Vec<_>>());
+    e.children(paths.branches.iter().map(|d| line(d)).collect::<Vec<_>>());
     e.children(paths.dots.into_iter().enumerate().map(|(index, dot)| {
         let (radius, tone, tip) = (if dot.tip { 4.0 } else { 3.25 }, dot.tone, dot.tip);
         // A stroke lies half outside of the circle.
@@ -272,13 +272,13 @@ fn conflicts(shown: Signal<MergePreview>, chosen: Signal<Option<Option<String>>>
             col().align(Align::Start).min_w(0.0).child(toggle).child_if(is_open, move || {
                 let note = words(
                     move || if empty.get() { "No text to compare in this file.".to_owned() } else { format!("Against {}: added lines are from this branch.", base.get()) },
-                    Type::META,
+                    SMALL,
                 )
                 .color(muted);
                 col().w(Len::Part(1.0)).child(note).child_if(memo(move || !empty.get()), move || {
                     let patch = move || item.with(|conflict| Rc::from(conflict.patch.as_str()));
-                    let view = diff_view(patch, DiffLook { numbered: false, pad: 4.0, surface: |tokens| tokens.card });
-                    col().pad_each(0.0, 4.0, 0.0, 0.0).child(col().max_h(360.0).scroll().radius(size::RADIUS_MD).bg(|| tokens().card).selectable().child(view))
+                    let look = DiffLook { numbered: false, pad: 4.0, surface: |tokens| tokens.card };
+                    col().pad_each(0.0, 4.0, 0.0, 0.0).child(sideways(360.0, |view| diff_in(view.selectable(), patch, look)))
                 })
             })
         },

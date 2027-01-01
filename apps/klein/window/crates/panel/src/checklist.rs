@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use hayai::*;
 use klein_app::App;
-use klein_kit::{At, Bar, Button, ConfirmDialog, CopyButton, Entry, IconButton, Menu, MenuItem, OrbState, Select, Size, TextField, Tick, Tip, Variant, checkbox, orb, scrollbar, underlined};
+use klein_kit::{At, Bar, Button, ConfirmDialog, CopyButton, Entry, IconButton, Menu, MenuItem, OrbState, Select, Size, TextField, Tick, Tip, Variant, checkbox, orb, beside_bars, scrollbar, underlined};
 use klein_look::icons::{self, Icon};
 use klein_look::marks::{brand_icon, provider_brand};
 use klein_look::motion::{BASE, EASE, FAST, SLOW, eased};
@@ -162,8 +162,8 @@ fn add_line(pane: &Pane, hint: &'static str, button: impl FnOnce(Signal<bool>) -
     let focused = field.focused();
     let blank = memo(move || text.with(|text| text.trim().is_empty()));
     let edge = eased(move || if focused.get() { tokens().exact.foreground.mix(0.24, tokens().exact.shade).into() } else { tokens().border }, FAST, EASE);
-    row().min_h(40.0).gap(6.0).align(Align::Center).pad_each(15.0, 6.0, 7.0, 6.0).radius(size::RADIUS_LG).bg(|| tokens().card).border(1.0, edge).children([
-        klein_look::icon(icons::PLUS, 14.0).color(muted).shrink(0.0),
+    row().min_h(40.0).align(Align::Center).pad_each(15.0, 6.0, 7.0, 6.0).radius(size::RADIUS_LG).bg(|| tokens().card).border(1.0, edge).children([
+        row().shrink(0.0).pad_each(0.0, 0.0, 6.0, 0.0).child(klein_look::icon(icons::PLUS, 14.0).color(muted)),
         field.grow().min_w(0.0),
         button(blank),
     ])
@@ -230,7 +230,9 @@ fn start(pane: &Pane) -> El {
     let own = pane.clone();
     let manual = col().children([
         card_label("Create manually"),
-        add_line(pane, "First step (or Section: Step)\u{2026}", move |blank| Button::new("Add").size(Size::Sm).disabled(blank).on_click(move || own.add()).el()),
+        add_line(pane, "First step (or Section: Step)\u{2026}", move |blank| {
+            row().shrink(0.0).pad_each(6.0, 0.0, 0.0, 0.0).child(Button::new("Add").size(Size::Sm).disabled(blank).on_click(move || own.add()).el())
+        }),
     ]);
     let (draft, own) = (pane.import, pane.clone());
     let blank = memo(move || draft.with(|draft| draft.trim().is_empty()));
@@ -248,7 +250,7 @@ fn start(pane: &Pane) -> El {
         .child_if(memo(move || !has_mcp.get()), move || inset(track()))
         .children([templates, inset(manual), inset(paste)]);
     let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).fill().child(body);
-    col().grow().min_h(0.0).children([view, scrollbar(view, Bar::PAGE)])
+    col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)])
 }
 
 trait Ui {
@@ -291,7 +293,7 @@ fn steps(pane: &Pane) -> El {
     let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).fill().child(rows);
     let own = pane.clone();
     col().grow().min_h(0.0).child(head(pane)).child_if(import_open, move || import_box(&own)).children([
-        col().grow().min_h(0.0).children([view, scrollbar(view, Bar::PAGE)]),
+        col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)]),
         foot(pane),
     ])
 }
@@ -390,7 +392,7 @@ fn head(pane: &Pane) -> El {
     col().shrink(0.0).gap(4.0).pad_each(EDGE, 4.0, 14.0, 8.0).children([
         row().gap(8.0).align(Align::Center).children([name, actions]),
         row().wrap().gap(8.0).align(Align::Center).justify(Justify::Between).pad_each(0.0, 0.0, 6.0, 0.0).children([
-            words(counts, SMALL.tabular()).color(muted).one_line().role(Role::Status),
+            words(counts, SMALL).color(muted).one_line().role(Role::Status),
             from,
         ]),
         track,
@@ -428,7 +430,8 @@ fn step_row(pane: &Pane, item: Signal<(usize, ChecklistStep)>) -> El {
     let is_edited = memo(move || editing.with(|editing| editing.as_deref() == Some(own.as_str())));
     let status = memo(move || item.with(|(_, step)| step.status.clone()));
     let text = memo(move || item.with(|(_, step)| step.text.clone()));
-    let e = row().align(Align::Start).gap(10.0).radius(size::ITEM_RADIUS).pad_each(4.0, 6.0, 8.0, 6.0);
+    // The box reaches a pixel over the edge of its row, as its margins have it.
+    let e = row().align(Align::Start).gap(9.0).radius(size::ITEM_RADIUS).pad_each(0.0, 6.0, 8.0, 6.0);
     let (over, key) = (e.hovered(), e.focused_by_key());
     let near = memo(move || over.get() || key.get());
     e.bg(eased(move || if near.get() || is_edited.get() { tokens().hover } else { Color::CLEAR }, FAST, EASE));
@@ -448,6 +451,7 @@ fn step_row(pane: &Pane, item: Signal<(usize, ChecklistStep)>) -> El {
     );
     check
         .size(24.0, 20.0)
+        .offset((-1.0, 0.0))
         .shrink(0.0)
         .center()
         .label(move || {
@@ -481,13 +485,17 @@ fn step_body(pane: &Pane, item: Signal<(usize, ChecklistStep)>) -> El {
         let strike = status.get() == ChecklistStatus::Skipped;
         text.with(|text| Rich::new().span(text, SpanStyle { strike, ..SpanStyle::default() }))
     });
-    said.text_as(move || ROW.style(if matches!(status.get(), ChecklistStatus::Completed | ChecklistStatus::Skipped) { muted() } else { foreground() }));
+    said.text_as(move || ROW.style(match status.get() {
+        ChecklistStatus::Completed | ChecklistStatus::Skipped => muted(),
+        ChecklistStatus::Pending => secondary(),
+        _ => foreground(),
+    }));
     edit.label(text).title("Click to edit step or status").child(said.shrink(1.0));
     let note = memo(move || item.with(|(_, step)| step.note.clone().unwrap_or_default()));
     let files = memo(move || item.with(|(_, step)| step.files.clone().unwrap_or_default()));
     let target = memo(move || app.active_target().is_some());
     col().grow().min_w(0.0).align(Align::Start).on_double_click(move |_| editing.set(Some(two.clone())))
-        .child(edit)
+        .child(edit.w(Len::Part(1.0)))
         .child_if(memo(move || !note.with(String::is_empty)), move || col().pad_each(0.0, 2.0, 0.0, 0.0).child(words(note, Type::META).color(muted)))
         .child_if(memo(move || !files.with(Vec::is_empty)), move || {
             row().wrap().gap_xy(12.0, 4.0).pad_each(0.0, 2.0, 0.0, 0.0).each(move || files.get(), Clone::clone, move |file| {
@@ -575,7 +583,7 @@ fn edit_box(pane: &Pane, item: Signal<(usize, ChecklistStep)>) -> El {
         TextField::new(text).inline().label("Step text").autofocus().on_submit(move |_| one()).el().on_key(escape),
         plain_hint(TextField::new(note).inline().typed(Type::new(size::TEXT_META, 20.0)).label("Step note").hint("Optional note\u{2026}").on_submit(move |_| two()).el()).color(secondary).on_key(escape),
         row().wrap().gap(6.0).align(Align::Center).justify(Justify::Between).pad_each(0.0, 6.0, 0.0, 0.0).children([
-            status.label("Step status").el(),
+            status.label("Step status").el().grow(),
             row().gap(6.0).children([
                 Button::new("Cancel").size(Size::Sm).on_click(move || editing.set(None)).el(),
                 Button::new("Save").size(Size::Sm).variant(Variant::Primary).on_click(move || click()).el(),
@@ -594,7 +602,7 @@ fn foot(pane: &Pane) -> El {
         add_line(&own, "Add step (or Section: Step)\u{2026}", move |blank| {
             row().shrink(0.0).child_if(memo(move || !blank.get()), move || {
                 let adder = adder.clone();
-                Button::new("Add").size(Size::Sm).variant(Variant::Primary).on_click(move || adder.add()).el()
+                row().pad_each(6.0, 0.0, 0.0, 0.0).child(Button::new("Add").size(Size::Sm).variant(Variant::Primary).on_click(move || adder.add()).el())
             })
         })
     };

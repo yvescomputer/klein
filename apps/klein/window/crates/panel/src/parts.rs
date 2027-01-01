@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use hayai::*;
 use klein_app::App;
-use klein_kit::{Feel, IconButton, Size, Tip, fading, live};
+use klein_kit::{Bar, Feel, IconButton, Size, Tip, beside_bars, fading, live, scrollbar, scrollbar_x};
 use klein_look::icons::Icon;
 use klein_look::{Type, motion, size, tokens, words};
 
@@ -214,7 +214,7 @@ pub fn quiet_button<M>(label: impl Prop<String, M>, hot: fn() -> Color, off: Sig
 /// What went wrong, or how it went, across the tab.
 pub fn said_row(text: &str, role: Role, ink: fn() -> Color, more: Option<El>) -> El {
     let e = row().shrink(0.0).pad_each(EDGE, 8.0, 14.0, 8.0).gap(8.0).role(role).label(text.to_owned()).live(if role == Role::Alert { Say::Now } else { Say::Polite });
-    e.child(row().grow().min_w(0.0).selectable().child(words(text.to_owned(), Type::META).color(ink))).children(more)
+    e.child(row().grow().min_w(0.0).selectable().role(Role::Paragraph).child(words(text.to_owned(), Type::META).color(ink))).children(more)
 }
 /// An error that can be put away.
 pub fn error_row(text: &str, dismiss: impl Fn() + 'static) -> El {
@@ -229,4 +229,11 @@ pub fn plain_hint(field: El) -> El {
         field.hint_color(rgb(0x757575));
     });
     field
+}
+
+/// Lines that are not broken, in a box of their own that scrolls both ways when it is higher than `most`.
+pub fn sideways(most: f32, lines: impl FnOnce(El) -> El) -> El {
+    let view = col().max_h(most).scroll().scroll_x().scrollbars(Bars::Never).focus_ring(false);
+    view.child(lines(view).min_w(Len::Part(1.0)));
+    col().radius(size::RADIUS_MD).clip().bg(|| tokens().card).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE), scrollbar_x(view, Bar::PAGE)])
 }

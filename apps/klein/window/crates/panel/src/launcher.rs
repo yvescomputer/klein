@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use hayai::*;
 use klein_app::App;
-use klein_kit::{Act, Bar, TextField, Tip, scrollbar};
+use klein_kit::{Act, Bar, TextField, Tip, beside_bars, scrollbar};
 use klein_look::icons::{self, Icon};
 use klein_look::{Type, Typed, size, tokens, words};
 use klein_model::files_tree::{file_name, looks_like_address};
@@ -277,13 +277,13 @@ pub fn launcher(app: App, with: &Launcher, place: Place, done: Option<Act>) -> E
         let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).fill().child(
             col().pad_each(12.0, 4.0, 12.0, 24.0).gap(8.0).children([head, content]),
         );
-        return col().grow().min_h(0.0).children([view, scrollbar(view, Bar::PAGE)]);
+        return col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)]);
     }
     // The list scrolls under the field.
     let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).shrink(1.0).min_h(0.0).child(content);
     col().role(Role::Dialog).label("Open in panel").gap(6.0).pad(size::MENU_PAD, size::MENU_PAD).children([
         head,
-        col().shrink(1.0).min_h(0.0).children([view, scrollbar(view, Bar::PAGE)]),
+        col().shrink(1.0).min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)]),
     ])
 }
 

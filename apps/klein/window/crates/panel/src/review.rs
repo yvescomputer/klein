@@ -8,12 +8,12 @@ use std::time::Duration;
 
 use hayai::*;
 use klein_app::App;
-use klein_kit::{Act, Bar, Button, ConfirmDialog, Size, TextField, Tick, Tip, Variant, checkbox, scrollbar, spinner, underlined};
+use klein_kit::{Act, Bar, Button, ConfirmDialog, Size, TextField, Tick, Tip, Variant, checkbox, beside_bars, scrollbar, spinner, underlined};
 use klein_look::icons;
 use klein_look::motion::{BASE, EASE, FAST, eased};
 use klein_look::{Type, size, tokens, words};
 use klein_model::time::now;
-use klein_prose::{DiffLook, FileStatus, MAX_ROWS, diff_stat, diff_view};
+use klein_prose::{DiffLook, FileStatus, MAX_ROWS, diff_in, diff_stat};
 use klein_wire::{DirTarget, FileDiff, FileDiffStatus, GitFile, GitStatus, MergePreview, WorktreeInfo};
 
 use crate::merge::{MergeActions, merge_card};
@@ -567,7 +567,7 @@ fn changes(own: &Review) -> El {
             move || open.get() && can_pr.get()
         }), move || pr_form(&form, any_busy, toggle.clone()));
     let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).fill().child(body);
-    col().grow().min_h(0.0).children([view, scrollbar(view, Bar::PAGE)])
+    col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)])
 }
 
 pub fn more_row(text: impl Fn() -> String + 'static) -> El {
@@ -650,7 +650,7 @@ fn commit_box(own: &Review, any_busy: Signal<bool>, can_pr: Signal<bool>, shippi
     let (status, message, busy) = (own.status, own.message, own.busy);
     let staged = memo(move || status.with(|status| status.as_ref().map_or(0, |status| status.files.iter().filter(|file| file.staged).count())));
     let all = memo(move || staged.get() == 0);
-    let field = TextField::area(message, 3)
+    let field = TextField::area(message, 1)
         .inline()
         .label(move || if all.get() { "Commit message for all changes".to_owned() } else { "Commit message for staged changes".to_owned() })
         .hint(move || match staged.get() {
@@ -660,7 +660,6 @@ fn commit_box(own: &Review, any_busy: Signal<bool>, can_pr: Signal<bool>, shippi
         })
         .el();
     let sender = own.clone();
-    plain_hint(field);
     boxed(field, 12.0, 72.0).on_key(move |event| {
         let send = event.down && event.key == Key::Enter && (event.mods.ctrl || event.mods.meta);
         if send {
@@ -707,9 +706,7 @@ fn pr_form(own: &Review, any_busy: Signal<bool>, toggle: Rc<Cell<Option<El>>>) -
         }
     };
     let head = TextField::new(title).inline().typed(ROW.weight(size::MEDIUM)).label("Pull request title").hint("Pull request title").autofocus().el();
-    plain_hint(head);
-    let text = TextField::area(body, 4).inline().label("Pull request description").hint("Description").el();
-    plain_hint(text);
+    let text = TextField::area(body, 1).inline().label("Pull request description").hint("Description").el();
     let making = memo(move || busy.get() == Some(Doing::Pr));
     let off = memo(move || any_busy.get() || title.with(|title| title.trim().is_empty()));
     let (cancel, done, escape) = (close.clone(), close.clone(), close);
@@ -731,7 +728,7 @@ fn pr_form(own: &Review, any_busy: Signal<bool>, toggle: Rc<Cell<Option<El>>>) -
             .el(),
     ]);
     let (one, two, near) = (head.focused(), text.focused(), actions.focused_by_key());
-    message_box([head.pad_each(14.0, 12.0, 14.0, 4.0), boxed(text, 4.0, 72.0), actions], move || one.get() || two.get() || near.get()).on_key(move |event| {
+    message_box([head.pad_each(14.0, 12.0, 14.0, 4.0).h(33.5), boxed(text, 4.0, 72.0), actions], move || one.get() || two.get() || near.get()).on_key(move |event| {
         let leave = event.down && event.key == Key::Escape && !making.peek();
         if leave {
             escape(false);
@@ -783,6 +780,13 @@ fn changed_row(own: &Review, file: Signal<FileDiff>, staged: Signal<HashMap<Stri
     file_row(file, Some(Rc::new(actions)), Some(Rc::new(move |path| app.open_active_file(Some(path)))))
 }
 
+/// All that is written in a row.
+fn row_name(file: &FileDiff) -> String {
+    let count = |sign: &str, count: f64| (count > 0.0).then(|| format!("{sign}{count}"));
+    let new = (file.status == FileDiffStatus::Added).then(|| "new".to_owned());
+    [Some(file.path.clone()), new, count("+", file.additions), count("\u{2212}", file.deletions)].into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
 /// The checkbox of a row, and a button that only shows while the row is pointed at.
 pub type RowActions = Rc<dyn Fn() -> (El, El)>;
 
@@ -821,7 +825,7 @@ pub fn file_row(file: Signal<FileDiff>, actions: Option<RowActions>, open_file: 
         Rich::new().colored(folder, tokens().muted).span(name, style)
     }));
     // The name stays when a long folder has to be cut.
-    name.text_as(|| TextStyle { wrap: false, ellipsis: Ellipsis::Start, ..ROW.style(tokens().foreground) });
+    name.text_as(|| TextStyle { wrap: false, ellipsis: Ellipsis::Start, align: 1.0, ..ROW.style(tokens().foreground) });
     let turned = eased(move || if open.get() { 90.0 } else { 0.0 }, BASE, EASE);
     let counts = diff_stat(move || file.with(|file| file.additions as u32), move || file.with(|file| file.deletions as u32));
     toggle
@@ -832,7 +836,7 @@ pub fn file_row(file: Signal<FileDiff>, actions: Option<RowActions>, open_file: 
         .align(Align::Center)
         .pad(8.0, 6.0)
         .disabled(memo(move || !can_open.get()))
-        .label(move || file.with(|file| file.path.clone()))
+        .label(move || file.with(row_name))
         .title(title)
         .expanded(open)
         .child(icon)
@@ -868,19 +872,18 @@ pub fn file_row(file: Signal<FileDiff>, actions: Option<RowActions>, open_file: 
 
 fn diff_box(file: Signal<FileDiff>) -> El {
     let note = |text: &'static str| row().pad(12.0, 8.0).child(words(text, Type::new(size::TEXT_META, 20.0).body()).color(muted));
-    let parts = col().dynamic(move || {
+    let parts = move |view: El| col().dynamic(move || {
         let (binary, cut, none) = file.with(|file| (file.binary == Some(true), file.truncated == Some(true), file.patch.is_empty()));
         let mut parts = vec![];
         if binary {
             parts.push(note("Binary file changed."));
         } else if !none || !cut {
-            parts.push(diff_view(move || file.with(|file| Rc::from(file.patch.as_str())), DiffLook::default()));
+            parts.push(diff_in(view, move || file.with(|file| Rc::from(file.patch.as_str())), DiffLook::default()));
         }
         if cut {
             parts.push(note("This diff was cut short; open the file to see all of it."));
         }
         parts
     });
-    let e = col().max_h(520.0).scroll().radius(size::RADIUS_MD).clip().bg(|| tokens().card).selectable().child(parts);
-    col().pad_each(EDGE, 4.0, EDGE, 12.0).child(e)
+    col().pad_each(EDGE, 4.0, EDGE, 12.0).child(sideways(520.0, |view| parts(view.selectable())))
 }

@@ -229,7 +229,8 @@ pub fn run(app: App, target: DirTarget, tab_id: String) -> El {
     let counted = Cell::new(false);
     let count = Rc::new(move |on: bool| {
         if counted.replace(on) != on {
-            IN_VIEW.set(if on { IN_VIEW.get() + 1 } else { IN_VIEW.get() - 1 });
+            // The thread may be ending, and this be gone before the tab.
+            _ = IN_VIEW.try_with(|count| count.set(if on { count.get() + 1 } else { count.get() - 1 }));
         }
     });
     let leave = count.clone();
@@ -252,7 +253,7 @@ pub fn run(app: App, target: DirTarget, tab_id: String) -> El {
     let e = col().grow().min_h(0.0);
     let room = e.measured();
     e.child(klein_panes::surface(app, "run").grow().min_h(0.0)).child(errors).child_if(some, move || {
-        let text = col().pad_each(EDGE, 13.0, EDGE, 16.0).selectable().each(
+        let text = col().pad_each(EDGE, 13.0, EDGE, 16.0).each(
             move || blocks.get(),
             |block| block.index,
             |block| ansi_text(move || {
@@ -270,7 +271,7 @@ pub fn run(app: App, target: DirTarget, tab_id: String) -> El {
             let ink = end.with_peek(|end| end.as_ref().map(|end| end_line(end).1)).unwrap_or(muted);
             words(said.peek(), Type::CODE).color(ink)
         }));
-        let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).role(Role::ScrollArea).label("Output").child(text);
+        let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).role(Role::ScrollArea).label("Output").selectable().child(text);
         let (at, size, all) = (view.scrolled(), view.measured(), view.content_size());
         let way = move || (all.get().1 - size.get().1).max(0.0);
         // Whether it follows is known from before the new lines came.
@@ -306,7 +307,7 @@ pub fn run(app: App, target: DirTarget, tab_id: String) -> El {
                     _ = app.kill_run(&id);
                 })
                 .el(),
-            _ => quiet_button("Clear output", foreground, signal(false), clear.clone()),
+            _ => quiet_button("Clear output", foreground, signal(false), clear.clone()).min_h(klein_look::size::CONTROL_COMPACT),
         })
     })
 }

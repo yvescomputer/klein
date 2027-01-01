@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use hayai::*;
 use klein_app::App;
-use klein_kit::{Bar, TextField, Tip, scrollbar};
+use klein_kit::{Bar, TextField, Tip, beside_bars, scrollbar};
 use klein_look::icons::{self, Icon};
 use klein_look::motion::{EASE, FAST, eased};
 use klein_look::{Type, size, tokens, words};
@@ -175,7 +175,7 @@ pub fn files(app: App, target: DirTarget) -> El {
     );
     let view = col().scroll().scrollbars(Bars::Never).focus_ring(false).fill().child(inside.pad_each(12.0, 8.0, 12.0, 16.0));
     let note = memo(move || cut.get() && !filtering.get());
-    col().grow().min_h(0.0).children([search, col().grow().min_h(0.0).children([view, scrollbar(view, Bar::PAGE)])]).child_if(note, move || {
+    col().grow().min_h(0.0).children([search, col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)])]).child_if(note, move || {
         let count = listed.with_peek(|files| files.as_ref().map_or(0, |files| files.len()));
         files_note(format!("Only the first {} files are listed.", grouped(count))).role(Role::Status)
     })
@@ -237,7 +237,7 @@ fn found(
             let own = path.clone();
             let is = memo(move || selected.with(|path| path.as_deref() == Some(own.as_str())));
             let folder = path.rfind('/').map_or("", |at| &path[..at]).to_owned();
-            e.h(28.0)
+            e.h(size::ITEM_HEIGHT)
                 .gap(8.0)
                 .pad(8.0, 0.0)
                 .align(Align::Center)
@@ -294,7 +294,7 @@ fn tree_rows(
             let is = memo(move || selected.with(|path| path.as_deref() == Some(own.as_str())));
             let own = path.clone();
             let is_open = memo(move || folder && expanded.with(|open| open.contains(&own)));
-            e.h(28.0).gap(8.0).align(Align::Center).role(Role::TreeItem).label(name.clone()).title(path.clone()).bg(row_ground(feel, || false, move || is.get()));
+            e.h(size::ITEM_HEIGHT).gap(8.0).align(Align::Center).role(Role::TreeItem).label(name.clone()).title(path.clone()).bg(row_ground(feel, || false, move || is.get()));
             effect(move || {
                 let (level, place) = item.with(|row| (row.level, row.place));
                 e.pad_each(8.0 + (level - 1) as f32 * 12.0, 0.0, 8.0, 0.0);
