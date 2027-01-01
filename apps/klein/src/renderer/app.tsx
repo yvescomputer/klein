@@ -239,6 +239,7 @@ import type { RemoteControlState } from "../shared/remote.js";
 import { PinnedModelsContext, togglePinned, type PinnedModels } from "./pinned-models.js";
 import { ComposerPet, PetContext, petIcon, usePetEnvironment, type PetEnvironment } from "./pets.js";
 import { HatchPetDialog, hatchPrompt } from "./pet-settings.js";
+import { useRemoteScope } from "./remote-scope.js";
 import { applyTheme } from "./theme.js";
 import { MODE_OPTIONS, modeHolds, modeLabel, parseChatMode } from "../shared/chat-modes.js";
 import { createSettingsFlusher, mergeSettingsPatch, patchDelta, type SettingsPatch } from "./settings-patch.js";
@@ -4196,11 +4197,7 @@ export function App() {
   }, [activeScopeConnection, workspaceScope]);
 
   // Fetch the selected remote computer's projects & sessions whenever we switch to it or it reconnects.
-  const scopeConnectionStatus = activeScopeConnection?.status;
-  useEffect(() => {
-    if (workspaceScope === LOCAL_CONNECTION_ID) return;
-    void loadRemoteWorkspace(workspaceScope);
-  }, [loadRemoteWorkspace, scopeConnectionStatus, workspaceScope]);
+  useRemoteScope(workspaceScope, activeScopeConnection?.status, loadRemoteWorkspace);
 
   const switchWorkspace = useCallback(
     (nextScope: string) => {
