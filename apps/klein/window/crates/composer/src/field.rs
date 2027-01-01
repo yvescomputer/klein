@@ -577,7 +577,13 @@ pub(crate) fn field(c: Ctx) -> El {
         .on_key(move |k| k.down && (c.first.peek().is_some_and(|first| first(k)) || c.field_press(k)))
         .on_paste(move |p| c.vim.peek().line().is_none() && c.paste(&p));
     let held = Cell::new(None);
-    field.on_event(move |e| c.chip_pointer(e, over, &held));
+    field.on_event(move |e| {
+        if matches!(e, Event::Down(_)) {
+            // The field keeps a press for itself, and the window counts them: Ctrl is not held by itself any more.
+            c.app.pointer_used();
+        }
+        c.chip_pointer(e, over, &held)
+    });
     effect(move || {
         field.highlight(highlight(c, over.get()));
     });

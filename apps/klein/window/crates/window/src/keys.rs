@@ -51,6 +51,18 @@ fn held_down(keys: &Keys) -> bool {
     keys.repeat && command && !keys.alt && matches!(letter.as_str(), "T" | "W") || held_shortcut(keys, &MenuCommand::Dictate)
 }
 
+/// A key of the window, which also has to hear of what the composer does not let through. Whether it was one of its own.
+pub fn pressed(app: App, key: &KeyEvent) -> bool {
+    let keys = keys_of(key);
+    app.look_at_keys(keys.ctrl);
+    if !key.down {
+        app.key_went_up(&keys.key);
+        return false;
+    }
+    app.key_went_down(&keys);
+    held_down(&keys) || app.tab_key(&keys)
+}
+
 fn zoom_to(app: App, level: f64) {
     let level = level.clamp(ZOOM_LEAST, ZOOM_MOST);
     app.keep.set(ZOOM_KEY, &level.to_string());
@@ -92,14 +104,7 @@ pub fn listen(app: App, root: El) -> El {
     root.on_event(move |event| {
         match event {
             Event::Key(key) => {
-                let keys = keys_of(key);
-                app.look_at_keys(keys.ctrl);
-                if !key.down {
-                    app.key_went_up(&keys.key);
-                    return false;
-                }
-                app.key_went_down(&keys);
-                return held_down(&keys) || app.tab_key(&keys);
+                return pressed(app, key);
             }
             Event::Down(press) => {
                 app.look_at_keys(press.mods.ctrl);

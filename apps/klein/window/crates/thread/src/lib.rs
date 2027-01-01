@@ -241,6 +241,8 @@ fn list(cx: &Cx) -> El {
         if matches!(event, Event::Down(_)) {
             moved.scroll.taken_over();
             moved.app.clear_found(&moved.id);
+            // What is pressed here begins a selection and goes no further, so the window is told.
+            moved.app.pointer_used();
         }
         false
     })
