@@ -1,5 +1,6 @@
 //! What the side panel shows that is a window of its own: documents, browser, terminal, computer.
 
+mod annotate;
 mod browser;
 mod computer;
 mod documents;
@@ -12,6 +13,7 @@ mod within;
 use hayai::*;
 use klein_app::App;
 
+pub use annotate::Annotator;
 pub use computer::paired_computer_access;
 pub use remote::remote_screen;
 pub use terminal::{machine_terminal, terminal};

@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 
 use common::World;
 use hayai::*;
-use klein_panes::surface;
+use klein_look::{Type, size, tokens};
+use klein_panes::{Annotator, surface};
 use klein_parity::{Args, Reference, hold, shot};
 use klein_wire::{Bytes, Payload};
 use serde_json::{Value, json};
@@ -196,6 +197,27 @@ fn draw(state: &str, refs: &Path) -> Option<World> {
             }
             world
         }
+        _ if state.starts_with("annotate-") => {
+            let mut world = World::at(WINDOW, 2.0, json!({ "connectionId": "local", "items": [] }), |_| {
+                let notes = Annotator::new(signal(true), |_, _, _| ());
+                let said = "Retries are in. The helper now backs off exponentially with jitter:";
+                let line = klein_look::words(said, Type::new(14.0, 23.0)).color(|| tokens().foreground);
+                let reply = notes.reply("a", col().w(372.0).child(line), signal(true));
+                let thread = col().align(Align::Start).children([col().h(212.0), row().children([col().w(314.0), reply])]);
+                col().children([col().h(size::BAR), notes.over(thread).grow()])
+            });
+            world.window.drag((340.0, 272.875), (458.5, 272.875));
+            settle(&mut world);
+            if !state.contains("offer") {
+                let reply = world.window.get_role(Role::Button, "Reply");
+                assist(reply, Assist::Click);
+                settle(&mut world);
+            }
+            if state == "annotate-typed" {
+                world.window.type_text("Which test?");
+            }
+            world
+        }
         "browser-blank" => {
             let mut world = world("browser:1", 981.0, |_| ());
             // The press of the pointer that took the picture's states had moved the keyboard on.
@@ -228,6 +250,9 @@ fn main() {
                 let mut args = Args::new(&refs);
                 let left = if name.starts_with("document") { 721.0 } else { 981.0 };
                 args.region = Some(Rect { x: left, y: 48.0, w: WINDOW.0 - left, h: 852.0 });
+                if name.starts_with("annotate") {
+                    args.region = Some(Rect { x: 290.0, y: 205.0, w: 420.0, h: 85.0 });
+                }
                 args.out = Some(out);
                 let report = hold(&args, theme, "surfaces", &name, &want, &got).unwrap();
                 println!("{theme} {name}: {} of {} as they should be, {:.2} % of the pixels visibly apart", report.good, report.items, report.apart.visible * 100.0);
