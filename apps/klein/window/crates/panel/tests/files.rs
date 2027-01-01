@@ -101,6 +101,7 @@ fn says_why_a_file_or_folder_cannot_be_shown() {
     let mut world = World::panel(service);
     world.show(Files);
     assert!(world.says("No such folder."));
+    assert_eq!(world.named(Role::Group).iter().filter(|name| *name == "Files").count(), 1, "what the words are about");
     world.press(Role::Button, "Refresh");
     assert_eq!(world.named(Role::TreeItem).len(), 2);
     world.service.answer("files:read", &json!({ "path": "a.bin", "size": 2048, "binary": true, "truncated": false, "text": "" }));
