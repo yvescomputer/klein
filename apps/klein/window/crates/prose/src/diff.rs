@@ -77,7 +77,7 @@ fn code(ty: Type) -> TextStyle {
 }
 
 fn rows(lines: &Rc<Vec<DiffLine>>, run: Range<usize>) -> El {
-    let own = lines.clone();
+    let (own, whole) = (lines.clone(), run.clone());
     let text = rich(move || {
         let muted = tokens().muted;
         own[run.clone()].iter().enumerate().fold(Rich::new(), |rich, (at, line)| {
@@ -87,7 +87,9 @@ fn rows(lines: &Rc<Vec<DiffLine>>, run: Range<usize>) -> El {
             rich.span(text, if meta { SpanStyle { color: Some(muted), italic: Some(true), ..Default::default() } } else { SpanStyle::default() })
         })
     });
-    text.text_as(|| code(Type::CODE))
+    let (own, run) = (lines.clone(), whole);
+    let words = move || own[run.clone()].iter().map(|line| if line.text.is_empty() { " " } else { &line.text }).collect::<Vec<_>>().join("\n");
+    crate::found::findable(text.text_as(|| code(Type::CODE)), move || crate::found::Set { text: words(), base: code(Type::CODE), spans: vec![] })
 }
 
 /// Numbers and signs of some rows.
@@ -158,7 +160,7 @@ fn diff_rows(lines: Rc<Vec<DiffLine>>, said: Option<String>, look: DiffLook) -> 
                     header.pad(12.0, 6.0)
                 }
                 DiffKind::Hunk => gap(run.start > 0),
-                _ => col().children([tints(lines.clone(), run.clone(), None), rows(&lines, run).pad_each(edge, 0.0, 12.0, 0.0)]),
+                _ => col().children([tints(lines.clone(), run.clone(), None), col().pad_each(edge, 0.0, 12.0, 0.0).child(rows(&lines, run))]),
             }
         }
     };
