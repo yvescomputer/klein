@@ -1,0 +1,22 @@
+[package]
+name = "klein-parity"
+description = "Holds the window against Electron's pictures and layout."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+klein-window = { path = "../window" }
+klein-app = { path = "../app" }
+klein-wire = { path = "../wire" }
+klein-model = { path = "../model" }
+klein-look = { path = "../look" }
+hayai.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "klein-parity"
+path = "src/main.rs"

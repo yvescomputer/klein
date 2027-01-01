@@ -1,0 +1,13 @@
+[package]
+name = "klein-prose"
+description = "Markdown, code, diffs, terminal colours and formulas as elements."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+klein-look = { path = "../look" }
+klein-kit = { path = "../kit" }
+hayai.workspace = true

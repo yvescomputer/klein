@@ -1,0 +1,29 @@
+[package]
+name = "klein-window"
+description = "The program."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+klein-look = { path = "../look" }
+klein-wire = { path = "../wire" }
+klein-model = { path = "../model" }
+klein-kit = { path = "../kit" }
+klein-prose = { path = "../prose" }
+klein-web = { path = "../web" }
+klein-app = { path = "../app" }
+klein-list = { path = "../list" }
+klein-thread = { path = "../thread" }
+klein-composer = { path = "../composer" }
+klein-panel = { path = "../panel" }
+klein-settings = { path = "../settings" }
+klein-dialogs = { path = "../dialogs" }
+hayai.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "klein-window"
+path = "src/main.rs"

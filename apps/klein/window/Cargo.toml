@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.93"
+license = "MIT AND LicenseRef-Klein-Brand"
+publish = false
+
+[workspace.dependencies]
+# Newer than 0.1.0 on crates.io: keeps the chat's place while older rows load and text streams in.
+hayai = { package = "hayai-ui", git = "https://github.com/yvescomputer/hayai", rev = "9e199c23e9495f4007c52b3ff87cdacf876003cd" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+# Quick to rebuild, and the framework still draws at full speed.
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
