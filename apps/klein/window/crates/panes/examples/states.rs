@@ -1,0 +1,157 @@
+//! Holds the panes against pictures of Electron in states that `klein-parity` doesn't walk to: an open PDF, a terminal with
+//! something in it, a desktop at work.
+//!
+//!     cargo run -p klein-panes --example states -- <ref-dir> <out-dir> [state]
+//!
+//! `<ref-dir>` has `dark/surfaces` and `light/surfaces`, each with a `<state>.png` and `<state>.json` of test/ui/parity/dump.js, and
+//! next to it `paper.json`, the sizes and texts of the PDF that is open in them.
+
+#[path = "../tests/common/mod.rs"]
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::World;
+use hayai::*;
+use klein_panes::surface;
+use klein_parity::{Args, Reference, hold, shot};
+use klein_wire::{Bytes, Payload};
+use serde_json::{Value, json};
+
+thread_local!(static READY: std::cell::Cell<Option<Signal<bool>>> = const { std::cell::Cell::new(None) });
+
+const WINDOW: (f32, f32) = (1440.0, 900.0);
+
+fn world(key: &'static str, left: f32, prepare: impl Fn(&World)) -> World {
+    let mut world = World::at(WINDOW, 2.0, json!({ "connectionId": "local", "items": [] }), move |app| {
+        let ready = signal(false);
+        READY.set(Some(ready));
+        // The glass of the panel over the wallpaper in the pictures.
+        let glass = || if klein_look::tokens().dark { Color::CLEAR } else { rgb(0xF5F5F5) };
+        col().fill().child(col().bg(glass).pin(Some(left), Some(48.0), Some(0.0), Some(0.0)).child_if(ready, move || surface(app, key).grow()))
+    });
+    prepare(&world);
+    READY.get().unwrap().set(true);
+    world.go(100);
+    world
+}
+
+fn document(world: &World, refs: &Path, files: &[&str]) {
+    let service = &world.service;
+    let pages: Value = serde_json::from_slice(&std::fs::read(refs.join("paper.json")).unwrap()).unwrap();
+    service.answer("documents:list", &json!(files));
+    let file = klein_wire::Args::new().object(|o| o.put("path", "/home/you/atlas/paper.pdf").put("name", "paper.pdf").put("bytes", Bytes::from(vec![1])).put("modified", 1.0));
+    service.answer_with("documents:read", move |_| Ok(Payload { value: file.values[0].clone(), blobs: file.blobs.clone() }));
+    let sizes: Vec<Value> = pages.as_array().unwrap().iter().map(|page| json!({ "width": page["width"], "height": page["height"] })).collect();
+    service.answer("pdf:open", &json!({ "pages": sizes }));
+    service.answer_with("pdf:text", move |args| Ok(Payload::of(&pages[args.values[0]["page"].as_u64().unwrap() as usize - 1]["text"])));
+    service.answer_with("pdf:render", |_| {
+        let drawn = klein_wire::Args::new().object(|o| o.put("width", 2).put("height", 2).put("pixels", Bytes::from(vec![255; 16])));
+        Ok(Payload { value: drawn.values[0].clone(), blobs: drawn.blobs })
+    });
+}
+
+fn paper(refs: &Path) -> World {
+    let refs = refs.to_owned();
+    let mut world = world("document", 721.0, |world| document(world, &refs, &[]));
+    world.app.open_document("paper.pdf", None, None);
+    settle(&mut world);
+    world
+}
+
+fn settle(world: &mut World) {
+    world.go(500);
+    world.window.wait_background();
+    world.go(600);
+}
+
+fn press(world: &mut World, name: &str) {
+    let el = world.window.get(name);
+    assist(el, Assist::Click);
+    settle(world);
+}
+
+fn drag(world: &mut World, from: (f32, f32), to: (f32, f32)) {
+    let at = |p: (f32, f32)| (721.0 + p.0, 132.0 + p.1);
+    world.window.drag(at(from), at(to));
+    settle(world);
+}
+
+fn draw(state: &str, refs: &Path) -> Option<World> {
+    Some(match state {
+        "document-list" => {
+            let refs = refs.to_owned();
+            world("document", 721.0, |world| document(world, &refs, &["paper.pdf", "docs/guide.html", "docs/architecture/overview.pdf"]))
+        }
+        "document-pdf" => paper(refs),
+        "document-pages" => {
+            let mut world = paper(refs);
+            press(&mut world, "Show pages");
+            world
+        }
+        "document-region" => {
+            let mut world = paper(refs);
+            press(&mut world, "Select a region");
+            drag(&mut world, (90.0, 150.0), (400.0, 300.0));
+            world
+        }
+        "document-selected" => {
+            let mut world = paper(refs);
+            drag(&mut world, (100.0, 180.0), (380.0, 182.0));
+            world
+        }
+        "document-find" => {
+            let mut world = paper(refs);
+            press(&mut world, "Find in document");
+            world.window.type_text("gradient");
+            settle(&mut world);
+            world
+        }
+        "document-zoomed" => {
+            let mut world = paper(refs);
+            // The search before it had scrolled to the very top.
+            world.window.move_to(1000.0, 400.0);
+            world.window.wheel(0.0, -400.0);
+            settle(&mut world);
+            for _ in 0..3 {
+                press(&mut world, "Zoom in");
+            }
+            world
+        }
+        _ => return None,
+    })
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (refs, out) = (PathBuf::from(&args[0]), PathBuf::from(&args[1]));
+    let only = args.get(2).cloned().unwrap_or_default();
+    for theme in ["dark", "light"] {
+        let mut states: Vec<String> = std::fs::read_dir(refs.join(theme).join("surfaces")).unwrap()
+            .filter_map(|file| file.ok()?.file_name().to_str()?.strip_suffix(".json").map(str::to_owned)).filter(|name| name.contains(&only)).collect();
+        states.sort();
+        for state in states {
+            let (refs, out, name) = (refs.clone(), out.clone(), state.clone());
+            // Hayai keeps what it shows by thread.
+            let done = std::thread::spawn(move || {
+                klein_look::choose(|choice| *choice = klein_look::Choice::klein(theme == "dark"));
+                klein_look::set_scale(2.0);
+                let Some(mut world) = draw(&name, &refs) else { return println!("{theme} {name}: not drawn here") };
+                world.window.input(Input::Pointer(Some((2.0, 2.0))));
+                world.go(300);
+                let want = Reference::open(&refs, theme).and_then(|all| all.shot("surfaces", &name)).unwrap();
+                let got = shot(&mut world.window, WINDOW);
+                let mut args = Args::new(&refs);
+                let left = if name.starts_with("document") { 721.0 } else { 981.0 };
+                args.region = Some(Rect { x: left, y: 48.0, w: WINDOW.0 - left, h: 852.0 });
+                args.out = Some(out);
+                let report = hold(&args, theme, "surfaces", &name, &want, &got).unwrap();
+                println!("{theme} {name}: {} of {} as they should be, {:.2} % of the pixels visibly apart", report.good, report.items, report.apart.visible * 100.0);
+                report.findings.iter().take(12).for_each(|finding| println!("    {finding}"));
+            });
+            if done.join().is_err() {
+                println!("{theme} {state}: it panicked");
+            }
+        }
+    }
+}

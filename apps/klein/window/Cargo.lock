@@ -919,9 +919,11 @@ dependencies = [
  "klein-kit",
  "klein-look",
  "klein-model",
+ "klein-parity",
  "klein-prose",
  "klein-web",
  "klein-wire",
+ "png",
  "serde_json",
 ]
 

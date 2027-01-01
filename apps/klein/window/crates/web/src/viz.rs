@@ -177,7 +177,7 @@ pub fn viz_figure(app: App, tab: &str, src: &str, title: &str, _wide: bool) -> E
 }
 
 /// A theme that changes reaches the page as it happens.
-pub(crate) fn follow_theme(page: &Page) {
+pub fn follow_theme(page: &Page) {
     let (own, last) = (page.clone(), RefCell::new(untrack(viz_theme)));
     effect(move || {
         let theme = viz_theme();
