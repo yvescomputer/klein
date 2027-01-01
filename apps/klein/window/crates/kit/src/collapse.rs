@@ -50,7 +50,7 @@ pub fn disclosure<M, N>(title: impl Prop<String, M>, hint: impl Prop<Option<Stri
     let arrow = klein_look::icon(icons::CHEVRON_RIGHT, 16.0).color(warm).shrink(0.0).rotate(eased(move || if open.get() { 90.0 } else { 0.0 }, FAST, EASE));
     head.role(Role::Button).label(title).expanded(open).on_click(move || open.update(|o| *o = !*o)).children([
         words(title, Type::new(size::TEXT_UI, 20.0).weight(450.0)).color(|| tokens().foreground).grow(),
-        row().shrink(1.0).child_if(memo(move || hint.get().is_some()), move || words(move || hint.get().unwrap_or_default(), Type::UI.sized(size::TEXT_META)).color(|| tokens().muted)),
+        row().shrink(1.0).child_if(memo(move || hint.get().is_some()), move || crate::facts(move || hint.get().unwrap_or_default(), Type::UI.sized(size::TEXT_META), || tokens().muted)),
         arrow,
     ]);
     ring(head, size::CONTROL_RADIUS, -2.0, move || feel.key());
