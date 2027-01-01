@@ -67,12 +67,16 @@ pub fn shot(app: &mut TestApp, size: (f32, f32)) -> Shot {
         let leaf = all.get(i + 1).is_none_or(|n| n.depth <= f.depth);
         let item = |kind, name: &str| Item {
             kind, role: role(f.role).into(), name: name.into(), holes: vec![], rect: r, seen, ink: seen, others: vec![], class: String::new(),
-            hidden: area(seen) < 1.0, covered: false, field: false, moving: false, css: None,
+            hidden: area(seen) < 1.0, covered: false, field: false, moving: false, css: None, labelled: false,
         };
         let is = app.semantics(f.el);
         let typed = is.text.as_ref().map(|t| t.text.as_str()).filter(|t| !t.trim().is_empty());
         if let Some(words) = f.text.as_deref().or(typed).filter(|t| !t.trim().is_empty()) {
             items.push(item(Kind::Text, words));
+        }
+        if is.hidden && crate::dom::is_control(role(f.role)) {
+            // Only for the pointer, as what has `aria-hidden` and no role in Electron.
+            continue;
         }
         if crate::dom::is_control(role(f.role)) || f.role == Role::ListItem {
             items.push(item(Kind::Control, &heard(app, &all, i)));

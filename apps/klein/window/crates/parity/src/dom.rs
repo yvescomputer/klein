@@ -169,7 +169,7 @@ fn walk(n: &Value, up: &Around, out: &mut Vec<(Item, Vec<i32>)>, over: &mut Vec<
     let mut z = up.z.clone();
     z.extend(style["zIndex"].as_str().and_then(|z| z.parse::<i32>().ok()));
     let item = |kind, role: &str, name: String| Item {
-        kind, role: role.into(), name, holes: vec![], rect: r, seen, ink: seen, others: vec![], class: if class.is_empty() { tag.into() } else { class.clone() }, hidden, covered: false, field: false, moving, css: None,
+        kind, role: role.into(), name, holes: vec![], rect: r, seen, ink: seen, others: vec![], class: if class.is_empty() { tag.into() } else { class.clone() }, hidden, covered: false, field: false, moving, css: None, labelled: false,
     };
 
     let role = role(n);
@@ -182,7 +182,7 @@ fn walk(n: &Value, up: &Around, out: &mut Vec<(Item, Vec<i32>)>, over: &mut Vec<
         let mut faint = vec![];
         each(n, &mut |k| if k["style"]["opacity"] == "0" { faint.push(content(k)) });
         faint.retain(|s| !s.trim().is_empty());
-        out.push((Item { holes: faint, ..item(Kind::Control, role, name.into_iter().flatten().find(|s| !s.trim().is_empty()).unwrap_or_default()) }, z.clone()));
+        out.push((Item { holes: faint, labelled: n["aria-label"].is_null() && matches!(role, "textbox" | "searchbox" | "combobox" | "switch" | "checkbox" | "slider"), ..item(Kind::Control, role, name.into_iter().flatten().find(|s| !s.trim().is_empty()).unwrap_or_default()) }, z.clone()));
     } else if let Some(name) = n["aria-label"].as_str().filter(|_| !role.is_empty() && !matches!(role, "img" | "presentation" | "none")) {
         out.push((item(Kind::Group, role, name.into()), z.clone()));
     }

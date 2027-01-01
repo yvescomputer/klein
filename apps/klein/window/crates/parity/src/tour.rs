@@ -351,7 +351,15 @@ impl Walk<'_> {
 
     fn context(&mut self, el: El) {
         let b = self.app.on_screen(el);
-        self.app.move_to(b.x + 20.0, b.y + 8.0);
+        // Electron's menu was asked of the element itself, wherever it was. Here the pointer has to hit it, and only the end of a
+        // tab may stick out of the strip.
+        let over = el.hovered();
+        let x = [b.x + 20.0, b.x + b.w / 2.0, b.x + b.w - 8.0].into_iter().find(|x| {
+            self.app.move_to(*x, b.y + 8.0);
+            self.app.update();
+            over.peek()
+        });
+        self.app.move_to(x.unwrap_or(b.x + 20.0), b.y + 8.0);
         for down in [true, false] {
             self.app.input(Input::Button { button: PointerButton::Right, down });
         }
