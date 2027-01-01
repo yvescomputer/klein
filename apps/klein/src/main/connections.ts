@@ -1,3 +1,4 @@
+import type { IncomingMessage } from "node:http";
 import WebSocket from "ws";
 import * as core from "@klein-kit/core";
 import { createAgent, detectProviders, resumeSession } from "@klein-kit/core";
@@ -45,6 +46,7 @@ import type {
   RepoIdentity,
 } from "../shared/ipc.js";
 import { remoteTimeline } from "./remote-history.js";
+import { requestMedia } from "./remote-media.js";
 import type { SavedTimeline } from "./timelines.js";
 import { Backoff } from "./backoff.js";
 import { isFingerprint, normalizeFingerprint } from "./tls-identity.js";
@@ -176,6 +178,8 @@ export interface Connection {
   sessionHistory(sessionId: string): Promise<HostedHistory>;
   /** Store a file on the server machine for a remote session's prompt parts; returns its remote path. Remote only. */
   upload(name: string, data: Uint8Array): Promise<string>;
+  /** Asks for a picture, video or page a reply of a hosted session shows. Remote only. */
+  media?(sessionId: string, id: string): Promise<IncomingMessage>;
   /** False once removed/disposed: nothing on it will come back. */
   readonly available: boolean;
   /** Check the link now (the computer woke up): reconnect at once if it's dead. */
@@ -716,6 +720,11 @@ class RemoteConnection implements Connection {
       }
       throw error;
     }
+  }
+
+  media(sessionId: string, id: string): Promise<IncomingMessage> {
+    if (this.#token === null) return Promise.reject(new Error(TOKEN_UNREADABLE));
+    return requestMedia({ url: this.#url, token: this.#token, fingerprint: this.#fingerprint }, sessionId, id);
   }
 
   async listProjects(): Promise<ServerFolder[]> {
