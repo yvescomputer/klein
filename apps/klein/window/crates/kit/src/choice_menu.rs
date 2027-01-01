@@ -95,6 +95,20 @@ impl Choice {
     pub fn pin(self, pin: Pinning) -> Choice {
         Choice { pin: Some(pin), ..self }
     }
+    /// Nothing but its tick tells that it is pinned: for a row among the pinned ones.
+    pub fn unmarked(mut self) -> Choice {
+        if let Some(pin) = &mut self.pin {
+            pin.unmarked = true;
+        }
+        self
+    }
+    /// Something is said at its end already.
+    pub fn hints(&self) -> bool {
+        self.hint.is_some()
+    }
+    pub fn is(&self, key: &str) -> bool {
+        self.key == key
+    }
     /// Whose it is, where the mark before the name says so.
     pub fn by(self, by: impl Into<String>) -> Choice {
         Choice { by: Some(by.into()), ..self }
@@ -139,8 +153,8 @@ pub enum Closed {
 }
 
 struct Search {
-    hint: String,
-    empty: String,
+    hint: Signal<String>,
+    empty: Signal<String>,
     query: Signal<String>,
 }
 struct Tabs {
@@ -182,8 +196,8 @@ impl ChoiceMenu {
         ChoiceMenu { width: Some(width), ..self }
     }
     /// Shows the field, and leaves it to `items` to find the rows for `query`. Without it, typing goes to a row.
-    pub fn search(self, hint: impl Into<String>, empty: impl Into<String>, query: Signal<String>) -> ChoiceMenu {
-        ChoiceMenu { search: Some(Search { hint: hint.into(), empty: empty.into(), query }), ..self }
+    pub fn search<M, N>(self, hint: impl Prop<String, M>, empty: impl Prop<String, N>, query: Signal<String>) -> ChoiceMenu {
+        ChoiceMenu { search: Some(Search { hint: live(hint, String::new()), empty: live(empty, String::new()), query }), ..self }
     }
     /// `at` is the one listed, and nothing for what the menu opens with.
     pub fn tabs(self, label: impl Into<String>, all: impl Fn() -> Vec<ChoiceTab> + 'static, at: Signal<Option<String>>) -> ChoiceMenu {
@@ -279,12 +293,12 @@ impl ChoiceMenu {
         let (rows, last) = (col(), Rc::new(Cell::new(None)));
         {
             let (all, pick) = (all.clone(), pick.clone());
-            let empty = search.as_ref().map(|s| s.empty.clone());
+            let empty = search.as_ref().map(|s| s.empty);
             rows.dynamic(move || {
                 round.get();
                 let list = all.borrow().clone();
                 if list.is_empty() {
-                    return empty.iter().map(|e| line(e.clone()).role(Role::Status)).collect();
+                    return empty.iter().map(|e| line(*e).role(Role::Status)).collect();
                 }
                 list.into_iter().map(|c| {
                     let apart = c.apart;
@@ -327,7 +341,7 @@ impl ChoiceMenu {
                 held.set(full.then(|| tall.peek().1));
             }
         });
-        let hint = search.as_ref().map_or(String::new(), |s| s.hint.clone());
+        let hint = search.as_ref().map_or_else(|| signal(String::new()), |s| s.hint);
         let field = TextField::new(query).inline().typed(ROW).label(label).hint(hint).on_change(typed).autofocus().el().role(Role::ComboBox).expanded(true);
         let turn_to = {
             let at = tabs.as_ref().map(|t| t.at);
