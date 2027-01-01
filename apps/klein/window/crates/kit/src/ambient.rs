@@ -24,6 +24,10 @@ fn with<R>(f: impl FnOnce(&Clock) -> R) -> R {
     })))
 }
 fn join(by: i32) {
+    // What still turns when the thread ends leaves after the clock is gone.
+    if CLOCK.try_with(|_| ()).is_err() {
+        return;
+    }
     with(|c| {
         c.users.set(c.users.get().saturating_add_signed(by));
         let mut ticking = c.ticking.borrow_mut();

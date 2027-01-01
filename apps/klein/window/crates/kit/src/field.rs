@@ -3,7 +3,7 @@
 use crate::{base::*, button::{IconButton, Size}};
 use hayai::*;
 use klein_look::{Type, Typed, icons, motion, size, tokens, words};
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 /// What a field looks like around its text.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -114,6 +114,14 @@ impl TextField {
         }
         if self.autofocus {
             e.autofocus();
+            // Opened with a key, Hayai would select all of it. In a browser the caret is behind what is there.
+            let (fresh, text) = (Cell::new(!self.selected), self.text);
+            e.on_focus(move |on| {
+                if on && fresh.replace(false) {
+                    let end = text.peek().len();
+                    e.editing().select(end..end);
+                }
+            });
         }
         if self.selected {
             e.editing().select(0..self.text.peek().len());

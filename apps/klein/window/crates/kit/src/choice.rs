@@ -140,6 +140,15 @@ impl<T> Segment<T> {
 
 /// `segmented([("off", "Off"), ("on", "On")].map(|(v, l)| Segment::new(v, l)), mode, |v| mode.set(v))`
 pub fn segmented<T: PartialEq + Clone + 'static, M>(options: impl IntoIterator<Item = Segment<T>>, value: impl Fn() -> T + 'static, off: impl Prop<bool, M>, change: impl Fn(T) + 'static) -> El {
+    segments(options, value, off, change, 28.0, (10.0, 4.0))
+}
+
+/// The same for the head of a tab: 28 high in all.
+pub fn segmented_tight<T: PartialEq + Clone + 'static, M>(options: impl IntoIterator<Item = Segment<T>>, value: impl Fn() -> T + 'static, off: impl Prop<bool, M>, change: impl Fn(T) + 'static) -> El {
+    segments(options, value, off, change, 24.0, (8.0, 2.0))
+}
+
+fn segments<T: PartialEq + Clone + 'static, M>(options: impl IntoIterator<Item = Segment<T>>, value: impl Fn() -> T + 'static, off: impl Prop<bool, M>, change: impl Fn(T) + 'static, high: f32, pad: (f32, f32)) -> El {
     let all: Vec<Segment<T>> = options.into_iter().collect();
     let (now, off, change) = (signal(None::<usize>), live(off, false), Rc::new(change));
     let values: Vec<T> = all.iter().map(|s| s.value.clone()).collect();
@@ -150,7 +159,7 @@ pub fn segmented<T: PartialEq + Clone + 'static, M>(options: impl IntoIterator<I
     let e = row().radius(size::RADIUS_MD).pad(2.0, 2.0).shrink(0.0).bg(|| tokens().well);
     for (i, s) in all.into_iter().enumerate() {
         let (shut, change, v) = (s.disabled, change.clone(), s.value);
-        let o = row().center().min_h(28.0).pad(10.0, 4.0).radius(size::RADIUS_SM);
+        let o = row().center().min_h(high).pad(pad.0, pad.1).radius(size::RADIUS_SM);
         let gone = memo(move || shut || off.get());
         let feel = Feel::of(o, gone);
         let on = move || now.get() == Some(i);
