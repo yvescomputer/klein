@@ -152,10 +152,34 @@ impl Alive {
             all.insert(*last);
             *last
         });
-        on_cleanup(move || _ = ALIVE.with_borrow_mut(|a| a.1.remove(&id)));
+        // A window can outlive this by a little when its thread ends.
+        on_cleanup(move || _ = ALIVE.try_with(|a| a.borrow_mut().1.remove(&id)));
         Alive(id)
     }
     pub fn get(self) -> bool {
         ALIVE.with_borrow(|a| a.1.contains(&self.0))
     }
+}
+
+/// A label that hands a press on to what it names. That one is there for the keyboard and for screen readers.
+pub fn pressed(label: El, act: impl Fn() + 'static) -> El {
+    let (size, held) = (label.measured(), std::cell::Cell::new(false));
+    label.on_event(move |e| match e {
+        Event::Down(p) if p.button == PointerButton::Left => {
+            held.set(true);
+            true
+        }
+        Event::Up(p) => {
+            let (w, h) = size.peek();
+            if held.replace(false) && p.x >= 0.0 && p.y >= 0.0 && p.x <= w && p.y <= h {
+                act();
+            }
+            true
+        }
+        Event::Cancel => {
+            held.set(false);
+            true
+        }
+        _ => false,
+    })
 }

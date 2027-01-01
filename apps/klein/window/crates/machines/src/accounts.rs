@@ -394,7 +394,7 @@ fn key_form(app: App) -> El {
     let line = |label: &'static str, control: El| {
         let said = words(label, Type::UI).color(foreground).w(112.0).shrink(0.0);
         control.labelled_by(said);
-        said.on_click(move || _ = control.focus()).skip_tab().focus_ring(false).role(Role::Label);
+        pressed(said, move || _ = control.focus());
         row().align(Align::Center).gap(12.0).children([said, control.grow().min_w(0.0)])
     };
     let agent = Select::new(PROVIDER_LABELS.iter().map(|(id, l)| (id.clone(), l.to_string())).collect::<Vec<_>>(), move || provider.get(), move |p| {
@@ -412,11 +412,11 @@ fn key_form(app: App) -> El {
         });
         let said = words("Set environment variables instead", Type::UI).color(foreground);
         tick.labelled_by(said);
-        row().align(Align::Center).gap(8.0).children([tick, said.on_click(move || {
+        row().align(Align::Center).gap(8.0).children([tick, pressed(said, move || {
             let on = !custom.peek();
             clear();
             custom.set(on);
-        }).skip_tab().focus_ring(false).role(Role::Label)])
+        })])
     });
     form.child_if(by_environment, move || {
         let area = needed(environment, TextField::area(environment, 1).mono().hint(move || format!("{{\"{}\": \"…\"}}", profile_variable(&provider.get()))).el());

@@ -369,3 +369,29 @@ impl TypedAs for El {
         self.typed(t)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As uqr draws them for the same links, in size and in every module.
+    #[test]
+    fn the_codes_are_those_of_electron() {
+        let pin = "ab12".repeat(16);
+        let links = [
+            ("klein://connect?url=ws%3A%2F%2F100.64.1.2%3A12199%2Fws&token=t".to_owned(), 35, 0x2e0b_dcbd_db1c_b1ae_u64),
+            (format!("klein://connect?url=wss%3A%2F%2F100.64.10.5%3A12199%2Fws&token=tok_synthetic_0123456789&name=studio&fp={pin}"), 51, 0x560e_9b88_ff6e_6083),
+            (format!("klein://connect?url=wss%3A%2F%2Fada.tail0000.ts.net%3A12244%2Fws&token={}&name=B%C3%BCro&fp={pin}", "Zz9-_".repeat(9)), 55, 0xff56_54a5_8aeb_503f),
+        ];
+        for (link, size, sum) in links {
+            let all = modules(&link).unwrap();
+            let got = all.iter().flatten().fold(0xcbf2_9ce4_8422_2325_u64, |h, on| (h ^ u64::from(*on)).wrapping_mul(0x100_0000_01b3));
+            assert_eq!((all.len(), got), (size, sum), "{link}");
+        }
+    }
+
+    #[test]
+    fn the_time_left_is_counted_in_whole_seconds() {
+        assert_eq!([0.0, 900.0, 1000.0, 61_500.0, 300_000.0].map(|ms| remaining(ms, 0.0)), ["Expired", "Expired", "1s", "1m 01s", "5m 00s"]);
+    }
+}

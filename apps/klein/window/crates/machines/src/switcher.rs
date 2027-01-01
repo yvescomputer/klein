@@ -165,7 +165,7 @@ pub fn workspace_switcher(app: App) -> El {
     let at = signal(None::<El>);
     // Asked of what is around the button, as that keeps its own ring by it.
     let around = row();
-    let by_key = around.focused_by_key();
+    let (by_key, under) = (around.focused_by_key(), around.hovered());
     let press = move || {
         if let Some(open) = menu.peek() {
             menu.set(None);
@@ -173,7 +173,8 @@ pub fn workspace_switcher(app: App) -> El {
         }
         let Some(e) = at.peek() else { return };
         let by_key = by_key.peek();
-        menu.set(Some(Menu::new(At::El(e), entries()).width(312.0).name("Computers").keyboard(by_key).on_close(move || menu.set(None)).open()));
+        // The press on the button itself is not outside: its click closes the menu.
+        menu.set(Some(Menu::new(At::El(e), entries()).width(312.0).name("Computers").keyboard(by_key).keeps(move || under.peek()).on_close(move || menu.set(None)).open()));
     };
     let trouble = memo(move || !offline.get() && (over.get() || moving.with(|m| m.as_ref().is_some_and(|m| m.1))));
     let e = item_button(Kind::Trigger, false, press, |feel| {

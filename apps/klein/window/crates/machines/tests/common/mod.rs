@@ -41,8 +41,8 @@ pub fn overview(more: Value) -> Value {
 }
 pub fn pairing(secs: f64) -> Value {
     json!({
-        "urls": ["wss://100.64.10.5:12199/ws"], "token": "token-1", "payload": "klein://connect?url=wss%3A%2F%2F100.64.10.5%3A12199%2Fws&token=token-1", "pairCode": "0G4RK0000123",
-        "pairCodeExpiresAt": NOW + secs * 1000.0, "warnings": [],
+        "token": "token-123456", "fingerprint": "ab12cd34", "pairCode": { "code": "7K3QM-9TXWD", "expiresAt": NOW + secs * 1000.0 },
+        "routes": [{ "label": "Tailscale", "url": "wss://100.64.10.5:12199/ws", "payload": "klein://connect?url=wss%3A%2F%2F100.64.10.5%3A12199%2Fws&token=token-123456" }],
     })
 }
 
@@ -53,11 +53,12 @@ pub fn service(connections: &[Value], more: Value) -> FakeBridge {
     settings["onboarded"] = json!(true);
     let start = with(json!({
         "homeDir": "/home/you", "platform": "linux", "projects": [], "chats": [], "connections": connections, "layout": { "tabs": [] }, "mobile": { "running": false }, "update": null,
-        "settings": settings, "computer": { "paused": false, "chats": [] }, "computerPrompts": [], "themes": [], "pets": [], "archiveKeepsWorking": true,
+        "settings": settings.clone(), "computer": { "paused": false, "chats": [] }, "computerPrompts": [], "themes": [], "pets": [], "archiveKeepsWorking": true,
     }), more);
     service.answer("app:bootstrap", &start).answer("chats:list", &json!([])).answer("providers:detect", &json!([
         { "provider": "claude", "installed": true, "authenticated": true }, { "provider": "codex", "installed": true, "authenticated": true },
     ]));
+    service.answer_with("settings:patch", move |args| Ok(Payload::of(&with(settings.clone(), args.values[0].clone()))));
     let all = machines(connections);
     service.answer_with("machines:call", move |args| match args.values[0].as_str() {
         Some("snapshot" | "refresh") => Ok(Payload::of(&all)),
@@ -66,9 +67,11 @@ pub fn service(connections: &[Value], more: Value) -> FakeBridge {
     service.answer("remote:overview", &overview(json!({}))).answer("remote:computers", &json!([])).answer("servers:discover-tailscale", &json!({ "running": true, "cliAvailable": true, "peers": [] }));
     service.answer("mobile:pairing", &pairing(300.0)).answer("mcp:standing", &json!([])).answer("sites:list", &json!([])).answer("accounts:signing-in", &Value::Null);
     service.answer("accounts:list", &json!([])).answer("accounts:standing", &json!({ "accounts": [], "switching": "automatic" }));
-    for quiet in ["window:ready", "layout:save", "app:pending-approvals", "settings:set", "servers:pair", "servers:add", "servers:update", "servers:remove", "servers:reconnect", "mobile:stop"] {
+    for quiet in ["window:ready", "layout:save", "app:pending-approvals", "servers:remove", "servers:reconnect", "mobile:stop"] {
         service.answer(quiet, &Value::Null);
     }
+    let paired = server("s9", "attic", "connecting");
+    service.answer("servers:pair-code", &paired).answer("servers:add", &paired).answer("servers:update", &server("s1", "workshop two", "connected"));
     service
 }
 
