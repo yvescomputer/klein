@@ -128,6 +128,8 @@ pub fn role(n: &Value) -> &str {
     n["role"].as_str().unwrap_or(match n["tag"].as_str().unwrap_or_default() {
         "button" | "summary" => "button",
         "a" => "link",
+        // The layouts don't say what kind of an input it is. Text is written only where the pointer says so.
+        "input" if n["style"]["cursor"] == "pointer" && n["value"].is_string() => if n["value"] == "on" { "checkbox" } else { "slider" },
         "input" | "textarea" => "textbox",
         "select" => "combobox",
         "dialog" => "dialog",
@@ -200,7 +202,7 @@ fn walk(n: &Value, up: &Around, out: &mut Vec<(Item, Vec<i32>)>, over: &mut Vec<
     }
 
     // Words of its own, or a line put together from several pieces.
-    let typed = n["value"].as_str().or(n["placeholder"].as_str().filter(|_| n["text"].is_null())).filter(|s| !s.is_empty());
+    let typed = n["value"].as_str().filter(|_| !matches!(role, "slider" | "checkbox")).or(n["placeholder"].as_str().filter(|_| n["text"].is_null())).filter(|s| !s.is_empty());
     let own = n["text"].as_str().filter(|_| !matches!(tag, "textarea" | "input"));
     let parts: Vec<&Value> = kids(n).filter(|k| running(k) && !content(k).trim().is_empty()).collect();
     let starts = !up.in_text && (own.is_some() || !parts.is_empty());
