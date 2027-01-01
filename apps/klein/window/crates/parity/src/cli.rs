@@ -160,6 +160,11 @@ fn look(args: &Args, theme: &str, part: &str, state: &str, build: Build) -> Resu
         (None, Some(build)) => tour::walk(&reference, part, state, theme == "dark", build)?,
         (None, None) => return Err("there is nothing to draw".into()),
     };
+    Ok((hold(args, theme, part, state, &want, &got)?, problems))
+}
+
+/// Compares two pictures of a state, such as one of `shot` with one that no walk reaches, and writes pictures if `out` is set.
+pub fn hold(args: &Args, theme: &str, part: &str, state: &str, want: &Shot, got: &Shot) -> Result<Report, String> {
     if (want.picture.w, want.picture.h) != (got.picture.w, got.picture.h) {
         return Err(format!("the pictures have different sizes: {:?} and {:?}", want.picture, got.picture));
     }
@@ -168,11 +173,11 @@ fn look(args: &Args, theme: &str, part: &str, state: &str, build: Build) -> Resu
     if region.w < 1.0 || region.h < 1.0 {
         return Err("the region is not in the window".into());
     }
-    let (report, map) = compare::compare(&want, &got, region, args.near);
+    let (report, map) = compare::compare(want, got, region, args.near);
     if let Some(out) = &args.out {
-        pictures(&out.join(theme).join(part), state, &want, &got, &report, &map, window).map_err(|e| format!("{}: {e}", out.display()))?;
+        pictures(&out.join(theme).join(part), state, want, got, &report, &map, window).map_err(|e| format!("{}: {e}", out.display()))?;
     }
-    Ok((report, problems))
+    Ok(report)
 }
 
 /// `<state>.png` with everything at half the size, and `<state>-1.png` and so on with the worst findings close up.
