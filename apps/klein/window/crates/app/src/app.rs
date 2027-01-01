@@ -359,7 +359,7 @@ signals! {
     /// Whether any of the window can be seen.
     visible: bool = true;
     prefers_dark: bool = false;
-    /// Modal dialogs the surfaces opened: app shortcuts don't act on what is behind one.
+    /// How many dialogs are open, each counted once with `counted`: shortcuts don't act on what is behind one.
     modals: u32 = 0;
 
     tab_menu: Option<TabMenu> = None;

@@ -18,7 +18,7 @@ const PAGE: i64 = 8;
 const LEAST: usize = 3;
 
 pub fn watch(app: App) {
-    follow(move || app.palette_open.get().then_some(()), move || app.close_palette(), move |(), done| {
+    follow(app, move || app.palette_open.get().then_some(()), move || app.close_palette(), move |(), done| {
         Dialog::new("Search").sheet(Sheet::Palette).on_close(move || done()).open(move |close| palette(app, close))
     });
 }

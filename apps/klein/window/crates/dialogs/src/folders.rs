@@ -13,7 +13,7 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::Duration};
 const HURRIED: f64 = 1000.0;
 
 pub fn watch(app: App) {
-    follow(move || app.browsing.get(), move || app.close_folders(), move |connection, done| {
+    follow(app, move || app.browsing.get(), move || app.close_folders(), move |connection, done| {
         let server = server_name(app, &connection);
         folders(app, connection, server, move |path, failed| app.choose_folder(&path).then(move |r| if let Err(e) = r { failed(e) }), move || done())
     });

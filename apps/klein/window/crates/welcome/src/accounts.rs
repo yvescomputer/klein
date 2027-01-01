@@ -446,7 +446,7 @@ fn menu(
         let (list, id, name) = (list.clone(), account.id.clone(), account.name.clone());
         items.push(
             MenuItem::new("Remove", move || {
-                let (list, id) = (list.clone(), id.clone());
+                let (list, id, closed) = (list.clone(), id.clone(), list.app.counted());
                 ConfirmDialog::new(
                     format!("Remove {name}?"),
                     "Klein stops using this account. Your chats stay.",
@@ -454,6 +454,7 @@ fn menu(
                     move || list.change(list.app.accounts_remove(&list.provider, &id), |()| ()),
                 )
                 .danger()
+                .on_close(closed)
                 .open();
             })
             .danger()

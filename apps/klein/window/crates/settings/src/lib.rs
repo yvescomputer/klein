@@ -2,7 +2,6 @@
 
 mod appearance;
 mod archived;
-mod backgrounds;
 mod chats;
 mod computer;
 mod finding;
@@ -16,9 +15,6 @@ mod themes;
 mod ui;
 mod usage;
 mod words;
-
-pub use backgrounds::backgrounds;
-pub use pets::hatch;
 
 use finding::Finding;
 use hayai::*;
@@ -48,22 +44,16 @@ fn section_of(id: &str) -> SettingsSection {
     SECTIONS.iter().find(|e| e.1 == id).map_or(SettingsSection::General, |e| e.0)
 }
 
-/// Settings while `App::settings_open`, and the two dialogs that are opened from it and from search: backgrounds, and a new pet.
+/// Settings while `App::settings_open`. The two dialogs that are opened from it, backgrounds and a new pet, are in
+/// `klein-dialogs`.
 pub fn settings(app: App) -> El {
-    layer().children([
-        layer().child_if(app.settings_open, move || opened(app, open(app))),
-        layer().child_if(app.backgrounds_open, move || opened(app, backgrounds(app))),
-        layer().child_if(app.hatch_open, move || opened(app, hatch(app))),
-    ])
-}
-fn layer() -> El {
-    col().click_through().pin(Some(0.0), Some(0.0), None, None)
+    col().click_through().pin(Some(0.0), Some(0.0), None, None).child_if(app.settings_open, move || opened(app, open(app)))
 }
 /// Counts as a dialog, and goes, with what asked for it.
 fn opened(app: App, o: Overlay) -> El {
-    untrack(|| app.modals.update(|n| *n += 1));
+    let closed = app.counted();
     on_cleanup(move || {
-        untrack(|| app.modals.update(|n| *n = n.saturating_sub(1)));
+        untrack(closed);
         o.close();
     });
     col()

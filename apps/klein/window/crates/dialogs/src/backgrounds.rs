@@ -18,7 +18,7 @@ const REST: Duration = Duration::from_millis(350);
 const FROM_DISK: &str = "import";
 
 pub fn watch(app: App) {
-    follow(move || app.backgrounds_open.get().then_some(()), move || app.backgrounds_open.set(false), move |(), done| backgrounds(app, move || done()));
+    follow(app, move || app.backgrounds_open.get().then_some(()), move || app.backgrounds_open.set(false), move |(), done| backgrounds(app, move || done()));
 }
 
 #[derive(Clone, PartialEq)]
@@ -60,6 +60,8 @@ struct Work {
     turn: Rc<Cell<u32>>,
     starring: Rc<RefCell<HashSet<String>>>,
     pictures: Rc<RefCell<HashMap<String, Signal<Option<Picture>>>>>,
+    /// Images that a small picture was asked of here, once each.
+    drawn: Rc<RefCell<HashSet<String>>>,
     there: Rc<dyn Fn() -> bool>,
 }
 
@@ -185,17 +187,47 @@ impl Work {
         let p = signal(None);
         self.pictures.borrow_mut().insert(t.key.clone(), p);
         let there = self.there.clone();
-        let show = move |b: Option<Bytes>| if let Some(b) = b.filter(|_| there()) {
+        let show = move |b: Result<Bytes, String>| if let Ok(b) = b && there() {
             p.set(Some(picture(b.to_vec())));
         };
         let inline = |s: &str| data_picture(s).map(|d| p.set(Some(d))).is_some();
         match (&t.wallpaper, &t.entry) {
-            (Some(w), _) => if !inline(&w.thumb) && !w.thumb.is_empty() { self.app.wallhaven_thumb(w).then(move |b| show(b.ok())) },
-            // The service makes none of a WebP. That it is all of the image and no small one of it is not to be seen.
-            (_, Some(e)) => if !inline(&e.thumb) { self.app.read_backdrop(&e.id).then(move |b| show(b.ok().flatten())) },
+            (Some(w), _) => if !inline(&w.thumb) && !w.thumb.is_empty() { self.app.wallhaven_thumb(w).then(show) },
+            (_, Some(e)) => _ = inline(&e.thumb),
             _ => {}
         }
         p
+    }
+    /// Images the service can't read (WebP) come without a small picture. It is made here, one after the other, and kept.
+    fn draw_missing(&self) {
+        let me = self.clone();
+        effect(move || {
+            let all: Vec<String> = me.library.with(|l| l.iter().filter(|e| e.thumb.is_empty() && !me.drawn.borrow().contains(&e.id)).map(|e| e.id.clone()).collect());
+            me.drawn.borrow_mut().extend(all.iter().cloned());
+            untrack(|| me.clone().draw(all.into_iter()));
+        });
+    }
+    fn draw(self, mut ids: std::vec::IntoIter<String>) {
+        let Some(id) = ids.next() else { return };
+        let app = self.app;
+        klein_welcome::backdrop_thumbnail(app, &id.clone(), move |made| {
+            if !(self.there)() {
+                return;
+            }
+            let Some((jpeg, resolution)) = made else { return self.draw(ids) };
+            app.save_backdrop_thumb(&id, &jpeg, &resolution).then(move |saved| {
+                if !(self.there)() {
+                    return;
+                }
+                if let Ok(Some(saved)) = saved {
+                    if let Some(p) = self.pictures.borrow().get(&saved.id) {
+                        p.set(data_picture(&saved.thumb));
+                    }
+                    self.library.update(|l| if let Some(e) = l.iter_mut().find(|e| e.id == saved.id) { *e = saved });
+                }
+                self.draw(ids);
+            });
+        });
     }
     fn search(&self) {
         let me = self.clone();
@@ -245,13 +277,14 @@ fn backgrounds(app: App, done: impl Fn() + 'static) -> Overlay {
     Dialog::new("Background").width(1112.0).bare().on_close(done).open(move |close| {
         let w = Work {
             app, saved: signal(false), query: signal(String::new()), random: signal(false), page: signal(1), found: signal(Found { wallpapers: vec![], last: 1 }), loading: signal(false), library: signal(vec![]),
-            busy: signal(None), error: signal(None), seed: Rc::default(), turn: Rc::default(), starring: Rc::default(), pictures: Rc::default(), there: Rc::new(here()),
+            busy: signal(None), error: signal(None), seed: Rc::default(), turn: Rc::default(), starring: Rc::default(), pictures: Rc::default(), drawn: Rc::default(), there: Rc::new(here()),
         };
         // Closing takes back what is still loading. It could otherwise switch the background on again that was just switched off.
         let turn = w.turn.clone();
         on_cleanup(move || turn.set(turn.get() + 1));
         let me = w.clone();
         app.list_backdrops().then(move |l| if let Ok(l) = l && (me.there)() { me.library.set(l) });
+        w.draw_missing();
         w.search();
 
         let me = w.clone();

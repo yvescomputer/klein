@@ -571,7 +571,10 @@ fn changes(own: &Review) -> El {
 }
 
 pub fn more_row(text: impl Fn() -> String + 'static) -> El {
-    row().shrink(0.0).pad(EDGE, 8.0).child(words(text, Type::META).color(muted))
+    more_in(Site::Panel, text)
+}
+pub fn more_in(place: Site, text: impl Fn() -> String + 'static) -> El {
+    place.pad(row().shrink(0.0), EDGE, 8.0, EDGE, 8.0).child(words(text, Type::META).color(muted))
 }
 
 fn notice_row(notice: &Notice) -> El {
@@ -802,6 +805,9 @@ pub type RowActions = Rc<dyn Fn() -> (El, El)>;
 /// One file: a row that opens its diff. What else can be done with it takes the place of the counts while the row is
 /// pointed at.
 pub fn file_row(file: Signal<FileDiff>, actions: Option<RowActions>, open_file: Option<Rc<dyn Fn(&str)>>) -> El {
+    file_in(Site::Panel, file, actions, open_file)
+}
+pub fn file_in(place: Site, file: Signal<FileDiff>, actions: Option<RowActions>, open_file: Option<Rc<dyn Fn(&str)>>) -> El {
     let open = signal(false);
     let status = memo(move || file.with(|file| status_of(&file.status)));
     // A saved diff past its size may keep no patch at all, only the note that it was cut.
@@ -875,10 +881,10 @@ pub fn file_row(file: Signal<FileDiff>, actions: Option<RowActions>, open_file: 
     if has_actions {
         head.child(hidden.pin(None, Some(0.0), Some(36.0), Some(0.0)).opacity(move || if near.get() { 1.0 } else { 0.0 }));
     }
-    col().child(col().pad(EDGE - 8.0, 0.0).child(head)).child_if(open, move || diff_box(file))
+    col().child(place.pad(col(), EDGE - 8.0, 0.0, EDGE - 8.0, 0.0).child(head)).child_if(open, move || diff_box(place, file))
 }
 
-fn diff_box(file: Signal<FileDiff>) -> El {
+fn diff_box(place: Site, file: Signal<FileDiff>) -> El {
     let note = |text: &'static str| row().pad(12.0, 8.0).child(words(text, Type::new(size::TEXT_META, 20.0).body()).color(muted));
     let parts = move |view: El| col().dynamic(move || {
         let (binary, cut, none) = file.with(|file| (file.binary == Some(true), file.truncated == Some(true), file.patch.is_empty()));
@@ -893,5 +899,5 @@ fn diff_box(file: Signal<FileDiff>) -> El {
         }
         parts
     });
-    col().pad_each(EDGE, 4.0, EDGE, 12.0).child(sideways(520.0, |view| parts(view.selectable())))
+    place.pad(col(), EDGE, 4.0, EDGE, 12.0).child(sideways(520.0, |view| parts(view.selectable())))
 }

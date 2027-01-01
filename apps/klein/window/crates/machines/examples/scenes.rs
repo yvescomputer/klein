@@ -126,12 +126,10 @@ fn hold(s: &Value, name: &str, theme: &str, a: &Args) -> Result<(klein_parity::R
         let app = App::new(Klein::new(from), Keep::in_memory());
         o.set(Some(app));
         app.start();
-        klein_machines::layer(app);
         if let Some(page) = page {
             after(Duration::from_millis(400), move || open_settings(app, &page, v));
         }
-        // Where the toolbar has it.
-        col().fill().child(row().pin(Some(1277.16), Some(10.0), None, None).child(klein_machines::workspace_switcher(app)))
+        col().fill().child(klein_dialogs::layer_with(app, klein_dialogs::Parts { paired_access: Rc::new(|app| Some(klein_machines::paired_access(app))), changes: Rc::new(klein_panel::link_changes) }))
     });
     let mut w = Stage { window, app: out.get().unwrap(), view: None };
     w.window.set_frame(Duration::from_millis(50));

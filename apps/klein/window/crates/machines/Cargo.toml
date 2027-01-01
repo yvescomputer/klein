@@ -15,9 +15,10 @@ klein-model = { path = "../model" }
 klein-wire = { path = "../wire" }
 hayai.workspace = true
 serde_json.workspace = true
-klein-prose = { path = "../prose" }
-qrcodegen = "1.8"
 url = "2"
 
 [dev-dependencies]
 klein-parity = { path = "../parity" }
+klein-dialogs = { path = "../dialogs" }
+klein-panel = { path = "../panel" }
+klein-panes = { path = "../panes" }

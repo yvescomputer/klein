@@ -1,5 +1,6 @@
-//! Settings pages about other places: machines, phones, accounts, tools and MCP, sites. Also the dialogs and lists elsewhere in
-//! the window that show the same: remote access, commands on other computers, the switch in the toolbar.
+//! Settings pages about other places: machines, phones, accounts, tools and MCP, sites. Also the lists
+//! elsewhere in the window that show the same: remote access, and commands on other computers. Their dialogs are in
+//! `klein-dialogs`.
 
 mod access;
 mod accounts;
@@ -8,10 +9,8 @@ mod inside;
 mod job;
 mod machines;
 mod mcp_host;
-mod mobile;
 mod servers;
 mod sites;
-mod switcher;
 mod terminal;
 mod tools;
 
@@ -20,11 +19,9 @@ use klein_app::{App, SettingsTarget};
 
 pub use access::{access_line, remote_access};
 pub use accounts::{AccountList, account_rows, accounts, switching_row};
-pub use job::{remote_job_dialog, remote_jobs, worktree_changes};
+pub use job::remote_jobs;
 pub use machines::{MachinesPlace, machines};
-pub use mobile::{mobile_attention, mobile_dialog, mobile_status_text};
-pub use switcher::workspace_switcher;
-pub use terminal::{DrawScreen, DrawTerminal, ScreenPlace, TerminalPlace, TerminalView, console, draw_screens_with, draw_terminals_with, expand_button};
+pub use terminal::{DrawScreen, DrawTerminal, ScreenPlace, TerminalPlace, draw_screens_with, draw_terminals_with};
 
 /// The page of Settings with this section id, if it is one of these. Without the room around it, which is that of Settings.
 pub fn page(app: App, section: &str) -> El {
@@ -47,35 +44,7 @@ fn request_of(app: App) -> Signal<u64> {
     }))
 }
 
-/// The dialogs that open from anywhere in the window. Call it once, in the window's root.
-pub fn layer(app: App) {
-    let (mobile, job) = (signal(None::<Overlay>), signal(None::<Overlay>));
-    effect(move || {
-        let first = app.mobile_open.get();
-        untrack(|| match (first, mobile.peek()) {
-            (Some(first), None) => mobile.set(Some(mobile_dialog(app, first, move || {
-                mobile.set(None);
-                app.mobile_open.set(None);
-            }))),
-            (None, Some(open)) => open.close(),
-            _ => {}
-        });
-    });
-    effect(move || {
-        let id = app.remote_job.get();
-        untrack(|| {
-            if let Some(open) = job.peek() {
-                job.set(None);
-                open.close();
-            }
-            let Some(id) = id else { return };
-            let of = id.clone();
-            job.set(Some(remote_job_dialog(app, &id, move || {
-                if app.remote_job.peek().as_ref() == Some(&of) {
-                    job.set(None);
-                    app.remote_job.set(None);
-                }
-            })));
-        });
-    });
+/// What paired devices may do here, for the dialog that pairs them. Each row takes the 12 above it itself.
+pub fn paired_access(app: App) -> El {
+    access::paired_rows(access::Access::new(app), access::Place::Dialog)
 }

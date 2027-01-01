@@ -527,13 +527,7 @@ fn omarchy(me: Here) -> El {
     let dialog = move || {
         let add = add.clone();
         let (file, lines) = bind.peek().unwrap_or_default();
-        let o = confirm_bind(file, lines, move || asking.set(false), move || add("bind", app.add_computer_stop_bind()));
-        app.modals.update(|n| *n += 1);
-        on_cleanup(move || {
-            untrack(|| app.modals.update(|n| *n = n.saturating_sub(1)));
-            o.close();
-        });
-        col()
+        crate::opened(app, confirm_bind(file, lines, move || asking.set(false), move || add("bind", app.add_computer_stop_bind())))
     };
     when(move || bind.with(Option::is_some) || widget.get().is_some() || failed.with(Option::is_some), move || {
         let install = install.clone();

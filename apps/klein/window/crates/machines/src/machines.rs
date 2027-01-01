@@ -1,6 +1,6 @@
 //! Settings → Machines: this computer and what paired devices may do here, then the computers paired with it.
 
-use crate::{access::{Access, Place, paired_rows, recent_sessions}, common::*, servers::{Opens, remote_access_hint, server_line, servers}, terminal::{self, ScreenPlace}};
+use crate::{access::{Access, Place, paired_rows, recent_sessions}, common::*, servers::{Opens, remote_access_hint, server_line, servers}, terminal::{self, ScreenPlace, TerminalPlace}};
 use hayai::*;
 use klein_app::{App, MobileDialog, SettingsTarget};
 use klein_kit::*;
@@ -88,8 +88,11 @@ pub fn machines(app: App, place: MachinesPlace) -> El {
         };
         let of = id.clone();
         let label = memo(move || label_of(&of).or_else(|| app.connections.with(|c| c.iter().find(|c| c.id == of).map(|c| c.label.clone()))).unwrap_or_else(|| "Computer".into()));
+        // The list is as it was, whether what was here closed or went with its page.
+        on_cleanup(move || place.expanded.set(false));
         if !is_screen {
-            return terminal::terminal(app, &id, label, place.expanded, move || open.set(None));
+            let place = TerminalPlace { computer: id, label, expanded: place.expanded, close: Rc::new(move || open.set(None)) };
+            return terminal::terminal(app, place).unwrap_or_else(|| big_failure("This window has no terminal."));
         }
         let handed = handoff.clone().filter(|_| at.as_ref() == Some(&id));
         let back = handoff.is_some();

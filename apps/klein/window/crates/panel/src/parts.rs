@@ -11,6 +11,19 @@ use klein_look::{Type, motion, size, tokens, words};
 
 /// `--panel-x`: the room at the left and right of a tab's content.
 pub const EDGE: f32 = 20.0;
+
+/// Where rows of this crate stand. All their padding is made from `--panel-x`, which only the side panel has: anywhere else
+/// the whole `padding` counts for nothing.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Site {
+    Panel,
+    Dialog,
+}
+impl Site {
+    pub fn pad(self, e: El, left: f32, top: f32, right: f32, bottom: f32) -> El {
+        if self == Site::Panel { e.pad_each(left, top, right, bottom) } else { e }
+    }
+}
 /// Small text that is not in a button: 12.5 in lines of 20.
 pub const SMALL: Type = Type::new(size::TEXT_META, 20.0).body();
 /// Text in buttons and rows.
@@ -213,13 +226,20 @@ pub fn quiet_button<M>(label: impl Prop<String, M>, hot: fn() -> Color, off: Sig
 
 /// What went wrong, or how it went, across the tab.
 pub fn said_row(text: &str, role: Role, ink: fn() -> Color, more: Option<El>) -> El {
-    let e = row().shrink(0.0).pad_each(EDGE, 8.0, 14.0, 8.0).gap(8.0).role(role).label(text.to_owned()).live(if role == Role::Alert { Say::Now } else { Say::Polite });
-    e.child(row().grow().min_w(0.0).selectable().role(Role::Paragraph).child(words(text.to_owned(), Type::META).color(ink))).children(more)
+    said_in(Site::Panel, text, role, ink, more)
+}
+pub fn said_in(place: Site, text: &str, role: Role, ink: fn() -> Color, more: Option<El>) -> El {
+    let e = place.pad(row(), EDGE, 4.0, 14.0, 4.0).gap(8.0).role(role).label(text.to_owned()).live(if role == Role::Alert { Say::Now } else { Say::Polite });
+    e.child(row().grow().min_w(0.0).selectable().role(Role::Paragraph).child(words(text.to_owned(), Type::META).color(ink))).children(more);
+    col().shrink(0.0).pad(0.0, 4.0).child(e)
 }
 /// An error that can be put away.
 pub fn error_row(text: &str, dismiss: impl Fn() + 'static) -> El {
+    error_in(Site::Panel, text, dismiss)
+}
+pub fn error_in(place: Site, text: &str, dismiss: impl Fn() + 'static) -> El {
     let close = icon_button("Dismiss", klein_look::icons::X, 12.0).size(Size::Xs).on_click(dismiss).el();
-    said_row(text, Role::Alert, || tokens().rose, Some(close))
+    said_in(place, text, Role::Alert, || tokens().rose, Some(close))
 }
 
 /// The hint of a field that has no style for it: browsers have one grey for that, whatever the theme.

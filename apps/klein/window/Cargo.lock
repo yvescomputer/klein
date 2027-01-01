@@ -1039,6 +1039,7 @@ dependencies = [
  "klein-kit",
  "klein-look",
  "klein-model",
+ "klein-welcome",
  "klein-wire",
  "serde_json",
 ]
@@ -1080,13 +1081,14 @@ version = "0.0.0"
 dependencies = [
  "hayai-ui",
  "klein-app",
+ "klein-dialogs",
  "klein-kit",
  "klein-look",
  "klein-model",
+ "klein-panel",
+ "klein-panes",
  "klein-parity",
- "klein-prose",
  "klein-wire",
- "qrcodegen",
  "serde_json",
  "url",
 ]
@@ -1157,6 +1159,7 @@ name = "klein-prose"
 version = "0.0.0"
 dependencies = [
  "hayai-ui",
+ "klein-kit",
  "klein-look",
  "regress",
  "serde",
@@ -1169,11 +1172,13 @@ version = "0.0.0"
 dependencies = [
  "hayai-ui",
  "klein-app",
+ "klein-dialogs",
  "klein-kit",
  "klein-look",
  "klein-machines",
  "klein-model",
  "klein-prose",
+ "klein-welcome",
  "klein-wire",
  "serde",
  "serde_json",
@@ -1240,6 +1245,8 @@ dependencies = [
 name = "klein-window"
 version = "0.0.0"
 dependencies = [
+ "block2 0.6.2",
+ "cpal",
  "hayai-ui",
  "klein-app",
  "klein-composer",
@@ -1257,6 +1264,8 @@ dependencies = [
  "klein-web",
  "klein-welcome",
  "klein-wire",
+ "libc",
+ "objc2 0.6.5",
  "serde_json",
 ]
 
@@ -1947,12 +1956,6 @@ name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
-
-[[package]]
-name = "qrcodegen"
-version = "1.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quick-error"

@@ -14,7 +14,7 @@ use std::{collections::{HashMap, HashSet}, rc::Rc};
 const BATCH: usize = 6;
 
 pub fn watch(app: App) {
-    follow(move || app.importing.get(), move || app.importing.set(None), move |folder, done| import(app, folder, move || done()));
+    follow(app, move || app.importing.get(), move || app.importing.set(None), move |folder, done| import(app, folder, move || done()));
 }
 
 fn key(c: &ImportableChat) -> String {

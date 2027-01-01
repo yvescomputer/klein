@@ -6,6 +6,7 @@ use crate::{
     view::BAR,
 };
 use hayai::*;
+use klein_kit::Tip;
 use klein_look::{
     Type, fade, icons,
     motion::{self, eased},
@@ -296,7 +297,7 @@ pub fn file_diff(file: Signal<ChangedFile>, row_look: FileRow) -> El {
         ])
         .child_if(move || can_open.get(), move || klein_look::icon(icons::CHEVRON_RIGHT, 12.0).color(move || tokens().muted).rotate(move || turned.get()).shrink(0.0))
         .on_click(move || if can_open.peek() { open.update(|open| *open = !*open) })
-        .role(Role::Button).label(title.clone()).tooltip(title).expanded(move || open.get()).unselectable();
+        .role(Role::Button).label(title.clone()).title(title).expanded(move || open.get()).unselectable();
     let mut head = row().align(Align::Center).gap(2.0).pad_each(0.0, 0.0, 8.0, 0.0).child(toggle);
     if inline {
         head = head.radius(size::RADIUS_MD).bg(move || if over.get() && can_open.get() { tokens().hover } else { Color::CLEAR }).on_hover(move |on| over.set(on));
@@ -310,7 +311,7 @@ pub fn file_diff(file: Signal<ChangedFile>, row_look: FileRow) -> El {
             let ink = move || if over.get() { tokens().foreground } else { tokens().muted };
             row().size(24.0, 24.0).center().shrink(0.0).radius(size::RADIUS_SM).bg(move || if over.get() { tokens().hover } else { Color::CLEAR })
                 .child(klein_look::icon(icons::EXTERNAL_LINK, 12.0).color(ink)).on_hover(move |on| over.set(on))
-                .on_click(move || open_file(&file.peek().path)).role(Role::Button).label(format!("Open {}", first.path)).tooltip("Open in editor")
+                .on_click(move || open_file(&file.peek().path)).role(Role::Button).label(format!("Open {}", first.path)).title("Open in editor")
         });
     }
     let body = move || {

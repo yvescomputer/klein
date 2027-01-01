@@ -1,6 +1,5 @@
 //! An image at full size, over everything. A click anywhere or Escape puts it away.
 
-use crate::common::counted;
 use hayai::*;
 use klein_app::App;
 use klein_kit::{Feel, ring};
@@ -22,7 +21,7 @@ pub fn view_image_later(app: App, name: &str, picture: impl Fn() -> Option<Pictu
 
 fn viewer(app: App, name: &str, shown: Signal<Option<Picture>>) -> Overlay {
     let name = name.to_string();
-    let closed = counted(app);
+    let closed = app.counted();
     let me = Rc::new(std::cell::Cell::new(None::<Overlay>));
     let close = me.clone();
     let close = move || if let Some(o) = close.get() { o.close() };

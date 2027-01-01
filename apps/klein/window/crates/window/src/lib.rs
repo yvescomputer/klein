@@ -30,6 +30,8 @@ mod crash;
 mod host;
 mod keys;
 mod margin;
+mod microphone;
+mod overlays;
 mod resizer;
 mod start_line;
 mod switcher;
@@ -40,6 +42,7 @@ use context::Context;
 
 pub use host::{color, host};
 pub use keys::keys_of;
+pub use microphone::connect as connect_microphone;
 pub use toolbar::download_text;
 
 const THEME_KEY: &str = "klein:theme-tokens";
@@ -213,9 +216,7 @@ fn window(app: App, root: El) -> El {
     let left = memo(move || if app.platform.get() == "darwin" { 84.0 / zoom().get() } else { 14.0 });
     body.child(toggle.pin(Some(0.0), Some((size::BAR - 28.0) / 2.0), None, None).offset(move || (left.get(), 0.0)).z(42).title_zone(Zone::Content));
 
-    body.child(klein_settings::settings(app));
-    body.child(klein_dialogs::layer(app));
-    body.child(klein_welcome::welcome(app));
+    overlays::lay(app, body);
 
     // ---- keys and the pointer ----
 
