@@ -427,7 +427,7 @@ interface Surface {
   cdp: Cdp;
 }
 
-/** A page kept here, and its policy where that isn't a visualization's. */
+/** A page kept here. One of Klein's own has its policy with it, and nothing of a visualization around it. */
 interface FramePage {
   html: string;
   policy?: string;
@@ -448,6 +448,7 @@ const size = () => { if (video.videoWidth > 0) say({ type: "size", height: (inne
 video.addEventListener("loadedmetadata", size);
 video.addEventListener("error", () => say({ type: "missing" }));
 addEventListener("resize", size);
+say({ type: "ready" });
 </script>`;
 }
 
@@ -550,7 +551,7 @@ function framesSession(pages: ReadonlyMap<string, FramePage>): Electron.Session 
       if (page === undefined) return new Response(null, { status: 404 });
       const headers = new Headers({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       if (page.policy !== undefined) headers.set("content-security-policy", page.policy);
-      return new Response(vizDocument(page.html), { headers: framePolicy(headers) });
+      return new Response(page.policy === undefined ? vizDocument(page.html) : `<!doctype html><meta charset="utf-8">${page.html}`, { headers: framePolicy(headers) });
     }
     // Klein's own handler (visualizations.ts) is on the default session.
     const answer = await net.fetch(request.url);
