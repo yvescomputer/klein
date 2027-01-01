@@ -23,6 +23,7 @@ use crate::account_step::{
     Around, Next, account_step, accounts, narrow, ready_mark, under, wrapping,
 };
 use crate::parts::{Body, alert, arrive, ground, hidden, line, peek, rise, status};
+use crate::pets::pointer_in;
 use crate::pigment::{Scene, pigment};
 use crate::setup::{account_name, agent_confirmed, agent_ready};
 
@@ -153,16 +154,19 @@ pub(crate) fn onboarding(app: App) -> El {
     let muted = signal(false);
     // Someone reaching for the mouse wants to begin.
     let reaching = signal(false);
+    let (pointer, taken) = (pointer_in(root), signal(false));
     let scene = pigment(
-        move || {
+        memo(move || {
             if opening.get() {
                 "Opening"
             } else {
                 STEPS[index.get()]
             }
-        },
+        }),
         move || usable.with(|all| all.iter().map(|one| one.provider.clone()).collect()),
         muted,
+        pointer,
+        taken,
     );
     let window = window_size(this_window());
     let beside = memo(move || panel(window.get().0));
@@ -177,7 +181,7 @@ pub(crate) fn onboarding(app: App) -> El {
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .swap(opening, move |opening| {
                 if opening {
-                    the_opening(&way, scene.state, muted, reaching)
+                    the_opening(&way, scene.state, muted, reaching, taken)
                 } else {
                     let page = the_steps(&way).grow();
                     effect(move || _ = page.pad_each(beside.get(), 0.0, 0.0, 0.0));
@@ -333,7 +337,7 @@ impl Way {
 
 // ---- The opening ----
 
-fn the_opening(way: &Way, scene: Signal<Scene>, muted: Signal<bool>, reaching: Signal<bool>) -> El {
+fn the_opening(way: &Way, scene: Signal<Scene>, muted: Signal<bool>, reaching: Signal<bool>, taken: Signal<bool>) -> El {
     let white = || rgb(0xFFFFFF);
     let begin = {
         let way = way.clone();
@@ -403,6 +407,8 @@ fn the_opening(way: &Way, scene: Signal<Scene>, muted: Signal<bool>, reaching: S
     };
     // Without the scene there is no sound to turn off, nor is there where it holds still.
     let heard = memo(move || scene.get() == Scene::Alive && !reduced_motion());
+    // The pointer ploughs the powder, but not through these.
+    effect(move || taken.set(begin.hovered().get() || sound.hovered().get()));
     let stage = col().fill().children([
         col().grow(),
         row().justify(Justify::Center).child(begin),
