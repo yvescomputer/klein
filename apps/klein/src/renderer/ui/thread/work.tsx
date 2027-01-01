@@ -183,7 +183,7 @@ export function AccountSwitchNote({ provider, from, to, reason, resetsAt }: Acco
     <div className="context-handoff account-switch" role="status">
       <span className="context-handoff-label">
         <span className="context-handoff-route"><BrandIcon brand={PROVIDER_BRANDS[provider]} />Using {to.name}</span>
-        <span className="context-handoff-from">{from.name} is {reason === "limit" ? `used up${until}` : "signed out"}</span>
+        {reason !== "chosen" && <span className="context-handoff-from">{from.name} is {reason === "limit" ? `used up${until}` : "signed out"}</span>}
       </span>
     </div>
   );

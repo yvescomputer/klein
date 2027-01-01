@@ -104,6 +104,9 @@ const api: KleinApi = {
   },
   accounts: {
     list: (provider) => invoke("accounts:list", { provider }),
+    standing: (provider) => invoke("accounts:standing", { provider }),
+    setSwitching: (switching) => invoke("accounts:set-switching", { switching }),
+    prefer: (provider, id) => invoke("accounts:prefer", { provider, id }),
     signIn: (provider, id) => invoke("accounts:sign-in", { provider, id }),
     signingIn: () => invoke("accounts:signing-in"),
     stop: () => invoke("accounts:stop"),
@@ -238,6 +241,9 @@ const api: KleinApi = {
   releaseSession: (sessionId: string, agreed: boolean) => invoke("session:release", { sessionId, agreed }),
   setPermissionMode: (sessionId: string, mode: PermissionMode) =>
     invoke("session:set-mode", { sessionId, mode }),
+  setAccount: (sessionId: string, account: string) => invoke("session:set-account", { sessionId, account }),
+  continueWith: (sessionId: string, account: string, turnId: string, effort?: ReasoningEffort | null, fastMode?: boolean) =>
+    invoke("session:continue-with", { sessionId, account, turnId, effort, fastMode }),
   setModel: (sessionId: string, model: string) =>
     invoke("session:set-model", { sessionId, model }),
   listModels: (sessionId: string) => invoke("session:list-models", { sessionId }),

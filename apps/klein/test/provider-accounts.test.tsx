@@ -6,7 +6,7 @@ import { UsageSection } from "../src/renderer/usage.js";
 import { AccountsSection } from "../src/renderer/provider-accounts.js";
 import { applyEvent } from "../src/renderer/timeline.js";
 import { Notice } from "../src/renderer/items.js";
-import type { AgentEvent, ProviderAccountStatus, ProviderUsage } from "@klein-kit/core";
+import type { AccountSwitching, AgentEvent, ProviderAccountStatus, ProviderUsage } from "@klein-kit/core";
 import type { AccountsUpdate } from "../src/shared/provider-accounts.js";
 
 let container: HTMLDivElement;
@@ -35,8 +35,12 @@ it("shows separate plan meters for each account", async () => {
 
 function accounts(list: ProviderAccountStatus[]) {
   const listeners = new Set<(update: AccountsUpdate) => void>();
+  let switching: AccountSwitching = "automatic";
   const api = {
     list: vi.fn(async (provider: string) => list.filter((account) => account.provider === provider)),
+    standing: vi.fn(async (provider: string) => ({ accounts: list.filter((account) => account.provider === provider), switching })),
+    setSwitching: vi.fn(async (next: AccountSwitching) => { switching = next; }),
+    prefer: vi.fn(async () => {}),
     signIn: vi.fn(async (_provider: string, _id?: string): Promise<ProviderAccountStatus | undefined> => undefined),
     signingIn: async () => null,
     stop: vi.fn(async () => {}),
@@ -61,6 +65,22 @@ it("says which account is in use, which is used up, and hides one that was never
   await act(async () => root.render(<AccountsSection agents={CLAUDE} />));
   expect(rows()).toEqual([expect.stringMatching(/^sam@example\.comUsed up until /), "Worksam@studio.exampleIn use", "Oldsam@studio.exampleOff"]);
   expect(container.textContent).toContain("Not set up here: ChatGPT, Google, Cursor.");
+});
+
+it("switches by itself or leaves it to the user, and lets them say which one is used", async () => {
+  const { api, tell } = accounts([{ ...own, preferred: true, limitedUntil: Date.now() + 86_400_000 * 20 }, work, { ...work, id: "spare", name: "Spare", label: "Spare" }]);
+  await act(async () => root.render(<AccountsSection agents={CLAUDE} />));
+  const option = (name: string) => [...container.querySelectorAll('[role="radio"]')].find((entry) => entry.textContent === name)!;
+  expect(option("Automatic").getAttribute("aria-checked")).toBe("true");
+  expect(rows().map((row) => row?.replace(/ until .*/, ""))).toEqual(["sam@example.comUsed up", "Worksam@studio.exampleIn use", "Sparesam@studio.exampleNext"]);
+  await click(option("Manual"));
+  expect(api.setSwitching).toHaveBeenCalledExactlyOnceWith("manual");
+  await tell({ signIn: null, changed: true });
+  expect(container.textContent).toContain("the chat stops and asks you");
+  expect(rows()[1]).toBe("Worksam@studio.exampleReady");
+  await click(named("More for Spare"));
+  await click([...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent === "Use this account")!);
+  expect(api.prefer).toHaveBeenCalledExactlyOnceWith("claude", "spare");
 });
 
 it("has nothing to say about an account that is the only one", async () => {
@@ -109,4 +129,6 @@ it("says in the chat which account it goes on with, and why", async () => {
   if (item?.kind !== "notice") throw new Error("No notice");
   await act(async () => root.render(<Notice item={item} />));
   expect(container.textContent).toMatch(/^Using WorkPersonal is used up until /);
+  await act(async () => root.render(<Notice item={{ ...item, accountSwitch: { ...item.accountSwitch!, reason: "chosen" } }} />));
+  expect(container.textContent).toBe("Using Work");
 });

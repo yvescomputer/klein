@@ -74,7 +74,7 @@ import { showMachines } from "./machine-status.js";
 import { SNOOZE_CHOICES } from "../shared/put-away.js";
 import { MODE_OPTIONS, defaultChatMode, modeDetail, modeHolds } from "../shared/chat-modes.js";
 import { UsageSection } from "./usage.js";
-import { ACCOUNTS_BLURB, AccountsSection } from "./provider-accounts.js";
+import { ACCOUNTS_SEARCH, AccountsSection } from "./provider-accounts.js";
 import { downloadText, useUpdateStatus } from "./update-status.js";
 import { SITES_BLURB, SitesIcon, SitesSection } from "./sites.js";
 import { backdropActive } from "../shared/presets.js";
@@ -1414,7 +1414,7 @@ export function settingsSearchEntries({
     {
       section: "accounts",
       title: "Accounts",
-      text: `Provider accounts Add another account label Personal Work multiple subscriptions switch automatically usage limits used up sign in again sign out API key environment variables profile Claude ChatGPT Codex Google Gemini Antigravity Cursor Grok SpaceXSI xAI ${ACCOUNTS_BLURB}`,
+      text: `Provider accounts Add another account label Personal Work multiple subscriptions switch automatically usage limits used up sign in again sign out API key environment variables profile Claude ChatGPT Codex Google Gemini Antigravity Cursor Grok SpaceXSI xAI ${ACCOUNTS_SEARCH}`,
     },
 
     // Usage

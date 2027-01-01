@@ -34,15 +34,22 @@ The toolbar shows the project and chat names when there’s room. If they disapp
 
 ## Use more than one account
 
-If you have two plans with a provider, such as your own Claude and one from work, add both. When one is used up, Klein goes on with the next one in the same chat.
+If you have two plans with a provider, such as your own Claude and one from work, add both. When one is used up, the same chat goes on with the other.
 
 1. Open **Settings → Accounts** and choose **Add account** next to Claude, ChatGPT, Google or Cursor (which also signs in to Grok). During setup, choose **Add another** next to an account that is signed in.
 2. Sign in on the provider’s page that opens in your browser. If it opens already signed in to the account you have, switch accounts there first.
 3. Give it a label like **Personal** or **Work**, or press Esc to go by its address. Change a label at any time under **⋯**.
 
-Klein uses the accounts in the order shown. A line in the chat says when it moves to another one, for example **Using Work. Personal is used up until 15:00**. The next chats start with the first account that isn’t used up. Each added account keeps its sign-in in a folder of its own, and your chats, instructions and skills work under all of them.
+**Switching accounts**, at the top of that page, decides what happens when an account is used up. Setup asks too, once you have added a second account.
 
-If a limit stops a chat before you have a second account, choose **Add another account** in its message. Once you have signed in, choose **Retry** and the chat goes on where it stopped.
+- **Automatic**: Klein goes on with the next account that isn’t used up. A line in the chat says so, for example **Using Work. Personal is used up until 15:00**.
+- **Manual**: the chat stops. Choose **Continue with Work** in its message and the agent goes on from where it stopped, without starting over. Your other chats with that provider use Work from then on too, and queued messages wait until you continue.
+
+To change accounts yourself, open the model picker in the message box and choose one under **Account**. It applies to that chat, from your next message. To use one for all chats, choose **⋯ → Use this account** in the settings.
+
+Each added account keeps its sign-in in a folder of its own, and your chats, instructions and skills work under all of them.
+
+If a limit stops a chat before you have a second account, choose **Add another account** in its message. Once you have signed in, the button becomes **Continue with** that account.
 
 Under **⋯** you can also turn an account off, sign in again or remove it. Removing one from Klein doesn’t delete chats. For an API key or a profile you already have, open **Use an API key or another profile**. Accounts apply to chats on this computer. A paired computer uses its own. Check your provider’s terms on using several accounts.
 
@@ -203,7 +210,7 @@ Klein says what went wrong in one line, with a button for what can help. **Show 
 | Klein says | What to do |
 | --- | --- |
 | The agent isn’t installed, or needs you to sign in | Choose **Open setup** and follow the steps for that agent. For a chat on another computer, run the command shown in a terminal there. Then choose **Retry** or **Try again**, or send your message again in a new chat. If you prefer a terminal on this computer, **Show details** has the command, and **Check again** looks for the agent without sending anything. |
-| A limit is used up | Choose **Add another account** if you have one, then **Retry**. Otherwise wait for the reset, which Klein shows if the agent reported it, or select **Choose a model**. **See usage**, in the details, opens your limits. |
+| A limit is used up | Choose **Continue with** and the account named there, or **Add another account** if you have one more. Otherwise wait for the reset, which Klein shows if the agent reported it, or select **Choose a model**. **See usage**, in the details, opens your limits. |
 | The model isn’t available | Select **Choose a model**, pick another, then choose **Retry**. |
 | The chat is too long | Start a new chat, or choose a model with more room. |
 | The service is busy, or its connection failed | Wait a minute or check the internet connection, then choose **Retry**. |

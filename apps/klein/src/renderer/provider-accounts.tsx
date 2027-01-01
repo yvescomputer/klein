@@ -2,22 +2,51 @@
 // one button to add another. Settings and the welcome show the same rows.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ProviderAccountStatus, ProviderId, ProviderStatus } from "@klein-kit/core";
+import type { AccountSwitching, ProviderAccountStatus, ProviderId, ProviderStatus } from "@klein-kit/core";
 import { AGENT_SETUP } from "../shared/agent-setup.js";
 import { ACCOUNT_LABELS, accountInUse, canSignIn, isUnfinished, OWN_ACCOUNT, SIGN_IN_PROVIDERS, type AccountSignIn } from "../shared/provider-accounts.js";
+import { heldUp, useStanding } from "./account-standing.js";
 import { BrandIcon, PROVIDER_BRANDS } from "./brand-icons.js";
-import { Button, ButtonLink, Checkbox, Disclosure, SelectField, TextArea, TextField } from "./controls.js";
+import { Button, ButtonLink, Checkbox, Disclosure, Row, Segmented, SelectField, TextArea, TextField } from "./controls.js";
 import { useMinuteClock } from "./hooks.js";
 import { ExternalLink, Loader2, Plus } from "./icons/index.js";
 import { ConfirmDialog, MENU_SEPARATOR, MenuButton, type MenuEntry } from "./menu.js";
 import { SETUP_EVENT } from "./recovery.js";
 import { PROVIDER_LABELS } from "./state.js";
-import { untilTime } from "./until-time.js";
 
 /** Who the accounts are with, and the agents here that use them where the names differ. */
 const PROVIDER_NOTES: Partial<Record<ProviderId, string>> = { codex: "Codex", antigravity: "Antigravity", cursor: "Grok, SpaceXSI" };
 
-export const ACCOUNTS_BLURB = "When an account is used up, Klein goes on with the next one and says so in the chat.";
+const SWITCHING: Record<AccountSwitching, { label: string; hint: string }> = {
+  automatic: { label: "Automatic", hint: "When one is used up, Klein goes on with the next and says so in the chat." },
+  manual: { label: "Manual", hint: "When one is used up, the chat stops and asks you." },
+};
+
+/** What happens once an account is used up. In Settings, and in the setup once there are two. */
+export function SwitchingRow() {
+  // It is the same for every provider.
+  const switching = useStanding("claude")?.switching;
+  const [chosen, setChosen] = useState<AccountSwitching>();
+  const value = chosen ?? switching;
+  if (value === undefined) return null;
+  return (
+    <Row title="Switching accounts" hint={SWITCHING[value].hint}>
+      {(label) => (
+        <Segmented
+          {...label}
+          value={value}
+          options={(["automatic", "manual"] as const).map((entry) => ({ value: entry, label: SWITCHING[entry].label }))}
+          onChange={(next) => {
+            setChosen(next);
+            void window.klein.accounts.setSwitching(next).catch(() => setChosen(undefined));
+          }}
+        />
+      )}
+    </Row>
+  );
+}
+
+export const ACCOUNTS_SEARCH = `Switching accounts ${Object.values(SWITCHING).map(({ label, hint }) => `${label} ${hint}`).join(" ")}`;
 
 const describe = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 
@@ -86,11 +115,8 @@ export function useAccountList(provider: ProviderId, signIn: AccountSignIn | nul
   return { provider, accounts, signIn, error, naming, setNaming, start, change };
 }
 
-function standing(account: ProviderAccountStatus, using: ProviderAccountStatus | undefined, alone: boolean, now: number): string {
-  if (!account.enabled) return "Off";
-  if (account.signedIn === false) return "Signed out";
-  if (account.limitedUntil !== undefined && account.limitedUntil > now) return `Used up until ${untilTime(account.limitedUntil, now)}`;
-  return alone ? "" : account.id === using?.id ? "In use" : "Next";
+function standing(account: ProviderAccountStatus, using: ProviderAccountStatus | undefined, alone: boolean, switching: AccountSwitching, now: number): string {
+  return heldUp(account, now) ?? (alone ? "" : account.id === using?.id ? "In use" : switching === "automatic" ? "Next" : "Ready");
 }
 
 /** What an account is called, written in place. Most are one of two words. */
@@ -131,15 +157,19 @@ function LabelField({ account, taken, onDone }: { account: ProviderAccountStatus
   );
 }
 
-function AccountRow({ account, alone, list, using, now }: { account: ProviderAccountStatus; alone: boolean; list: AccountList; using: ProviderAccountStatus | undefined; now: number }) {
+function AccountRow({ account, alone, list, using, switching, now }: {
+  account: ProviderAccountStatus; alone: boolean; list: AccountList; using: ProviderAccountStatus | undefined; switching: AccountSwitching; now: number;
+}) {
   const { provider, signIn, naming, setNaming, start, change } = list;
   const [removing, setRemoving] = useState(false);
   const accounts = list.accounts ?? [];
   const own = account.id === OWN_ACCOUNT;
   const api = window.klein.accounts;
-  const status = standing(account, using, alone, now);
+  const status = standing(account, using, alone, switching, now);
   const signsIn = canSignIn(provider) && (own || account.loginCommand !== undefined);
   const items: MenuEntry[] = [
+    ...(alone || account.preferred || !account.enabled || account.signedIn === false ? []
+      : [{ label: "Use this account", onSelect: () => void change(() => api.prefer(provider, account.id)) }]),
     { label: account.label === undefined ? "Add label" : "Edit label", onSelect: () => setNaming(account.id) },
     ...(signsIn ? [{ label: "Sign in again", disabled: signIn !== null, onSelect: () => start(account.id) }] : []),
     ...(own ? [] : [
@@ -190,14 +220,15 @@ export function AccountRows({ list }: { list: AccountList }) {
   const now = useMinuteClock();
   const { provider, signIn, error } = list;
   const accounts = list.accounts?.filter((account) => !isUnfinished(account)) ?? null;
-  const using = accountInUse(accounts ?? [], now);
+  const switching = useStanding(provider)?.switching ?? "automatic";
+  const using = accountInUse(accounts ?? [], now, switching);
   const here = signIn?.provider === provider ? signIn : null;
   return (
     <>
       {accounts !== null && (
         <ul className="account-rows" aria-label={`${AGENT_SETUP[provider].account} accounts`}>
           {accounts.map((account) => (
-            <AccountRow key={account.id} account={account} alone={accounts.length < 2} list={list} now={now} using={using} />
+            <AccountRow key={account.id} account={account} alone={accounts.length < 2} list={list} now={now} switching={switching} using={using} />
           ))}
         </ul>
       )}
@@ -272,7 +303,7 @@ export function AccountsSection({ agents, add }: { agents: ProviderStatus[] | "f
   const missing = SIGN_IN_PROVIDERS.filter((provider) => !shown.includes(provider)).map((provider) => AGENT_SETUP[provider].account);
   return (
     <section className="settings-section accounts-section">
-      <p className="settings-blurb">{ACCOUNTS_BLURB}</p>
+      <SwitchingRow />
       {agents !== null && [...shown, ...keyed].map((provider) => (
         <ProviderGroup key={provider} provider={provider} signIn={signIn} add={adding === provider} onAdded={clear} />
       ))}

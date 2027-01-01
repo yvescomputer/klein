@@ -5,8 +5,10 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { ModelInfo, ProviderId, ReasoningEffort } from "@klein-kit/core";
 import { LOCAL_CONNECTION_ID } from "../../shared/ipc.js";
+import { accountInUse } from "../../shared/provider-accounts.js";
 import { modelVersion, shortModelName } from "../../shared/model-names.js";
 import { useAgentModels } from "../agent-models.js";
+import { heldUp, useStanding } from "../account-standing.js";
 import { agentReady } from "../agent-setup.js";
 import { agentBrand, BrandIcon } from "../brand-icons.js";
 import type { ComposerAgents } from "../composer.js";
@@ -17,6 +19,7 @@ import { AGENT_ORDER } from "../mention-catalog.js";
 import { effortLevels, fastModeEnabled, findModel, modelName } from "../model-list.js";
 import { catalog, modelFacts, modelsOf, recentModels, searchModels, type AgentCatalog, type ModelChoice } from "../model-picker.js";
 import { agentLimit, modelLimit, usePlanWindows } from "../plan-limits.js";
+import { openAccounts } from "../open-accounts.js";
 import { isPinned, usePinnedModels } from "../pinned-models.js";
 import { formatModelName, PROVIDER_LABELS } from "../state.js";
 import { threadSource } from "../thread-mentions.js";
@@ -114,6 +117,27 @@ export function ModelMenu(p: Props) {
     : provider !== undefined ? PROVIDER_LABELS[provider]
       : providers === null ? "Finding agents…" : "Choose an agent";
 
+  // ---- accounts ----
+  const { onAccount } = agents ?? {};
+  const standing = useStanding(onAccount !== undefined ? provider : undefined);
+  const accounts = standing?.accounts.filter((account) => account.enabled) ?? [];
+  const severalAccounts = onAccount !== undefined && accounts.length > 1;
+  const now = Date.now();
+  const account = severalAccounts ? accounts.find(({ id }) => id === agents?.account) ?? accountInUse(accounts, now, standing!.switching) : undefined;
+  const accountItems = (): Choice[] => accounts.map((entry) => {
+    const held = heldUp(entry, now);
+    return {
+      key: `account:${entry.id}`,
+      text: entry.label !== undefined && entry.email !== undefined ? `${entry.name}, ${entry.email}` : entry.name,
+      name: entry.name,
+      title: entry.label !== undefined ? entry.email : undefined,
+      ...(held !== undefined ? { hint: held } : {}),
+      selected: entry === account,
+      disabled: entry.signedIn === false,
+      run: () => { if (entry !== account) onAccount!(entry.id); },
+    };
+  });
+
   // ---- models ----
   const shownId = selected?.id;
 
@@ -179,6 +203,9 @@ export function ModelMenu(p: Props) {
       ),
       hint: PROVIDER_LABELS[choice.agent],
     }));
+    if (severalAccounts) {
+      items.push(...accountItems().filter(({ text }) => text.toLowerCase().includes(needle.toLowerCase())).map((item) => ({ ...item, hint: item.hint ?? "Account" })));
+    }
     if (provider !== undefined && p.modelChangeSupported && !/\s/.test(needle)
       && ![...offered.primary, ...offered.more].some((option) => option.id.toLowerCase() === needle.toLowerCase())) {
       items.push({
@@ -240,12 +267,17 @@ export function ModelMenu(p: Props) {
       rest.push({ key: "recheck", lead: <RefreshCw aria-hidden="true" size={14} />, text: "Check again", name: "Check again", stay: true, run: () => void onRecheck() });
     }
     apart(rest);
+    const settings: Choice[] = severalAccounts ? [{
+      key: "account", text: `Account: ${account?.name ?? "none"}`, name: "Account", hint: account?.name,
+      items: [...accountItems(), { key: "add-account", text: "Add account", name: "Add account", apart: true, run: () => openAccounts(provider) }],
+    }] : [];
     if (joined) {
-      apart([{
+      settings.push({
         key: "level", text: showEffort ? `Reasoning: ${levelLabel}` : "Speed", name: showEffort ? "Reasoning" : "Speed",
         hint: showEffort ? `${levelLabel}${fast ? ", Fast" : ""}` : fast ? "Fast" : "Standard", items: levelItems(),
-      }]);
+      });
     }
+    apart(settings);
     return items;
   };
   const note = !p.modelChangeSupported && provider !== undefined ? "The model can’t change in a running chat"
@@ -288,7 +320,7 @@ export function ModelMenu(p: Props) {
           className="mode-trigger model-trigger"
           disabled={p.disabled}
           onClick={toggleModels}
-          title={[provider && PROVIDER_LABELS[provider], shown?.description ?? model].filter(Boolean).join("\n")}
+          title={[provider && PROVIDER_LABELS[provider], account && `Account: ${account.name}`, shown?.description ?? model].filter(Boolean).join("\n")}
         >
           {provider !== undefined && logo(provider)}
           <span className="model-trigger-label">{selected !== undefined ? <Name name={label} /> : label}</span>

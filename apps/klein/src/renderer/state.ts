@@ -141,6 +141,8 @@ export interface Tab {
   /** A stored chat from before Klein kept its mode: `mode` is a placeholder until it runs. */
   modeUnknown?: true;
   model: string | null;
+  /** The provider account it runs on, or on a draft the one picked; unset leaves it to the preferred one. */
+  account?: string;
   modelChangeSupported: boolean;
   attachmentsSupported: boolean;
   /** `null` while discovery is running; the custom model field remains available. */
@@ -977,6 +979,9 @@ export function applyToTab(tab: Tab, event: EventEnvelope["event"], active: bool
       if (tab.limits?.length === event.limits.length && event.limits.every((limit, i) => sameFields(tab.limits![i]!, limit))) {
         next.limits = tab.limits;
       }
+      break;
+    case "notice":
+      if (event.accountSwitch !== undefined) next.account = event.accountSwitch.to.id;
       break;
     case "session.error":
       next.running = false;

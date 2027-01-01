@@ -1828,6 +1828,29 @@ export function App() {
     [updateTab],
   );
 
+  /** From its next message on, this chat runs on another of the provider's accounts. */
+  const changeAccount = useCallback(
+    (tabId: string, account: string) => {
+      const tab = tabsRef.current.find((entry) => entry.id === tabId);
+      if (!tab?.sessionId || tab.account === account) return;
+      updateTab(tabId, (current) => ({ ...current, account }));
+      void window.klein.setAccount(tab.sessionId, account).catch((error: unknown) => {
+        updateTab(tabId, (current) => {
+          if (current.sessionId !== tab.sessionId || current.account !== account) return current;
+          const { account: _refused, ...rest } = current;
+          return { ...rest, ...(tab.account !== undefined ? { account: tab.account } : {}), items: [...current.items, notice(error, "warning")] };
+        });
+      });
+    },
+    [updateTab],
+  );
+  // Another account is preferred now: chats without one of their own go along.
+  useEffect(() => window.klein.accounts?.subscribe(({ moved }) => {
+    for (const tab of moved === undefined ? [] : tabsRef.current) {
+      if (tab.sessionId !== undefined && moved!.sessionIds.includes(tab.sessionId)) updateTab(tab.id, (current) => ({ ...current, account: moved!.account }));
+    }
+  }), [updateTab]);
+
   const chooseProvider = useCallback(
     (tabId: string, provider: ProviderId, choice?: AgentChoice) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
@@ -2772,6 +2795,7 @@ export function App() {
       projectId: tab.projectId,
       connectionId: tab.connectionId,
       ...(model !== null ? { model } : {}),
+      ...(tab.account !== undefined ? { account: tab.account } : {}),
       ...(worktree ? { worktree: true } : {}),
       // Started in the picked mode, so a server that refuses the default
       // still starts; it answers with the mode it allows when it differs.
@@ -3040,8 +3064,9 @@ export function App() {
     [updateTab],
   );
 
+  /** Runs the last message again, or with an account goes on with it there. */
   const retryLast = useCallback(
-    (tabId: string) => {
+    (tabId: string, account?: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
       if (!tab?.sessionId || tab.running) return;
       const sessionId = tab.sessionId;
@@ -3058,9 +3083,11 @@ export function App() {
           items[i] = { ...rest, at: Date.now(), turnId: id, ...(first !== undefined ? { restoreTurnId: first } : {}) };
           break;
         }
-        return { ...current, items, running: true };
+        return { ...current, items, running: true, ...(account !== undefined ? { account } : {}) };
       });
-      void window.klein.retry(sessionId, id, tab.effort, tab.fastMode).catch((error: unknown) => {
+      void (account !== undefined
+        ? window.klein.continueWith(sessionId, account, id, tab.effort, tab.fastMode)
+        : window.klein.retry(sessionId, id, tab.effort, tab.fastMode)).catch((error: unknown) => {
         updateTab(tabId, (current) => ({
           ...current,
           running: false,
@@ -6627,9 +6654,14 @@ export function App() {
               ...fitModelSettings(current, models ?? null, model),
             }));
           }}
+          account={tab.account}
+          onAccountChange={(account) => {
+            const provider = draftProvider(tab);
+            updateTab(tab.id, (current) => ({ ...current, ...(provider !== undefined ? { provider } : {}), account }));
+          }}
           onPickProvider={(provider, choice) =>
             // An explicit switch replaces the default provider.
-            updateTab(tab.id, (current) => ({
+            updateTab(tab.id, ({ account: _others, ...current }) => ({
               ...withoutError(current),
               provider,
               model: choice?.model ?? null,
@@ -6689,6 +6721,8 @@ export function App() {
           onInterrupt={interrupt}
           onModeChange={changeMode}
           onModelChange={changeModel}
+          onAccountChange={changeAccount}
+          onContinueWith={retryLast}
           onOpenFile={openFile}
           onRespondPermission={respondPermission}
           onRespondComputer={respondComputer}
@@ -7288,6 +7322,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     typed: _typed,
     draftContext: _drafted,
     scratchDir: _scratch,
+    account: _account,
     ...rest
   } = tab;
   return {
@@ -7305,6 +7340,7 @@ function bind(tab: Tab, result: StartSessionResult, shown?: TimelineItem[]): Tab
     ended: false,
     mode: result.mode,
     model: result.model ?? null,
+    ...(result.account !== undefined ? { account: result.account } : {}),
     modelChangeSupported: result.modelChangeSupported,
     attachmentsSupported: result.attachmentsSupported,
     models: result.modelDiscoverySupported ? null : [],

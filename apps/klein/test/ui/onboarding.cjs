@@ -212,7 +212,13 @@ async function run(win) {
   await tabTo("Work");
   await key("Space");
   await until("The second account is not listed by its label", () => has(".onb-accounts .account-name", "Work"));
+  await until("Setup does not ask how to switch", () => has(".onb-switching", "Switching accounts"));
   await look("second-account");
+  await pause();
+  await tabTo("Automatic");
+  await key("Right");
+  await until("Manual switching was not kept", () => has(".onb-switching", "the chat stops"));
+  await look("manual-switching");
   await pause();
 
   if (!filming) {

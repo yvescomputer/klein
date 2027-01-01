@@ -55,7 +55,7 @@ import type {
 import * as core from "@klein-kit/core";
 import { Analytics } from "./analytics.js";
 import { PROVIDER_IDS, isAccountLimit, fetchUsage, onProcessGroup, resultOnly } from "@klein-kit/core";
-import type { AddProviderAccount, ProviderAccountChange, ProviderUsage } from "@klein-kit/core";
+import type { AccountSwitching, AddProviderAccount, ProviderAccountChange, ProviderUsage } from "@klein-kit/core";
 import { ATTACHMENT_SCHEME_PRIVILEGES, handleAttachmentProtocol } from "./attachment-protocol.js";
 import { AttachmentStore, clipboardFilePaths } from "./attachments.js";
 import { documentPath, htmlDocument, isPdfName, readDocument } from "./documents.js";
@@ -121,6 +121,7 @@ import { DEEP_LINK_SCHEME, findLinkedChat, findLinkedServer, historyTranscript, 
 import type { HostedSessionInfo } from "./connections.js";
 import { AgentSetup } from "./agent-setup.js";
 import { AccountSignIns } from "./provider-accounts.js";
+import type { AccountsUpdate } from "../shared/provider-accounts.js";
 import type { AgentSetupRequest } from "../shared/agent-setup.js";
 import { describeInstall, installCli, systemIo } from "./cli-install.js";
 import { MobileGateway } from "./mobile.js";
@@ -363,6 +364,9 @@ interface RetryPrompt {
   input: UserInput;
   reasoningEffort?: ReasoningEffort | null;
   fastMode?: boolean;
+  turnId?: string;
+  /** The agent had begun to work on it. */
+  begun?: boolean;
 }
 
 interface Live {
@@ -1139,11 +1143,14 @@ async function startIn(
     ...(vizServer ? { [CODEX_VISUALIZE_PLUGIN]: false } : {}),
   };
   const initialModel = source ? request.model : existing?.pickedModel ?? request.model;
+  const account = !local || source ? undefined
+    : existing?.account ?? (existing === undefined && typeof request.account === "string" ? request.account : undefined);
   const options = {
     cwd,
     ...(additionalDirectories.length > 0 ? { additionalDirectories } : {}),
     permissionMode,
     ...(initialModel !== undefined ? { model: initialModel } : {}),
+    ...(account !== undefined ? { account } : {}),
     ...(mcpServers.length > 0 ? { mcpServers } : {}),
     ...(provider === "codex" && Object.keys(codexConfig).length > 0 ? { providerOptions: { config: codexConfig } } : {}),
     ...(local
@@ -1263,6 +1270,7 @@ async function startIn(
   if (!changedOnServer && chat.mode !== permissionMode) store.updateChat(chat.id, { mode: permissionMode });
   if (checkout) store.updateChat(chat.id, { execution: { id: checkout.id, cwd } });
   if (existing === undefined && initialModel !== undefined) store.updateChat(chat.id, { pickedModel: initialModel });
+  if (existing === undefined && account !== undefined) store.updateChat(chat.id, { account });
   store.touchProject(project.id);
   if (!local && chat.hostedSessionId !== session.id) {
     // A new hosted session: nothing it does from here on is in the saved
@@ -1377,6 +1385,7 @@ async function startedSessionResult(
     ...(timelineRead ? { timelineRead } : {}),
     ...(timeline !== undefined && timeline.userOffset > 0 ? { timelineOffset: timeline.userOffset } : {}),
     ...(chat.model !== undefined ? { model: chat.model } : {}),
+    ...(local && session.account !== undefined ? { account: session.account } : {}),
     modelChangeSupported: session.capabilities.midSessionModelChange !== "none",
     modelDiscoverySupported: session.capabilities.modelDiscovery !== "none",
     attachmentsSupported: acceptsAttachments(session),
@@ -1571,6 +1580,8 @@ function pump(owner: Live, resumed = true): void {
         if (event.type === "subagent.started" && event.subagent.background) owner.background.add(event.subagent.id);
         if (event.type === "subagent.completed") owner.background.delete(event.subagent.id);
         if (countsAsUse(event)) owner.usedAt = Date.now();
+        if ((event.type === "tool.started" || event.type === "message.delta") && event.turnId !== undefined
+          && owner.lastPrompt?.turnId === event.turnId) owner.lastPrompt.begun = true;
         if (holdsSomething(event)) owner.holds = true;
         if ((event.type === "session.started" || event.type === "mode.changed") && event.mode !== undefined) owner.reportedMode = event.mode;
         if (event.type === "model.changed") owner.reportedModel = event.model;
@@ -1708,6 +1719,8 @@ function pump(owner: Live, resumed = true): void {
           owner.outOfUsage = event.type === "turn.failed"
             ? isAccountLimit(event.error.code, event.error.message)
             : event.result.stopReason === "limit" && isAccountLimit(undefined, event.result.stopDetail ?? "");
+          // Which of its accounts are used up is known better now.
+          if (owner.outOfUsage) tellAccounts();
           if (owner.oldAccounts === true) setImmediate(() => void renewAgent(owner));
         }
       }
@@ -2195,6 +2208,7 @@ async function forkChat(source: ChatRecord, transcript: TranscriptMessage[], tim
   store.updateChat(fork.id, {
     ...(source.model !== undefined ? { model: source.model } : {}),
     ...(source.pickedModel !== undefined ? { pickedModel: source.pickedModel } : {}),
+    ...(source.account !== undefined ? { account: source.account } : {}),
     ...(source.mode !== undefined ? { mode: source.mode } : {}),
     ...(source.effort !== undefined ? { effort: source.effort } : {}),
     ...(source.fastMode !== undefined ? { fastMode: source.fastMode } : {}),
@@ -3274,6 +3288,7 @@ async function sideSource(chatId: string): Promise<SideSource> {
     cwd,
     additionalDirectories: await projectFolders(project, local),
     ...(chat.pickedModel !== undefined ? { model: chat.pickedModel } : {}),
+    ...(chat.account !== undefined ? { account: chat.account } : {}),
     ...(typeof chat.effort === "string" ? { effort: chat.effort } : {}),
     ...(chat.fastMode !== undefined ? { fastMode: chat.fastMode } : {}),
     ...(nativeSessionId !== undefined ? { nativeSessionId } : {}),
@@ -3440,6 +3455,30 @@ function endAgent(entry: Live): void {
     if (ending.get(chatId) === gone) ending.delete(chatId);
   });
   ending.set(chatId, gone);
+}
+
+/** The pages look at the accounts again. `moved` are chats that run on another one from their next message on. */
+function tellAccounts(moved?: { sessionIds: string[]; account: string }): void {
+  send("klein:accounts", { signIn: accountSignIns.state, changed: true, ...(moved !== undefined ? { moved } : {}) } satisfies AccountsUpdate);
+}
+
+/** This chat's agent runs on that account from its next message on. */
+async function useAccount(entry: Live, account: string): Promise<void> {
+  if (entry.session.useAccount === undefined) throw new Error("This chat started before the account was added. Try again in a moment.");
+  await entry.session.useAccount(account);
+}
+
+/** The account chats of this provider run on, but for those with one picked in them. */
+async function preferAccount(provider: ProviderId, account: string): Promise<void> {
+  await core.preferProviderAccount(provider, account);
+  const sessionIds: string[] = [];
+  for (const { session, chatId, connectionId } of live.values()) {
+    if (session.provider !== provider || connectionId !== LOCAL_CONNECTION_ID || store.chat(chatId)?.account !== undefined) continue;
+    if (session.useAccount === undefined) continue;
+    await session.useAccount(account);
+    sessionIds.push(session.id);
+  }
+  tellAccounts({ sessionIds, account });
 }
 
 /** Chats the window was asked to let go of, for their agents to start again on the accounts there are now. */
@@ -3651,7 +3690,7 @@ async function promptSession(
     delete entry.handoffFrom;
     delete entry.retryPrompt;
     entry.lastPrompt = {
-      input: nativeInput, ...speed, ...(effort !== undefined ? { reasoningEffort: effort } : {}),
+      input: nativeInput, turnId, ...speed, ...(effort !== undefined ? { reasoningEffort: effort } : {}),
     };
     // Reopen the chat with the choices used for its last prompt.
     store.updateChat(chatId, { effort: effort ?? null, ...speed });
@@ -4931,10 +4970,12 @@ function registerIpc(): void {
         ...speed,
       };
       let turn;
-      if (retryPrompt === undefined) turn = session.retry(options);
-      else {
-        const { input, ...before } = retryPrompt;
-        entry.lastPrompt = retryPrompt;
+      if (retryPrompt === undefined) {
+        turn = session.retry(options);
+        if (entry.lastPrompt !== undefined) entry.lastPrompt = { ...entry.lastPrompt, turnId };
+      } else {
+        const { input, begun: _begun, turnId: _before, ...before } = retryPrompt;
+        entry.lastPrompt = { ...retryPrompt, turnId };
         delete entry.retryPrompt;
         turn = session.prompt(input, { ...before, ...options });
       }
@@ -5113,6 +5154,42 @@ function registerIpc(): void {
     },
   );
 
+  ipcMain.handle("session:set-account", async (_event, { sessionId, account }: { sessionId: string; account: string }) => {
+    const entry = requireLive(sessionId);
+    await useAccount(entry, account);
+    store.updateChat(entry.chatId, { account });
+  });
+
+  /** A turn that stopped at a limit goes on with another account, from where it stopped. */
+  ipcMain.handle(
+    "session:continue-with",
+    async (_event, { sessionId, account, turnId, effort, fastMode }: {
+      sessionId: string; account: string; turnId: string; effort?: ReasoningEffort | null; fastMode?: boolean;
+    }) => {
+      const entry = requireLive(sessionId);
+      const { session, chatId } = entry;
+      const chat = store.chat(chatId);
+      if (working(entry)) throw new Error("This chat is already going on.");
+      await useAccount(entry, account);
+      if (chat?.account !== undefined) store.updateChat(chatId, { account });
+      // Chosen by hand, it holds for the other chats too: theirs is used up just the same.
+      else if ((await core.accountPreferences()).switching === "manual") await preferAccount(session.provider, account);
+      const { input, begun, turnId: _before, ...before }: RetryPrompt = entry.retryPrompt ?? entry.lastPrompt ?? { input: core.CONTINUE_AFTER_LIMIT };
+      const next = begun === true ? core.CONTINUE_AFTER_LIMIT : input;
+      entry.lastPrompt = { input: next, turnId, ...before };
+      delete entry.retryPrompt;
+      const speed = chatSpeed(chat, fastMode);
+      analytics.feature("retry");
+      void resultOnly(session.prompt(next, {
+        ...before,
+        ...(typeof turnId === "string" ? { turnId } : {}),
+        ...(typeof effort === "string" || effort === null ? { reasoningEffort: effort } : {}),
+        ...speed,
+      })).catch(() => undefined);
+      store.updateChat(chatId, speed);
+    },
+  );
+
   ipcMain.handle("session:list-models", (_event, { sessionId }: { sessionId: string }) =>
     requireLive(sessionId).session.listModels(),
   );
@@ -5258,8 +5335,20 @@ function registerIpc(): void {
   };
   const accountsChanged = (provider: ProviderId) => {
     renewAgents(provider);
-    send("klein:accounts", { signIn: accountSignIns.state, changed: true });
+    tellAccounts();
   };
+  ipcMain.handle("accounts:standing", async (_event, { provider }: { provider: ProviderId }) => {
+    const [accounts, { switching }] = await Promise.all([
+      core.describeProviderAccounts(accountProvider(provider), { ask: false }),
+      core.accountPreferences(),
+    ]);
+    return { accounts, switching };
+  });
+  ipcMain.handle("accounts:set-switching", async (_event, { switching }: { switching: AccountSwitching }) => {
+    await core.setAccountSwitching(switching);
+    tellAccounts();
+  });
+  ipcMain.handle("accounts:prefer", (_event, { provider, id }: { provider: ProviderId; id: string }) => preferAccount(accountProvider(provider), id));
   ipcMain.handle("accounts:list", async (_event, { provider }: { provider: ProviderId }) => {
     await loginEnv;
     return core.describeProviderAccounts(accountProvider(provider));
@@ -5286,7 +5375,7 @@ function registerIpc(): void {
     }, accountProvider(provider));
     // A label is only a name; agents don't need to hear of it.
     if (change.enabled !== undefined) accountsChanged(provider);
-    else send("klein:accounts", { signIn: accountSignIns.state, changed: true });
+    else tellAccounts();
   });
   ipcMain.handle("accounts:remove", async (_event, { provider, id }: { provider: ProviderId; id: string }) => {
     await core.removeProviderAccount(id);

@@ -34,6 +34,7 @@ export interface ClosedTab {
   /** A new chat's page: the agent, model and settings picked on it. */
   draft?: {
     model: string | null;
+    account?: string;
     effort: ReasoningEffort | null;
     fastMode?: boolean;
     mode?: PermissionMode;
@@ -101,6 +102,7 @@ export function closedTab(
     title: titleFrom(typed) || (references[0] !== undefined ? referenceText(references[0]).slice(0, 80) : "") || tab.title,
     draft: {
       model: tab.model,
+      ...(tab.account !== undefined ? { account: tab.account } : {}),
       effort: tab.effort,
       ...(tab.fastMode !== undefined ? { fastMode: tab.fastMode } : {}),
       ...(tab.draftMode !== undefined ? { mode: tab.draftMode } : {}),
@@ -231,6 +233,7 @@ export function reopenedTab(entry: ClosedTab, now = Date.now()): Tab {
     ...provider,
     title: "New chat",
     model: draft?.model ?? null,
+    ...(draft?.account !== undefined ? { account: draft.account } : {}),
     effort: draft?.effort ?? null,
     fastMode: draft?.fastMode,
     ...(draft?.mode !== undefined ? { draftMode: draft.mode } : {}),

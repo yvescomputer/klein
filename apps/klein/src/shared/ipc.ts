@@ -1490,6 +1490,8 @@ export interface StartSessionRequest {
   timeline?: "rows" | "read";
   /** Initial model for a new session; saved with the chat for subsequent resumes. */
   model?: string;
+  /** New chats only: the provider account picked for it, by id. */
+  account?: string;
   /** New chats only: run in a fresh git worktree cut from the project's HEAD. */
   worktree?: boolean;
   /** Start in this mode instead of the default, e.g. the one picked on a draft. */
@@ -1607,6 +1609,8 @@ export interface StartSessionResult {
   /** Prompts trimmed off the front of `timeline`; those turns come from `transcript`, as text. */
   timelineOffset?: number;
   model?: string;
+  /** The provider account it runs on; absent where there is only one. */
+  account?: string;
   /** Whether the provider supports changing model mid-session. */
   modelChangeSupported: boolean;
   modelDiscoverySupported: boolean;
@@ -2116,6 +2120,10 @@ export interface KleinApi {
   /** Copies another chat's attachments into this session's chat, staged for its composer. */
   copyAttachments(sessionId: string, attachments: Attachment[]): Promise<Attachment[]>;
   prompt(sessionId: string, input: PromptInput): Promise<void>;
+  /** Run this chat on another of the provider's accounts from its next message on. */
+  setAccount(sessionId: string, account: string): Promise<void>;
+  /** Go on with a turn that stopped at a usage limit, on another account. */
+  continueWith(sessionId: string, account: string, turnId: string, effort?: ReasoningEffort | null, fastMode?: boolean): Promise<void>;
   retry(sessionId: string, turnId: string, effort?: ReasoningEffort | null, fastMode?: boolean): Promise<void>;
   cancelQueued(sessionId: string, turnId: string): Promise<void>;
   /**

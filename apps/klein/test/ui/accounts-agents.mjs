@@ -77,15 +77,25 @@ function chat() {
     const text = (typeof content === "string" ? content : content.map((part) => part.text ?? "").join("")).trim();
     save({ type: "user", message: { role: "user", content: text } });
     out({ type: "system", subtype: "init", model: "claude-test", permissionMode: args[args.indexOf("--permission-mode") + 1], mcp_servers: [] });
+    const reply = (said) => {
+      const message = { id: randomUUID(), role: "assistant", content: [{ type: "text", text: said }], usage: {} };
+      save({ type: "assistant", message });
+      const part = (event) => out({ type: "stream_event", event });
+      part({ type: "message_start", message: { ...message, content: [] } });
+      part({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+      part({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: said } });
+      out({ type: "assistant", message });
+    };
+    // A longer one gets somewhere before the plan runs out.
+    if (text.startsWith("Migrate")) reply("The first two files are done.");
     const spent = JSON.parse(read("/work/used-up") ?? "{}")[who()];
     if (spent !== undefined) {
       out({ type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", utilization: 1, resetsAt: spent } });
       return out({ type: "result", subtype: "success", is_error: true, result: "You've hit your usage limit", usage: {} });
     }
-    const reply = { id: randomUUID(), role: "assistant", content: [{ type: "text", text: `Done: ${text}` }], usage: {} };
-    save({ type: "assistant", message: reply });
-    out({ type: "assistant", message: reply });
-    out({ type: "result", subtype: "success", is_error: false, result: `Done: ${text}`, usage: {} });
+    const done = /^Continue the previous request/.test(text) ? "The other three are done too." : `Done: ${text}`;
+    reply(done);
+    out({ type: "result", subtype: "success", is_error: false, result: done, usage: {} });
   };
   createInterface({ input: process.stdin }).on("line", (text) => {
     const message = JSON.parse(text);

@@ -21,7 +21,8 @@ import { Button, ButtonLink, Disclosure, Radio } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
 import { Facts } from "./facts.js";
 import { Check, ExternalLink, Loader2, Plus, RefreshCw } from "./icons/index.js";
-import { AccountRows, useAccountList, useSignIn } from "./provider-accounts.js";
+import { useSeveralAccounts } from "./account-standing.js";
+import { AccountRows, SwitchingRow, useAccountList, useSignIn } from "./provider-accounts.js";
 
 const ACCOUNT_BRANDS: Record<ProviderId, BrandId> = {
   codex: "openai",
@@ -121,6 +122,7 @@ export function AccountStep({ accounts, startable, chosen, onChoose, onRecheck, 
 }) {
   const { list, setup } = accounts;
   const signIn = useSignIn();
+  const several = useSeveralAccounts(ACCOUNT_ORDER);
   const [checking, setChecking] = useState(false);
   const [failed, setFailed] = useState(false);
   // Undefined follows the suggestion, null means the person closed it.
@@ -174,6 +176,7 @@ export function AccountStep({ accounts, startable, chosen, onChoose, onRecheck, 
             open={open === status.provider && !agentConfirmed(status)}
             rise={at}
             status={status}
+            switching={several === status.provider}
             onChoose={() => onChoose(status.provider)}
             onToggle={() => setChoice(open === status.provider ? null : status.provider)}
           />
@@ -183,11 +186,13 @@ export function AccountStep({ accounts, startable, chosen, onChoose, onRecheck, 
   );
 }
 
-function AccountRow({ accounts, signIn, status, chosen, main, open, rise, onChoose, onToggle }: {
+function AccountRow({ accounts, signIn, status, switching, chosen, main, open, rise, onChoose, onToggle }: {
   accounts: Accounts;
   /** One more account on its way, of whichever provider. */
   signIn: AccountSignIn | null;
   status: ProviderStatus;
+  /** Ask here what happens once an account is used up. It goes for every provider, and is asked once. */
+  switching: boolean;
   chosen: boolean | undefined;
   /** Connecting one is the thing to do next; once one is ready, chatting is. */
   main: boolean;
@@ -253,6 +258,7 @@ function AccountRow({ accounts, signIn, status, chosen, main, open, rise, onChoo
         )}
       </div>
       {listed && <div className="onb-accounts"><AccountRows list={list} /></div>}
+      {switching && <div className="onb-switching"><SwitchingRow /></div>}
       {!confirmed && (
         <div className="onb-collapse" id={panelId} aria-hidden={!open} data-open={open ? "true" : "false"}>
           <div className="onb-collapse-inner">

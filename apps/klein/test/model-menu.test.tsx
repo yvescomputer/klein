@@ -106,6 +106,45 @@ describe("Model menu", () => {
     expect(isOpen()).toBe(false);
   });
 
+  describe("with several accounts", () => {
+    const account = { provider: "claude", enabled: true };
+    const standing = { switching: "automatic", accounts: [
+      { ...account, id: "default", name: "Personal", label: "Personal", email: "sam@example.com", preferred: true, limitedUntil: Date.now() + 3_600_000 },
+      { ...account, id: "work", name: "Work", label: "Work" }, { ...account, id: "old", name: "Old", enabled: false },
+    ] };
+    const withAccounts = async (agents: Partial<NonNullable<Props["agents"]>>, accounts = standing.accounts) => {
+      Object.assign(window.klein, { accounts: { standing: async () => ({ ...standing, accounts }), subscribe: () => () => {} } });
+      await open({}, agents);
+    };
+
+    it("says which one the chat runs on and picks another", async () => {
+      const onAccount = vi.fn();
+      await withAccounts({ account: "default", onAccount });
+      expect(words().at(-1)).toBe("AccountPersonal");
+      press("ArrowUp"); press("ArrowRight");
+      expect(words(1)).toEqual([expect.stringMatching(/^PersonalUsed up until /), "Work", "Add account"]);
+      expect(active().textContent).toMatch(/^Personal/);
+      press("ArrowDown"); press("Enter");
+      expect(onAccount).toHaveBeenCalledExactlyOnceWith("work");
+      expect(isOpen()).toBe(false);
+    });
+
+    it("finds them by name, and starts with the one that has something left", async () => {
+      await withAccounts({ onAccount: vi.fn() });
+      expect(words().at(-1)).toBe("AccountWork");
+      type("perso");
+      expect(words()[0]).toMatch(/^PersonalUsed up until /);
+    });
+
+    it("says nothing with only one, or where there is nothing to pick", async () => {
+      await withAccounts({ onAccount: vi.fn() }, standing.accounts.slice(1));
+      expect(words().join()).not.toContain("Account");
+      act(() => root.render(null));
+      await withAccounts({});
+      expect(words().join()).not.toContain("Account");
+    });
+  });
+
   it("keeps a hidden model on the chat without offering it again, even when pinned", async () => {
     await open({ hiddenIds: [claude[0]!.id] }, {}, [{ provider: "claude", model: claude[0]!.id }]);
     expect(container.querySelector(".model-trigger")!.textContent).toContain("Opus");

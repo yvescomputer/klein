@@ -51,6 +51,8 @@ export interface SideSource {
   additionalDirectories: readonly string[];
   /** The model the user picked for the chat, if any; otherwise the agent's default. */
   model?: string;
+  /** The provider account the chat runs on. */
+  account?: string;
   effort?: ReasoningEffort;
   fastMode?: boolean;
   /** The chat's session, to fork; undefined when it has none to resume. */
@@ -112,6 +114,7 @@ export class SideQuestions {
         systemPrompt: SIDE_INSTRUCTIONS,
         mcpServers: [],
         ...(source.model !== undefined ? { model: source.model } : {}),
+        ...(local && source.account !== undefined ? { account: source.account } : {}),
         ...(source.effort !== undefined ? { reasoningEffort: source.effort } : {}),
         ...(FORKABLE.has(source.provider)
           ? {

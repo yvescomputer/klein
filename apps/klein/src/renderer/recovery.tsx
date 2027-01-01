@@ -2,7 +2,8 @@
 // plain line, and the one or two things that help. The agent's own words, and
 // what only sometimes helps, wait behind "Show details".
 // Nothing here acts by itself: no other model, agent or account is picked, and
-// a message goes out again only when its button is pressed.
+// a message goes out again only when its button is pressed. (The engine goes on
+// with the next account by itself, where that is the setting; then nothing failed.)
 import { createContext, useId, useState, type ReactNode } from "react";
 import type { ProviderId, ProviderStatus, RateLimit } from "@klein-kit/core";
 import { agentReady, agentSteps } from "./agent-setup.js";
@@ -10,7 +11,8 @@ import { CHOOSE_MODEL_EVENT } from "./composer-extras.js";
 import { Button } from "./controls.js";
 import { CopyButton } from "./copy-button.js";
 import { revealId, useReveal } from "./find-reveal.js";
-import { canSignIn } from "../shared/provider-accounts.js";
+import { canSignIn, isFree } from "../shared/provider-accounts.js";
+import { useStanding } from "./account-standing.js";
 import { useMinuteClock } from "./hooks.js";
 import { Loader2 } from "./icons/index.js";
 import { showMachines } from "./machine-status.js";
@@ -37,6 +39,10 @@ export interface RecoveryAgent {
   canChooseModel: boolean;
   /** Another agent is already chosen for the next message. */
   next?: ProviderId | undefined;
+  /** The provider account the chat runs on, of several. */
+  account?: string | undefined;
+  /** A turn that stopped goes on with this account, from where it stopped. */
+  onContinueWith?: ((account: string) => void) | undefined;
   /** Look at the agent again, after it was installed or signed into. */
   onRecheck?: (() => Promise<void>) | undefined;
 }
@@ -50,7 +56,7 @@ export function agentStartProblem(message: string, agent: RecoveryAgent): Proble
 }
 
 /** The whole of it in a line. On a server, installing and signing in go on with their command. */
-function titleOf(problem: Problem, agent: RecoveryAgent, spent: SpentLimit | undefined, message: string | undefined): string {
+function titleOf(problem: Problem, agent: RecoveryAgent, spent: SpentLimit | undefined, message: string | undefined, account?: string): string {
   const name = PROVIDER_LABELS[agent.provider];
   switch (problem) {
     case "install":
@@ -62,7 +68,7 @@ function titleOf(problem: Problem, agent: RecoveryAgent, spent: SpentLimit | und
     case "limit": {
       const limit = spent === undefined ? "plan limit" : `${spent.name[0]!.toLowerCase()}${spent.name.slice(1)}`;
       if (spent?.passed === true) return `${name}'s ${limit} should have reset by now.`;
-      const used = `${name}'s ${limit} is used up.`;
+      const used = `${name}'s ${limit}${account !== undefined ? ` on ${account}` : ""} is used up.`;
       const said = message !== undefined ? saidReset(message) : undefined;
       const resets = spent?.resets ?? said;
       if (resets === undefined) return used;
@@ -180,6 +186,14 @@ export function Recovery({ problem, agent, message, findId, before, title, child
   // "Too many requests" with a limit used up is that limit.
   const shown = problem === "busy" && spent !== undefined ? "limit" : problem;
   const setup = shown === "install" || shown === "sign-in" ? shown : undefined;
+  const byAccount = shown === "limit" || shown === "credits" || shown === "sign-in";
+  const standing = useStanding(byAccount && agent.machine === undefined && children !== undefined && agent.onContinueWith !== undefined ? agent.provider : undefined, { anew: true });
+  const accounts = (standing?.accounts.length ?? 0) > 1 ? standing!.accounts : [];
+  const current = accounts.find((account) => account.id === agent.account) ?? accounts.find((account) => account.preferred);
+  const now = Date.now();
+  // The one picked since it stopped, or the next with something left.
+  const free = accounts.filter((account) => isFree(account, now) && (shown !== "sign-in" || account !== current));
+  const onward = free.find((account) => account === current) ?? free[0];
   const otherModel = shown === "model" || shown === "limit" || shown === "credits" || shown === "context";
   const said = shown === undefined && message !== undefined && isBrief(message);
   // The welcome sets up the agents of this computer only. Elsewhere there is the command.
@@ -188,11 +202,13 @@ export function Recovery({ problem, agent, message, findId, before, title, child
   const recheck = setup !== undefined && agent.onRecheck !== undefined && <Recheck agent={agent} />;
   // Setup looks by itself, and trying again finds out; looking again leads only where neither is there.
   const recheckLeads = !guided && children === undefined;
-  const more = (guided || shown === "limit" || (recheck && !recheckLeads)) && (
+  const more = (guided || shown === "limit" || onward !== undefined || (recheck && !recheckLeads)) && (
     <>
       {guided && <p>{command}</p>}
-      {(shown === "limit" || (recheck && !recheckLeads)) && (
+      {(shown === "limit" || onward !== undefined || (recheck && !recheckLeads)) && (
         <div className="recovery-actions">
+          {/* Trying the same account again is the lesser choice then. */}
+          {onward !== undefined && children}
           {shown === "limit" && <Button size="sm" onClick={() => window.dispatchEvent(new Event("klein:usage"))}>See usage</Button>}
           {!recheckLeads && recheck}
         </div>
@@ -207,14 +223,17 @@ export function Recovery({ problem, agent, message, findId, before, title, child
     <div className="recovery" data-problem={shown}>
       <div className="recovery-text">
         <p className="recovery-title" {...(said ? { "data-find": findId } : {})}>
-          {said ? message : title ?? (shown !== undefined ? titleOf(shown, agent, spent, message) : `${PROVIDER_LABELS[agent.provider]} stopped with an error.`)}
+          {said ? message : title ?? (shown !== undefined ? titleOf(shown, agent, spent, message, current !== undefined && current !== onward && !isFree(current, now) ? current.name : undefined) : `${PROVIDER_LABELS[agent.provider]} stopped with an error.`)}
           {!guided && command && <>{" "}{command}</>}
         </p>
-        {before !== undefined && <p className="recovery-note">A retry may repeat its {before}.</p>}
+        {before !== undefined && onward === undefined && <p className="recovery-note">A retry may repeat its {before}.</p>}
         {elsewhere !== undefined && <p className="recovery-note">{elsewhere}</p>}
       </div>
       <div className="recovery-actions">
-        {(shown === "limit" || shown === "credits") && agent.machine === undefined && canSignIn(agent.provider) && (
+        {onward !== undefined && (
+          <Button size="sm" variant="primary" onClick={() => agent.onContinueWith!(onward.id)}>Continue with {onward.name}</Button>
+        )}
+        {onward === undefined && (shown === "limit" || shown === "credits") && agent.machine === undefined && canSignIn(agent.provider) && (
           <Button size="sm" onClick={() => openAccounts(agent.provider)}>Add another account</Button>
         )}
         {otherModel && agent.canChooseModel && (
@@ -226,7 +245,7 @@ export function Recovery({ problem, agent, message, findId, before, title, child
         {guided && (
           <Button size="sm" onClick={() => window.dispatchEvent(new Event(SETUP_EVENT))}>Open setup</Button>
         )}
-        {children}
+        {onward === undefined && children}
         {recheckLeads && recheck}
         {details.toggle}
       </div>

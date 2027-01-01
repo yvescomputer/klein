@@ -9,6 +9,7 @@ const { BrowserWindow } = require("electron");
 const OWN = "sam@example.com";
 const OTHER = "sam@studio.example";
 const THIRD = "sam@third.example";
+const TEAM = "sam@team.example";
 
 exports.run = async ({ web, js, visible, pass }) => {
   if (!web.debugger.isAttached()) web.debugger.attach();
@@ -135,9 +136,11 @@ exports.run = async ({ web, js, visible, pass }) => {
   web.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
   await until(`!document.querySelector(".accounts-section")`, "settings to close");
 
-  // Retry goes on where it stopped, and the chat says with which account.
-  await click("Retry");
-  await click("Retry", 'document.querySelector(".dialog-actions")');
+  // One press goes on where it stopped, and the chat says with which account.
+  await until(`!!${button("Continue with Work")}`, "the way on");
+  await shot("continue");
+  await pause();
+  await click("Continue with Work");
   await until(`${shown}.includes("Done: Draft the release notes")`, "the answer");
   await until(`/Using Work[\\s\\S]*Personal is used up until/.test(${shown})`, "the sign");
   await shot("switched");
@@ -163,6 +166,59 @@ exports.run = async ({ web, js, visible, pass }) => {
   assert.ok(!(await js(shown)).includes("Retry"));
   assert.equal(agents().at(-1).account, THIRD);
   await shot("switched-by-itself");
+  await pause();
+
+  // Left to the user, a chat stops halfway and goes on with the one they say, without doing anything twice.
+  await js('window.dispatchEvent(new CustomEvent("klein:accounts"))');
+  // The account in use stays the one in use.
+  await until(`/${THIRD}\\s+In use/.test(${page})`, "the third account in use");
+  await click("Manual");
+  await until(`${page}.includes("the chat stops and asks you")`, "what that means");
+  await click("Add account for Claude");
+  await until(`${page}.includes("Sign in to the account in your browser")`, "the sign-in");
+  signInAs(TEAM);
+  await until(`document.activeElement.matches(".account-label input")`, "the label field");
+  await web.insertText("Team");
+  await press("Return");
+  await until(`/Team[\\s\\S]*Ready/.test(${page})`, "the fourth account");
+  await shot("manual");
+  await pause();
+  await press("Escape");
+  await until(`!document.querySelector(".accounts-section")`, "settings to close");
+  usedUp({ [OWN]: later, [OTHER]: later, [THIRD]: later });
+  await send("Migrate the five test files");
+  await until(`!!${button("Continue with Team")}`, "the way on");
+  assert.match(await js(shown), /limit on sam@third\.example is used up/);
+  assert.equal(agents().at(-1).account, THIRD);
+  await shot("continue-halfway");
+  await pause();
+  await click("Continue with Team");
+  await until(`${shown}.includes("The other three are done too.")`, "the rest of the work");
+  await until(`/Using Team[\\s\\S]*sam@third.example is used up until/.test(${shown})`, "the sign");
+  assert.deepEqual([agents().at(-1).account, agents().at(-1).resumed], [TEAM, true]);
+  await shot("continued");
+  await pause();
+  // What it had done before is still there, a click away.
+  const fold = `[...document.querySelectorAll("button")].filter(e => e.checkVisibility() && /^Worked for/.test(e.textContent)).at(-1)`;
+  await js(`${fold}.click()`);
+  await until(`${shown}.includes("The first two files are done.")`, "the first half of the work");
+  await js(`${fold}.click()`);
+
+  // The model picker has them too, for this chat alone.
+  await js(`[...document.querySelectorAll(".model-trigger")].find(e => e.checkVisibility()).click()`);
+  await until(`[...document.querySelectorAll(".choice")].some(e => /^Account/.test(e.textContent))`, "the accounts in the picker");
+  await press("Up");
+  while (!await js(`/^Account/.test(document.querySelector('.choice[data-active="true"]')?.textContent ?? "")`)) await press("Up");
+  await press("Right");
+  await until(`document.querySelectorAll(".choice-beside .choice").length === 5`, "the four accounts");
+  await shot("picker");
+  await pause();
+  usedUp({ [OWN]: later, [OTHER]: later });
+  await js(`[...document.querySelectorAll(".choice-beside .choice")].find(e => e.textContent.startsWith("${THIRD}")).click()`);
+  await send("Update the changelog");
+  await until(`${shown}.includes("Done: Update the changelog")`, "the answer on the picked account");
+  assert.equal(agents().at(-1).account, THIRD);
+  await shot("picked");
   await pause();
   filming = false;
 
