@@ -307,6 +307,8 @@ signals! {
     probe_nonce: u64 = 0;
     /// Agents whose "not signed in" note was dismissed, by connection.
     sign_in_dismissed: HashMap<String, HashSet<String>> = HashMap::new();
+    /// Connections whose agents are being looked for now.
+    detecting: HashSet<String> = HashSet::new();
 
     palette_open: bool = false;
     /// Which computer's workspace is on screen: `local`, or a connection's id.
