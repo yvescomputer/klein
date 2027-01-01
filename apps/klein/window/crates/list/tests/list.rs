@@ -240,3 +240,19 @@ fn a_new_chat_from_the_menu_is_in_the_project_of_the_row() {
     let front = world.front();
     assert_eq!((front.project_id.as_str(), &front.status), ("p1", &klein_wire::TabStatus::Draft));
 }
+
+#[test]
+fn a_session_of_another_computer_has_no_menu_until_it_is_open_here() {
+    let mut workspace = named(workspace());
+    workspace["connections"].as_array_mut().unwrap().push(machine("srv", "workshop", "connected"));
+    let mut world = open(&workspace, 900.0);
+    world.service.answer("servers:workspace", &json!({
+        "connectionId": "srv", "projects": [{ "name": "klein", "path": "/srv/klein" }],
+        "sessions": [{ "sessionId": "s-live", "provider": "codex", "status": "live", "createdAt": 50, "updatedAt": 300, "cwd": "/srv/klein", "projectName": "klein", "title": "Working thread" }],
+    }));
+    world.app.switch_workspace("srv");
+    world.go(600);
+    world.window.right_click(tab(&world, "Working thread"));
+    world.go(300);
+    assert!(menu_items(&world).is_empty(), "{:?}", menu_items(&world));
+}

@@ -126,7 +126,8 @@ fn saved_chat(ui: Ui, row: &str, chat: &str) -> Option<Vec<Entry>> {
 
 fn open_tab(ui: Ui, id: &str) -> Option<Vec<Entry>> {
     let app = ui.app;
-    let tab = app.list.with_peek(|list| list.all.iter().find(|tab| tab.id == id).cloned())?;
+    // None for a session of another computer that isn't open here: there is no chat to do any of this to.
+    let tab = app.tab_now(id)?;
     let active = is_active(app, id);
     let hinted = |item: MenuItem, command: MenuCommand| if active { item.hint(app.keys(&command)) } else { item };
     let own = || id.to_owned();
