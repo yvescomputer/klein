@@ -60,13 +60,14 @@ fn pearl(c: Ctx) -> El {
         Dragging::Yes => tokens().accent,
         Dragging::Blocked => tokens().danger,
     };
-    let editor = row().min_w(0.0).pad_each(16.0, 14.0, 16.0, 8.0).child(field::field(c));
+    let editor = row().min_w(0.0).child(field::field(c));
     editor.opacity(move || if drags.get() { 0.0 } else { 1.0 });
     let high = window_size(this_window());
     effect(move || {
         let low = high.get().1 < 480.0;
-        let right = if !c.vim_on.get() { 16.0 } else if c.compact.get() { 52.0 } else { 76.0 };
-        editor.pad_each(16.0, if low { 10.0 } else { 14.0 }, right, if low { 4.0 } else { 8.0 });
+        // The field itself is 4 larger on each side than its text.
+        let right = if !c.vim_on.get() { 12.0 } else if c.compact.get() { 48.0 } else { 72.0 };
+        editor.pad_each(12.0, if low { 6.0 } else { 10.0 }, right, if low { 0.0 } else { 4.0 });
     });
     let label = move || row().center().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).click_through().child(
         words(move || match blocked.get() {

@@ -31,7 +31,7 @@ pub(crate) fn tab_line(open: Signal<bool>, act: impl Fn() + 'static, tip: impl F
         inside.push(icon(icons::CHEVRON_DOWN, 12.0).color(|| tokens().muted).shrink(0.0).rotate(turned));
         inside
     });
-    let head = head.radius(size::TAB_ROW_RADIUS).grow().min_w(0.0).min_h(30.0).pad(10.0, 4.0).bg(|| Color::CLEAR).expanded(open).title(tip);
+    let head = head.radius(size::TAB_ROW_RADIUS).grow().min_w(0.0).min_h(30.0).gap(6.0).pad(10.0, 4.0).bg(|| Color::CLEAR).expanded(open).title(tip);
     if let Some(name) = name {
         head.label(name);
     }

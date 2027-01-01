@@ -4,7 +4,7 @@ use hayai::*;
 use klein_app::App;
 use klein_kit::*;
 use klein_look::icons::{self, Icon};
-use klein_look::motion::{Appear, EASE, FAST, Moves, eased};
+use klein_look::motion::{Appear, FAST, Moves};
 use klein_look::surface::menu_surface;
 use klein_look::{icon, *};
 use klein_model::machine_status::machine_line;
@@ -68,18 +68,18 @@ fn matching(rows: &[Row], query: &str) -> Vec<Row> {
 }
 
 /// One button of the tray, as they all look.
-fn item(act: impl Fn() + 'static, away: Signal<bool>, content: impl FnOnce(Signal<Color>, Signal<Color>) -> Vec<El>) -> El {
+fn item(open: Signal<bool>, act: impl Fn() + 'static, away: Signal<bool>, content: impl FnOnce(Signal<Color>, Signal<Color>) -> Vec<El>) -> El {
     let (ink, mark) = (signal(Color::CLEAR), signal(Color::CLEAR));
     let e = item_button(Kind::Trigger, false, act, |feel| {
         effect(move || {
             let t = tokens();
-            ink.set(if away.get() || feel.hover() { t.foreground } else { t.exact.foreground.fade(0.78).into() });
+            ink.set(if away.get() || feel.hover() || open.get() { t.foreground } else { t.exact.foreground.fade(0.78).into() });
             mark.set(if away.get() { t.accent } else { t.muted });
         });
         content(ink, mark)
     });
     let over = e.hovered();
-    e.h(32.0).radius(size::TAB_ROW_RADIUS).pad(10.0, 0.0).gap(8.0).min_w(0.0).bg(move || if over.get() { tokens().faint } else { Color::CLEAR })
+    e.h(32.0).radius(size::TAB_ROW_RADIUS - 1.0).pad(10.0, 0.0).gap(8.0).min_w(0.0).bg(move || if over.get() || open.get() { tokens().faint } else { Color::CLEAR })
 }
 
 fn picker(c: Ctx, p: Pick) -> El {
@@ -98,13 +98,13 @@ fn picker(c: Ctx, p: Pick) -> El {
             opener.shown(list(c, anchor, opener, p.clone()));
         }
     };
-    let turned = eased(move || if open.get() { 180.0 } else { 0.0 }, FAST, EASE);
-    let e = item(toggle, away, |ink, tint| {
+    let e = item(open, toggle, away, |ink, tint| {
         let weight = memo(move || away.get());
         vec![
             row().shrink(0.0).swap(mark, move |m| icon(marks(m), 14.0).color(tint)),
             row().min_w(0.0).swap(weight, move |w| words(label, UI.weight(if w { 500.0 } else { 400.0 })).color(ink).one_line().ellipsis(Ellipsis::End).min_w(0.0)),
-            icon(icons::CHEVRON_DOWN, 12.0).color(ink).opacity(0.7).shrink(0.0).rotate(turned),
+            // Two pixels nearer to the name than the icon is.
+            col().size(10.0, 12.0).shrink(0.0).child(icon(icons::CHEVRON_DOWN, 12.0).color(|| tokens().muted).opacity(0.7).pin(Some(-2.0), Some(0.0), None, None)),
         ]
     });
     anchor.set(Some(e));
@@ -126,8 +126,8 @@ fn option_row(inside: Vec<El>, on: impl Fn() -> bool + 'static, act: impl Fn() +
     e.bg(move || if on() || over.get() || held.get() { tokens().row_highlight } else { Color::CLEAR }).children(inside)
 }
 fn texts(label: &str, sub: Option<&str>) -> El {
-    col().grow().min_w(0.0)
-        .child(words(label.to_owned(), UI).color(|| tokens().foreground).one_line().ellipsis(Ellipsis::End))
+    col().gap(1.0).grow().min_w(0.0)
+        .child(words(label.to_owned(), Type::new(size::TEXT_UI, 17.55)).color(|| tokens().foreground).one_line().ellipsis(Ellipsis::End))
         .children(sub.map(|s| facts_line(s.to_owned(), META, || tokens().muted)))
 }
 
@@ -164,12 +164,12 @@ fn list(c: Ctx, anchor: El, opener: Opener, p: Rc<Pick>) -> Overlay {
         // What the arrows go through, in the order it stands.
         let stops: Rc<RefCell<Vec<(String, El)>>> = Rc::default();
         let (picked, pick, held) = (p.picked, choose.clone(), stops.clone());
-        let rows = col().each(shown, |r| r.id.clone(), move |r| {
+        let rows = col().gap(2.0).each(shown, |r| r.id.clone(), move |r| {
             let now = r.peek();
             let (id, mine, lit) = (now.id.clone(), now.id.clone(), now.id.clone());
             let selected = memo(move || picked.with(|p| *p == mine));
             let pick = pick.clone();
-            let mut inside: Vec<El> = now.status.iter().map(|(s, _)| conn_dot(*s).shrink(0.0)).collect();
+            let mut inside: Vec<El> = now.status.iter().map(|(s, _)| col().center().w(14.0).shrink(0.0).child(conn_dot(*s).size(5.0, 5.0))).collect();
             inside.push(texts(&now.label, now.sub.as_deref()));
             if now.pinned {
                 inside.push(icon(icons::PIN, 12.0).color(|| tokens().muted).shrink(0.0).role(Role::Image).label("Pinned").title("Pinned"));
@@ -234,7 +234,7 @@ fn list(c: Ctx, anchor: El, opener: Opener, p: Rc<Pick>) -> Overlay {
                 e.focus();
             }
         });
-        let panel = menu_surface().w(300.0).child(inside).role(Role::Dialog).label(purpose).appear_sharp(Appear::Pop, FAST).on_key(move |k| {
+        let panel = menu_surface().w(280.0).child(inside).role(Role::Dialog).label(purpose).appear_sharp(Appear::Pop, FAST).on_key(move |k| {
             if !k.down {
                 return false;
             }
@@ -386,8 +386,8 @@ pub(crate) fn tray(c: Ctx) -> El {
         choose: Rc::new(move |id| app.pick_connection(id)),
     });
     let worktree = memo(move || c.tab.head.with(|t| wants_worktree(app, t)));
-    let can_have = memo(move || project.with(Option::is_some) && (local.get() || at.with(|a| app.machines.with(|m| m.machines.iter().any(|m| m.connection.id == a.0 && m.health.as_ref().is_some_and(|h| h.compute))))));
-    let line = row().align(Align::Center).gap(4.0).pad(4.0, 4.0).min_w(0.0);
+    let can_have = memo(move || project.with(Option::is_some) && (if local.get() { app.git_info().is_some() && app.worktree_blocked().is_none() } else { at.with(|a| app.machines.with(|m| m.machines.iter().any(|m| m.connection.id == a.0 && m.health.as_ref().is_some_and(|h| h.compute)))) }));
+    let line = row().align(Align::Center).gap(0.0).pad_each(5.0, 5.0, 5.0, 4.0).min_w(0.0);
     let wide = line.measured();
     let tight = memo(move || wide.get().0 > 0.0 && wide.get().0 < 410.0);
     let slim = move |e: El, first: bool| {
@@ -400,6 +400,8 @@ pub(crate) fn tray(c: Ctx) -> El {
         });
         if first { e.min_w(72.0) } else { e }
     };
+    // The button that takes the folder away stands right at it; the others are apart.
+    let apart = |e: El| row().shrink(0.0).pad_each(4.0, 0.0, 0.0, 0.0).child(e);
     line.child(slim(folder, true))
         .child_if(move || local.get() && project.with(Option::is_some), move || {
             let name = move || format!("Remove folder {}", project.with(|p| p.as_ref().map_or_else(String::new, |p| p.name.clone())));
@@ -408,12 +410,12 @@ pub(crate) fn tray(c: Ctx) -> El {
                 c.back_to_prompt();
             }).el()
         })
-        .child_if(several, move || slim(computers(), false))
+        .child_if(several, move || apart(slim(computers(), false)))
         .child_if(can_have, move || {
-            let e = item(move || app.choose_worktree(&c.id(), !worktree.peek()), no, |ink, mark| vec![
+            let e = item(no, move || app.choose_worktree(&c.id(), !worktree.peek()), no, |ink, mark| vec![
                 icon(icons::GIT_BRANCH, 14.0).color(mark).shrink(0.0),
                 words(move || if worktree.get() { "Worktree" } else { "No worktree" }.to_owned(), UI).color(ink).one_line(),
             ]);
-            slim(e.selected(worktree).title(move || if worktree.get() { "The chat works in its own git worktree" } else { "The chat works right in the folder" }.to_owned()), false)
+            apart(slim(e.selected(worktree).title(move || if worktree.get() { "The chat works in its own git worktree" } else { "The chat works right in the folder" }.to_owned()), false))
         })
 }

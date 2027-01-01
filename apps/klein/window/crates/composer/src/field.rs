@@ -565,8 +565,8 @@ pub(crate) fn field(c: Ctx) -> El {
         .grow()
         .min_w(0.0)
         .focus_ring(false)
+        .pad(4.0, 4.0)
         .caret_jumps()
-        
         .label("Message")
         .read_only(move || off() || c.submitting.get())
         .disabled(off)
@@ -601,7 +601,7 @@ pub(crate) fn field(c: Ctx) -> El {
         // A low window leaves the prompt less room.
         let high = window.get().1;
         let (least, most) = if c.vim_on.get() { (48.0, if high < 480.0 { (high * 0.5 - 104.0).max(24.0) } else { 200.0 }) } else { (46.0, if high < 480.0 { (high * 0.5 - 104.0).max(24.0) } else { 200.0 }) };
-        field.min_h(f32::min(least, most)).max_h(most);
+        field.min_h(f32::min(least, most) + 8.0).max_h(most + 8.0);
     });
     effect(move || {
         let on = c.vim_on.get();
@@ -624,7 +624,7 @@ pub(crate) fn field(c: Ctx) -> El {
     });
 
     let completion = move || row()
-        .pin(Some(0.0), Some(0.0), Some(0.0), None)
+        .pin(Some(4.0), Some(4.0), Some(4.0), None)
         .click_through()
         .semantics(|s| s.hidden = true)
         .child(rich(move || {
@@ -640,7 +640,7 @@ pub(crate) fn field(c: Ctx) -> El {
         .min_w(0.0)
         .child(typing)
         // What is typed after `:` or `/`.
-        .child_if(move || c.vim_line.with(Option::is_some), move || row().pad(0.0, 2.0).child(words(move || c.vim_line.get().unwrap_or_default(), Type::new(size::TEXT_MICRO, 16.0).mono().tracking(0.02)).color(move || tokens().foreground)))
+        .child_if(move || c.vim_line.with(Option::is_some), move || row().pad(4.0, 2.0).child(words(move || c.vim_line.get().unwrap_or_default(), Type::new(size::TEXT_MICRO, 16.0).mono().tracking(0.02)).color(move || tokens().foreground)))
 }
 
 /// What a mention says in words, for lists.

@@ -47,23 +47,27 @@ fn name_parts(name: &str) -> (String, String) {
         (family, model_version(name).iter().map(|n| js::number(*n)).collect::<Vec<_>>().join("."))
     })
 }
+fn brand(agent: &ProviderId, size: f32) -> El {
+    agent_brand(agent.as_str()).and_then(|brand| brand_icon_in_color(brand, size)).unwrap_or_else(|| col().size(size, size)).shrink(0.0)
+}
 fn logo(agent: &ProviderId) -> El {
-    agent_brand(agent.as_str()).and_then(|brand| brand_icon_in_color(brand, 14.0)).unwrap_or_else(|| col().size(14.0, 14.0)).shrink(0.0)
+    brand(agent, 14.0)
 }
 fn ready(status: &ProviderStatus) -> bool {
     status.installed && status.authenticated != Some(false)
 }
 
-/// The mark and the word of a button of the line: muted, clear under the pointer.
+/// The mark and the word of a button of the line: muted, clear under the pointer. A part that may be missing brings the
+/// space before it, as an empty one would still be set apart.
 fn trigger(off: impl Fn() -> bool + 'static, act: impl Fn() + 'static, open: Signal<bool>, content: impl FnOnce(Feel) -> Vec<El>) -> El {
     let e = item_button(Kind::Trigger, off, act, |feel| {
         let inside = content(feel);
-        vec![row().align(Align::Center).gap(6.0).min_w(0.0).children(inside)]
+        vec![row().align(Align::Center).min_w(0.0).children(inside)]
     });
     let (over, down) = (e.hovered(), e.pressed());
     e.h(28.0).pad(8.0, 0.0).radius(size::RADIUS_SM).min_w(0.0).expanded(open).bg(move || {
         let t = tokens();
-        if down.get() || open.get() { t.selected } else if over.get() { t.hover } else { Color::CLEAR }
+        if down.get() { t.selected } else if open.get() || over.get() { t.hover } else { Color::CLEAR }
     })
 }
 
@@ -158,7 +162,7 @@ pub(crate) fn permission(c: Ctx) -> El {
         let drawing = memo(move || c.view.with(|v| if !v.mode_unknown && !v.mode_choose && mode_holds(&v.mode, v.provider.as_ref(), v.remote) { Some(v.mode.clone()) } else { None }));
         vec![
             col().size(16.0, 16.0).shrink(0.0).swap(drawing, move |mode: Option<PermissionMode>| icon(mode.as_ref().map_or(icons::SHIELD, mode_icon), 16.0).color(ink)),
-            row().min_w(0.0).child_if(named, move || words(move || if c.view.with(|v| v.mode_choose) { "Choose access".to_owned() } else { label().to_owned() }, META).color(ink).one_line().ellipsis(Ellipsis::End)),
+            row().min_w(0.0).child_if(named, move || row().min_w(0.0).pad_each(6.0, 0.0, 0.0, 0.0).child(words(move || if c.view.with(|v| v.mode_choose) { "Choose access".to_owned() } else { label().to_owned() }, META).color(ink).one_line().ellipsis(Ellipsis::End))),
         ]
     });
     effect(move || {
@@ -660,14 +664,14 @@ pub(crate) fn model(c: Ctx) -> El {
         let provider = memo(move || c.view.with(|v| v.provider.clone()));
         let level = move || if m.joined() && picked.with(|p| p.efforts) { Some(picked.with(|p| p.level_label())) } else { None };
         vec![
-            row().shrink(0.0).swap(provider, |p: Option<ProviderId>| p.as_ref().map_or_else(row, logo)),
-            row().gap(4.0).min_w(0.0).max_w(220.0).clip().swap(move || (label.get(), named.get()), move |(label, named): (String, bool)| {
+            row().shrink(0.0).swap(provider, |p: Option<ProviderId>| p.as_ref().map_or_else(row, |p| row().pad_each(0.0, 0.0, 6.0, 0.0).child(brand(p, 16.0)))),
+            row().min_w(0.0).max_w(220.0).clip().swap(move || (label.get(), named.get()), move |(label, named): (String, bool)| {
                 let (family, version) = if named { name_parts(&label) } else { (label, String::new()) };
                 let line = row().gap(4.0).min_w(0.0).child(words(family, META).color(ink).one_line().ellipsis(Ellipsis::End));
                 if version.is_empty() { line } else { line.child(words(version, META).color(|| tokens().muted).one_line().shrink(0.0)) }
             }),
-            row().shrink(0.0).child_if(move || level().is_some(), move || words(move || level().unwrap_or_default(), META).color(|| tokens().muted).one_line()),
-            row().shrink(0.0).child_if(move || m.joined() && picked.with(|p| p.fast), fast_mark),
+            row().shrink(0.0).child_if(move || level().is_some(), move || words(move || level().unwrap_or_default(), META).color(|| tokens().muted).one_line().pad_each(6.0, 0.0, 0.0, 0.0)),
+            row().shrink(0.0).child_if(move || m.joined() && picked.with(|p| p.fast), || row().pad_each(6.0, 0.0, 0.0, 0.0).child(fast_mark())),
         ]
     });
     anchor.set(Some(chosen));
@@ -704,7 +708,7 @@ pub(crate) fn model(c: Ctx) -> El {
             let ink = move || if feel.hover() { tokens().foreground } else { tokens().muted };
             vec![
                 words(move || picked.with(|p| if p.efforts { p.level_label() } else { "Speed".into() }), META).color(ink).one_line(),
-                row().child_if(move || picked.with(|p| p.fast), fast_mark),
+                row().child_if(move || picked.with(|p| p.fast), || row().pad_each(6.0, 0.0, 0.0, 0.0).child(fast_mark())),
             ]
         });
         at.set(Some(e));
@@ -799,11 +803,11 @@ fn queue(c: Ctx) -> El {
     let alt = keys("Alt+Enter");
     let only = alt.trim_end_matches("Enter").trim_end_matches('+').to_owned();
     let e = item_button(Kind::Trigger, off, move || c.submit(How::Queue), move |feel| {
-        let ink = move || if feel.hover() { tokens().foreground } else { tokens().secondary };
+        let ink = move || if feel.hover() { tokens().foreground } else { tokens().muted };
         vec![
-            row().child_if(move || !c.compact.get(), move || words("Queue", Type::new(size::TEXT_META, 18.0).weight(500.0)).color(ink)),
-            row().align(Align::Center).gap(2.0)
-                .child_if(move || c.joins(), move || words(only.clone(), Type::new(size::TEXT_MICRO, 16.0)).color(|| tokens().muted))
+            row().child_if(move || !c.compact.get(), move || words("Queue", Type::new(size::TEXT_META, 16.0).weight(450.0)).color(ink).pad_each(0.0, 0.0, 4.0, 0.0)),
+            row().align(Align::Center)
+                .child_if(move || c.joins(), move || words(only.clone(), Type::new(size::TEXT_MICRO, 16.0)).color(|| tokens().muted).pad_each(0.0, 0.0, 2.0, 0.0))
                 .child(col().swap(c.compact, |compact: bool| icon(icons::CORNER_DOWN_LEFT, if compact { 14.0 } else { 12.0 }).color(|| tokens().muted))),
         ]
     });
@@ -811,7 +815,7 @@ fn queue(c: Ctx) -> El {
         let compact = c.compact.get();
         e.pad(if compact { 4.0 } else { 6.0 }, 0.0).min_w(if compact { 28.0 } else { 0.0 });
     });
-    e.h(28.0).gap(4.0).center().shrink(0.0).radius(size::RADIUS_SM)
+    e.h(28.0).gap(0.0).center().shrink(0.0).radius(size::RADIUS_SM)
         .label("Queue message")
         .title(move || if c.joins() { format!("Queue for after this turn  {alt}\nAdd to this turn  Enter") } else { "Queue for after this turn  Enter".into() })
 }

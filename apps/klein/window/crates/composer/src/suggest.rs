@@ -107,6 +107,7 @@ fn rows(c: Ctx, all: Signal<Vec<Suggestion>>, stale: Signal<bool>) -> El {
     col().opacity(move || if stale.get() { 0.55 } else { 1.0 }).each(lines, |l| (l.key.clone(), l.heading), move |line| {
         let now = line.peek();
         let s = shown(&now.item);
+        let model = matches!(now.item, Suggestion::Model(_));
         let on = memo(move || c.selected.get() == line.with(|l| l.at));
         let words_of = Rich::new().span(&s.label, SpanStyle::default());
         let words_of = match &s.argument {
@@ -117,7 +118,7 @@ fn rows(c: Ctx, all: Signal<Vec<Suggestion>>, stale: Signal<bool>) -> El {
         let e = row().align(Align::Center).gap(10.0).min_h(32.0).pad(10.0, 6.0).radius(size::MENU_ROW_RADIUS).cursor(Cursor::Hand).keep_focus()
             .bg(move || if on.get() { tokens().selected } else { Color::CLEAR })
             .role(Role::ListItem).label(said).selected(on)
-            .child(col().shrink(0.0).child(s.mark.color(|| tokens().muted)))
+            .child(col().shrink(0.0).child(s.mark.color(move || if model { tokens().foreground } else { tokens().muted })))
             .child(rich(words_of).typed(UI).color(|| tokens().foreground).one_line().ellipsis(Ellipsis::End).max_w(Len::Part(0.7)).shrink(0.0))
             .children(s.hint.map(|h| row().grow().min_w(0.0).child(facts_line(h, META, || tokens().muted).grow())));
         if let Some(name) = s.section {
