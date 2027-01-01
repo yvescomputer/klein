@@ -85,7 +85,7 @@ impl Parts {
                 return;
             }
             if let Some(u) = &url {
-                request(Request::OpenUrl(u.clone()));
+                crate::open_link(u);
             }
             act();
         });

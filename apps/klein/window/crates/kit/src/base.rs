@@ -83,3 +83,17 @@ pub(crate) fn said<M>(s: impl Prop<String, M>) -> El {
 pub(crate) fn plain(k: &KeyEvent) -> bool {
     !k.mods.ctrl && !k.mods.alt && !k.mods.meta
 }
+
+thread_local!(static OPENS: std::cell::RefCell<Option<std::rc::Rc<dyn Fn(&str)>>> = const { std::cell::RefCell::new(None) });
+
+/// Who opens web pages, in place of the desktop's own way.
+pub fn open_links_with(f: impl Fn(&str) + 'static) {
+    OPENS.set(Some(std::rc::Rc::new(f)));
+}
+/// Opens a web page in the browser.
+pub fn open_link(url: &str) {
+    match OPENS.with_borrow(Clone::clone) {
+        Some(f) => f(url),
+        None => request(Request::OpenUrl(url.to_owned())),
+    }
+}
