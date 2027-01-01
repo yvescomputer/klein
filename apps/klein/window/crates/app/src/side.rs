@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use hayai::{Signal, on_cleanup, signal};
+use klein_model::item_words::side_turns;
 use klein_model::items::{NoticeItem, Timeline, UserItem};
 use klein_model::js;
 use klein_model::side_chat_place::{PLACE_KEY, SidePlace, load_place, save_place};
@@ -222,6 +223,21 @@ impl Side {
         } else {
             self.put(&question);
         }
+    }
+
+    /// The copy could not be made: what went unanswered goes to a new one.
+    pub fn try_again(&self) {
+        let unanswered = self.0.items.with(|items| {
+            side_turns(items)
+                .iter()
+                .filter(|turn| turn.answer().is_none())
+                .filter_map(|turn| turn.question().map(|question| question.text.clone()))
+                .collect::<Vec<_>>()
+        });
+        let count = unanswered.len();
+        *self.0.waiting.borrow_mut() = unanswered;
+        self.settle(count);
+        self.start();
     }
 
     pub fn start_over(&self) {
