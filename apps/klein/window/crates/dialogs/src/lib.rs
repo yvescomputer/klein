@@ -1,5 +1,8 @@
 //! Search, find, pickers, project settings and the other dialogs.
 
+mod common;
+pub mod find;
+
 use hayai::*;
 use klein_app::App;
 
