@@ -144,30 +144,28 @@ fn docks(c: Ctx, around: &Rc<Around>, tabbed: Signal<bool>) -> El {
     let some = memo(move || high.get().1 > 0.5);
     effect(move || tabbed.set(c.hero || some.get()));
     let window = window_size(this_window());
-    let line = col().min_h(0.0).clip().child(parts);
+    // A clip uses one radius for all four corners. Paint the tab separately so its
+    // bottom stays flush with the composer, even when the dock is clipped for height.
+    let background = col().fill().click_through().radius_each(size::PEARL_RADIUS, size::PEARL_RADIUS, 0.0, 0.0)
+        .bg(move || if some.get() { tab_ground(c.app) } else { Color::CLEAR });
+    let line = col().min_h(0.0).clip().children([background, parts]);
     effect(move || {
         // In a low window they give way to the text.
         let tall = window.get().1;
         line.max_h(if !c.hero && tall < 480.0 { Len::Px((0.5 * tall - 90.0).clamp(40.0, 140.0)) } else { Len::Auto });
         line.pad(if some.get() { size::TAB_PAD } else { 0.0 }, if some.get() { size::TAB_PAD } else { 0.0 });
     });
-    let tab = |e: El, round: bool| {
-        let r = if round { size::PEARL_RADIUS } else { 0.0 };
-        e.radius_each(r, r, 0.0, 0.0)
-    };
     let tray = c.hero.then(|| {
         let e = col();
         // Hayai rounds all corners of glass alike, so the lower ones are cut off below the edge.
         let glass = col().pin(Some(0.0), Some(0.0), Some(0.0), Some(-size::PEARL_RADIUS));
         effect(move || {
-            tab(glass, !some.get());
+            glass.radius(if some.get() { 0.0 } else { size::PEARL_RADIUS });
             glass.material(Frost { blur: 22.0, saturation: 1.4 }.material(if !tokens().dark && over_picture(c.app) { tokens().exact.popover.fade(0.82).into() } else { lone_tab_ground() }));
         });
         e.child(col().fill().clip().click_through().child(glass)).child(tray::tray(c))
     });
-    col().pad(16.0, 0.0)
-        .child(tab(line, true).bg(move || if some.get() { tab_ground(c.app) } else { Color::CLEAR }))
-        .children(tray)
+    col().pad(16.0, 0.0).child(line).children(tray)
 }
 
 /// The column everything stands in, and the keys that are the composer's wherever in it the keyboard is.
