@@ -434,3 +434,23 @@ fn a_start_that_failed_for_the_sign_in_says_so_once() {
     w.press("Open setup");
     assert_eq!(w.app.onboarding.peek(), Some(klein_app::Onboarding::Welcome));
 }
+
+#[test]
+fn checklist_rounds_only_the_corners_away_from_the_composer() {
+    let mut w = open();
+    list(&mut w, "Checklist", &[("Draft", "pending")], 1);
+    let bounds = w.window.elements().into_iter().find(|e| e.name == "Live checklist").unwrap().bounds;
+    let inset = 16.0; // The horizontal margin of .composer-dock-row.
+    let left = (bounds.x + inset) as u32;
+    let right = (bounds.x + bounds.w - inset) as u32 - 1;
+    let top = bounds.y as u32;
+    let bottom = (bounds.y + bounds.h) as u32 - 1;
+    let picture = w.window.picture();
+    // The composer's shadow can shift a channel by one near the ends.
+    let surface = picture.pixel(left + 24, bottom);
+    let filled = |x, y| picture.pixel(x, y).iter().zip(surface).all(|(a, b)| a.abs_diff(b) <= 1);
+    for x in [left + 1, right - 1] {
+        assert!(!filled(x, top + 1));
+        assert!(filled(x, bottom));
+    }
+}
