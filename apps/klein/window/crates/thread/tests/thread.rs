@@ -495,3 +495,23 @@ fn looking_again_for_an_agent_says_what_it_found() {
     press(&mut world, "Check again");
     assert!(there(&world, "Couldn't check"), "{}", world.window.tree());
 }
+
+#[test]
+fn a_subthread_shows_its_origin_and_opens_the_parent() {
+    let mut prompt = user("u", "Check the order of the items.");
+    prompt["from"] = json!({ "chatId": "c2", "title": "Sort the list" });
+    let service = service(&workspace());
+    service.answer_with("chats:history", move |args| {
+        let rows = if args.values[0]["chatId"] == "c1" {
+            vec![prompt.clone(), reply("a", "The items are in order.")]
+        } else {
+            vec![user("parent", "Sort the items by name.")]
+        };
+        Ok(Payload::of(&json!({ "transcript": [], "timeline": rows })))
+    });
+    let mut world = with(service, (720.0, 520.0));
+    assert!(there(&world, "From"));
+    press(&mut world, "Sort the list");
+    assert_eq!(world.app.active_tab_id.peek().as_deref(), Some("t2"));
+    assert!(there(&world, "Sort the items by name."));
+}
