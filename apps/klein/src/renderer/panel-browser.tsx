@@ -10,6 +10,28 @@ import type { PanelBrowserState } from "../shared/ipc.js";
 /** What can float over the page: while one overlaps it, the page steps aside so it shows. */
 const OVERLAYS = '[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"], .menu, .mode-menu';
 
+function hasOverlay(nodes: NodeList, own: Element): boolean {
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    if (!(node instanceof Element) || own.contains(node)) continue;
+    if (node.matches(OVERLAYS) || (node.childElementCount > 0 && node.querySelector(OVERLAYS) !== null)) return true;
+  }
+  return false;
+}
+
+function mayAffectOverlay(records: readonly MutationRecord[], own: Element): boolean {
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index]!;
+    const target = record.target;
+    if (target instanceof Element) {
+      if (own.contains(target)) continue;
+      if (target.closest(OVERLAYS) !== null) return true;
+    }
+    if (hasOverlay(record.addedNodes, own) || hasOverlay(record.removedNodes, own)) return true;
+  }
+  return false;
+}
+
 function overlapped(rect: DOMRect, own: Element): boolean {
   for (const element of document.querySelectorAll(OVERLAYS)) {
     if (own.contains(element)) continue;
@@ -88,12 +110,16 @@ export function BrowserSurface({
     const viewport = viewportRef.current;
     const root = rootRef.current;
     if (viewport === null || root === null) return;
+    if (hidden || blank) {
+      api.place(id, null);
+      return;
+    }
     let frame = 0;
     let last = "";
     const measure = () => {
       frame = 0;
       const rect = viewport.getBoundingClientRect();
-      const off = hidden || blank || rect.width < 2 || rect.height < 2 || overlapped(rect, root);
+      const off = rect.width < 2 || rect.height < 2 || overlapped(rect, root);
       const bounds = off ? null : { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
       const key = JSON.stringify(bounds);
       if (key === last) return;
@@ -106,8 +132,10 @@ export function BrowserSurface({
     measure();
     const resize = new ResizeObserver(schedule);
     resize.observe(viewport);
-    // Menus and dialogs come and go anywhere in the page.
-    const mutations = new MutationObserver(schedule);
+    // Menus and dialogs come and go anywhere in the page; ignore unrelated chat/DOM churn.
+    const mutations = new MutationObserver((records) => {
+      if (mayAffectOverlay(records, root)) schedule();
+    });
     mutations.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", schedule);
     // The panel slides in, and the sidebar eases: follow until they settle.

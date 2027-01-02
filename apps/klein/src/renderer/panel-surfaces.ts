@@ -276,10 +276,32 @@ export interface Panels {
   prune(live: readonly string[]): void;
 }
 
+function browserSurfaceIds(panels: Readonly<Record<string, PanelState>>): Set<string> {
+  const ids = new Set<string>();
+  for (const state of Object.values(panels)) {
+    for (const surface of state.surfaces) {
+      if (surface.kind === "browser") ids.add(surface.id);
+    }
+  }
+  return ids;
+}
+
 /** Every chat tab's panel, kept across launches. */
-export function usePanels(): Panels {
+export function usePanels(onCloseBrowser?: (id: string) => void): Panels {
   const [panels, setPanels] = useState<Record<string, PanelState>>(loadPanels);
   const timer = useRef<number | undefined>(undefined);
+  const onCloseBrowserRef = useRef(onCloseBrowser);
+  onCloseBrowserRef.current = onCloseBrowser;
+  const knownBrowsers = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const live = browserSurfaceIds(panels);
+    const previous = knownBrowsers.current;
+    knownBrowsers.current = live;
+    if (previous === null) return;
+    for (const id of previous) {
+      if (!live.has(id)) onCloseBrowserRef.current?.(id);
+    }
+  }, [panels]);
   useEffect(() => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
