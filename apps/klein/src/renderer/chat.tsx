@@ -208,13 +208,122 @@ const VIRTUALIZE_THRESHOLD = 28;
 const TAIL_PINNED_TURNS = 10;
 /** Viewport vertical overscan (px) for mounting nearby scrolled turns smoothly. */
 const OVERSCAN_PX = 1_400;
-/** Estimated height (px) for an unmeasured settled turn placeholder. */
-const DEFAULT_TURN_HEIGHT = 180;
+/** Must match `.turn-block[data-settled="true"]` padding-bottom / negative margin-bottom in styles.css. */
+const SETTLED_BOTTOM_OVERLAP_PX = 24;
 /** Must match `.thread-inner` gap in styles.css. */
 const TURN_GAP_PX = 16;
 
+const estimatedTurnHeights = new WeakMap<TurnBlock, number>();
+
+function estimateWrappedLines(text: string, charsPerLine: number, maxLines: number): number {
+  if (text.length === 0) return 0;
+  let lines = 0;
+  let col = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) {
+      lines += 1;
+      col = 0;
+      if (lines >= maxLines) return maxLines;
+    } else {
+      col += 1;
+      if (col >= charsPerLine) {
+        lines += 1;
+        col = 0;
+        if (lines >= maxLines) return maxLines;
+      }
+    }
+  }
+  if (col > 0 || lines === 0) lines += 1;
+  return Math.min(lines, maxLines);
+}
+
+function estimateMarkdownHeight(text: string): number {
+  if (text.length === 0) return 28;
+  let height = 24;
+  let inFence = false;
+  let pos = 0;
+  const len = text.length;
+  while (pos < len) {
+    const nl = text.indexOf("\n", pos);
+    const end = nl < 0 ? len : nl;
+    let start = pos;
+    while (start < end && (text.charCodeAt(start) === 32 || text.charCodeAt(start) === 9)) start += 1;
+    const trimmedLen = end - start;
+    const isFence =
+      trimmedLen >= 3 &&
+      ((text.charCodeAt(start) === 96 && text.charCodeAt(start + 1) === 96 && text.charCodeAt(start + 2) === 96) ||
+        (text.charCodeAt(start) === 126 && text.charCodeAt(start + 1) === 126 && text.charCodeAt(start + 2) === 126));
+    if (isFence) {
+      if (!inFence) height += 46;
+      inFence = !inFence;
+    } else if (inFence) {
+      height += 17;
+    } else if (trimmedLen === 0) {
+      height += 8;
+    } else {
+      const heading = text.charCodeAt(start) === 35;
+      const wrapped = Math.max(1, Math.ceil(trimmedLen / 84));
+      height += wrapped * 21 + (heading ? 8 : 0);
+    }
+    pos = nl < 0 ? len : nl + 1;
+  }
+  return height;
+}
+
+/**
+ * Estimates a settled turn's vertical layout height from its content so virtualized
+ * placeholders closely match real height before the turn is ever mounted.
+ */
+export function estimateTurnHeight(turn: TurnBlock): number {
+  const cached = estimatedTurnHeights.get(turn);
+  if (cached !== undefined) return cached;
+  let total = 0;
+  let children = 0;
+  if (turn.user !== null) {
+    children += 1;
+    const lines = estimateWrappedLines(turn.user.text, 74, 12);
+    total += 20 + lines * 20;
+    if (turn.user.attachments && turn.user.attachments.length > 0) total += 140;
+  }
+  if (turn.user !== null && turn.work.length > 0) {
+    children += 1;
+    total += 32;
+  }
+  for (let i = 0; i < turn.tail.length; i += 1) {
+    const row = turn.tail[i]!;
+    children += 1;
+    switch (row.kind) {
+      case "assistant":
+        total += estimateMarkdownHeight(row.text);
+        break;
+      case "changes":
+        total += 52 + Math.min(row.files.length, 6) * 26;
+        break;
+      case "plan":
+        total += 24 + row.steps.length * 24;
+        break;
+      case "subagent":
+        total += 48;
+        break;
+      default:
+        total += 56;
+        break;
+    }
+  }
+  if (children > 1) total += (children - 1) * TURN_GAP_PX;
+  const estimate = Math.max(80, Math.round(total));
+  estimatedTurnHeights.set(turn, estimate);
+  return estimate;
+}
+
 function turnKeyOf(turn: TurnBlock): string {
   return turn.user?.id ?? turn.work[0]?.id ?? turn.tail[0]?.id ?? "head";
+}
+
+function isTurnLaidOut(el: Element): boolean {
+  const cv = (el as HTMLElement & { checkVisibility?: (opts?: { contentVisibilityAuto?: boolean }) => boolean })
+    .checkVisibility;
+  return typeof cv !== "function" || cv.call(el, { contentVisibilityAuto: true });
 }
 
 function turnContainsId(turn: TurnBlock, targetId: string): boolean {
@@ -415,10 +524,26 @@ function ChatPane({
   const meta = getTimelineMeta(tab.items);
   const history = promptHistory(tab.items);
 
+  const [viewport, setViewport] = useState<{ top: number; height: number }>({ top: 0, height: 900 });
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+
+  const syncViewportFromThread = useCallback(() => {
+    const thread = threadRef.current;
+    if (!thread) return;
+    const top = thread.scrollTop;
+    const height = thread.clientHeight || 900;
+    if (viewportRef.current.top !== top || viewportRef.current.height !== height) {
+      viewportRef.current = { top, height };
+      setViewport({ top, height });
+    }
+  }, []);
+
   const pin = useCallback((value: boolean) => {
     pinnedToBottom.current = value;
     setFollowing(value);
-  }, []);
+    if (!value) syncViewportFromThread();
+  }, [syncViewportFromThread]);
 
   const follow = useCallback(() => {
     const thread = threadRef.current;
@@ -649,9 +774,6 @@ function ChatPane({
   const turnHeightsRef = useRef(new Map<string, number>());
   const turnObserverRef = useRef<ResizeObserver | null>(null);
   const turnElementKeysRef = useRef(new WeakMap<Element, string>());
-  const [viewport, setViewport] = useState<{ top: number; height: number }>({ top: 0, height: 900 });
-  const viewportRef = useRef(viewport);
-  viewportRef.current = viewport;
   const scrollRafRef = useRef<number | undefined>(undefined);
   const [revealedKeys, setRevealedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const virtualize =
@@ -671,9 +793,15 @@ function ChatPane({
         for (let i = 0; i < entries.length; i += 1) {
           const entry = entries[i]!;
           const turnKey = keys.get(entry.target);
-          if (turnKey === undefined) continue;
+          if (turnKey === undefined || !isTurnLaidOut(entry.target)) continue;
           const borderHeight = entry.borderBoxSize?.[0]?.blockSize;
-          const h = borderHeight !== undefined && borderHeight > 0 ? borderHeight : entry.contentRect.height;
+          const settled = entry.target instanceof HTMLElement && entry.target.dataset["settled"] === "true";
+          const h =
+            borderHeight !== undefined && borderHeight > 0
+              ? settled
+                ? Math.max(1, borderHeight - SETTLED_BOTTOM_OVERLAP_PX)
+                : borderHeight
+              : entry.contentRect.height;
           if (h > 0) heights.set(turnKey, h);
         }
       });
@@ -1745,7 +1873,7 @@ const SettledTurnsList = memo(function SettledTurnsList({
     for (let i = 0; i < tailStart; i += 1) {
       const turn = turns[i]!;
       const key = turnKeyOf(turn);
-      const h = heights.get(key) ?? DEFAULT_TURN_HEIGHT;
+      const h = heights.get(key) ?? estimateTurnHeight(turn);
       const inView = !following && y + h >= minY && y <= maxY;
       if (inView || revealedKeys.has(key) || turnHasOpenPermission(turn)) {
         mask[i] = 1;
@@ -1760,7 +1888,7 @@ const SettledTurnsList = memo(function SettledTurnsList({
       {turns.map((turn, turnIndex) => {
         const key = turnKeyOf(turn);
         if (mountedTurnMask !== null && mountedTurnMask[turnIndex] === 0) {
-          const height = turnHeightsRef.current.get(key) ?? DEFAULT_TURN_HEIGHT;
+          const height = turnHeightsRef.current.get(key) ?? estimateTurnHeight(turn);
           return (
             <div
               aria-hidden="true"
@@ -2223,8 +2351,19 @@ const TurnSection = memo(function TurnSection({
     return media.length > 0 ? <VizBoard visualizations={media} /> : null;
   }, [local, boardOnReply, turn.work]);
 
+  const intrinsicStyle = useMemo(
+    () => (turn.running ? undefined : { containIntrinsicBlockSize: `auto ${estimateTurnHeight(turn)}px` }),
+    [turn],
+  );
+
   return (
-    <div className="turn-block" data-settled={turn.running ? "false" : "true"} ref={blockRef}>
+    <div
+      className="turn-block"
+      data-settled={turn.running ? "false" : "true"}
+      data-turn-id={turnKey}
+      ref={blockRef}
+      style={intrinsicStyle}
+    >
       {turn.user?.kind === "user" && (
         <UserMessage
           item={turn.user}
