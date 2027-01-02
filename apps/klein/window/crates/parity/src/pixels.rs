@@ -181,9 +181,14 @@ pub fn edge(a: &Picture, ka: f32, b: &Picture, kb: f32, r: Rect, side: Side) -> 
         return None;
     }
     let want = across(a, ka, r, side, NEAR, false)?;
-    let (n, room) = (want.len() / 2, ((AWAY - NEAR) * ka).round() as i32);
+    let n = want.len() / 2;
+    if n < 2 { return None; }
+    // At 1× the reference extends just five pixels in either direction.
+    // Use the same inner and outer samples in the wider search strip.
+    let outside = 4.min(n);
+    let inside = 5.min(n - 1);
     let three = |l: &[Rgb], at: usize| {
-        let (out, inside) = (l[at - 4], l[at + 5]);
+        let (out, inside) = (l[at - outside], l[at + inside]);
         let line = (at - 1..=at + 1).map(|i| l[i]).max_by(|x, y| far(*x, out).min(far(*x, inside)).total_cmp(&far(*y, out).min(far(*y, inside)))).unwrap();
         [out, line, inside]
     };
@@ -192,6 +197,8 @@ pub fn edge(a: &Picture, ka: f32, b: &Picture, kb: f32, r: Rect, side: Side) -> 
         return None;
     }
     let got = across(b, kb, r, side, AWAY, true)?;
+    // Each strip rounds its physical width independently at fractional scale.
+    let room = (got.len() / 2 - n) as i32;
     let cost = |s: i32| want.iter().enumerate().map(|(i, c)| far(*c, got[(i as i32 + room + s) as usize])).sum::<f32>() / want.len() as f32;
     let here = cost(0);
     if here < 2.0 {
@@ -368,4 +375,26 @@ fn scaled(p: Picture, zoom: f32) -> Picture {
         }
     }
     Picture { w, h, rgba }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_edges_at_desktop_scales() {
+        let picture = |edge| {
+            let rgba = (0..64 * 64).flat_map(|i| if i % 64 < edge { [0, 0, 0, 255] } else { [255; 4] }).collect();
+            Picture { w: 64, h: 64, rgba }
+        };
+        for scale in [1.0_f32, 1.125, 1.25, 1.5, 2.0] {
+            let x = (16.0 * scale).round() as i32;
+            let r = Rect { x: 16.0, y: 4.0, w: 12.0, h: 20.0 };
+            let reference = picture(x);
+            assert!(matches!(edge(&reference, scale, &reference, scale, r, Side::Left), Some(Edge::Same)));
+            let shifted = picture(x + 2);
+            assert!(matches!(edge(&reference, scale, &shifted, scale, r, Side::Left),
+                Some(Edge::Moved(dx)) if dx == 2.0 / scale));
+        }
+    }
 }

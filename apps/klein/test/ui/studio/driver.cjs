@@ -46,6 +46,12 @@ app.once("browser-window-created", (_, win) => {
 async function run(win) {
   const web = win.webContents;
   win.setSize(W, H);
+  if (process.env.STUDIO_REFERENCE === "1") {
+    // A background window can keep returning the previous frame after its DOM has changed.
+    web.setBackgroundThrottling(false);
+    win.show();
+    win.focus();
+  }
   const js = (code) => web.executeJavaScript(typeof code === "function" ? `(${code})()` : code);
   const find = (sel) => `Array.from(document.querySelectorAll(${JSON.stringify(sel)})).find(e => e.checkVisibility({visibilityProperty:true}))`;
   const ready = async (sel, ms = 8000) => { for (let t = 0; t < ms; t += 50) { if (await js(`!!${find(sel)}`)) return; await wait(50); } throw new Error("Missing " + sel); };
