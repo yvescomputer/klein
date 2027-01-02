@@ -173,7 +173,11 @@ fn a_visualization_opens_over_the_window_and_comes_back() {
     world.window.click(open);
     world.go(60);
     let size = world.service.heard_on("surface:resize").last().unwrap()[0].clone();
-    assert_eq!((&size["width"], &size["height"]), (&json!(720 - 64 - 32), &json!(520 - 64 - 32)));
+    assert_eq!((&size["width"], &size["height"]), (&json!(720 - 64 - 32), &json!(160)));
+    let id = surface(&world);
+    world.emit("klein:surface-message", &json!({ "id": id, "message": { "type": "size", "height": 900 } }));
+    assert_eq!(world.service.heard_on("surface:resize").last().unwrap()[0]["height"], 520 - 64 - 32);
+    world.emit("klein:surface-message", &json!({ "id": id, "message": { "type": "size", "height": 160 } }));
     world.window.assert_accessible();
     let close = world.window.get_role(Role::Button, "Close Requests per day");
     world.window.click(close);
@@ -258,15 +262,35 @@ fn an_image_is_shown_enlarged_and_put_away() {
 }
 
 #[test]
-fn a_video_is_a_page_as_high_as_it_says() {
+fn video_controls_fit_the_picture_in_portrait_landscape_and_narrow_windows() {
     let mut world = World::new((800.0, 600.0), tab(json!([])), |app| viz_board(app, "t1", &[media(true)]));
     let id = surface(&world);
     assert_eq!(world.service.heard_on("surface:open")[0][0]["kind"], "video");
-    world.emit("klein:surface-message", &json!({ "id": id, "message": { "type": "size", "height": 400 } }));
-    assert_eq!(world.service.heard_on("surface:resize").last().unwrap()[0]["height"], 400);
-    // Never more than 70 % of the window.
-    world.emit("klein:surface-message", &json!({ "id": id, "message": { "type": "size", "height": 900 } }));
-    assert_eq!(world.service.heard_on("surface:resize").last().unwrap()[0]["height"], 420);
+    let size = |world: &World| {
+        let sent = world.service.heard_on("surface:resize");
+        let last = &sent.last().unwrap()[0];
+        (last["width"].as_u64().unwrap(), last["height"].as_u64().unwrap())
+    };
+    world.emit("klein:surface-message", &json!({ "id": id, "message": { "type": "size", "width": 1600, "height": 800 } }));
+    assert_eq!(size(&world), (800, 400));
+    world.emit("klein:surface-message", &json!({ "id": id, "message": { "type": "size", "width": 900, "height": 1800 } }));
+    assert_eq!(size(&world), (210, 420));
+    world.window.resize(360.0, 720.0, 1.0);
+    world.go(100);
+    assert_eq!(size(&world), (252, 504));
+    world.emit("klein:surface-message", &json!({ "id": id, "message": { "type": "size", "width": 1920, "height": 1080 } }));
+    assert_eq!(size(&world), (360, 203));
     world.emit("klein:surface-message", &json!({ "id": id, "message": { "type": "missing" } }));
     world.window.get("This media could not be loaded. The source may be unavailable or its format unsupported.");
+}
+
+#[test]
+fn inline_chart_fills_its_bounds_when_the_backing_frame_uses_a_different_scale() {
+    let mut world = World::new((600.0, 400.0), tab(json!([tool()])), |app| col().child(visualization(app, "t1", VIZ)));
+    let id = surface(&world);
+    world.emit("klein:surface-message", &json!({ "id": id, "message": { "type": "size", "height": 300 } }));
+    world.paint(&id, (400, 200), [0, 0, 400, 200], [255, 0, 0, 255]);
+    world.paint(&id, (400, 200), [350, 150, 50, 50], [0, 255, 0, 255]);
+    assert_eq!(seen(&mut world, 575, 280), [0, 255, 0, 255]);
+    assert_eq!(seen(&mut world, 384, 200), [0, 0, 255, 255]);
 }

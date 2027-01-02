@@ -268,7 +268,8 @@ impl Page {
             // Only the newest view has the size the picture is made for.
             if page.front().is_some_and(|view| view.number == number) {
                 page.0.drawn.get();
-                page.0.tiles.borrow().draw(to, klein_look::scale().get());
+                let fit = matches!(page.0.kind, SurfaceKind::Visualization(_) | SurfaceKind::Video(_));
+                page.0.tiles.borrow().draw(to, klein_look::scale().get(), fit);
             }
         });
         let view = View { number, size: el.measured(), shown: klein_kit::live(shown, true) };

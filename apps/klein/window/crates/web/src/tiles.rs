@@ -67,15 +67,24 @@ impl Tiles {
         seen.then(|| picture(ImageSource::rgba(wide, high, pixels)))
     }
 
-    /// Draws it with its corner at the painter's, each pixel on one of the screen's.
-    pub fn draw(&self, to: &mut Painter, scale: f32) {
+    /// Embedded pages can arrive at a different device scale from the host. Map adjacent
+    /// tiles by their common edges so the whole frame fills its logical viewport.
+    pub fn draw(&self, to: &mut Painter, scale: f32, fit: bool) {
+        if self.width == 0 || self.height == 0 {
+            return;
+        }
+        let (sx, sy) = if fit {
+            (to.w() / self.width as f32, to.h() / self.height as f32)
+        } else {
+            (1.0 / scale, 1.0 / scale)
+        };
         for (at, square) in self.squares.iter().enumerate() {
             let Some(square) = square else { continue };
             let (along, down) = (at as u32 % self.across(), at as u32 / self.across());
             let (x, y) = (along * SIDE, down * SIDE);
             let (wide, high) = (SIDE.min(self.width - x), SIDE.min(self.height - y));
-            let at = |v: u32| v as f32 / scale;
-            to.picture(square, at(x), at(y), at(wide), at(high), 0.0);
+            let (left, top) = (x as f32 * sx, y as f32 * sy);
+            to.picture(square, left, top, (x + wide) as f32 * sx - left, (y + high) as f32 * sy - top, 0.0);
         }
     }
 

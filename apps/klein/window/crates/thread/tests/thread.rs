@@ -535,3 +535,136 @@ fn a_subthread_shows_its_origin_and_opens_the_parent() {
     assert_eq!(world.app.active_tab_id.peek().as_deref(), Some("t2"));
     assert!(there(&world, "Sort the items by name."));
 }
+
+const CLIP: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const CHART: &str = "1f8fad5b-d9cb-469f-a165-70867728950e";
+
+fn visual(id: &str, video: bool) -> Value {
+    let (name, title, output) = if video {
+        let media = json!({
+            "id": CLIP, "title": "Route preview", "kind": "video", "source": format!("klein-media://files/{CLIP}"),
+            "caption": "The path along the lake."
+        });
+        ("show_media", "Route preview", format!("klein-media: {media}"))
+    } else {
+        ("show_visualization", "Weekly distance", format!("klein-visualization: {CHART}"))
+    };
+    json!({ "kind": "tool", "id": id, "name": format!("klein-visualize/{name}"), "status": "success", "input": {"title": title}, "output": output })
+}
+
+fn illustrated(rows: Vec<Value>) -> World {
+    illustrated_in(&workspace(), rows)
+}
+
+fn illustrated_in(start: &Value, rows: Vec<Value>) -> World {
+    let service = service(start);
+    service.answer("chats:history", &json!({ "transcript": [], "timeline": rows }));
+    service.answer_with("surface:open", |args| {
+        let asked = &args.values[0];
+        Ok(Payload::of(&json!({ "id": asked["id"], "url": asked["url"], "title": "", "loading": false, "canGoBack": false, "canGoForward": false })))
+    });
+    with(service, (880.0, 1160.0))
+}
+
+#[test]
+fn inline_visuals_stay_between_the_messages_that_introduced_them_after_reopening() {
+    let mut world = illustrated(vec![
+        user("u", "Show the route and this week’s distance."),
+        reply("a", "Here’s the route from the station to the lake."),
+        visual("clip", true),
+        reply("b", "Wednesday was the longest ride."),
+        visual("chart", false),
+        reply("c", "You rode 84 km in total."),
+    ]);
+    for call in world.service.heard_on("surface:open") {
+        let page = &call[0];
+        let (width, height) = if page["kind"] == "video" { (270, 480) } else { (736, 160) };
+        world.emit("klein:surface-message", &json!({"id":page["id"], "message":{"type":"size","width":width,"height":height}}));
+    }
+    world.go(400);
+    for text in ["Route preview", "The path along the lake."] {
+        assert_eq!(world.window.elements().iter().filter(|el| el.text.is_some() && el.name == text).count(), 1);
+    }
+    let y = |words| world.window.get(words).bounds().y;
+    let video = y("Route preview");
+    let chart = world.window.get_role(Role::Group, "Weekly distance").bounds().y;
+    assert!(y("Here’s the route from the station to the lake.") < video);
+    assert!(video < y("Wednesday was the longest ride.") && y("Wednesday was the longest ride.") < chart);
+    assert!(chart < y("You rode 84 km in total."));
+    assert_eq!(world.service.heard_on("surface:open").len(), 2);
+    world.window.assert_accessible();
+}
+
+#[test]
+fn inline_codex_visualization_uses_its_own_source_without_a_matching_tool() {
+    let world = illustrated(vec![user("u", "Show the chart."), reply("a", r#"visualize{"path":"/a/b.html","title":"Weekly distance","mode":"wide"}"#)]);
+    assert_eq!(sent(&world, "surface:open")[0]["url"], "klein-viz://codex/L2EvYi5odG1s");
+}
+
+#[test]
+fn inline_streaming_and_settling_keep_the_same_players_in_call_order() {
+    let mut world = illustrated(vec![]);
+    running(&mut world);
+    let video = visual("clip", true);
+    let chart = visual("chart", false);
+    for tool in [&video, &chart] {
+        world.event("s-c1", json!({ "type": "tool.started", "turnId": "t", "tool": {
+            "id": tool["id"], "kind": "mcp", "name": tool["name"], "input": tool["input"]
+        } }));
+    }
+    // Finish the second request first.
+    for tool in [&chart, &video] {
+        world.events("s-c1", [
+            json!({ "type": "tool.output", "turnId": "t", "toolId": tool["id"], "chunk": tool["output"] }),
+            json!({ "type": "tool.completed", "turnId": "t", "toolId": tool["id"], "outcome": "success" }),
+        ]);
+        world.go(300);
+    }
+    let players = |world: &World| {
+        world.service.heard_on("surface:open").iter().map(|args| args[0]["id"].as_str().unwrap().to_owned()).collect::<std::collections::HashSet<_>>()
+    };
+    let initial = players(&world);
+    assert_eq!(initial.len(), 2);
+    let check = |world: &World| {
+        let chart = world.window.get_role(Role::Group, "Weekly distance");
+        assert!(world.window.get("Route preview").bounds().y < chart.bounds().y);
+        // The virtual list can remount a row. The service keeps the player by id.
+        assert_eq!(players(world), initial);
+    };
+    check(&world);
+    world.event("s-c1", json!({ "type": "message.delta", "turnId": "t", "text": "Done." }));
+    world.go(200);
+    check(&world);
+    world.events("s-c1", [json!({ "type": "message.completed", "turnId": "t", "text": "Done." }), ended("t")]);
+    world.go(400);
+    check(&world);
+    assert!(world.window.get_role(Role::Group, "Weekly distance").bounds().y < world.window.get("Done.").bounds().y);
+}
+
+#[test]
+fn inline_visuals_survive_a_turn_without_a_final_reply_and_skip_repeated_results() {
+    let world = illustrated(vec![
+        user("u", "Show the route."), visual("clip", true), reply("a", "Here is the distance."),
+        visual("repeat", true), visual("chart", false),
+    ]);
+    assert_eq!(world.service.heard_on("surface:open").len(), 2);
+    let words = world.window.get("Here is the distance.").bounds().y;
+    assert!(world.window.get("Route preview").bounds().y < words);
+    assert!(world.window.get_role(Role::Group, "Weekly distance").bounds().y > words);
+}
+
+#[test]
+fn inline_remote_snapshot_is_fetched_once_and_retries_in_place() {
+    let mut start = workspace();
+    start["connections"] = json!([machine("local", "studio", "connected"), machine("box", "Workshop", "connected")]);
+    start["chats"][0]["connectionId"] = json!("box");
+    start["layout"]["tabs"][0]["connectionId"] = json!("box");
+    let mut world = illustrated_in(&start, vec![user("u", "Show a clip."), visual("clip", true), reply("a", "Done.")]);
+    assert_eq!(world.service.heard_on("media:load-remote").len(), 1);
+    assert!(world.service.heard_on("surface:open").is_empty());
+    world.service.answer("media:load-remote", &true);
+    press(&mut world, "Try again");
+    assert_eq!(world.service.heard_on("media:load-remote").len(), 2);
+    assert_eq!(world.service.heard_on("surface:open").len(), 1);
+    assert!(world.window.get("Route preview").bounds().y < world.window.get("Done.").bounds().y);
+}
