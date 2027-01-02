@@ -617,10 +617,11 @@ function closeStreams(
 
 /**
  * Settle a turn whose end never arrived, e.g. one that kept running on a
- * server the session is no longer attached to.
+ * server the session is no longer attached to. Expires open approvals that
+ * nobody is waiting on anymore; with `background`, stops background agents too.
  */
-export function settleTurn(items: TimelineItem[], at: number): TimelineItem[] {
-  return endTurn(closeStreams(items, at), at);
+export function settleTurn(items: TimelineItem[], at: number, { background = false } = {}): TimelineItem[] {
+  return endTurn(closeStreams(expirePermissions(items), at, { background }), at);
 }
 
 /**
@@ -1253,8 +1254,14 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         event.turnId,
       );
     case "session.ended":
-      // Background agents die with the session that ran them.
-      return closeStreams(expirePermissions(items), event.timestamp, { background: true });
+      // Background agents die with the session that ran them, and any turn still
+      // in flight without turn.completed/turn.failed ends here (already-finished
+      // or interrupted turns are left untouched by endTurn).
+      return endTurn(
+        closeStreams(expirePermissions(items), event.timestamp, { background: true }),
+        event.timestamp,
+        event.reason === "closed" ? "interrupted" : "failed",
+      );
     case "session.error":
       // The ended bar says the session is gone and offers a new one; the raw error adds only its id.
       if (sessionGone(event.error.message)) return endTurn(closeStreams(items, event.timestamp), event.timestamp);
