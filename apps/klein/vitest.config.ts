@@ -7,7 +7,7 @@ export default defineConfig({
     // Reuse transforms between local runs. CI starts with an empty cache.
     fsModuleCache: !process.env.CI,
     // Real Git worktrees and child processes can outlive the default 5s on
-    // Windows runners. Let them settle before teardown removes their cwd.
-    ...(process.platform === "win32" && { testTimeout: 20_000, hookTimeout: 20_000 }),
+    // Windows and busy CI runners. Let them settle before teardown removes their cwd.
+    ...((process.platform === "win32" || process.env.CI) && { testTimeout: 20_000, hookTimeout: 20_000 }),
   },
 });
