@@ -3,7 +3,7 @@
 use crate::{
     Ink,
     patch::{DiffKind, DiffLine, parse_patch, patch_note, runs},
-    view::BAR,
+    view::horizontal,
 };
 use hayai::*;
 use klein_kit::Tip;
@@ -188,15 +188,15 @@ fn diff_rows(lines: Rc<Vec<DiffLine>>, said: Option<String>, look: DiffLook, vie
     let key = |run: &Range<usize>| (run.start, run.end);
     let body = col().each(shown.clone(), key, text);
     let side = col().w(edge).each(shown, key, signs).pin(Some(0.0), Some(0.0), None, None).unselectable().click_through();
-    let (scroller, over) = if let Some(view) = view {
+    let scroller = if let Some(view) = view {
         let at = view.scrolled();
         effect(move || _ = side.pin(Some(at.get().0), Some(0.0), None, None));
-        (body.min_w(Len::Part(1.0)), signal(false))
+        body.min_w(Len::Part(1.0))
     } else {
-        let scroller = col().scroll_x();
-        let (room, full) = (scroller.measured(), scroller.content_size());
+        let scroller = col();
+        let room = scroller.measured();
         effect(move || _ = body.min_w(room.get().0));
-        (scroller.child(body), memo(move || full.get().0 > room.get().0 + 0.5))
+        horizontal(scroller.child(body))
     };
     let count = lines.len();
     let more = move || {
@@ -212,7 +212,6 @@ fn diff_rows(lines: Rc<Vec<DiffLine>>, said: Option<String>, look: DiffLook, vie
             row().child(words(more, sans(size::TEXT_META, LINE)).color(move || if over.get() { tokens().foreground } else { tokens().muted }).pad(12.0, 8.0)
                 .on_hover(move |on| over.set(on)).on_click(move || limit.update(|limit| *limit += LINE_BUDGET)).role(Role::Button)).unselectable()
         })
-        .child_if(move || over.get(), || row().h(BAR))
 }
 
 /// How many lines came and went: "+3 −1".

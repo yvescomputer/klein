@@ -3,7 +3,7 @@
 use crate::{
     Ink,
     html::{Element, Node, parse},
-    view::{BAR, CodeTools, Env},
+    view::{CodeTools, Env, horizontal},
 };
 use hayai::*;
 use klein_look::{
@@ -182,15 +182,12 @@ pub(crate) fn code_block(element: Signal<Rc<Element>>, env: &Rc<Env>) -> El {
     let tools = (env.hooks.code_tools)(CodeTools { text: Rc::new(move || code.peek().text()), wrapped, near });
     let head = row().h(32.0).pad_each(16.0, 4.0, 6.0, 0.0).align(Align::Center)
         .children([row().h(28.0).align(Align::Center).child(language(move || name.get())), row().grow()]).children(tools).unselectable();
-    let body = col().scroll_x();
-    let (room, full) = (body.measured(), body.content_size());
-    // The bar that scrolls a long line takes room under it.
-    let wide = memo(move || !wrapped.get() && full.get().0 > room.get().0 + 0.5);
-    let lines = code_text(code, wrapped);
-    effect(move || _ = lines.pad_each(16.0, 6.0, 16.0, 14.0 + if wide.get() { BAR } else { 0.0 }));
+    let body = col();
+    let room = body.measured();
+    let lines = code_text(code, wrapped).pad_each(16.0, 6.0, 16.0, 14.0);
     // What scrolls has all the room it wants, so lines only break at a limit.
     effect(move || _ = lines.max_w(if wrapped.get() { room.get().0 } else { f32::INFINITY }));
-    let block = col().bg(move || tokens().card).radius(size::CARD_RADIUS).clip().children([head, body.child(lines)]);
+    let block = col().bg(move || tokens().card).radius(size::CARD_RADIUS).clip().children([head, horizontal(body.child(lines))]);
     let inside = block.focused_by_key();
     let over = signal(false);
     effect(move || near.set(over.get() || inside.get()));
