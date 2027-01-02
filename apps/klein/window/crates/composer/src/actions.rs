@@ -244,8 +244,12 @@ impl Ctx {
             Some((c.view.with(|v| v.mentions.clone())?, query))
         });
         let wait = std::cell::RefCell::new(None::<Timer>);
+        let generation = signal(0_u64);
         effect(move || {
             let asked = wants.get();
+            // Even the same words in the same folder are a new search after a dismissal or edit.
+            let request = generation.peek() + 1;
+            generation.set(request);
             if let Some(timer) = wait.take() {
                 timer.stop();
             }
@@ -257,18 +261,16 @@ impl Ctx {
             };
             c.finding.set(true);
             let timer = after(Duration::from_millis(70), move || {
-                let (key, asked_query) = (target_key(Some(&target)), query.clone());
-                let same = target.clone();
+                let key = target_key(Some(&target));
                 c.answered(c.app.list_files(&target, &query), move |c, answer| {
-                    // Another was typed by now.
-                    if wants.peek() != Some((same, asked_query.clone())) {
+                    if generation.peek() != request {
                         return;
                     }
                     let (matches, error) = match answer {
                         Ok(matches) => (matches, None),
                         Err(e) => (vec![], Some(error_text(&e))),
                     };
-                    c.found.set(Some(Found { target: key, query: asked_query, matches, error }));
+                    c.found.set(Some(Found { target: key, query, matches, error }));
                     c.finding.set(false);
                 });
             });
