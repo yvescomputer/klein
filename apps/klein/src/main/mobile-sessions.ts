@@ -136,10 +136,13 @@ export interface DesktopSessionsOptions {
 export class DesktopSessions implements SessionSource {
   readonly #options: DesktopSessionsOptions;
   readonly #hosts = new Map<string, SessionHost>();
+  /** Last sequence number seen for chats whose ended SessionHost was retired, keeping cursors monotonic. */
+  readonly #lastSeq = new Map<string, number>();
   readonly #opening = new Map<string, Promise<SessionHost>>();
   readonly #handoffs = new Set<string>();
-  /** Per chat, once: its older replies getting their media back. */
+  /** Per chat, in-flight or completed pass restoring older replies' media. */
   readonly #media = new Map<string, Promise<void>>();
+  readonly #mediaDone = new Set<string>();
   readonly #listeners = new Set<(urgent?: boolean) => void>();
 
   constructor(options: DesktopSessionsOptions) {
@@ -184,7 +187,7 @@ export class DesktopSessions implements SessionSource {
       projectId: project.id,
       projectName: project.name,
       title: chat.title,
-      lastSeq: host?.lastSeq ?? 0,
+      lastSeq: host?.lastSeq ?? this.#lastSeq.get(chat.id) ?? 0,
       ...(chat.model !== undefined ? { model: chat.model } : {}),
       ...(chat.mode !== undefined && hostInfo?.permissionMode === undefined ? { permissionMode: chat.mode } : {}),
       ...(chat.pinned === true ? { pinned: true } : {}),
@@ -217,7 +220,7 @@ export class DesktopSessions implements SessionSource {
     const { chat } = this.#listed(id);
     const host = this.#hosts.get(id);
     const replay = host?.live ? host.activeReplay() : undefined;
-    const seq = host?.live ? host.lastSeq : (host?.lastSeq ?? 0) + 1;
+    const seq = host?.live ? host.lastSeq : (host?.lastSeq ?? this.#lastSeq.get(id) ?? 0) + 1;
     const active = replay ? chat.transcript.findLastIndex((m) => m.turnId === replay.turnId && m.role === "user") : -1;
     // Keep the active prompt visible during startup. Its steers and output
     // will follow in their original order through the event stream.
@@ -240,6 +243,18 @@ export class DesktopSessions implements SessionSource {
     // The store changes its record in place, unless the change replaced it.
     return this.#info(this.#findChat(id) ?? chat, project);
   };
+
+  /** Drop any host, cursor and media-restore bookkeeping for a deleted chat. */
+  forget(id: string): void {
+    const host = this.#hosts.get(id);
+    if (host !== undefined) {
+      this.#hosts.delete(id);
+      host.dispose();
+    }
+    this.#lastSeq.delete(id);
+    this.#media.delete(id);
+    this.#mediaDone.delete(id);
+  }
 
   fork: NonNullable<SessionSource["fork"]> = async (id) => {
     const { chat, project } = this.#listed(id);
@@ -357,8 +372,13 @@ export class DesktopSessions implements SessionSource {
       onListChange: (urgent) => this.notifyChanged(urgent),
       // No buffer covers the seeded transcript: the first attach must use
       // its snapshot. Replacement agents also invalidate the previous cursor.
-      initialSeq: (old?.lastSeq ?? 0) + 1,
-    }, () => undefined);
+      initialSeq: (old?.lastSeq ?? this.#lastSeq.get(chat.id) ?? 0) + 1,
+    }, (retired) => {
+      if (this.#hosts.get(chat.id) !== retired) return;
+      this.#lastSeq.set(chat.id, retired.lastSeq);
+      this.#hosts.delete(chat.id);
+      retired.dispose();
+    });
     this.#hosts.set(chat.id, host);
     this.#restoreMedia(chat);
     this.notifyChanged(true);
@@ -366,14 +386,20 @@ export class DesktopSessions implements SessionSource {
   }
 
   #restoreMedia({ id, transcript }: ChatRecord): void {
-    if (this.#media.has(id) || !this.#options.restoreMedia) return;
+    if (this.#mediaDone.has(id) || this.#media.has(id) || !this.#options.restoreMedia) return;
     if (!transcript.some((message) => message.role === "assistant" && message.turnId !== undefined && !message.media)) return;
-    this.#media.set(id, this.#options.restoreMedia(this.#findChat(id)!).then(() => {
+    const restoring = this.#options.restoreMedia(this.#findChat(id)!).then(() => {
       const chat = this.#findChat(id);
       if (chat === undefined) return;
       this.#hosts.get(id)?.restoreMedia(new Map(savedTurns(id, chat.transcript).flatMap((turn) =>
         turn.outcome === "completed" && turn.result.media ? [[turn.turnId, turn.result.media] as const] : [])));
-    }).catch(() => undefined));
+    }).catch(() => undefined).finally(() => {
+      if (this.#media.get(id) === restoring) {
+        this.#media.delete(id);
+        this.#mediaDone.add(id);
+      }
+    });
+    this.#media.set(id, restoring);
   }
 
   receive(chatId: string, session: AgentSession, event: AgentEvent, input?: UserInput): void {
