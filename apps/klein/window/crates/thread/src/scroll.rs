@@ -33,11 +33,18 @@ impl Scroll {
         self.list.set(Some(list));
         let (at, size, all) = (list.scrolled(), list.measured(), list.content_size());
         let (following, last) = (self.following, self.last.clone());
+        let height = Cell::new(0.0);
         effect(move || {
             let (y, h, whole) = (at.get().1, size.get().1, all.get().1);
             let (before, tall) = last.replace((y, whole));
+            let shrank = h < height.replace(h);
             if h <= 0.0 {
                 return;
+            }
+            // stick_to_end follows new rows, but the viewport can also shrink
+            // over the same rows. Follow even the last few pixels of a dock animation.
+            if shrank && following.peek() && y >= before - 1.0 && whole - h > y {
+                list.scroll_to(None, Some(whole - h), false);
             }
             if whole - h - y <= SLACK {
                 following.set(true);
