@@ -1,0 +1,422 @@
+[
+  {
+    "file": "dark-icon-bot-14.png",
+    "icon": "Bot",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-check-14.png",
+    "icon": "Check",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(237, 237, 238)"
+  },
+  {
+    "file": "dark-icon-chevron-down-12.png",
+    "icon": "ChevronDown",
+    "size": 12.0,
+    "shown": 12.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-circle-14.png",
+    "icon": "Circle",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-code-14.png",
+    "icon": "Code2",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-corner-down-left-12.png",
+    "icon": "CornerDownLeft",
+    "size": 12.0,
+    "shown": 12.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-download-16.png",
+    "icon": "Download",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.85216 0.00107841 -0.00355966)"
+  },
+  {
+    "file": "dark-icon-file-diff-14.png",
+    "icon": "FileDiff",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-file-text-14.png",
+    "icon": "FileText",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-folder-14.png",
+    "icon": "Folder",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-folder-git-16.png",
+    "icon": "FolderGit2",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.85216 0.00107841 -0.00355966)"
+  },
+  {
+    "file": "dark-icon-git-branch-14.png",
+    "icon": "GitBranch",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-globe-14.png",
+    "icon": "Globe",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-list-checks-14.png",
+    "icon": "ListChecks",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-list-filter-14.png",
+    "icon": "ListFilter",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "oklab(0.85216 0.00107841 -0.00355966)"
+  },
+  {
+    "file": "dark-icon-message-circle-question-14.png",
+    "icon": "MessageCircleQuestion",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-message-square-16.png",
+    "icon": "MessageSquare",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.85216 0.00107841 -0.00355966)"
+  },
+  {
+    "file": "dark-icon-messages-square-14.png",
+    "icon": "MessagesSquare",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-microphone-16.png",
+    "icon": "Microphone",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(0, 0, 0)"
+  },
+  {
+    "file": "dark-icon-panel-card-16.png",
+    "icon": "PanelCard",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-panel-card-pinned-16.png",
+    "icon": "PanelCardPinned",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(237, 237, 238)"
+  },
+  {
+    "file": "dark-icon-panel-left-16.png",
+    "icon": "PanelLeft",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-pencil-16.png",
+    "icon": "Pencil",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-plus-16.png",
+    "icon": "Plus",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-rotate-ccw-14.png",
+    "icon": "RotateCcw",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-search-16.png",
+    "icon": "Search",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.85216 0.00107841 -0.00355966)"
+  },
+  {
+    "file": "dark-icon-shield-question-14.png",
+    "icon": "ShieldQuestion",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-square-pen-16.png",
+    "icon": "SquarePen",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.85216 0.00107841 -0.00355966)"
+  },
+  {
+    "file": "dark-icon-square-terminal-14.png",
+    "icon": "SquareTerminal",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "dark-icon-terminal-14.png",
+    "icon": "Terminal",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(143, 143, 149)"
+  },
+  {
+    "file": "light-icon-archive-16.png",
+    "icon": "Archive",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-arrow-up-right-14.png",
+    "icon": "ArrowUpRight",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(27, 27, 29)"
+  },
+  {
+    "file": "light-icon-bot-16.png",
+    "icon": "Bot",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-check-14.png",
+    "icon": "Check",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(27, 27, 29)"
+  },
+  {
+    "file": "light-icon-chevron-down-12.png",
+    "icon": "ChevronDown",
+    "size": 12.0,
+    "shown": 12.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-circle-14.png",
+    "icon": "Circle",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-circle-help-16.png",
+    "icon": "CircleHelp",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(27, 27, 29)"
+  },
+  {
+    "file": "light-icon-corner-down-left-12.png",
+    "icon": "CornerDownLeft",
+    "size": 12.0,
+    "shown": 12.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-download-16.png",
+    "icon": "Download",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.320037 0.00156239 -0.00536334)"
+  },
+  {
+    "file": "light-icon-folder-14.png",
+    "icon": "Folder",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "oklab(0.320037 0.00156239 -0.00536334)"
+  },
+  {
+    "file": "light-icon-folder-16.png",
+    "icon": "Folder",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.459721 -0.0133124 -0.128786)"
+  },
+  {
+    "file": "light-icon-folder-cog-16.png",
+    "icon": "FolderCog",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.320037 0.00156239 -0.00536334)"
+  },
+  {
+    "file": "light-icon-folder-git-16.png",
+    "icon": "FolderGit2",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.320037 0.00156239 -0.00536334)"
+  },
+  {
+    "file": "light-icon-folder-plus-14.png",
+    "icon": "FolderPlus",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(27, 27, 29)"
+  },
+  {
+    "file": "light-icon-gauge-16.png",
+    "icon": "Gauge",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-git-commit-14.png",
+    "icon": "GitCommitHorizontal",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-globe-14.png",
+    "icon": "Globe",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-key-16.png",
+    "icon": "KeyRound",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-message-square-16.png",
+    "icon": "MessageSquare",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.320037 0.00156239 -0.00536334)"
+  },
+  {
+    "file": "light-icon-microphone-16.png",
+    "icon": "Microphone",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(251, 251, 250)"
+  },
+  {
+    "file": "light-icon-monitor-smartphone-16.png",
+    "icon": "MonitorSmartphone",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-network-16.png",
+    "icon": "Network",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-palette-16.png",
+    "icon": "Palette",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-plus-16.png",
+    "icon": "Plus",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-search-14.png",
+    "icon": "Search",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-search-16.png",
+    "icon": "Search",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.320037 0.00156239 -0.00536334)"
+  },
+  {
+    "file": "light-icon-sliders-16.png",
+    "icon": "SlidersHorizontal",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-wrench-16.png",
+    "icon": "Wrench",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-x-14.png",
+    "icon": "X",
+    "size": 14.0,
+    "shown": 14.0,
+    "color": "rgb(106, 106, 112)"
+  },
+  {
+    "file": "light-icon-x-16.png",
+    "icon": "X",
+    "size": 16.0,
+    "shown": 16.0,
+    "color": "oklab(0.320037 0.00156239 -0.00536334)"
+  }
+]

@@ -1,0 +1,24 @@
+[package]
+name = "klein-panel"
+description = "The side panel: its tabs, launcher, files, changes, run and checklist."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+klein-look = { path = "../look" }
+klein-kit = { path = "../kit" }
+klein-app = { path = "../app" }
+klein-model = { path = "../model" }
+klein-wire = { path = "../wire" }
+hayai.workspace = true
+serde_json.workspace = true
+klein-prose = { path = "../prose" }
+klein-web = { path = "../web" }
+klein-panes = { path = "../panes" }
+klein-thread = { path = "../thread" }
+
+[dev-dependencies]
+serde.workspace = true

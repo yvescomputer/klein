@@ -1,0 +1,22 @@
+[package]
+name = "klein-dialogs"
+description = "Search, find, pickers, project settings and the other dialogs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+klein-look = { path = "../look" }
+klein-kit = { path = "../kit" }
+klein-app = { path = "../app" }
+klein-model = { path = "../model" }
+klein-wire = { path = "../wire" }
+klein-welcome = { path = "../welcome" }
+hayai.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+klein-wire = { path = "../wire" }
+serde_json.workspace = true

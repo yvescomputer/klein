@@ -1,0 +1,44 @@
+[package]
+name = "klein-window"
+description = "The program."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+klein-look = { path = "../look" }
+klein-wire = { path = "../wire" }
+klein-model = { path = "../model" }
+klein-kit = { path = "../kit" }
+klein-prose = { path = "../prose" }
+klein-web = { path = "../web" }
+klein-app = { path = "../app" }
+klein-list = { path = "../list" }
+klein-thread = { path = "../thread" }
+klein-composer = { path = "../composer" }
+klein-panel = { path = "../panel" }
+klein-panes = { path = "../panes" }
+klein-settings = { path = "../settings" }
+klein-machines = { path = "../machines" }
+klein-dialogs = { path = "../dialogs" }
+klein-welcome = { path = "../welcome" }
+hayai.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "klein-window"
+path = "src/main.rs"
+
+# The microphone. Linux has it through ALSA, looked up while running, so that nothing has to be there to build or to start.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+cpal = "0.18.2"
+
+# It asks before it records.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
