@@ -198,8 +198,9 @@ export class ChatDatabase {
     clearPending(this.db, chatIds);
   }
 
-  /** Fold the log into the database. */
+  /** Fold the log into the database and give back space freed by deleted chats. */
   fold(): void {
+    this.db.reclaim();
     // The slow part first, which nothing has to wait for.
     this.db.fold();
   }
