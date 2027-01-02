@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -110,5 +110,40 @@ describe("clipboardFilePaths", () => {
   it("is empty when the clipboard holds no files", async () => {
     expect((await clipboardFilePaths([item({ "text/plain": "hello" })])).size).toBe(0);
     expect((await clipboardFilePaths([])).size).toBe(0);
+  });
+});
+
+describe("AttachmentStore.cleanupOrphans", () => {
+  it("removes orphans without re-querying committedPaths once per orphan file, while keeping concurrently committed files", async () => {
+    const store = new AttachmentStore(dir);
+    const kept = await store.importUpload("chat-kept", upload("keep.png", "keep"));
+    store.commit("chat-kept", { text: "", attachments: [kept] });
+
+    // Create a file that gets committed between the initial snapshot and the post-walk refresh.
+    const lateDir = join(dir, "attachments", "chat-late");
+    mkdirSync(lateDir, { recursive: true });
+    const latePath = join(lateDir, "late.png");
+    writeFileSync(latePath, "late");
+
+    // Create 60 abandoned orphan files.
+    for (let i = 0; i < 60; i += 1) {
+      const orphanDir = join(dir, "attachments", `orphan-${i}`);
+      mkdirSync(orphanDir, { recursive: true });
+      writeFileSync(join(orphanDir, "junk.png"), "junk");
+    }
+
+    let calls = 0;
+    const committedPaths = () => {
+      calls += 1;
+      // On the second lookup (post-walk refresh), latePath has been committed.
+      return calls >= 2 ? new Set([kept.path, latePath]) : new Set([kept.path]);
+    };
+
+    await store.cleanupOrphans(committedPaths);
+    expect(calls).toBeLessThanOrEqual(2);
+    expect(existsSync(kept.path)).toBe(true);
+    expect(existsSync(latePath)).toBe(true);
+    expect(existsSync(join(dir, "attachments", "orphan-0", "junk.png"))).toBe(false);
+    expect(existsSync(join(dir, "attachments", "orphan-59", "junk.png"))).toBe(false);
   });
 });

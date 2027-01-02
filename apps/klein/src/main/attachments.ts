@@ -348,42 +348,51 @@ export class AttachmentStore {
       }
       return false;
     };
+    const resolveAll = (paths: ReadonlySet<string>): Set<string> => {
+      const out = new Set<string>();
+      for (const path of paths) out.add(resolve(path));
+      return out;
+    };
     try {
-      const committed = new Set(
-        [...(typeof committedPaths === "function" ? committedPaths() : committedPaths)].map((path) => resolve(path)),
-      );
+      const committed = resolveAll(typeof committedPaths === "function" ? committedPaths() : committedPaths);
       const entries = await readdir(this.#root, { withFileTypes: true }).catch(() => []);
+      const candidates: Array<{ path: string; resolved: string }> = [];
+      const directories: string[] = [];
       const CONCURRENCY = 16;
-      const runBatch = async (batch: typeof entries) => {
+      for (let i = 0; i < entries.length; i += CONCURRENCY) {
         await Promise.all(
-          batch.map(async (entry) => {
+          entries.slice(i, i + CONCURRENCY).map(async (entry) => {
             const full = join(this.#root, entry.name);
             if (!entry.isDirectory()) {
               const resolved = resolve(full);
-              if (committed.has(resolved) || isLiveStaged(resolved)) return;
-              if (typeof committedPaths === "function" && committedPaths().has(resolved)) return;
-              await removePath(full).catch(() => {
-                console.warn("Could not delete an abandoned attachment.");
-              });
+              if (!committed.has(resolved) && !isLiveStaged(resolved)) candidates.push({ path: full, resolved });
               return;
             }
+            directories.push(full);
             for await (const path of filesUnder(full)) {
               const resolved = resolve(path);
-              if (committed.has(resolved) || isLiveStaged(resolved)) continue;
-              if (typeof committedPaths === "function") {
-                const latest = committedPaths();
-                if (latest.has(path) || latest.has(resolved)) continue;
-              }
+              if (!committed.has(resolved) && !isLiveStaged(resolved)) candidates.push({ path, resolved });
+            }
+          }),
+        );
+      }
+      if (candidates.length > 0) {
+        // Refresh committed paths once after the walk so files committed concurrently stay intact,
+        // without re-querying SQLite once per orphan file.
+        const latest = typeof committedPaths === "function" ? resolveAll(committedPaths()) : committed;
+        for (let i = 0; i < candidates.length; i += CONCURRENCY) {
+          await Promise.all(
+            candidates.slice(i, i + CONCURRENCY).map(async ({ path, resolved }) => {
+              if (latest.has(resolved) || isLiveStaged(resolved)) return;
               await removePath(path).catch(() => {
                 console.warn("Could not delete an abandoned attachment.");
               });
-            }
-            await rmdir(full).catch(() => undefined);
-          }),
-        );
-      };
-      for (let i = 0; i < entries.length; i += CONCURRENCY) {
-        await runBatch(entries.slice(i, i + CONCURRENCY));
+            }),
+          );
+        }
+      }
+      for (let i = 0; i < directories.length; i += CONCURRENCY) {
+        await Promise.all(directories.slice(i, i + CONCURRENCY).map((dir) => rmdir(dir).catch(() => undefined)));
       }
     } catch {
       console.warn("Could not finish attachment recovery cleanup.");

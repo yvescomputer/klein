@@ -506,6 +506,19 @@ describe("chats in the database", () => {
     expect(readJson(at("workspace.json.before-sqlite")).chats).toHaveLength(1);
   });
 
+  it("keeps attachments of chats inside removedProjects while they can still be restored", () => {
+    const store = open();
+    const projectId = store.ensureProject("/work").id;
+    const file = (path: string) => [{ path, name: path, kind: "file" }] as unknown as NonNullable<TranscriptMessage["attachments"]>;
+    store.createChat({ projectId, connectionId: "local", provider: "claude", transcript: [{ ...said("see"), attachments: file("/keep-me") }] });
+    store.flush();
+    store.removeProject(projectId);
+    // Still restorable until takeRemovedProjects(): its attachments must remain protected.
+    expect(store.attachmentPaths()).toEqual(new Set(["/keep-me"]));
+    store.restoreProject(projectId);
+    expect(store.attachmentPaths()).toEqual(new Set(["/keep-me"]));
+  });
+
   it("are taken out of the copies after the next launch when Klein quit before that was done", () => {
     before({ chats: [record("a", { transcript: [said("SECRETWORDS")] }), record("b")] });
     const store = open();
