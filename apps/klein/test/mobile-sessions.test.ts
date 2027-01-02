@@ -143,6 +143,8 @@ describe("desktop/mobile shared sessions", () => {
     cleanups.push(() => registry.disposeAll());
     const connection = registry.require("srv");
     const history = await connection.sessionHistory(chat.id);
+    // Again, now that only what is new in it travels.
+    expect(await connection.sessionHistory(chat.id)).toEqual(history);
     expect(state.start).not.toHaveBeenCalled();
     expect(JSON.stringify(history)).not.toContain("private");
     const rows = initialTimeline({ transcript: historyTranscript(history), timeline: history.timeline!.items });

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { KleinClient } from "@klein-kit/client";
-import type { MachineTerminals, TerminalOps, WorkspaceReview } from "@klein-kit/server";
+import type { KleinClient, RemoteTerminal } from "@klein-kit/client";
+import type { TerminalOps, WorkspaceReview } from "@klein-kit/server";
 import { LOCAL_CONNECTION_ID, type DirTarget, type FileDiff } from "../shared/ipc.js";
 import type { MachineCalls } from "../shared/machines.js";
 import { parseUnifiedDiff } from "./git.js";
@@ -22,11 +22,11 @@ type Handlers = { [K in keyof MachineCalls]: (params: MachineCalls[K]["params"])
 
 type ResolveFolder = (target: DirTarget) => Promise<string>;
 
-/** Pin each handle to the exact client that opened it. Never retry keyboard
+/** Pin each handle to the exact shell it was opened for. Never retry keyboard
  * input on reconnect or route it using the currently selected computer. */
 function terminalHandlers(machines: Machines, dirFor: ResolveFolder): Pick<Handlers, keyof TerminalOps> {
   const owner = { closed: false };
-  const shells = new Map<string, { id: string; local: MachineTerminals; remote?: KleinClient; timer: NodeJS.Timeout }>();
+  const shells = new Map<string, { shell: Pick<RemoteTerminal, "read" | "write" | "resize" | "close">; timer: NodeJS.Timeout }>();
   function get(handle: string) {
     const session = shells.get(handle);
     if (!session) throw new Error("Terminal closed.");
@@ -64,36 +64,43 @@ function terminalHandlers(machines: Machines, dirFor: ResolveFolder): Pick<Handl
         }
       }
       const params = { cols, rows, ...(cwd !== undefined && { cwd }) };
-      const session = remote
-        ? await remote.request("terminal.open", params, { wait: false })
-        : await local.open(owner, params);
+      let shell: RemoteTerminal;
+      if (remote) shell = await remote.openTerminal(params);
+      else {
+        const opened = await local.open(owner, params);
+        const { id } = opened;
+        shell = {
+          ...opened,
+          read: () => local.read(owner, { id }),
+          write: async (data) => { await local.write(owner, { id, data }); },
+          resize: async (size) => { await local.resize(owner, { id, ...size }); },
+          close: async () => { await local.close(owner, { id }); },
+        };
+      }
       const handle = randomUUID();
       // If the window goes away mid-request the host also reaps the PTY.
       const timer = setTimeout(() => forget(handle), 60_000).unref();
-      shells.set(handle, { id: session.id, local, ...(remote && { remote }), timer });
-      return { ...session, id: handle };
+      shells.set(handle, { shell, timer });
+      return { id: handle, shell: shell.shell, cwd: shell.cwd };
     },
     "terminal.read": async ({ id: handle }) => {
-      const { id, local, remote, timer } = get(handle);
+      const { shell, timer } = get(handle);
       timer.refresh();
-      const result = await (remote ? remote.request("terminal.read", { id }, { wait: false }) : local.read(owner, { id }));
+      const result = await shell.read();
       if (result.exitCode !== undefined) forget(handle);
       return result;
     },
     "terminal.write": async ({ id: handle, data }) => {
-      const { id, local, remote } = get(handle);
-      return remote ? remote.request("terminal.write", { id, data }, { wait: false }) : local.write(owner, { id, data });
+      await get(handle).shell.write(data);
+      return {};
     },
     "terminal.resize": async ({ id: handle, cols, rows }) => {
-      const { id, local, remote } = get(handle);
-      const params = { id, cols, rows };
-      return remote ? remote.request("terminal.resize", params, { wait: false }) : local.resize(owner, params);
+      await get(handle).shell.resize({ cols, rows });
+      return {};
     },
     "terminal.close": async ({ id: handle }) => {
-      const session = forget(handle);
-      if (!session) return {};
-      const { id, local, remote } = session;
-      return remote ? remote.request("terminal.close", { id }, { wait: false }) : local.close(owner, { id });
+      await forget(handle)?.shell.close();
+      return {};
     },
   };
 }

@@ -694,7 +694,7 @@ class RemoteConnection implements Connection {
   async sessionHistory(sessionId: string): Promise<HostedHistory> {
     const client = await this.#ensure();
     if (client.serverCapabilities.has("session-history")) {
-      const { seq, messages, timeline } = await client.request("session.history", { sessionId });
+      const { seq, messages, timeline } = await client.sessionHistory(sessionId);
       return {
         seq,
         messages: messages.map(({ role, text, turnId }) => ({

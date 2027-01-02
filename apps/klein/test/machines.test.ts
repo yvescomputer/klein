@@ -499,9 +499,14 @@ it("keeps terminal handles on their original transport and rejects a chat from a
     expect(server.machine.terminals.active).toBe(1);
     const route = vi.spyOn(fleet, "client").mockRejectedValue(new Error("The computer changed."));
     // Selecting another machine cannot reroute input or replace a live shell.
-    await call(null, "terminal.write", { id, data: "echo hello\r" });
-    expect(request).toHaveBeenCalledWith("terminal.write", { id: expect.not.stringMatching(id), data: "echo hello\r" }, { wait: false });
+    // Split, so that what was typed doesn't pass for the answer. cmd keeps quotes and drops "^".
+    await call(null, "terminal.write", { id, data: process.platform === "win32" ? "echo hel^lo\r" : "echo hel''lo\r" });
+    let output = "";
+    while (!output.includes("hello")) output += (await call(null, "terminal.read", { id })).data;
+    // Typing and output travel without a question and an answer each.
+    expect(request.mock.calls.map(([op]) => op)).toEqual(["terminal.open"]);
     await call(null, "terminal.resize", { id, cols: 100, rows: 30 });
+    expect(request).toHaveBeenLastCalledWith("terminal.resize", { id: expect.not.stringMatching(id), cols: 100, rows: 30 }, { wait: false });
     await call(null, "terminal.close", { id });
     expect(route).not.toHaveBeenCalled();
     expect(server.machine.terminals.active).toBe(0);
