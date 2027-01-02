@@ -92,6 +92,21 @@ fn the_keyboard_goes_through_the_rows() {
 }
 
 #[test]
+fn a_long_pinned_title_fades_under_the_pin() {
+    let mut saved = named(workspace());
+    saved["chats"][0]["title"] = json!("Retry the fetch when the network comes back online");
+    let mut world = open(&saved, 520.0);
+    world.window.right_click(tab(&world, "Retry the fetch"));
+    world.go(300);
+    world.window.click(starts(&world, Role::MenuItem, "Pin chat"));
+    world.window.move_to(0.0, 0.0);
+    world.go(400);
+    let pin = world.window.on_screen(starts(&world, Role::Image, "Pinned"));
+    let row = world.window.on_screen(tab(&world, "Retry the fetch"));
+    assert_eq!(pin.x + pin.w, row.x + row.w - 12.0);
+}
+
+#[test]
 fn the_menu_of_a_row_does_what_it_says() {
     let mut world = open(&named(workspace()), 900.0);
     world.window.right_click(tab(&world, "Retry the fetch"));

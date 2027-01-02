@@ -204,11 +204,14 @@ pub fn chat_row(ui: Ui, zone: Part, room: f32, data: Signal<RowData>) -> El {
             let draft = said.draft;
             let title = words(said.title.clone(), Type::UI.weight(weight)).color(move || if draft && !active.get() { quiet() } else { ink() });
             if said.pinned {
-                // The pin follows the last word.
-                line.push(row().grow().shrink(1.0).min_w(0.0).align(Align::Center).children([
-                    col().shrink(1.0).min_w(0.0).clip().child(title.one_line().ellipsis(Ellipsis::None)),
-                    row().shrink(0.0).pad_each(6.0, 0.0, 0.0, 0.0).child(icon(icons::PIN, 12.0).color(quiet).role(Role::Image).label("Pinned")),
-                ]));
+                // Leave the last 16 px empty on short titles. A long title fades through that
+                // space, with the pin 6 px past the last fully visible letter (list.css).
+                let faded = row().shrink(1.0).min_w(0.0).clip().fade_edges(0.0, 16.0, 0.0, 0.0)
+                    .child(title.one_line().ellipsis(Ellipsis::None).shrink(0.0)).child(col().w(16.0));
+                let pin = icon(icons::PIN, 12.0).color(muted).role(Role::Image).label("Pinned");
+                // The following gap already accounts for 4 px of the title's negative margin.
+                let end = row().size(6.0, 12.0).shrink(0.0).child(pin.pin(Some(-10.0), Some(0.0), None, None));
+                line.push(row().grow().shrink(1.0).min_w(0.0).align(Align::Center).children([faded, end]));
             } else {
                 line.push(fading_out(title));
             }
