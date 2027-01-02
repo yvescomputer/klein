@@ -1,8 +1,8 @@
 //! Back after a while: what was asked last, how it ended, what is next, and the way to each.
 
 use hayai::*;
-use klein_kit::{Button, IconButton, Kind, Size, Tip, Variant, item_button, underlined};
-use klein_look::{Type, icons, words};
+use klein_kit::{Button, IconButton, Kind, Size, Tip, Variant, item_button};
+use klein_look::{Type, Typed, icons, words};
 use klein_model::{panel_surfaces::SingletonKind, return_line::WhereItStopped, reveal::RevealRequest, state::format_age_ago};
 
 use crate::{bits::*, cx::Cx};
@@ -13,11 +13,9 @@ const LINE: Type = Type::UI.line(24.0);
 fn way(s: String, tip: &'static str, act: impl Fn() + 'static) -> El {
     let name = s.clone();
     item_button(Kind::Inline, false, act, move |feel| {
-        let ink = memo(foreground);
-        vec![row().min_w(0.0).swap(memo(move || feel.hover()), move |over| {
-            // What wraps has no line to draw under it, and keeps its words.
-            if over { underlined(s.clone(), LINE, ink, 3.0, || true) } else { words(s.clone(), LINE).color(ink) }
-        })]
+        // Keep the same line breaks and hit area while the pointer crosses a wrapped link.
+        vec![rich(move || if feel.hover() { Rich::new().underlined(&s) } else { Rich::new().text(&s) })
+            .typed(LINE).color(foreground).min_w(0.0).shrink(1.0)]
     }).min_w(0.0).shrink(1.0).label(name).title(tip)
 }
 

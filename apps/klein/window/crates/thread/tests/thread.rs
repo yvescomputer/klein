@@ -386,6 +386,27 @@ fn a_picture_opens_over_the_window_and_gives_the_keyboard_back() {
 }
 
 #[test]
+fn a_long_return_link_keeps_its_lines_when_hovered() {
+    let asked = "Compare the park and lake routes, then choose the quieter ride for Saturday morning.";
+    let mut world = open(vec![user("u", asked), reply("a", "The lake is quieter.")], (420.0, 600.0));
+    world.app.returned.set(Some(klein_model::chat_visits::Return {
+        chat_id: "c1".to_owned(), since: klein_model::time::now() - 86_400_000.0, long: true,
+    }));
+    world.go(200);
+    let link = button(&world, asked);
+    let before = link.bounds();
+    assert!(before.h >= 48.0);
+    // A single line would put the pointer outside the link and undo the hover.
+    world.window.hover(link);
+    world.go(100);
+    assert_eq!(link.bounds(), before);
+    world.window.move_to(before.x + 14.0, before.y + before.h - 8.0);
+    world.go(100);
+    assert_eq!(link.bounds(), before);
+    world.window.assert_accessible();
+}
+
+#[test]
 fn a_chat_closed_and_opened_again_is_where_it_was_left() {
     let mut world = open(long(40), WIDE);
     world.window.get_role(Role::Group, "Messages").scroll_to(None, Some(1500.0), false);
