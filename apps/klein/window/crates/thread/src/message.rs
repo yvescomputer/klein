@@ -319,7 +319,7 @@ fn origin(cx: &Cx, from: &MessageOrigin, steered: bool) -> El {
             let (app, said) = (cx.app, title.clone());
             item_button(Kind::Inline, false, move || app.open_chat_id(&chat), |feel| {
                 let ink = soft(move || if feel.hover() { foreground() } else { tokens().secondary });
-                vec![underlined(said, LINE_META, ink, 3.0, move || feel.hover()).one_line()]
+                vec![underlined(said, LINE_META, ink, 3.0, move || feel.hover())]
             }).title(format!("Open “{title}”")).min_w(0.0).shrink(1.0)
         }
         None => words(title, Type::META).color(|| tokens().secondary).one_line().min_w(0.0).shrink(1.0),
