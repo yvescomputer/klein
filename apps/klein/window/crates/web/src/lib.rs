@@ -11,4 +11,4 @@ mod viz;
 
 pub use page::{Page, key_code};
 pub use theme::viz_theme;
-pub use viz::{follow_theme, image_viewer, site_card, visualization, viz_board, viz_figure};
+pub use viz::{follow_theme, image_viewer, shown_item, site_card, visualization, viz_board, viz_figure};

@@ -1,4 +1,4 @@
-//! What a chat shows under a reply: visualizations and media (visualizations.tsx, viz-frames.ts) and the card of a site
+//! What a chat shows alongside the assistant’s words: visualizations and media (visualizations.tsx, viz-frames.ts) and the card of a site
 //! (sites.tsx).
 
 use std::cell::RefCell;
@@ -40,7 +40,7 @@ pub fn visualization(app: App, tab: &str, item: &str) -> El {
         let tabs = app.tabs.get();
         tabs.iter().find(|tab| tab.id == of).and_then(|tab| find(tab, &item))
     });
-    col().dynamic(move || shown.get().iter().map(|viz| one(app, &tab, viz)).collect())
+    col().dynamic(move || shown.get().iter().map(|viz| shown_item(app, &tab, viz)).collect())
 }
 
 fn find(tab: &Tab, id: &str) -> Option<ShownViz> {
@@ -57,12 +57,13 @@ fn find(tab: &Tab, id: &str) -> Option<ShownViz> {
     tab.items.iter().find_map(|item| step(item, id))
 }
 
-/// A turn's visualizations, under its final reply. See `klein_model::item_words::turn_visualizations`.
+/// A standalone collection of visualizations.
 pub fn viz_board(app: App, tab: &str, shown: &[ShownViz]) -> El {
-    col().gap(16.0).pad_each(0.0, 14.0, 0.0, 0.0).children(shown.iter().map(|viz| one(app, tab, viz)))
+    col().gap(16.0).pad_each(0.0, 14.0, 0.0, 0.0).children(shown.iter().map(|viz| shown_item(app, tab, viz)))
 }
 
-fn one(app: App, tab: &str, viz: &ShownViz) -> El {
+/// Render a known tool result directly, including the fetch for a paired computer.
+pub fn shown_item(app: App, tab: &str, viz: &ShownViz) -> El {
     if let Some(site) = &viz.site {
         return site_card(app, site);
     }
@@ -172,7 +173,7 @@ pub fn viz_figure(app: App, tab: &str, src: &str, title: &str, _wide: bool) -> E
             let name = if title.is_empty() { "A visualization" } else { &title };
             return elsewhere(format!("{name} isn't available any more."));
         }
-        figure(app, &page, &title, height, loading)
+        figure(&page, &title, height, loading)
     })
 }
 
@@ -188,7 +189,7 @@ pub fn follow_theme(page: &Page) {
     });
 }
 
-fn figure(app: App, page: &Page, title: &str, height: Signal<f32>, loading: Signal<bool>) -> El {
+fn figure(page: &Page, title: &str, height: Signal<f32>, loading: Signal<bool>) -> El {
     let frame = page.view(title.to_owned(), signal(true), move || height.get() >= MAX_HEIGHT).h(height).radius(size::RADIUS_LG);
     let wait = move |on: bool| {
         let bar = col().fill();
@@ -197,7 +198,7 @@ fn figure(app: App, page: &Page, title: &str, height: Signal<f32>, loading: Sign
     let figure = col().children([frame, col().fill().click_through().swap(loading, wait)]);
     let (over, page, name) = (figure.hovered(), page.clone(), title.to_owned());
     let button = signal(None::<El>);
-    let open = move || expand(app, &page, &name, button.peek());
+    let open = move || expand(&page, &name, height, button.peek());
     let expand = expand_button(format!("Open {title} full size"), "Open full size", icons::MAXIMIZE2, move || over.get(), open);
     button.set(Some(expand));
     figure.child(expand)
@@ -214,7 +215,7 @@ fn expand_button(name: String, tip: &'static str, glyph: icons::Icon, seen: impl
 }
 
 /// Lays it over the window. The page moves there as it is, with whatever the user has set in it.
-fn expand(app: App, page: &Page, title: &str, from: Option<El>) {
+fn expand(page: &Page, title: &str, height: Signal<f32>, from: Option<El>) {
     let close = Rc::new(std::cell::Cell::new(None::<Overlay>));
     let (shut, own) = (close.clone(), page.clone());
     let title = title.to_owned();
@@ -223,9 +224,13 @@ fn expand(app: App, page: &Page, title: &str, from: Option<El>) {
     let now = place.on_close(back).open(move || {
         let act = { let shut = shut.clone(); move || if let Some(now) = shut.get() { now.close() } };
         let beside = act.clone();
-        let panel = col().pin(Some(32.0), Some(32.0), Some(32.0), Some(32.0)).pad(16.0, 16.0).radius(size::RADIUS_LG).bg(|| tokens().background);
+        let panel = col().pad(16.0, 16.0).radius(size::RADIUS_LG).bg(|| tokens().background);
         panel.cast(|t| [Shadow { color: t.border, x: 0.0, y: 0.0, blur: 0.0, spread: 1.0 }, t.elevation_4[0], t.elevation_4[1]]);
-        let view = own.view(title.clone(), signal(true), || true).grow().radius(size::RADIUS_LG);
+        // The page can reflow at the wider size. Only a page taller than the available space needs to scroll.
+        let high = window_high();
+        let room = move || (high.get() - 96.0).max(MIN_HEIGHT);
+        let view = own.view(title.clone(), signal(true), move || height.get() >= room() || height.get() >= MAX_HEIGHT)
+            .h(move || height.get().min(room())).radius(size::RADIUS_LG);
         let button = expand_button(format!("Close {title}"), "Close  Esc", icons::X, || true, act).autofocus();
         panel.role(Role::Dialog).label(title).on_event(|event| matches!(event, Event::Down(_))).children([view, button]);
         // A press beside it closes it, as it does any popover.
@@ -236,10 +241,9 @@ fn expand(app: App, page: &Page, title: &str, from: Option<El>) {
             }
             down
         });
-        col().fill().children([all, panel])
+        col().fill().pad(32.0, 32.0).justify(Justify::Center).children([all, panel])
     });
     close.set(Some(now));
-    _ = app;
 }
 
 // ---- Media ----
@@ -253,7 +257,7 @@ fn media_card(app: App, title: &str, media: &ShownMedia) -> El {
         }
         if video { film(app, &name, &source, failed) } else { picture_button(app, &name, &source, failed) }
     });
-    let card = col().pad_each(0.0, 12.0, 0.0, 12.0).role(Role::Group).label(title.to_owned());
+    let card = col().role(Role::Group).label(title.to_owned());
     card.child(col().pad_each(0.0, 0.0, 0.0, 8.0).child(words(title.to_owned(), Type::new(size::TEXT_UI, 20.0)).color(|| tokens().foreground)));
     card.child(shown);
     if !media.caption.is_empty() {
@@ -265,17 +269,35 @@ fn media_card(app: App, title: &str, media: &ShownMedia) -> El {
 /// The service plays it, with the browser's own controls.
 fn film(app: App, title: &str, source: &str, failed: Signal<bool>) -> El {
     let page = Page::new(app, frame_id("video", source), SurfaceKind::Video(source.to_owned()));
-    let height = signal(150.0);
+    let natural = signal(None);
     page.on_message(move |said| match said["type"].as_str().unwrap_or_default() {
-        "size" => height.set(said["height"].as_f64().unwrap_or(150.0) as f32),
+        "size" => {
+            if let (Some(w), Some(h)) = (said["width"].as_u64(), said["height"].as_u64())
+                && w > 0 && h > 0
+            {
+                natural.set(Some((w as f32, h as f32)));
+            }
+        }
         "missing" => failed.set(true),
         _ => {}
     });
     let error = page.error();
     effect(move || if error.get().is_some() { failed.set(true); });
-    let most = window_high();
-    let view = page.view(title.to_owned(), signal(true), || false).h(move || height.get().min(most.get() * 0.7)).radius(size::RADIUS_LG).bg(rgb(0x000000));
-    view.child(image_edge())
+    let all = col().align(Align::Start);
+    let (room, high) = (all.measured(), window_high());
+    let size = memo(move || {
+        let available = room.get().0;
+        natural.get().map_or((available, 150.0), |dimensions| fit(dimensions, available, high.get()))
+    });
+    let view = page.view(title.to_owned(), signal(true), || false)
+        .w(move || size.get().0).h(move || size.get().1).radius(size::RADIUS_LG).bg(rgb(0x000000));
+    all.child(view.child(image_edge()))
+}
+
+/// Fit the frame itself to the content, leaving the rest of the row to the conversation.
+fn fit((width, height): (f32, f32), room: f32, window: f32) -> (f32, f32) {
+    let k = (room / width).min(window * 0.7 / height).min(1.0);
+    (width * k, height * k)
 }
 
 /// `outline: 1px solid var(--image-edge)`, just inside of it.
@@ -302,9 +324,7 @@ fn picture_button(app: App, title: &str, source: &str, failed: Signal<bool>) -> 
         let shown = picture(read.to_vec());
         let size = memo(move || {
             let (wide, tall) = natural.get().unwrap_or((1, 1));
-            let (wide, tall) = (wide as f32, tall as f32);
-            let k = (room.get().0 / wide).min(high.get() * 0.7 / tall).min(1.0);
-            (wide * k, tall * k)
+            fit((wide as f32, tall as f32), room.get().0, high.get())
         });
         let of = shown.clone();
         let loaded = move |answer: &Result<(u32, u32), String>| match answer {

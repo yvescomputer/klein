@@ -407,6 +407,8 @@ interface Surface {
   contents: WebContents;
   input: PageInput;
   picture: Picture;
+  /** The window can remount a kept page without another metadata or layout event. */
+  measured?: { type: "size"; width?: number; height: number };
   /** Paints before the page's own first are white, over what should be the chat. */
   drawn: boolean;
   /** The page to load once this one is set up; empty from then on. */
@@ -437,17 +439,17 @@ interface FramePage {
 
 const VIDEO_CSP = `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src ${MEDIA_SCHEME_PRIVILEGES.scheme}: https: http:`;
 
-/** A video with the browser's own controls. It says how high it wants to be, or that it can't be shown, as a visualization does. */
+/** Report the intrinsic size. The window fits both axes without feeding its own resize back into the aspect ratio. */
 function videoPage(source: string): string {
   const url = source.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   return `<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}video{display:block;width:100%;height:100%}</style>
 <video src="${url}" controls playsinline preload="metadata"></video><script>
 const video = document.querySelector("video");
 const say = (message) => postMessage({ kleinViz: 1, ...message }, "*");
-const size = () => { if (video.videoWidth > 0) say({ type: "size", height: (innerWidth * video.videoHeight) / video.videoWidth }); };
+const size = () => { if (video.videoWidth && video.videoHeight) say({ type: "size", width: video.videoWidth, height: video.videoHeight }); };
 video.addEventListener("loadedmetadata", size);
 video.addEventListener("error", () => say({ type: "missing" }));
-addEventListener("resize", size);
+video.addEventListener("resize", size);
 say({ type: "ready" });
 </script>`;
 }
@@ -625,6 +627,7 @@ export class NativeSurfaces {
     if (known !== undefined) {
       this.resize(id, width, height, scale);
       this.show(id, true);
+      if (known.measured) this.send("klein:surface-message", { id, message: known.measured });
       known.picture.renew();
       this.#pump(known);
       return pageState(id, known.contents);
@@ -775,6 +778,13 @@ export class NativeSurfaces {
     } else if (message?.type === "error") {
       if (!document) console.warn("klein: a visualization reported an error.");
     } else if ((SAYS[surface.kind] ?? ["ready", "missing", "size", "state", "followup"]).includes(message?.type)) {
+      if (message.type === "size" && finite(message.height)) {
+        if (surface.kind === "video" && finite(message.width)) {
+          surface.measured = { type: "size", width: message.width, height: message.height };
+        } else if (surface.kind === "viz") {
+          surface.measured = { type: "size", height: message.height };
+        }
+      }
       this.send("klein:surface-message", { id: surface.id, message });
     }
   }

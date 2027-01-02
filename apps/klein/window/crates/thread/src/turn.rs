@@ -3,6 +3,7 @@
 use hayai::*;
 use klein_kit::{OrbState, orb};
 use klein_look::{icons, tokens, words};
+use klein_model::shared::visualizations::ShownViz;
 use klein_model::{agents::{turn_agent_summary, turn_images}, item_words::{format_duration, turn_key, turn_visualizations}, problems::work_before, reveal, turn_result::{block_result, test_fact_inline}, workgroups::*};
 use klein_wire::{PermissionKind, RunStatus, TurnOutcome};
 use std::{rc::Rc, time::Duration};
@@ -31,7 +32,7 @@ struct Head {
     ended: Option<f64>,
 }
 
-fn head_of(turn: &TurnBlock, base: &PathBase) -> Head {
+fn head_of(turn: &TurnBlock, base: &PathBase, inline: bool) -> Head {
     let result = block_result(&turn.work, &turn.earlier, turn.user.as_ref());
     // The changes under the reply have the files and the tests; the head says the rest.
     let changes = turn.tail.iter().any(|row| row.kind() == "changes");
@@ -51,7 +52,7 @@ fn head_of(turn: &TurnBlock, base: &PathBase) -> Head {
         running: turn.running,
         waiting: asked.is_some_and(|user| user.waiting == Some(true)),
         awaiting: turn.work.iter().any(|row| row.item().and_then(|item| item.permission()).is_some_and(|card| card.resolved.is_none())),
-        count: turn.work.iter().filter(|row| draws_work(row)).count(),
+        count: turn.work.iter().filter(|row| is_step(row, inline)).count(),
         // A block a steered prompt cut short ended there; the turn's outcome is the last block's.
         outcome: origin.filter(|_| turn.cut_at.is_none()).and_then(|origin| origin.turn_outcome.clone()),
         facts: Some(facts).filter(|facts| !facts.is_empty()),
@@ -223,16 +224,81 @@ fn draw(cx: &Cx, row: Signal<Row>, turn: Signal<Turn>, tail: Option<&Tail>) -> E
     }
 }
 
-/// The pictures and pages of a turn, under the reply that finished it.
+/// Only tool-read thumbnails and site controls belong to the completed reply.
 fn boards(cx: &Cx, turn: Signal<Turn>, id: &str) -> El {
     let id = id.to_owned();
-    let facts = cx.facts;
+    let (app, facts) = (cx.app, cx.facts);
     let hosts = memo(move || turn.with(|turn| !turn.running && turn.tail.first().is_some_and(|row| row.id() == id)));
     let pictures = memo(move || if hosts.get() { turn.with(|turn| turn_images(&turn.work)) } else { vec![] });
-    // A site's card acts on the sites of this computer.
-    let pages = memo(move || if hosts.get() { turn.with(|turn| turn_visualizations(&turn.work)).into_iter().filter(|page| page.site.is_none() || facts.with(|facts| facts.local)).collect() } else { vec![] });
-    let (me, other) = (cx.clone(), cx.clone());
-    col().child_if(move || pictures.with(|all| !all.is_empty()), move || images::board(&me, pictures)).child_if(move || pages.with(|all| !all.is_empty()), move || images::shown_board(&other, pages))
+    let sites = memo(move || if hosts.get() && facts.with(|facts| facts.local) {
+        turn.with(|turn| turn_visualizations(&turn.work)).into_iter().filter_map(|page| page.site).collect()
+    } else { vec![] });
+    let me = cx.clone();
+    col().child_if(move || pictures.with(|all| !all.is_empty()), move || images::board(&me, pictures))
+        .child_if(move || sites.with(|all| !all.is_empty()), move || images::sites(app, sites))
+}
+
+#[derive(Clone, PartialEq)]
+enum Inline {
+    Words(Row),
+    Visual(ShownViz),
+}
+
+fn is_step(row: &TimelineRow, inline: bool) -> bool {
+    draws_work(row) && !(inline && row.kind() == "assistant")
+}
+
+/// Keep the assistant's narration next to what it introduced, even when the work log
+/// closes. Tool groups and subagents contribute results in call order. A report
+/// moved into work from after the reply keeps its original side of that reply.
+fn inline_content(turn: &TurnBlock, local: bool) -> (Vec<Inline>, Vec<Inline>) {
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    // A paired computer makes its snapshots available with the finished reply.
+    if !local && (turn.running || turn.tail.first().and_then(|row| row.item()).and_then(|item| item.assistant()).is_none_or(|a| a.streaming)) {
+        return (before, after);
+    }
+    for row in &turn.work {
+        if row.kind() == "assistant" {
+            before.push(Inline::Words(Row(row.clone())));
+            continue;
+        }
+        if row.group().is_none() && row.kind() != "subagent" {
+            continue;
+        }
+        let out = if turn.late.iter().any(|id| id == row.id()) { &mut after } else { &mut before };
+        for viz in turn_visualizations(std::slice::from_ref(row)) {
+            if viz.site.is_none() && seen.insert(viz.id.clone()) {
+                out.push(Inline::Visual(viz));
+            }
+        }
+    }
+    if seen.is_empty() {
+        before.clear();
+    }
+    (before, after)
+}
+
+fn inline_rows(cx: &Cx, turn: Signal<Turn>, items: impl Fn() -> Vec<Inline> + 'static) -> El {
+    let me = cx.clone();
+    // Preserve the player and interactive state as more text streams and the turn settles.
+    col().each(items, |item| match item {
+        Inline::Words(row) => (false, row.0.id().to_owned()),
+        Inline::Visual(viz) => (true, viz.id.clone()),
+    }, move |item| {
+        let body = match item.peek() {
+            Inline::Words(_) => {
+                let row = memo(move || item.with(|item| match item {
+                    Inline::Words(row) => row.clone(),
+                    _ => unreachable!("a text row keeps its key"),
+                }));
+                draw(&me, row, turn, None)
+            }
+            Inline::Visual(viz) => klein_web::shown_item(me.app, &me.id, &viz),
+        };
+        col().pad_each(0.0, GAP, 0.0, 0.0).child(body)
+    })
 }
 
 /// Rows one under the other, each with the room it has to the one before.
@@ -257,7 +323,10 @@ pub(crate) fn turn(cx: &Cx, turn: Signal<Turn>) -> El {
     let all = col().min_w(0.0);
     let base = cx.base;
     let headed = first.user.is_some();
-    let says = memo(move || turn.with(|turn| base.with(|base| head_of(turn, base))));
+    let facts = cx.facts;
+    let content = memo(move || turn.with(|turn| inline_content(turn, facts.with(|facts| facts.local))));
+    let inline = memo(move || content.with(|(before, after)| !before.is_empty() || !after.is_empty()));
+    let says = memo(move || turn.with(|turn| base.with(|base| head_of(turn, base, inline.get()))));
     let chosen = cx.chosen.get(&reveal::turn(&id), None);
     let wanted = cx.open.get(&format!("wanted:{id}"), cx.app.keep.get(STEPS_KEY).as_deref() == Some("open"));
     let open = memo(move || says.with(|head| (head.awaiting || chosen.get().unwrap_or(head.running && wanted.get())) && head.count > 0));
@@ -265,7 +334,7 @@ pub(crate) fn turn(cx: &Cx, turn: Signal<Turn>) -> El {
     // What draws nothing leaves no gap either.
     let steps = move |close: f32, apart: f32| turn.with(|turn| {
         let mut before = None;
-        turn.work.iter().filter(|row| draws_work(row)).map(|row| {
+        turn.work.iter().filter(|row| is_step(row, inline.get())).map(|row| {
             let now = tight(row);
             let room = match before.replace(now) { None => 0.0, Some(true) if now => close, _ => apart };
             (Row(row.clone()), room)
@@ -285,18 +354,10 @@ pub(crate) fn turn(cx: &Cx, turn: Signal<Turn>) -> El {
     } else {
         all.child(rows(cx, move || steps(GAP, GAP), turn, None));
     }
-    // Media stays outside the folding work until a final reply can host it. Stopped or steered turns may never get that
-    // reply. A paired computer only hands out what a finished reply shows.
-    let facts = cx.facts;
-    let media = memo(move || turn.with(|turn| {
-        let hosted = !turn.running && turn.tail.first().and_then(|row| row.item()).and_then(|item| item.assistant()).is_some_and(|reply| !reply.streaming);
-        if hosted || !facts.with(|facts| facts.local) { vec![] } else { turn_visualizations(&turn.work).into_iter().filter(|page| page.media.is_some()).collect() }
-    }));
-    let cx = me.clone();
-    all.child_if(move || media.with(|media| !media.is_empty()), move || col().pad_each(0.0, GAP, 0.0, 0.0).child(images::shown_board(&cx, media)));
+    all.child(inline_rows(&me, turn, move || content.with(|(before, _)| before.clone())));
     // Folded, the agent's last words stay where they were read until its next ones.
     let said = memo(move || turn.with(|turn| {
-        if !turn.running || open.get() || turn.user.is_none() || turn.tail.iter().any(|row| row.kind() == "assistant") {
+        if inline.get() || !turn.running || open.get() || turn.user.is_none() || turn.tail.iter().any(|row| row.kind() == "assistant") {
             return vec![];
         }
         latest_words(&turn.work).map(|item| (Row(TimelineRow::Item(item.clone())), GAP)).into_iter().collect::<Vec<_>>()
@@ -343,5 +404,7 @@ pub(crate) fn turn(cx: &Cx, turn: Signal<Turn>) -> El {
         let mut before = headed || !turn.work.is_empty();
         turn.tail.iter().filter(|row| draws_work(row)).map(|row| (Row(row.clone()), if std::mem::replace(&mut before, true) { GAP } else { 0.0 })).collect::<Vec<_>>()
     });
-    all.child(rows(&me, ending, turn, Some(Tail { tests, last, before }))).child(rows(&me, runs(true), turn, None))
+    all.child(rows(&me, ending, turn, Some(Tail { tests, last, before })))
+        .child(inline_rows(&me, turn, move || content.with(|(_, after)| after.clone())))
+        .child(rows(&me, runs(true), turn, None))
 }

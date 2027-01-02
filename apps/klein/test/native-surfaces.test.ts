@@ -231,6 +231,26 @@ describe("NativeSurfaces", () => {
     expect((await fake.viz!({ url: "klein-viz://page/film" })).status).toBe(200);
   });
 
+  it("restores video and chart sizes when a chat remounts an already loaded page", async () => {
+    const all = surfaces();
+    const video = { id: "film", kind: "video" as const, url: "https://example.com/a.mp4", width: 160, height: 90 };
+    const chart = { id: "chart", kind: "viz" as const, url: "klein-viz://v/demo", width: 600, height: 160 };
+    all.open(video);
+    all.open(chart);
+    await settle();
+    const sizes = [{ type: "size", width: 900, height: 1800 }, { type: "size", height: 304 }];
+    sizes.forEach((message, index) => fake.windows[index].webContents.debugger.emit("message", {}, "Runtime.bindingCalled", {
+      name: "kleinPost", payload: JSON.stringify({ message, active: false }),
+    }));
+    all.show(video.id, false);
+    all.show(chart.id, false);
+    sent.length = 0;
+    all.open(video);
+    all.open(chart);
+    expect(on("klein:surface-message").map(({ payload }) => payload.message)).toEqual(sizes);
+    expect(fake.windows).toHaveLength(2);
+  });
+
   it("reads an image for the window, and only from where the chat may show one", async () => {
     const fetch = vi.fn(async (_source: string, _options: object) => new Response(new Uint8Array([1, 2])));
     expect(await readMedia("klein-media://files/x", fetch as never)).toEqual(new Uint8Array([1, 2]));

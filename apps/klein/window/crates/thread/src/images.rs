@@ -5,7 +5,7 @@ use hayai::*;
 use klein_app::App;
 use klein_kit::{Button, CopyButton, IconButton, Kind, Size, item_button};
 use klein_look::{Type, icons, marks, motion::{BASE, EASE}, size, surface::Surfaces, tokens, words};
-use klein_model::{agents::BoardImage, shared::{sites::ShownSite, visualizations::ShownViz}, workgroups::short_path};
+use klein_model::{agents::BoardImage, shared::sites::ShownSite, workgroups::short_path};
 use klein_wire::{SiteAccess, SiteHost};
 use std::{cell::Cell, rc::Rc};
 
@@ -162,84 +162,9 @@ pub(crate) fn view(app: App, name: &str, image: Picture) {
     me.set(Some(open));
 }
 
-/// What a turn's work showed: pages, pictures and films, and the sites it put online.
-pub(crate) fn shown_board(cx: &Cx, all: Signal<Vec<ShownViz>>) -> El {
-    let me = cx.clone();
-    col().child_if(move || all.with(|all| !all.is_empty()), move || {
-        let cx = me.clone();
-        col().gap(16.0).pad_each(0.0, 14.0, 0.0, 0.0).each(all, |viz| viz.id.clone(), move |viz| {
-            let first = viz.peek();
-            if first.site.is_some() {
-                return site(cx.app, memo(move || viz.with(|viz| viz.site.clone().expect("a site stays one"))));
-            }
-            // A web address loads from anywhere.
-            let there = first.media.as_ref().is_none_or(|media| media.source.starts_with("klein-media:"));
-            let remote = cx.facts.with(|facts| (!facts.local).then(|| facts.chat_id.clone()).flatten()).filter(|_| there);
-            let (app, tab) = (cx.app, cx.id.clone());
-            let build = {
-                let first = first.clone();
-                move || if first.media.is_some() { media(app, &tab, &first) } else { klein_web::visualization(app, &tab, &first.id) }
-            };
-            match remote {
-                Some(chat) => fetched(app, &chat, &first, build),
-                None => build(),
-            }
-        })
-    })
-}
-
-/// Draws what it is given once that has been fetched from the chat's computer.
-fn fetched(app: App, chat: &str, viz: &ShownViz, build: impl Fn() -> El + 'static) -> El {
-    #[derive(Clone, Copy, PartialEq)]
-    enum Now {
-        Loading,
-        Ready,
-        Missing,
-    }
-    let now = signal(Now::Loading);
-    let (chat, id, title) = (chat.to_owned(), viz.id.clone(), viz.title.clone());
-    let ask: Rc<dyn Fn()> = Rc::new(move || {
-        now.set(Now::Loading);
-        app.load_remote_media(&chat, &id).then(move |ready| now.set(if ready == Ok(true) { Now::Ready } else { Now::Missing }));
-    });
-    ask();
-    anew(col(), now, move |state| match state {
-        Now::Ready => build(),
-        Now::Loading => words(format!("Loading {title}…"), Type::META).color(muted).live(Say::Polite),
-        Now::Missing => {
-            let ask = ask.clone();
-            row().wrap().gap(4.0).live(Say::Polite).children([
-                words(format!("{title} couldn’t be loaded from the computer this chat runs on."), Type::META).color(muted),
-                Button::new("Try again").variant(klein_kit::Variant::Link).size(Size::Sm).on_click(move || ask()).el(),
-            ])
-        }
-    })
-}
-
-fn media(app: App, tab: &Rc<str>, viz: &ShownViz) -> El {
-    let Some(media) = viz.media.clone() else { return col() };
-    let (title, id) = (viz.title.clone(), viz.id.clone());
-    let failed = signal(false);
-    let body = match klein_prose::data_picture(&media.source).filter(|_| !media.video) {
-        Some(found) => {
-            let (name, show) = (title.clone(), found.clone());
-            item_button(Kind::Tile, false, move || view(app, &name, show.clone()), |feel| {
-                let (w, h) = within(found.size().unwrap_or((736, 480)), (736.0, 560.0));
-                let drawn = hayai::image(found).radius(size::RADIUS_LG).size(w, h).on_load(move |loaded| if loaded.is_err() { failed.set(true) });
-                vec![col().child(drawn).child(col().click_through().fill().radius(size::RADIUS_LG).border(1.0, || tokens().image_edge)).outline(size::RADIUS_LG, 1.0, move || feel.key())]
-            }).align_self(Align::Start).label(format!("Enlarge {title}"))
-        }
-        // Films, and pictures from elsewhere, are shown as a page.
-        None => klein_web::visualization(app, tab, &id),
-    };
-    let said = media.caption;
-    let all = col().pad(0.0, 12.0).role(Role::Group).label(title.clone()).child(col().pad_each(0.0, 0.0, 0.0, 8.0).child(words(title, Type::UI).color(foreground)));
-    all.child_if(move || !failed.get(), move || body);
-    all.child_if(failed, || words("This media could not be loaded. The source may be unavailable or its format unsupported.", Type::META).color(muted).live(Say::Polite));
-    if !said.is_empty() {
-        all.child(col().pad_each(0.0, 8.0, 0.0, 0.0).child(words(said, Type::META).color(muted)));
-    }
-    all
+/// Site cards stay with the completed reply and follow changes to the published site.
+pub(crate) fn sites(app: App, all: Signal<Vec<ShownSite>>) -> El {
+    col().gap(16.0).pad_each(0.0, 14.0, 0.0, 0.0).each(all, |site| site.id.clone(), move |shown| site(app, shown))
 }
 
 pub(crate) fn host_label(host: &SiteHost) -> String {
