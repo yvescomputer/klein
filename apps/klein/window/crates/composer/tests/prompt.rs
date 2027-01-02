@@ -426,3 +426,27 @@ fn finds_files_to_mention_in_a_chat_on_another_computer_without_reading_commands
     w.go(400);
     assert!(w.service.heard_on("commands:list").is_empty());
 }
+
+#[test]
+fn a_repeated_file_search_ignores_the_previous_request_for_the_same_words() {
+    let mut start = workspace();
+    start["connections"] = json!([machine("local", "studio", "connected"), machine("box", "Workshop", "connected")]);
+    start["chats"][0]["connectionId"] = json!("box");
+    start["layout"]["tabs"][0]["connectionId"] = json!("box");
+    let mut w = open_with(service(&start), (640.0, 460.0));
+    w.service.hold("files:list");
+    w.types("@pl");
+    w.go(250);
+    w.types("a");
+    w.keys("backspace");
+    w.go(250);
+    assert_eq!(w.service.heard_on("files:list").len(), 2);
+    assert!(w.allow("files:list", &json!([{ "path": "old/plan.md", "directory": false }])));
+    w.go(150);
+    assert!(w.says("Searching"));
+    assert!(!w.says("plan.md"));
+    assert!(w.allow("files:list", &json!([{ "path": "docs/plan.md", "directory": false }])));
+    w.go(150);
+    w.keys("enter");
+    assert_eq!(w.text(), "@docs/plan.md ");
+}
