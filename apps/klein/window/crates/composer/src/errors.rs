@@ -210,31 +210,35 @@ fn recovery(c: Ctx, a: Agent, problem: Option<Problem>, message: Option<String>,
     if let Some(install) = setup.filter(|_| !guided) {
         heading.child(command(&a, install));
     }
-    let actions = row().wrap().align(Align::Center).gap(8.0).pad(0.0, 0.0);
+    // The actions extend 3 px above and below the line. Wrapped buttons still have 4 px between them.
+    let actions = row().wrap().align(Align::Center).gap_xy(8.0, 10.0);
+    let action = |button: El| {
+        actions.child(row().h(size::CONTROL_COMPACT - 6.0).align(Align::Center).child(button));
+    };
     if matches!(shown, Some(Problem::Limit | Problem::Credits)) && a.machine.is_none() && can_sign_in(&a.provider) {
         let p = a.provider.clone();
-        actions.child(act("Add another account", move || app.open_accounts(Some(&p))));
+        action(act("Add another account", move || app.open_accounts(Some(&p))));
     }
     if matches!(shown, Some(Problem::Model | Problem::Limit | Problem::Credits | Problem::Context)) && a.can_choose {
-        actions.child(act("Choose a model", move || c.choose_model.update(|n| *n += 1)));
+        action(act("Choose a model", move || c.choose_model.update(|n| *n += 1)));
     }
     if shown == Some(Problem::Server) {
-        actions.child(act("Open Machines", move || app.show_machines(None, None)));
+        action(act("Open Machines", move || app.show_machines(None, None)));
     }
     if guided {
-        actions.child(act("Open setup", move || app.show_welcome(Onboarding::Welcome)));
+        action(act("Open setup", move || app.show_welcome(Onboarding::Welcome)));
     }
     if let Some(again) = &again {
-        actions.child(again());
+        action(again());
     }
     if leads && setup.is_some() {
-        actions.child(recheck(app, &a));
+        action(recheck(app, &a));
     }
     let open = signal(false);
     let details = message.filter(|_| !said);
     let more = guided || shown == Some(Problem::Limit) || setup.is_some() && !leads;
     if details.is_some() || more {
-        actions.child(Button::new(move || if open.get() { "Hide details" } else { "Show details" }.to_owned()).size(Size::Sm).variant(Variant::Ghost).expanded(open).on_click(move || open.update(|o| *o = !*o)).el());
+        action(Button::new(move || if open.get() { "Hide details" } else { "Show details" }.to_owned()).size(Size::Sm).variant(Variant::Ghost).expanded(open).on_click(move || open.update(|o| *o = !*o)).el());
     }
     let panel = move || {
         let panel = col().gap(8.0).w(Len::Part(1.0)).min_w(0.0);
@@ -258,7 +262,7 @@ fn recovery(c: Ctx, a: Agent, problem: Option<Problem>, message: Option<String>,
         }
         panel
     };
-    row().wrap().align(Align::Start).gap(10.0).grow().min_w(0.0).child(heading).child(actions).child(row().w(Len::Part(1.0)).child_if(open, panel).visible(open))
+    row().wrap().align(Align::Start).gap_xy(12.0, 10.0).grow().min_w(0.0).child(heading).child(actions).child(row().w(Len::Part(1.0)).child_if(open, panel).visible(open))
 }
 
 /// One thing said over the text.
