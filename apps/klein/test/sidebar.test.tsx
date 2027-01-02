@@ -67,7 +67,7 @@ describe("Sidebar", () => {
   });
 
   const row = (id: string) => host.querySelector<HTMLElement>(`[data-shelf-id="${id}"]`);
-  /** The list a chat is in: "Needs you", "Done", "Chats", "Earlier", "Working", "Snoozed"… */
+  /** The list a chat is in: "Needs you", "Done", "Earlier", "Working", "Snoozed"… */
   const place = (id: string) => row(id)?.closest('[role="tablist"]')?.getAttribute("aria-label");
   const names = (of: ParentNode = host) => [...of.querySelectorAll<HTMLElement>("[data-shelf-id]")].map((item) => item.dataset["shelfId"]);
   function click(selector: string, label?: string) {
@@ -108,6 +108,7 @@ describe("Sidebar", () => {
     projects: Project[];
     tabs: Tab[];
     chats?: ChatSummary[];
+    remote?: boolean;
     onResume?: (chat: ChatSummary) => void;
     order: string[];
     activeTabId?: string;
@@ -144,7 +145,7 @@ describe("Sidebar", () => {
           collapsed={props.collapsed ?? new Set()}
           openThreads={props.openThreads ?? new Set()}
           computerChats={new Set()}
-          connections={[]}
+          connections={props.remote ? [{ id: "peer", kind: "remote", label: "Atlas", status: "connected" }] : []}
           hidden={props.hidden ?? false}
           hold={false}
           menuProjectId={undefined}
@@ -328,6 +329,28 @@ describe("Sidebar", () => {
     });
   });
 
+  it("updates the remote OS from machine health and leaves local rows unmarked", async () => {
+    let update!: (data: unknown) => void;
+    const sample = (platform: string) => ({ machines: [{ connection: { id: "peer" }, health: { platform } }] });
+    Object.assign(window.klein, { machines: {
+      subscribe: (listener: typeof update) => { update = listener; return () => {}; },
+      call: async () => sample("linux"),
+    } });
+    await act(async () => renderSidebar({
+      projects: [makeProject("a", "Work")], order: ["a"], remote: true,
+      tabs: [makeTab("local", "a"), makeTab("remote", "a", { connectionId: "peer", local: false })],
+    }));
+    const mark = () => row("remote")?.querySelector(".machine-mark")?.getAttribute("aria-label");
+    expect(row("local")?.querySelector(".machine-mark")).toBeNull();
+    expect(mark()).toBe("On Atlas · Linux");
+    for (const [platform, os] of [["darwin", "macOS"], ["win32", "Windows"]] as const) {
+      act(() => update(sample(platform)));
+      expect(mark()).toBe("On Atlas · " + os);
+    }
+    act(() => update({ machines: [] }));
+    expect(mark()).toBe("On Atlas");
+  });
+
   it("offers keyboard entry to every list on screen", () => {
     const onActivate = vi.fn();
     localStorage.setItem("klein.sidebar.working", "1");
@@ -336,7 +359,7 @@ describe("Sidebar", () => {
       tabs: [makeTab("active", "a"), makeTab("busy", "a", { running: true }), makeTab("other", "a"), makeTab("reply", "a", { unread: true })],
     });
     const lists = [...host.querySelectorAll('[role="tablist"]')];
-    expect(lists.map((list) => list.getAttribute("aria-label"))).toEqual(["Done", "Chats", "Working"]);
+    expect(lists.map((list) => list.getAttribute("aria-label"))).toEqual(["Done", "Working"]);
     for (const list of lists) expect(list.querySelectorAll('[role="tab"][tabindex="0"]')).toHaveLength(1);
     expect(row("busy")?.getAttribute("aria-description")).toContain("Working");
     act(() => row("busy")!.click());
@@ -381,24 +404,24 @@ describe("Sidebar", () => {
       });
       afterEach(() => { vi.useRealTimers(); });
 
-      it("keeps what runs out of sight, pinned or not, in a last group that opens and stays open", () => {
+      it("shows running chats by default and remembers closing Working", () => {
         const tabs = [front, busy, makeTab("pin", "a", { pinned: true }), makeTab("pinned-busy", "a", { pinned: true, running: true }), makeTab("reply", "a", { unread: true }), approval];
         renderSidebar({ ...base, tabs });
-        expect(names()).toEqual(["ask", "reply", "pin", "front"]);
-        expect(["ask", "reply", "pin"].map(place)).toEqual(["Needs you", "Done", "Chats"]);
+        expect(names()).toEqual(["ask", "reply", "pin", "front", "pinned-busy", "busy"]);
+        expect(["ask", "reply", "pin"].map(place)).toEqual(["Needs you", "Done", "Done"]);
         expect(working()?.textContent).toBe("Working2");
         expect([...host.querySelectorAll(".list-group")].at(-1)?.contains(working())).toBe(true);
-        act(() => working()!.click());
         expect(["busy", "pinned-busy"].map(place)).toEqual(["Working", "Working"]);
+        act(() => working()!.click());
         act(() => root.unmount());
         root = createRoot(host);
         renderSidebar({ ...base, tabs });
-        expect(place("busy")).toBe("Working");
+        expect(row("busy")).toBeNull();
       });
 
-      it("brings a chat back under Done when it finishes, and lets it go once it was read", () => {
+      it("brings a chat back under Done when it finishes, and keeps it there after reading", () => {
         renderSidebar({ ...base, tabs: [front, busy] });
-        expect(row("busy")).toBeNull();
+        expect(place("busy")).toBe("Working");
         renderSidebar({ ...base, tabs: [front, finished] });
         expect(place("busy")).toBe("Done");
         expect(working()).toBeNull();
@@ -406,7 +429,7 @@ describe("Sidebar", () => {
         renderSidebar({ ...base, tabs: read, activeTabId: "busy" });
         expect(place("busy")).toBe("Done");
         renderSidebar({ ...base, tabs: read, activeTabId: "front" });
-        expect(place("busy")).toBe("Chats");
+        expect(place("busy")).toBe("Done");
       });
 
       it("adds a finished chat below the others once the pointer rests, not while it moves", () => {
@@ -416,7 +439,7 @@ describe("Sidebar", () => {
         pointer("pointerover");
         pointer("pointermove");
         renderSidebar({ ...base, tabs: [front, finished, reply] });
-        expect(names()).toEqual(["reply", "front"]);
+        expect(names()).toEqual(["reply", "front", "busy"]);
         act(() => { vi.advanceTimersByTime(1600); });
         expect(names()).toEqual(["reply", "busy", "front"]);
         expect(place("busy")).toBe("Done");
@@ -503,7 +526,7 @@ describe("Sidebar", () => {
       renderSidebar({ ...base, tabs, activeTabId: "root" });
       expect(place("root")).toBe("Done");
       renderSidebar({ ...base, tabs, activeTabId: "ask" });
-      expect(place("root")).toBe("Chats");
+      expect(place("root")).toBe("Done");
     });
 
     it("wakes a snoozed chat on failure even if the preceding success is still unread", () => {
@@ -524,18 +547,30 @@ describe("Sidebar", () => {
       snooze();
     });
 
+    it("keeps the project name and pin action in Done and folds it independently of Working", () => {
+      const onTogglePin = vi.fn();
+      renderSidebar({ ...base, tabs: [makeTab("plain", "a"), makeTab("busy", "a", { running: true })], onTogglePin });
+      expect(row("plain")?.querySelector(".row-meta")?.textContent).toBe("Work");
+      press("plain", "Pin chat");
+      expect(onTogglePin).toHaveBeenCalledExactlyOnceWith("plain");
+      const toggle = () => click('[data-shelf="Done"] .list-head button');
+      toggle();
+      expect(row("plain")).toBeNull();
+      expect(place("busy")).toBe("Working");
+      toggle();
+      expect(place("plain")).toBe("Done");
+    });
+
     it("routes active, pinned, working and waiting chats", () => {
       renderSidebar({ ...base, tabs: [
         makeTab("plain", "a"), makeTab("pinned", "a", { pinned: true }), makeTab("busy", NO_PROJECT, { running: true }), approval,
       ] });
-      act(() => working()!.click());
       expect(listedTabIds()).toEqual(["ask", "pinned", "plain", "busy"]);
-      expect(["ask", "pinned", "plain", "busy"].map(place)).toEqual(["Needs you", "Chats", "Chats", "Working"]);
+      expect(["ask", "pinned", "plain", "busy"].map(place)).toEqual(["Needs you", "Done", "Done", "Working"]);
       expect(row("ask")?.querySelector(".row-state")?.textContent).toBe("Approval");
       expect(row("ask")?.title).toContain("Work, ");
       expect(row("pinned")?.querySelector('[aria-label="Pinned"]')).not.toBeNull();
-      // Pinning is in the menu and on the keyboard; a row offers only what empties an inbox.
-      expect([...row("plain")!.querySelectorAll("button")].map((button) => button.ariaLabel)).toEqual(["Snooze chat", "Archive chat"]);
+      expect([...row("plain")!.querySelectorAll("button")].map((button) => button.ariaLabel)).toEqual(["Pin chat", "Snooze chat", "Settle chat"]);
     });
 
     it("says under a title what a chat that needs the user asks or why it failed, and nowhere else", () => {
@@ -582,17 +617,17 @@ describe("Sidebar", () => {
       const onTogglePin = vi.fn();
       const onArchive = vi.fn();
       renderSidebar({ ...base, onTogglePin, onArchive, snoozeFor: "3h", tabs: [makeTab("front", "a"), makeTab("pinned", "a", { pinned: true }), makeTab("other", "a")] });
-      expect(["Snoozed", "Archive", "Projects"].map((name) => drawer(name)?.textContent)).toEqual([undefined, undefined, "Projects1"]);
+      expect(["Projects", "Snoozed", "Settled"].map((name) => drawer(name)?.textContent)).toEqual(["Projects1", "Snoozed0", "Settled0"]);
       await pickUp(row("other")!);
       dragEvent("dragover", drawer("Snoozed")!.parentElement!);
       expect(host.querySelector('.drawer-row[data-drop]')?.textContent).toBe("Snooze for 3 hours");
       expect(dropOn(drawer("Pinned")!.parentElement!)).toBe(true);
       expect(onTogglePin).toHaveBeenCalledExactlyOnceWith("other");
       await pickUp(row("other")!);
-      expect(dropOn(drawer("Archive")!.parentElement!)).toBe(true);
+      expect(dropOn(drawer("Settled")!.parentElement!)).toBe(true);
       expect(onArchive.mock.calls).toEqual([["chat-other", true]]);
-      expect(drawer("Archive")).toBeUndefined();
-      expect(host.querySelector(".drawer-row svg:not(.list-caret)")).toBeNull();
+      expect(drawer("Settled")).toBeDefined();
+      expect(host.querySelectorAll(".drawer-row svg:not(.list-caret)")).toHaveLength(3);
     });
 
     it("keeps mixed subagent states together and jumps to a collapsed approval", () => {
@@ -617,7 +652,7 @@ describe("Sidebar", () => {
       expect(tabs.map((tab) => place(tab.id))).toEqual(Array(4).fill("Needs you"));
       expect(row("root")?.querySelector(".row-agents")?.getAttribute("aria-label")).toBe("Collapse 3 subthreads");
       expect(state("root")).toBe("Approval");
-      expect(row("root")?.querySelector('[aria-label="Archive chat"], [aria-label="Snooze chat"]')).toBeNull();
+      expect(row("root")?.querySelector('[aria-label="Settle chat"], [aria-label="Snooze chat"]')).toBeNull();
       renderSidebar({ ...props, tabs, openThreads: new Set() });
       expect(listedTabIds()).toEqual(["root"]);
       act(() => row("root")!.querySelector<HTMLElement>("button.row-state")!.click());
@@ -797,7 +832,7 @@ describe("Sidebar", () => {
       const archiveOpen = () => { let handled = false; act(() => { handled = archiveActiveChat(); }); return handled; };
       const note = () => host.querySelector(".list-undo span")?.textContent;
 
-      it("offers Snooze and Archive in a row's menu, and Wake once it is snoozed", () => {
+      it("offers Snooze and Settle in a row's menu, and Wake once it is snoozed", () => {
         const onArchive = vi.fn();
         const onActivate = vi.fn();
         let menu: TabMenuTarget | undefined;
@@ -808,16 +843,16 @@ describe("Sidebar", () => {
           return menu!.shelving!.map((item) => ("label" in item ? `${item.label}${item.disabled ? " (off)" : ""}` : ""));
         };
         const pick = (label: string) => act(() => { for (const item of menu!.shelving!) if ("label" in item && item.label === label) item.onSelect(); });
-        expect(open("other")).toEqual(["Snooze for 1 hour", "Archive chat"]);
+        expect(open("other")).toEqual(["Snooze for 1 hour", "Settle chat"]);
         // Neither hides a question. A subthread can be archived by itself, and a chat not sent yet has neither.
-        expect(open("ask")).toEqual(["Snooze for 1 hour (off)", "Archive chat (off)"]);
-        expect(open("child")).toEqual(["Archive chat"]);
+        expect(open("ask")).toEqual(["Snooze for 1 hour (off)", "Settle chat (off)"]);
+        expect(open("child")).toEqual(["Settle chat"]);
         expect(open("unsent")).toEqual([]);
         open("other");
         pick("Snooze for 1 hour");
         openDrawer("Snoozed");
-        expect(open("other")).toEqual(["Wake", "Archive chat"]);
-        pick("Archive chat");
+        expect(open("other")).toEqual(["Wake", "Settle chat"]);
+        pick("Settle chat");
         expect(onArchive.mock.calls).toEqual([["chat-other", true]]);
         pick("Wake");
         expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
@@ -867,11 +902,11 @@ describe("Sidebar", () => {
         renderSidebar({ ...shown, archiveStops: true });
         expect(archiveOpen()).toBe(true);
         expect(onArchive).not.toHaveBeenCalled();
-        expect(note()).toBe("Archive it when its agent is done");
+        expect(note()).toBe("Settle it when its agent is done");
         renderSidebar(shown);
         archiveOpen();
         expect(onArchive).toHaveBeenCalledExactlyOnceWith("chat-busy", true);
-        expect(note()).toBe("Archived, still working");
+        expect(note()).toBe("Settled, still working");
       });
 
       it("archives on middle click and Delete, open or not, and closes only a page not sent yet", () => {
@@ -896,7 +931,7 @@ describe("Sidebar", () => {
         renderSidebar({ ...base, projects: [makeProject("a", "Work"), makeProject("b", "Home")], tabs, onArchive });
         act(() => archiveProjectChats("a"));
         expect(onArchive.mock.calls).toEqual([["chat-one", true], ["chat-two", true]]);
-        expect(note()).toBe("Archived 2 chats");
+        expect(note()).toBe("Settled 2 chats");
         onArchive.mockClear();
         undo();
         expect(onArchive.mock.calls).toEqual([["chat-one", false], ["chat-two", false]]);
@@ -920,7 +955,7 @@ describe("Sidebar", () => {
         // Brought back any other way, it is simply in the list.
         draw(false);
         expect(snoozed()).toEqual([]);
-        expect(place("later")).toBe("Chats");
+        expect(place("later")).toBe("Done");
       });
 
       it("shows what else can be taken back in the same note", () => {
@@ -954,17 +989,17 @@ describe("Sidebar", () => {
       try {
         // As in the app, the pin is gone in the same step as the chat.
         renderSidebar({ ...workspace, chats: [{ ...chat, pinned: true }], onPinSaved: () => renderSidebar(workspace) });
-        expect(place("recent-chat-b")).toBe("Chats");
+        expect(place("recent-chat-b")).toBe("Done");
         press("recent-chat-b", "Snooze chat");
         expect(row("recent-chat-b")).toBeNull();
         act(() => vi.advanceTimersByTime(3_600_000));
-        expect(place("recent-chat-b")).toBe("Chats");
+        expect(place("recent-chat-b")).toBe("Done");
         act(() => root.unmount());
         root = createRoot(host);
         renderSidebar(workspace);
-        expect(place("recent-chat-b")).toBe("Chats");
+        expect(place("recent-chat-b")).toBe("Done");
         renderSidebar({ ...workspace, tabs: [...workspace.tabs, makeTab("b", "a")], activeTabId: "b" });
-        expect(place("b")).toBe("Chats");
+        expect(place("b")).toBe("Done");
         expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
       } finally {
         vi.useRealTimers();
@@ -984,7 +1019,7 @@ describe("Sidebar", () => {
       expect(place("restored")).toBe("Snoozed");
       press("restored", "Wake");
       expect(onActivate).toHaveBeenCalledWith("restored");
-      expect(place("restored")).toBe("Chats");
+      expect(place("restored")).toBe("Done");
       expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
     });
 
@@ -1021,7 +1056,7 @@ describe("Sidebar", () => {
       renderSidebar({ ...base, tabs: [workspace.tabs[0]!, approval] });
       // The list above never left, so it shows at once.
       expect(place("ask")).toBe("Needs you");
-      expect(row("ask")?.querySelector('[aria-label="Archive chat"]')).toBeNull();
+      expect(row("ask")?.querySelector('[aria-label="Settle chat"]')).toBeNull();
       expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
     });
 
@@ -1030,12 +1065,12 @@ describe("Sidebar", () => {
         unread: true, items: [{ kind: "user", id: "u", text: "run", turnEndedAt: 2, turnOutcome: "failed" }],
       })];
       renderSidebar({ ...base, tabs });
-      expect([place("done"), place("broke"), place("a")]).toEqual(["Done", "Needs you", "Chats"]);
+      expect([place("done"), place("broke"), place("a")]).toEqual(["Done", "Needs you", "Done"]);
       const read = tabs.map((tab) => ({ ...tab, unread: tab.id === "broke" }));
       renderSidebar({ ...base, tabs: read, activeTabId: "done" });
       expect(place("done")).toBe("Done");
       renderSidebar({ ...base, tabs: read, activeTabId: "a" });
-      expect(place("done")).toBe("Chats");
+      expect(place("done")).toBe("Done");
     });
 
     it("moves a pinned chat to Needs you while it waits", () => {
@@ -1076,10 +1111,9 @@ describe("Sidebar", () => {
         act(() => vi.advanceTimersByTime(59 * 60_000));
         expect(row("b")).toBeNull();
         act(() => vi.advanceTimersByTime(60_000));
-        expect(place("b")).toBe("Chats");
+        expect(place("b")).toBe("Done");
         press("b", "Snooze chat");
         renderSidebar({ ...base, tabs: [workspace.tabs[0]!, makeTab("b", "a", { running: true })] });
-        act(() => working()!.click());
         expect(place("b")).toBe("Working");
       } finally {
         vi.useRealTimers();
@@ -1107,7 +1141,7 @@ describe("Sidebar", () => {
         vi.setSystemTime(Date.now() + 24 * 3_600_000);
         renderSidebar({ ...shown, activeTabId: "c" });
         expect(onMarkUnread.mock.calls).toEqual([["b", undefined]]);
-        expect([place("b"), place("c")]).toEqual(["Chats", "Chats"]);
+        expect([place("b"), place("c")]).toEqual(["Done", "Done"]);
         expect(localStorage.getItem(SHELF_KEY)).toBe("{}");
       } finally {
         vi.useRealTimers();
@@ -1136,7 +1170,23 @@ describe("Sidebar", () => {
       }
     });
 
-    it("includes closed history once and never lists archived chats", () => {
+    it("shows settled families once, most recent first, and reopens the selected chat", () => {
+      const onResume = vi.fn();
+      const chats: ChatSummary[] = ["first", "second", "child"].map((id, i) => ({
+        id, projectId: "a", title: id, createdAt: 0, updatedAt: 10, messageCount: 1,
+        provider: "codex", connectionId: "local", archived: true, archivedAt: i + 1,
+        ...(i === 2 ? { startedBy: "second" } : {}),
+      }));
+      renderSidebar({ ...base, tabs: [], chats, onResume });
+      expect(drawer("Settled")?.textContent).toBe("Settled2");
+      openDrawer("Settled");
+      expect([...host.querySelectorAll(".settled-chat .row-title")].map((item) => item.textContent)).toEqual(["second", "first"]);
+      click(".settled-chat");
+      expect(onResume).toHaveBeenCalledExactlyOnceWith(chats[1]);
+      expect(drawer("Settled")?.getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("includes closed history once and keeps settled chats out of Done", () => {
       const onResume = vi.fn();
       const chats: ChatSummary[] = ["a", "b", "c"].map((id) => ({
         id: "chat-" + id, projectId: "a", title: id, createdAt: 0, updatedAt: 10, messageCount: 1,
@@ -1144,7 +1194,7 @@ describe("Sidebar", () => {
       }));
       renderSidebar({ ...base, tabs: [makeTab("a", "a")], chats, onResume });
       expect(names()).toEqual(["a", "recent-chat-b"]);
-      expect(place("recent-chat-b")).toBe("Chats");
+      expect(place("recent-chat-b")).toBe("Done");
       act(() => row("recent-chat-b")!.click());
       expect(onResume).toHaveBeenCalledWith(chats[1]);
     });

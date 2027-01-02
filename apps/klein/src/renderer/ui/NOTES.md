@@ -86,26 +86,14 @@ the look hides it and leaves space. Its parent must not be a flex row, or the ro
 
 ## The list
 
-One list, gone through like an inbox (`list/inbox.ts`). From the top: Needs you (the agent that has waited
-longest first, then what failed), Done (finished and unread, the latest first), Chats (pinned ones, then
-every read chat with a message or a visit in the last 24 hours, and never fewer than the last three visited),
-`Earlier` with the rest behind one row, and Working. Reading a reply must not make its chat disappear: three
-rows alone did that. Working is shut and says how many;
-a chat that runs is never listed anywhere else, pinned or not, and comes back under Done when it finishes.
-Earlier and Working stay open or shut as they were left. There is nothing to group or sort by: it was tried
-with four groupings, five orders, and with the reply under the title, and one list was asked for.
+Needs you comes first, followed by Done and Working. Done lists unread replies first, then pins and recent
+chats. Earlier holds older chats. Working starts open and remembers its last setting. Reading a reply keeps
+it in Done. Projects, Snoozed and Settled open one at a time below the inbox (`list/drawer.tsx`).
+Projects keeps its own folder order and compact rows.
 
-Snoozed and Projects are closed rows at the foot, one open at a time, a word and a count without an
-icon. An open one never replaces the list: its row rises and its chats unfold under it (`list/drawer.tsx`),
-over half the height at most, or more where the list above leaves it free. The list above keeps its place and
-only gets shorter.
-
-There are two ways to put a chat away. Snoozed, it comes back by itself, unread, after the one time set in Settings:
-a menu of times on every snooze was a question nobody wanted. Archived, it is out of the list until it is opened, or
-until its agent finishes or asks. Neither stops an agent, both have Undo, and a chat that waits for an answer can't be
-put away. Settle, Close and Delete were three more words for nearly the same thing. Nothing is archived without being
-asked, as it would land in Settings unseen: quiet chats fold under Earlier. Archived chats is a page in Settings and the
-only place that deletes; the list and a new chat say nothing about it.
+Snoozed chats return after the time set in Settings. Settled chats return when opened or when an agent finishes
+or asks a question. Both actions offer Undo and leave running agents alone. A chat waiting on the user stays
+visible. Settled uses the existing archived flag on disk. Settings → Settled chats handles permanent deletion.
 
 Removing a project archives its chats and deletes nothing, so it isn't red and asks only when it would stop an agent.
 Its name stays with its chats, and it is listed again as soon as one of them is.
@@ -131,19 +119,13 @@ first and each text once; Down walks back to the empty box. The other chats' pro
 transcripts, and are asked for when Up starts a walk (`earlierPrompts`), never while typing or at launch. Nothing on
 screen says where a prompt came from.
 
-Only a row under Needs you has a second line: the command to allow, the question, or why it failed
-(`attentionLine`). There are few of them and each is a decision, so it can be made, or put off, without opening
-the chat. The reply under every title stays turned down. A finished chat that wasn't read says one fact on the
-right, `Tests failed` before `2 files`; reading it takes the fact away. The rest is in the tooltip. What a chat
-left behind is kept with its last visit as counts, never as text, so the row knows it before the history loads.
+Inbox rows show the project below the title. Remote rows also show the machine name and the OS from
+machine health. Requests include the command, question or failure (`attentionLine`). An unread reply can
+show a result such as `Tests failed` or `2 files` in place of the age. The full result stays in the tooltip.
 
-Unread is said by weight, not by a word or a dot. What runs is as quiet as what was read. A title fades where
-it ends instead of taking an ellipsis, and has the whole row while nothing is said on the right. On hover there
-are Snooze and Archive, nothing else, Archive always at the row's edge; both are in the menu too, with pin and
-the rest. Chats aren't tabs: Ctrl/Cmd+W, middle click and Delete archive, and only a page that isn't a chat yet
-closes. Ctrl/Cmd+Shift+T brings back the last one archived, or a closed draft. An `Approval` is never covered. What a
-chat started is behind a count that shows on hover. Drop a row on Pinned, Archive or Snoozed at the foot, where the
-first two only show during a drag, or on a project; projects are dragged in their drawer.
+Hover or focus reveals Pin, Snooze and Settle. Ctrl/Cmd+W, middle click and Delete settle a chat or close
+an unsent draft. Ctrl/Cmd+Shift+T brings it back. While dragging, Pinned appears beside the existing
+Snoozed and Settled targets. The Projects drawer supports project reordering and moving chats.
 The note with Undo sits between the two. `focusPrompt` (from the row) puts the cursor in the message
 box when a chat is picked with the pointer.
 

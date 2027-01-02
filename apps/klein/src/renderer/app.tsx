@@ -377,7 +377,7 @@ export function App() {
   const [defaultEditor, setDefaultEditor] = useState<string | undefined>(undefined);
   const [editors, setEditors] = useState<readonly string[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  /** Out of the lists, the last one last. Their archived chats still name them. */
+  /** Out of the lists, the last one last. Their settled chats still name them. */
   const [removedProjects, setRemovedProjects] = useState<RemovedProject[]>([]);
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [connections, setConnections] = useState<ConnectionInfo[]>([]);
@@ -2296,7 +2296,7 @@ export function App() {
     }
   }, [archiveChat, listChat]);
 
-  /** Delete archived chats for good, once the user says so. */
+  /** Delete settled chats for good, once the user says so. */
   const deleteChats = useCallback(
     async (picked: readonly ChatSummary[]) => {
       const all = chatsRef.current;
@@ -4715,7 +4715,7 @@ export function App() {
     return Promise.all(saving);
   }, []);
 
-  /** Out of the lists, its chats archived. Asks only when that stops an agent. */
+  /** Out of the lists, its chats settled. Asks only when that stops an agent. */
   const removeProject = useCallback((project: Project) => {
     const going = new Set(chatsOfProject(chatsRef.current, project.id).map((chat) => chat.id));
     const tabs = tabsRef.current.filter((tab) => tab.projectId === project.id || (tab.chatId !== undefined && going.has(tab.chatId)));
@@ -4736,7 +4736,7 @@ export function App() {
       });
       removals.current.set(project.id, removal);
       removeTabs(new Set(tabs.map((tab) => tab.id)), { removedProject: project });
-      offerUndo({ label: listed > 0 ? "Removed, chats archived" : "Project removed", chats: going, run: () => bringBackProject(removed) });
+      offerUndo({ label: listed > 0 ? "Removed, chats settled" : "Project removed", chats: going, run: () => bringBackProject(removed) });
     };
     const waiting = tabs.filter(awaitingApproval).length;
     const working = tabs.filter((tab) => isBusy(tab) && !isHeld(tab) && !awaitingApproval(tab)).length;
@@ -4751,7 +4751,7 @@ export function App() {
         working > 0 ? `${some(working)} still working.` : "",
         waiting > 0 ? `${some(waiting)} waiting for your answer.` : "",
         `Removing the project stops ${working + waiting === 1 ? "it" : "them"}.`,
-        `${listed === 1 ? "Its chat moves" : "Its chats move"} to Archived chats, and the folder on disk isn’t touched.`,
+        `${listed === 1 ? "Its chat moves" : "Its chats move"} to Settled chats, and the folder on disk isn’t touched.`,
       ].filter(Boolean).join(" "),
       confirmLabel: "Stop and remove",
       cancelDefault: true,
@@ -5818,7 +5818,7 @@ export function App() {
             {
               id: "cmd-archive-chat",
               group: "Commands",
-              label: "Archive chat",
+              label: "Settle chat",
               hint: keysFor("close-tab"),
               keywords: `${activeTab.title} close done`,
               run: () => void archiveActiveChat(),
@@ -6001,7 +6001,7 @@ export function App() {
         const project = paletteProjects.find((entry) => entry.id === chat.projectId);
         actions.push({
           id: `chat-${chat.id}`,
-          group: chat.archived === true ? "Archived" : "Recent chats",
+          group: chat.archived === true ? "Settled" : "Recent chats",
           label: chat.title,
           hint: [project?.name, PROVIDER_LABELS[chat.provider], formatAge(Date.now() - chat.updatedAt, true)].filter(Boolean).join(" · "),
           ...(project !== undefined ? { keywords: project.name } : {}),
@@ -6010,7 +6010,7 @@ export function App() {
           run: () => handleScopedResume(chat),
         });
       } else {
-        actions.push(chatAction(chat.archived === true ? "Archived" : "Recent chats", chat));
+        actions.push(chatAction(chat.archived === true ? "Settled" : "Recent chats", chat));
       }
     }
     for (const project of paletteProjects) {
@@ -7234,7 +7234,7 @@ export function App() {
             })(),
             MENU_SEPARATOR,
             {
-              label: "Archive these chats",
+              label: "Settle these chats",
               onSelect: () => archiveProjectChats(menuProject.id),
             },
             MENU_SEPARATOR,

@@ -409,7 +409,7 @@ describe("SettingsPage search UI", () => {
     await click("Restore…");
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("Invalid export");
     await click("Restore…");
-    expect(container.textContent).toContain("Added 2 chats to Archived");
+    expect(container.textContent).toContain("Added 2 chats to Settled");
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(restoreChatHistory.mock.calls).toEqual([[], [], []]);
   });
@@ -613,7 +613,7 @@ describe("SettingsPage search UI", () => {
     const input = container.querySelector<HTMLInputElement>(".settings-search-input")!;
     await typeInSearch(input, "delete a chat");
     expect(getSection()).toBe("archived");
-    expect(container.textContent).toContain("Nothing archived");
+    expect(container.textContent).toContain("Nothing settled");
     await typeInSearch(input, "snooze");
     expect(getSection()).toBe("chats");
     render({ section: "chats", onChange });

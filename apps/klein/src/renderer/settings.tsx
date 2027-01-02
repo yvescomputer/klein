@@ -2,7 +2,7 @@ import { ArchivedChats, type ArchivedChatsProps } from "./archived-chats.js";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import {
-  Archive,
+  CheckCheck,
   Bot,
   ChevronDown,
   ChevronUp,
@@ -89,7 +89,7 @@ const AUTO_SUMMARY_HINT = "Sends long replies to the selected agent.";
 const PRIVACY_HINT = "Shares usage, crashes and system country or region with PostHog. Excludes prompts, replies and files.";
 const PRIVACY_MORE = "Includes random installation and session IDs, app version, platform, prompt counts, feature use, agent outcomes, token counts and reported cost. Opting out clears local analytics IDs and pending retries.";
 const HISTORY_HINT = "Exports are unencrypted. Keep them private.";
-const HISTORY_MORE = "JSON exports include titles and messages from all chats. Restore adds text copies to Archived chats, excluding files, settings and sessions. Only restore trusted exports.";
+const HISTORY_MORE = "JSON exports include titles and messages from all chats. Restore adds text copies to Settled chats, excluding files, settings and sessions. Only restore trusted exports.";
 
 function AnalyticsLinkSettings() {
   const [linked, setLinked] = useState<boolean>();
@@ -153,7 +153,7 @@ function ChatHistorySettings() {
         if (result) setMessage(`Saved ${result.count} ${result.count === 1 ? "chat" : "chats"} to ${result.name}.`);
       } else {
         const count = await window.klein.restoreChatHistory();
-        if (count) setMessage(`Added ${count} ${count === 1 ? "chat" : "chats"} to Archived chats.`);
+        if (count) setMessage(`Added ${count} ${count === 1 ? "chat" : "chats"} to Settled chats.`);
       }
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "Couldn't complete the chat history request.");
@@ -1024,7 +1024,7 @@ const SECTIONS: Array<{ id: SettingsSection; group: string; label: string; icon:
   { id: "general", group: "Preferences", label: "General", icon: SlidersHorizontal },
   { id: "appearance", group: "Preferences", label: "Appearance", icon: Palette },
   { id: "chats", group: "Agents", label: "Chats", icon: MessageSquare },
-  { id: "archived", group: "Agents", label: "Archived chats", icon: Archive },
+  { id: "archived", group: "Agents", label: "Settled chats", icon: CheckCheck },
   { id: "accounts", group: "Agents", label: "Accounts", icon: KeyRound },
   { id: "models", group: "Agents", label: "Models", icon: Bot },
   { id: "tools", group: "Agents", label: "Tools and MCP", icon: Wrench },
@@ -1258,7 +1258,7 @@ export function settingsSearchEntries({
       title: "Snooze for",
       text: `How long a snoozed chat stays out of the list. ${SNOOZE_CHOICES.map((choice) => choice.label).join(" ")}`,
     },
-    { section: "archived", title: "Archived chats", text: "Closed, settled and old chats. Restore, unarchive or delete a chat permanently." },
+    { section: "archived", title: "Settled chats", text: "Closed, settled and old chats. Reopen or delete a chat permanently." },
     {
       section: "chats",
       title: "Vim mode",

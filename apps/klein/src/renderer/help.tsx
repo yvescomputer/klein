@@ -10,8 +10,8 @@ const MENU_LABELS: Record<MenuCommand, string> = {
   find: "Find in chat or document",
   "open-project": "Open a project folder",
   "new-tab": "Start a new chat (press again for another project)",
-  "close-tab": "Archive this chat, or close a draft",
-  "reopen-tab": "Bring back the last archived chat, removed project or closed draft",
+  "close-tab": "Settle this chat, or close a draft",
+  "reopen-tab": "Bring back the last settled chat, removed project or closed draft",
   "next-tab": "Back to the chat you were in before, and further with each Tab",
   "prev-tab": "The other way through recent chats",
   "next-attention": "Next chat that needs you",
@@ -30,7 +30,7 @@ function shortcuts(): [string, string][] {
   const commands = Object.keys(MENU_LABELS) as MenuCommand[];
   return [
     ...commands.map((command): [string, string] => [MENU_LABELS[command], keysFor(command)]),
-    ["Archive focused sidebar chat", "E"],
+    ["Settle focused sidebar chat", "E"],
     ["Snooze focused sidebar chat", "S"],
     ["Mark focused sidebar chat unread", "U"],
     ["New chat in this project", shortcutLabel("CmdOrCtrl+N")],
@@ -52,8 +52,8 @@ const TROUBLESHOOTING = [
   ["My chat is waiting", "Check for pending questions or approvals. Deny unexpected requests. If disconnected, check Settings → Machines before retrying."],
   ["The agent is still starting", "Type and send anyway. The message waits above the composer until the agent is ready, and comes back to the composer if it can't start."],
   ["I need to interrupt a task", "Choose Stop in the composer. Earlier edits remain, so review them before retrying. Queued messages wait for your next one."],
-  ["I archived a chat", "Search by title or by words said in it, or look in Settings › Archived chats. Opening it brings it back."],
-  ["I removed a project", "Its chats are in Settings › Archived chats. Search for the project to bring it back with them, or open its folder again."],
+  ["I settled a chat", "Open Settled at the bottom of the sidebar and select the chat to bring it back. Search also finds settled chats."],
+  ["I removed a project", "Its chats are in Settings › Settled chats. Search for the project to bring it back with them, or open its folder again."],
   ["My account hit a limit", "Check Usage or your provider’s account page for the reset time."],
 ] as const;
 
