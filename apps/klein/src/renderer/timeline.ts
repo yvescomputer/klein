@@ -80,10 +80,12 @@ export type TimelineItem =
       id: string;
       text: string;
       streaming: boolean;
+      /** Checkpointed mid-stream; replaced in place if the full message lands on a live reload. */
+      partial?: true;
       /** Asked for from the reply's TL;DR button; saved with the timeline. */
       summary?: ReplySummary;
     }
-  | { kind: "reasoning"; id: string; text: string; streaming: boolean }
+  | { kind: "reasoning"; id: string; text: string; streaming: boolean; partial?: true }
   | {
       kind: "tool";
       id: string;
@@ -276,6 +278,7 @@ export function restoreTimeline(saved: unknown[]): TimelineItem[] {
     }
     if ((fresh.kind === "assistant" || fresh.kind === "reasoning") && fresh.streaming) {
       fresh.streaming = false;
+      fresh.partial = true;
     }
     // RPC approvals expire with the session. A message can still get a reply.
     if (fresh.kind === "permission") {
@@ -488,6 +491,60 @@ function updateStreaming<K extends "assistant" | "reasoning">(
 }
 
 /**
+ * Finish a streaming assistant/reasoning bubble. When a live turn reloaded from
+ * a mid-turn checkpoint, a `partial` bubble in the same turn whose text is a
+ * prefix of the completed message is replaced in place (and any post-reload
+ * streaming fragment dropped) so the reply never appears twice.
+ */
+function completeStream(
+  items: TimelineItem[],
+  kind: "assistant" | "reasoning",
+  text: string | undefined,
+): TimelineItem[] {
+  let streamingAt = -1;
+  let partialAt = -1;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item === undefined) continue;
+    if (item.kind === "user" || item.kind === "steer") break;
+    if (item.kind !== kind) continue;
+    if (streamingAt < 0 && item.streaming) {
+      streamingAt = i;
+    } else if (
+      partialAt < 0 &&
+      item.partial === true &&
+      typeof text === "string" &&
+      item.text.length > 0 &&
+      text.startsWith(item.text)
+    ) {
+      partialAt = i;
+      break;
+    }
+  }
+  if (partialAt >= 0 && text !== undefined) {
+    const prev = items[partialAt] as Extract<TimelineItem, { kind: typeof kind }>;
+    const { partial: _done, ...rest } = prev;
+    const next = items.slice();
+    next[partialAt] = { ...rest, text, streaming: false };
+    if (streamingAt >= 0) next.splice(streamingAt, 1);
+    return recordTransition(items, next, partialAt, true);
+  }
+  if (streamingAt >= 0) {
+    const prev = items[streamingAt] as Extract<TimelineItem, { kind: typeof kind }>;
+    const next = items.slice();
+    next[streamingAt] = {
+      ...prev,
+      text: kind === "assistant" ? (text || prev.text) : (text ?? prev.text),
+      streaming: false,
+    };
+    return recordTransition(items, next, streamingAt, true);
+  }
+  return text
+    ? appendItem(items, { kind, id: nextId(), text, streaming: false }, true)
+    : items;
+}
+
+/**
  * Update the subagent card with the given subId, wherever it nests. Returns
  * undefined when no card matches, so callers can fall back.
  */
@@ -586,8 +643,9 @@ function closeStreams(
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i]!;
     let next: TimelineItem = item;
-    if ((item.kind === "assistant" || item.kind === "reasoning") && item.streaming) {
-      next = { ...item, streaming: false };
+    if ((item.kind === "assistant" || item.kind === "reasoning") && (item.streaming || item.partial)) {
+      const { partial: _done, ...rest } = item;
+      next = { ...rest, streaming: false };
     } else if (item.kind === "tool" && item.status === "running") {
       next = { ...item, status: "canceled" as const };
     } else if (
@@ -1066,17 +1124,8 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         appended ?? appendItem(items, { kind: "assistant", id: nextId(), text: event.text, streaming: true }, true)
       );
     }
-    case "message.completed": {
-      const closed = updateStreaming(items, "assistant", (item) => ({
-        ...item,
-        text: event.text || item.text,
-        streaming: false,
-      }));
-      if (closed) return closed;
-      return event.text
-        ? appendItem(items, { kind: "assistant", id: nextId(), text: event.text, streaming: false }, true)
-        : items;
-    }
+    case "message.completed":
+      return completeStream(items, "assistant", event.text);
     case "reasoning.delta": {
       const appended = updateStreaming(items, "reasoning", (item) =>
         event.text === "" ? item : { ...item, text: item.text + event.text });
@@ -1084,18 +1133,8 @@ export function applyEvent(items: TimelineItem[], event: AgentEvent, nested = fa
         appended ?? appendItem(items, { kind: "reasoning", id: nextId(), text: event.text, streaming: true }, true)
       );
     }
-    case "reasoning.completed": {
-      const closed = updateStreaming(items, "reasoning", (item) => ({
-        ...item,
-        text: event.text ?? item.text,
-        streaming: false,
-      }));
-      if (closed) return closed;
-      // Some providers emit only a completed reasoning block, with no deltas.
-      return event.text
-        ? appendItem(items, { kind: "reasoning", id: nextId(), text: event.text, streaming: false }, true)
-        : items;
-    }
+    case "reasoning.completed":
+      return completeStream(items, "reasoning", event.text);
     case "tool.started":
       // A subagent's checklist isn't shown anywhere else, so only the top level hides these.
       if (!nested && isChecklistTool(event.tool.name)) return items;

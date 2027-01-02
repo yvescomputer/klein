@@ -102,7 +102,7 @@ describe("saving a chat whose agents outlive its turn", () => {
     }
   });
 
-  it("saves before a new turn, which itself waits for its end", async () => {
+  it("saves before a new turn, holds off during a short turn, checkpoints a long local turn, and settles on turn end", async () => {
     const app = await outlived();
     app.on("chat", step("a"));
     await vi.advanceTimersByTimeAsync(800);
@@ -111,11 +111,99 @@ describe("saving a chat whose agents outlive its turn", () => {
     expect(app.writes).toHaveLength(1);
     expect(app.last()).toEqual(app.tab().items);
     app.on("chat", step("a"), step());
-    await vi.advanceTimersByTimeAsync(60_000);
+    // Short turns (< 15 s) do zero mid-turn writes.
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(app.writes).toHaveLength(1);
+    // Past 15 s, one crash-recovery checkpoint lands; quiet time after does no redundant writes.
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(app.writes).toHaveLength(2);
+    expect(app.last()).toEqual(app.tab().items);
     app.on("chat", turnEnds);
     await vi.advanceTimersByTimeAsync(700);
-    expect(app.writes).toHaveLength(2);
+    expect(app.writes).toHaveLength(3);
+  });
+
+  it("checkpoints steady local running-turn activity every 15 s incrementally so a crash preserves progress, while leaving remote turns to their server", async () => {
+    const app = setup();
+    // Seed an earlier settled turn first.
+    app.on("chat", turnStarts, step(), turnEnds);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const beforeRows = app.saved.chats.get("chat")!.length;
+    app.writes.length = 0;
+
+    // Start a long local turn (60 s of tool steps + partial reply).
+    app.edit((tab) => ({ ...tab, running: true, items: [...tab.items, { kind: "user", id: "u2", text: "Long task" }] }));
+    for (let i = 0; i < 60; i += 1) {
+      app.on("chat", step(undefined, { n: i }));
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    app.on("chat", event({ type: "message.delta", text: "Halfway done..." }));
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    // About 4-5 checkpoints over 75 s, each incremental (anchored after the earlier settled turn).
+    expect(app.writes.length).toBeGreaterThanOrEqual(4);
+    expect(app.writes.length).toBeLessThanOrEqual(6);
+    expect(app.writes[0]!.change.after).toBeDefined();
+    expect(app.writes[0]!.change.rows.length).toBeLessThan(beforeRows + 30);
+
+    // Simulate a crash mid-turn: reload from saved rows and verify progress is preserved cleanly.
+    const reloaded = restoreTimeline(structuredClone(app.saved.items("chat")));
+    expect(reloaded.some((item) => item.kind === "user" && item.text === "Long task")).toBe(true);
+    expect(reloaded.some((item) => item.kind === "assistant" && item.text === "Halfway done..." && item.streaming === false)).toBe(true);
+    expect(reloaded.filter((item) => item.kind === "tool")).toHaveLength(61);
+
+    // Remote running turns wait for turn end so hostedLastSeq never advances mid-turn.
+    app.writes.length = 0;
+    app.edit((tab) => ({ ...tab, connectionId: "remote-1", running: true, items: [...tab.items, { kind: "user", id: "u3", text: "Remote" }] }), "other");
+    app.on("other", step());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(app.writes.filter((w) => w.chatId === "other")).toEqual([]);
+  });
+
+  it("replaces a checkpointed partial stream in place after a renderer crash without duplicating replies or reasoning", async () => {
+    const app = setup();
+    app.edit((tab) => ({ ...tab, running: true, items: [{ kind: "user", id: "u1", text: "Work", at: 1, turnId: "t1" }] }));
+    app.on(
+      "chat",
+      event({ type: "reasoning.delta", text: "Thinking part 1. " }),
+      event({ type: "message.delta", text: "Gamma-01. Gamma-02. " }),
+    );
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(app.writes.filter((w) => w.chatId === "chat")).toHaveLength(1);
+
+    // Renderer crashes and reloads from the checkpointed rows while the turn keeps running.
+    let reloadedTab: Tab = {
+      ...app.tab(),
+      items: restoreTimeline(structuredClone(app.saved.items("chat"))),
+    };
+    expect(reloadedTab.items).toMatchObject([
+      { kind: "user", text: "Work" },
+      { kind: "reasoning", text: "Thinking part 1. ", streaming: false, partial: true },
+      { kind: "assistant", text: "Gamma-01. Gamma-02. ", streaming: false, partial: true },
+    ]);
+
+    // Post-reload deltas arrive, a tool runs, then the full completed reasoning and reply land.
+    for (const ev of [
+      event({ type: "reasoning.delta", text: "part 2." }),
+      event({ type: "reasoning.completed", text: "Thinking part 1. part 2." }),
+      event({ type: "message.delta", text: "Gamma-03. " }),
+      step(),
+      event({ type: "message.completed", text: "Gamma-01. Gamma-02. Gamma-03. Final." }),
+      // A distinct follow-up message in the same turn must not clobber the completed one.
+      event({ type: "message.completed", text: "Second note." }),
+      turnEnds,
+    ]) {
+      reloadedTab = applyToTab(reloadedTab, ev, true);
+    }
+
+    const reasoning = reloadedTab.items.filter((item) => item.kind === "reasoning");
+    const assistants = reloadedTab.items.filter((item) => item.kind === "assistant");
+    expect(reasoning).toEqual([expect.objectContaining({ text: "Thinking part 1. part 2.", streaming: false })]);
+    expect(reasoning[0]).not.toHaveProperty("partial");
+    expect(assistants.map((item) => item.text)).toEqual(["Gamma-01. Gamma-02. Gamma-03. Final.", "Second note."]);
+    expect(assistants[0]).not.toHaveProperty("partial");
+    // Preserved position: the replaced reply stays before the tool that arrived later.
+    expect(reloadedTab.items.map((item) => item.kind)).toEqual(["user", "reasoning", "assistant", "tool", "assistant"]);
   });
 
   it("saves anything else in the chat within a round", async () => {
