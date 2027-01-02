@@ -131,6 +131,7 @@ enum Say {
     Mute(bool),
     /// The last picture is on the screen.
     Shown,
+    Stop,
 }
 enum Painted {
     /// There is a card for it.
@@ -217,8 +218,16 @@ fn living(
     let calm = reduced_motion();
     let (opens, quiet) = (named(step.peek()), muted.peek());
     let thread = std::thread::Builder::new().name("pigment".into());
-    if thread.spawn(move || draw(told, painted, calm, opens, quiet)).is_err() {
-        state.set(Scene::Still);
+    match thread.spawn(move || draw(told, painted, calm, opens, quiet)) {
+        Ok(worker) => {
+            // Other senders can still be alive during cleanup. Release the GPU before the driver exits.
+            let stop = tell.clone();
+            on_cleanup(move || {
+                _ = stop.send(Say::Stop);
+                _ = worker.join();
+            });
+        }
+        Err(_) => state.set(Scene::Still),
     }
 
     let say = move |what: Say| _ = tell.send(what);
@@ -321,6 +330,7 @@ fn draw(told: mpsc::Receiver<Say>, to: Mailbox<Painted>, calm: bool, opens: scen
                     }
                 }
                 Say::Shown => free = true,
+                Say::Stop => return,
             }
             news = match told.try_recv() {
                 Ok(say) => Ok(Some(say)),
