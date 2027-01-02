@@ -1,3 +1,4 @@
+import type { IncomingMessage } from "node:http";
 import { RemoteError } from "@klein-kit/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
@@ -14,10 +15,12 @@ async function silentServer(results: Record<string, unknown> = {}) {
   const wss = new WebSocketServer({ port: 0, handleProtocols: () => "klein-remote.v1" });
   await new Promise<void>((resolve) => wss.once("listening", () => resolve()));
   const sockets: WebSocket[] = [];
+  const requests: IncomingMessage[] = [];
   const pings: number[] = [];
   const ops: Array<{ op: string; params: unknown }> = [];
-  wss.on("connection", (socket) => {
+  wss.on("connection", (socket, request) => {
     sockets.push(socket);
+    requests.push(request);
     socket.on("message", (data) => {
       const frame = JSON.parse(String(data)) as { t: string; id: number; op: string; params: unknown };
       if (frame.t !== "req") return;
@@ -30,6 +33,7 @@ async function silentServer(results: Record<string, unknown> = {}) {
   return {
     url: `ws://127.0.0.1:${port}/ws`,
     sockets,
+    requests,
     pings,
     ops,
     hello: (socket: WebSocket, extra: Record<string, unknown> = {}) =>
@@ -142,6 +146,14 @@ describe("RemoteConnection", () => {
     await until(() => server.sockets.length === 1);
     server.hello(server.sockets[0]!);
     await until(() => statuses.at(-1)?.status === "connected");
+  });
+
+  it("asks for streamed text in pieces as long as the window takes to draw them", async () => {
+    const server = await silentServer();
+    servers.push(server);
+    registryFor(server.url);
+    await until(() => server.requests.length === 1);
+    expect(server.requests[0]!.headers["x-klein-batch-ms"]).toBe("32");
   });
 
   it("drops a connect that finishes after the server was removed", async () => {

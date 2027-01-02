@@ -52,6 +52,14 @@ import { Backoff } from "./backoff.js";
 import { isFingerprint, normalizeFingerprint } from "./tls-identity.js";
 import type { ServerRecord, WorkspaceStore } from "./store.js";
 
+/**
+ * How long the other computer may gather streamed text and output before it
+ * sends them. A message's wrapping is as long as a few words of a reply, and
+ * windows draw those about 30 times a second anyway. The first words, and
+ * everything that isn't streamed, never wait.
+ */
+const TEXT_WINDOW_MS = 32;
+
 /** One session a server hosts, live or saved, as `session.list` reports it. */
 export type HostedSessionInfo = Awaited<ReturnType<KleinClient["listSessions"]>>[number];
 
@@ -489,6 +497,7 @@ class RemoteConnection implements Connection {
       ...(this.#token ? { token: this.#token } : {}),
       ...(this.#fingerprint !== undefined ? { fingerprint: this.#fingerprint } : {}),
       webSocket: socketFactory,
+      batchWindowMs: TEXT_WINDOW_MS,
     })
       .then((client) => {
         // Removed, or superseded by a reconnect, while this was connecting:
