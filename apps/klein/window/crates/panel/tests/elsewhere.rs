@@ -211,3 +211,35 @@ fn offers_the_merge_when_git_cannot_say_more() {
     assert!(world.says("Worktree on klein/retry, cut from main"), "{}", world.window.tree());
     world.window.assert_accessible();
 }
+
+#[test]
+fn save_failure_keeps_the_remote_preview_and_retry_clears_the_error() {
+    let mut world = World::panel(there());
+    world.show(Files);
+    world.press(Role::ListItem, "src, folder");
+    world.press(Role::ListItem, "main.rs, file");
+    world.service.fail_once("machines:call", "Could not save the file.");
+    world.press(Role::Button, "Save as…");
+    assert!(world.says("Could not save the file."));
+    assert!(world.says("fn main() {}"));
+    world.press(Role::Button, "Save as…");
+    assert!(!world.says("Could not save the file."));
+    assert!(world.says("Saved /home/you/main.rs"));
+    world.window.assert_accessible();
+}
+
+#[test]
+fn save_reply_after_following_another_link_cannot_replace_its_preview() {
+    let mut world = World::panel(there());
+    world.app.open_file("t1", Some("src/main.rs"), Some(&FileLinkAction::Open));
+    world.go(300);
+    world.service.hold("machines:call");
+    world.press(Role::Button, "Save as…");
+    world.app.open_file("t1", Some("README.md"), Some(&FileLinkAction::Open));
+    world.go(300);
+    assert!(world.refuse("machines:call", "Could not save main.rs."));
+    assert!(world.allow("machines:call", &json!({ "size": 5, "text": "Atlas", "truncated": false })));
+    world.go(300);
+    assert!(!world.says("Could not save main.rs."));
+    assert!(world.says("Atlas") && world.says("/README.md"));
+}
