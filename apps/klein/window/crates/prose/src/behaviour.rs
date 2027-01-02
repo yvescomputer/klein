@@ -160,12 +160,30 @@ fn links_go_where_they_say() {
 }
 
 #[test]
+fn a_wide_code_block_has_a_draggable_scrollbar() {
+    let line = format!("const cities = [{}];", "'London', 'Paris', 'Berlin', 'Rome', 'Prague', ".repeat(5));
+    let mut reply = Reply::new(&format!("```ts\n{line}\n{CODE}\n```"), false, Hooks::default());
+    let app = &mut reply.app;
+    let code = app.elements().into_iter().find(|f| f.text.as_ref().is_some_and(|s| s.starts_with("const cities"))).unwrap().el;
+    let before = app.on_screen(code);
+    // The track is just below the code's bottom padding.
+    let y = before.y + before.h + 14.0 + 5.0;
+    app.move_to(80.0, y);
+    app.press();
+    app.move_to(230.0, y);
+    app.release();
+    app.settle();
+    assert!(app.on_screen(code).x < before.x - 150.0);
+}
+
+#[test]
 fn code_has_its_buttons() {
     let long = format!("const text = \"{}\";", "word ".repeat(60).trim_end());
     let mut reply = Reply::new(&format!("```ts\n{long}\n{CODE}\n```"), false, Hooks::default());
     let app = &mut reply.app;
-    // They show when the pointer is on the block.
+    // Let the hover start its animation. The scrollbar no longer schedules a frame of its own.
     app.move_to(200.0, 60.0);
+    app.advance_ms(16);
     app.settle();
     app.click(app.get_role(Role::Button, "Copy code"));
     assert_eq!(app.clipboard, format!("{long}\n{CODE}"));

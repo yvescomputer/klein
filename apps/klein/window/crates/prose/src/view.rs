@@ -9,6 +9,7 @@ use crate::{
     markdown::{BlockCache, markdown_blocks},
 };
 use hayai::*;
+use klein_kit::{Bar, scrollbar_x};
 use klein_look::{
     Lab, Tokens, Type,
     motion::{self, eased},
@@ -320,7 +321,7 @@ fn block(kid: Signal<Kid>, env: &Rc<Env>) -> El {
                 // One that is wider than the reply scrolls. One that TeX makes no sense of stands as text.
                 let pad = move || leaf.with(|leaf| leaf.setting.ty.size * if drawn(leaf) { 1.15 } else { 0.15 });
                 let gap = || row().h(pad).shrink(0.0);
-                return row().scroll_x().child(col().grow().children([gap(), text, gap()]));
+                return horizontal(row().child(col().grow().children([gap(), text, gap()])));
             }
             text
         }
@@ -574,11 +575,7 @@ fn table(kid: Signal<Kid>, env: &Rc<Env>) -> El {
         });
         col().align(Align::Start).children([cells, line])
     });
-    // The bar takes room when the table is wider than the reply.
-    let wide = memo(move || widths.with(|widths| widths.iter().sum::<f32>()) > room.get().0 + 0.5);
-    let scroller = row().scroll_x().child(body.shrink(0.0));
-    effect(move || _ = scroller.pad_each(0.0, 0.0, 0.0, if wide.get() { BAR } else { 0.0 }));
-    outer.child(scroller)
+    outer.child(horizontal(row().child(body.shrink(0.0))))
 }
 fn row_width(widths: Signal<Vec<f32>>) -> Signal<f32> {
     memo(move || widths.with(|widths| widths.iter().sum()))
@@ -587,8 +584,13 @@ fn row_line(width: Signal<f32>) -> El {
     row().h(1.0).w(move || width.get()).bg(move || tokens().hairline)
 }
 
-/// How high the bar is that scrolls something sideways.
-pub(crate) const BAR: f32 = 10.0;
+/// Like a pre or table in the renderer, reserve the strip below the content only while it overflows.
+pub(crate) fn horizontal(view: El) -> El {
+    let view = view.scroll_x().scrollbars(Bars::Never);
+    let (room, full) = (view.measured(), view.content_size());
+    let strip = row().h(Bar::PAGE.strip).child(scrollbar_x(view, Bar::PAGE));
+    col().child(view).child(strip.visible(move || full.get().0 > room.get().0 + 0.5))
+}
 
 // ---- All of it ----
 
