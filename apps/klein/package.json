@@ -45,7 +45,7 @@
     "electron-updater": "^6.8.11",
     "highlight.js": "^11.13.0",
     "ink": "5.2.1",
-    "katex": "^0.19.1",
+    "katex": "^0.19.4",
     "marked": "^15.0.4",
     "obscenity": "^0.4.6",
     "onnxruntime-node": "^1.31.1",
