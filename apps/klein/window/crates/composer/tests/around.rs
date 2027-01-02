@@ -319,6 +319,19 @@ fn takes_a_message_while_its_agent_starts_and_shows_what_it_waits_for() {
 }
 
 #[test]
+fn recovery_actions_share_the_first_line() {
+    let mut w = waking();
+    w.types("fix the date");
+    w.refuse("session:start", "Not logged in. Please run /login");
+    w.go(500);
+    let title = w.window.on_screen(w.window.find("Claude Code is signed out.").unwrap());
+    let setup = w.window.on_screen(w.button("Open setup"));
+    let retry = w.window.on_screen(w.button("Try again"));
+    assert_eq!(setup.y, title.y - 3.0);
+    assert_eq!(retry.y, setup.y);
+}
+
+#[test]
 fn keeps_the_text_beside_the_error_when_the_agent_does_not_start() {
     let mut w = waking();
     w.types("fix the date");
