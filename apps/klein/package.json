@@ -44,7 +44,7 @@
     "dompurify": "^3.5.2",
     "electron-updater": "^6.8.11",
     "highlight.js": "^11.13.0",
-    "ink": "5.2.1",
+    "ink": "8.0.0",
     "katex": "^0.19.1",
     "marked": "^15.0.4",
     "obscenity": "^0.4.6",
