@@ -213,7 +213,7 @@ it("lets go of archived, deleted and moved chats' timelines", async () => {
     expect(found).toBeDefined();
     return found!;
   });
-  (await button((entry) => entry.textContent === "Archived chats")).click();
+  (await button((entry) => entry.textContent === "Settled chats")).click();
   (await button((entry) => entry.ariaLabel === `Delete “${deleted}” permanently`)).click();
   (await button((entry) => entry.textContent === "Delete permanently")).click();
   await until(() => expect(chats.some((entry) => entry.id === deleted)).toBe(false));
@@ -332,7 +332,7 @@ it("leaves an archived chat's agent at work, and lists the chat again once main 
   await open("one");
   await emit("onEvents", [{ sessionId: "session-one", event: { type: "turn.started", turnId: "turn" } }]);
   await emit("onMenuCommand", "close-tab");
-  await until(() => expect(note()).toBe("Archived, still working"));
+  await until(() => expect(note()).toBe("Settled, still working"));
   expect(listed()).not.toContain("one");
   expect(closeSession).not.toHaveBeenCalled();
   await emit("onEvents", [{ sessionId: "session-one", event: { type: "turn.completed", turnId: "turn", result: { stopReason: "end_turn", text: "Done" } } }]);
@@ -417,7 +417,7 @@ it("says what deleting takes along: subthreads, an agent at work and uncommitted
     expect(found).toBeDefined();
     return found!;
   });
-  (await find((entry) => entry.textContent === "Archived chats")).click();
+  (await find((entry) => entry.textContent === "Settled chats")).click();
   (await find((entry) => entry.ariaLabel === "Delete “one” permanently")).click();
   const confirm = await until(() => {
     const dialog = document.querySelector("[role=alertdialog]");
@@ -492,7 +492,7 @@ describe("removing a project", () => {
     await until(() => expect(away()).toEqual(["elsewhere", "five", "four", "kept", "later", "one", "three", "two"]));
     expect(names()).not.toContain("here");
     expect(listed()).toEqual([]);
-    expect(note()).toBe("Removed, chats archived");
+    expect(note()).toBe("Removed, chats settled");
     (await named("Undo")).click();
     await until(() => expect(away()).toEqual(["five"]));
     await until(() => expect(paneOf("one")?.getAttribute("data-active")).toBe("true"));
@@ -559,7 +559,7 @@ describe("removing a project", () => {
     });
     expect(question).toContain("Remove here?");
     expect(question).toContain("One of its chats is still working. One of its chats is waiting for your answer. Removing the project stops them.");
-    expect(question).toContain("move to Archived chats");
+    expect(question).toContain("move to Settled chats");
     expect(away()).toEqual(["five"]);
     (await named("Cancel")).click();
     await until(() => expect(dialog()).toBeNull());
@@ -569,11 +569,11 @@ describe("removing a project", () => {
     await until(() => expect(away()).toHaveLength(8));
   }, 30_000);
 
-  it("names the project in Archived chats, and lists it again once one of its chats is restored", async () => {
+  it("names the project in Settled chats, and lists it again once one of its chats is restored", async () => {
     await remove();
     await until(() => expect(away()).toHaveLength(8));
     await emit("onMenuCommand", "settings");
-    (await named("Archived chats")).click();
+    (await named("Settled chats")).click();
     const row = await until(() => {
       const found = [...document.querySelectorAll(".archived-row")].find((entry) => entry.textContent!.startsWith("two"));
       expect(found?.textContent).toContain("here");

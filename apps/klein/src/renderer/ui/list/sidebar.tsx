@@ -1,10 +1,8 @@
-// The list, gone through like an inbox. From the top: a new chat, search, what
-// needs you, what came back, your own chats, and folded away what still runs.
-// Snoozed and projects wait at the foot as two rows of text that open upward,
-// one at a time, under the list.
+// Needs you keeps unanswered requests visible above Done and Working.
+// Projects, Snoozed and Settled expand under the inbox, one at a time.
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { ChevronRight, FolderPlus, ListFilter, Pin, Plus, Search, Server, SquarePen } from "../../icons/index.js";
+import { CheckCheck, ChevronRight, Clock3, Folder, FolderPlus, ListFilter, Loader2, Pin, Plus, Search, SquareCheck, SquarePen } from "../../icons/index.js";
 import { ATTENTION_LABELS, attentionLine, attentionOf, attentionQueue, isWaiting, lastTurnEnd } from "../../attention.js";
 import { arrangeTabs, filtering, holdGroups, listedOrder, moveProject, openProviders, type ListedOrder } from "../../chat-sort.js";
 import { Button, IconButton, ItemButton } from "../../controls.js";
@@ -24,6 +22,8 @@ import { resultLabel } from "../../turn-result.js";
 import type { TabMenuTarget } from "../../sidebar-navigation.js";
 import { DEFAULT_CHAT_FILTER, LOCAL_CONNECTION_ID, NO_PROJECT, type ChatFilter, type ChatSummary, type ConnectionInfo, type Project } from "../../../shared/ipc.js";
 import { snoozeChoice, type SnoozeFor } from "../../../shared/put-away.js";
+import { useMachines } from "../../machine-status.js";
+import { MachineMark } from "./machine.js";
 import { DrawerBody } from "./drawer.js";
 import { holdSections, inboxSections, nextUp, SECTIONS, type Sections } from "./inbox.js";
 import { focusPrompt, Row, type RowAct } from "./row.js";
@@ -33,6 +33,7 @@ import { useShelves } from "./use-shelves.js";
 /** Chats a project lists before "more", and how many each press adds. */
 const PREVIEW = 5;
 const PAGE = 5;
+const SETTLED_PAGE = 50;
 const EARLIER_PAGE = 20;
 /** A read chat stays in the list this long after its last message or visit. */
 const ACTIVE_FOR = 24 * 3_600_000;
@@ -45,13 +46,18 @@ const AT_REST = 1500;
 const CHAT = "application/x-klein-chat";
 const PROJECT = "application/x-klein-project";
 
-type Drawer = "Snoozed" | "Projects";
+type Drawer = "Settled" | "Snoozed" | "Projects";
 
 type At = { x: number; y: number; keyboard: boolean };
 type Drag = { kind: "chat" | "project"; id: string };
 
 /** What was left open the last time. */
-const wasOpen = (key: string) => { try { return localStorage.getItem(key) === "1"; } catch { return false; } };
+function wasOpen(key: string, fallback = false) {
+  try {
+    const value = localStorage.getItem(key);
+    return value === null ? fallback : value === "1";
+  } catch { return fallback; }
+}
 const keepOpen = (key: string, open: boolean) => { try { localStorage.setItem(key, open ? "1" : "0"); } catch { /* Session only. */ } };
 
 function below(event: { currentTarget: HTMLElement; detail: number }): At {
@@ -153,7 +159,7 @@ export const Sidebar = memo(function Sidebar({
   const [scope, setScope] = useState<string>();
   const [drawer, setDrawer] = useState<Drawer | null>(null);
   const [extra, setExtra] = useState<ReadonlyMap<string, number>>(new Map());
-  const [workingOpen, setWorkingOpen] = useState(() => wasOpen(WORKING_KEY));
+  const [workingOpen, setWorkingOpen] = useState(() => wasOpen(WORKING_KEY, true));
   const [moving, setMoving] = useState(false);
   const rest = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(rest.current), []);
@@ -166,9 +172,25 @@ export const Sidebar = memo(function Sidebar({
   const [scopeAt, setScopeAt] = useState<At | null>(null);
   const now = useMinuteClock();
   const pets = usePets();
+  const machines = useMachines(connections.some((connection) => connection.kind === "remote"));
+  const platforms = useMemo(() => new Map(machines?.machines.map(({ connection, health }) => [connection.id, health?.platform])), [machines]);
+  const [doneOpen, setDoneOpen] = useState(true);
+  // Keep the header independent of previous renders and their Undo timelines.
+  const toggleDone = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+    if (event.detail) event.currentTarget.blur();
+    setDoneOpen((open) => !open);
+  }, []);
+  const [settledLimit, setSettledLimit] = useState(SETTLED_PAGE);
   const byChat = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats]);
   const byProject = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const scoped = scope === undefined ? undefined : byProject.get(scope);
+
+  const settled = useMemo(() => {
+    if (remoteWorkspace) return [];
+    const when = (chat: ChatSummary) => chat.archivedAt ?? chat.updatedAt;
+    return chats.filter((chat) => chat.archived && !(chat.startedBy && byChat.get(chat.startedBy)?.archived))
+      .sort((a, b) => when(b) - when(a));
+  }, [chats, byChat, remoteWorkspace]);
 
   // A chat with a tab and one without are the same row.
   const { all, saved, openTabs, loose } = useMemo(() => {
@@ -331,7 +353,8 @@ export const Sidebar = memo(function Sidebar({
   actRef.current = (what, id) => {
     const tab = byId.get(id);
     if (!tab) return;
-    if (what === "archive") shelves.archive(id);
+    if (what === "pin") shelves.move(tab, tab.pinned ? "Active" : "Pinned");
+    else if (what === "archive") shelves.archive(id);
     else if (what === "snooze") shelves.move(tab, "Snoozed");
     else if (what === "wake") shelves.move(tab, "Active");
     else {
@@ -367,7 +390,7 @@ export const Sidebar = memo(function Sidebar({
       ...(shelves.nested(tab) ? [] : shelves.shelfById.get(id) === "Snoozed" ? [{ label: "Wake", onSelect: pick("wake") }]
         : [{ label: snoozeLabel, disabled: !shelves.canGo(tab, "Snoozed"), onSelect: pick("snooze") }]),
       {
-        label: "Archive chat",
+        label: "Settle chat",
         ...(id === activeTabId ? { hint: keysFor("close-tab") } : {}),
         disabled: !shelves.canGo(tab, "Archived"),
         onSelect: pick("archive"),
@@ -409,13 +432,14 @@ export const Sidebar = memo(function Sidebar({
         provider={tab.provider}
         running={tab.running}
         computer={tab.chatId !== undefined && computerChats.has(tab.chatId)}
-        machine={elsewhere ? (tab.connectionId === LOCAL_CONNECTION_ID ? "This computer" : serverLabel(tab.connectionId)) : undefined}
+        platform={platforms.get(tab.connectionId)}
+        machine={elsewhere || tab.connectionId !== LOCAL_CONNECTION_ID ? (tab.connectionId === LOCAL_CONNECTION_ID ? "This computer" : serverLabel(tab.connectionId)) : undefined}
         remote={tab.connectionId !== LOCAL_CONNECTION_ID}
         pinned={tab.pinned === true}
         attention={attention}
         ended={last}
         pet={pets.settings.chatList ? pets.petFor(tab) : undefined}
-        time={place === "open" ? "" : until !== undefined ? wakeLabel(until, now) : chat ? formatAge(now - chat.updatedAt) : ""}
+        time={until !== undefined ? wakeLabel(until, now) : chat ? formatAge(now - chat.updatedAt) : ""}
         result={result && resultLabel(result)?.replaceAll(" · ", ", ")}
         fact={result && place === "open" ? resultFact(result)?.text : undefined}
         factBad={result !== undefined && resultFact(result)?.bad === true}
@@ -438,6 +462,7 @@ export const Sidebar = memo(function Sidebar({
         jumpKind={jump?.kind}
         saved={saved.has(tab.id)}
         draggable={nested === undefined}
+        canPin={nested === undefined && place === "open" && shelves.canGo(tab, tab.pinned ? "Active" : "Pinned")}
         canSnooze={nested === undefined && !away && place === "open" && shelves.canGo(tab, "Snoozed")}
         canArchive={nested === undefined && !away && place === "open" && shelves.canGo(tab, "Archived")}
         canWake={away}
@@ -561,7 +586,7 @@ export const Sidebar = memo(function Sidebar({
           >
             {project && <ProjectIcon color={project.color} icon={project.icon} projectId={project.id} size={14} />}
             <span className="list-name">{name}</span>
-            {project?.connectionId !== undefined && !remoteWorkspace && <Server role="img" aria-label={`On ${serverLabel(project.connectionId)}`} size={12} />}
+            {project?.connectionId !== undefined && !remoteWorkspace && <MachineMark name={serverLabel(project.connectionId)!} platform={platforms.get(project.connectionId)} />}
             {project?.pinned && <Pin role="img" aria-label="Pinned" size={12} />}
             {runningGroups.has(group.key) && <span className="list-run" role="img" aria-label="A command is running" title="A command from Run is still running here" />}
             {attention ? <span className="row-state" data-kind={attention}>{ATTENTION_LABELS[attention]}</span>
@@ -583,21 +608,27 @@ export const Sidebar = memo(function Sidebar({
     );
   }
 
-  /** One of the two lists is open at most; the other is a row. */
+  /** At most one drawer is open. */
   function drawerRow(name: Drawer, count: number, action?: ReactNode) {
     const open = drawer === name;
+    const target = name === "Settled" ? "Archived" : name;
+    const Mark = name === "Projects" ? Folder : name === "Settled" ? CheckCheck : Clock3;
     return (
       <div
         className="drawer-row"
-        data-drop={over?.key === name ? "" : undefined}
-        {...(name === "Projects"
+        data-drop={over?.key === target ? "" : undefined}
+        {...(target === "Projects"
           ? { onDragEnter: () => { if (dragged && !open) setDrawer("Projects"); } }
-          : drop(name, dragged !== undefined && shelves.canGo(dragged, name), () => shelves.move(dragged!, name)))}
+          : drop(target, dragged !== undefined && shelves.canGo(dragged, target), () => {
+            if (target === "Archived") shelves.archive(dragged!.id);
+            else shelves.move(dragged!, target);
+          }))}
       >
         <ItemButton kind="disclosure" aria-expanded={open} onClick={() => setDrawer(open ? null : name)}>
+          <Mark size={16} />
           <span className="list-name">{over?.key === name && name === "Snoozed" ? snoozeLabel : name}</span>
+          {over?.key !== name && <span className="list-count">{count}</span>}
           <ChevronRight className="list-caret" size={12} />
-          {count > 0 && <span className="list-count">{count}</span>}
         </ItemButton>
         {action}
       </div>
@@ -605,8 +636,10 @@ export const Sidebar = memo(function Sidebar({
   }
 
   const snoozed = on("Snoozed");
+  const done = [...sections.done, ...sections.chats];
+  const doneCount = done.length + sections.earlier.length;
 
-  const order = `${earlierShown}/${workingOpen}/${[...openThreads].join()}/`
+  const order = `${doneOpen}/${earlierShown}/${workingOpen}/${[...openThreads].join()}/`
     + SECTIONS.map((name) => (name === "working" && !workingOpen ? [] : name === "earlier" ? sections.earlier.slice(0, earlierShown) : sections[name])
       .map((tab) => tab.id).join()).join("|");
   const fitKey = `${order}/${[...collapsed].join()}/${[...extra.values()].join()}`;
@@ -723,17 +756,26 @@ export const Sidebar = memo(function Sidebar({
         </div>
       </div>
       <div className="list-scroll" data-tab-list ref={scroller} onScroll={follow}>
-        {([["needs", "Needs you"], ["done", "Done"]] as const).map(([name, label]) => sections[name].length > 0 && (
-          <section className="list-group" data-shelf={label} key={name}>
-            <div className="list-head" data-slide={`head:${name}`}><h3>{label}</h3></div>
-            {rows(sections[name], label, "open", true)}
+        {sections.needs.length > 0 && (
+          <section className="list-group" data-shelf="Needs you">
+            <div className="list-head" data-slide="head:needs"><h3>Needs you</h3></div>
+            {rows(sections.needs, "Needs you", "open", true)}
           </section>
-        ))}
-        {sections.chats.length + sections.earlier.length > 0 && (
-          <section className="list-group" data-shelf="Chats">
-            <div className="list-head" data-slide="head:chats"><h3>Chats</h3></div>
-            {rows(sections.chats, "Chats", "open", true)}
-            {earlierRows(sections.earlier)}
+        )}
+        {doneCount > 0 && (
+          <section className="list-group" data-shelf="Done">
+            <div className="list-head" data-slide="head:done">
+              <ItemButton kind="trigger" aria-expanded={doneOpen} onClick={toggleDone}>
+                <SquareCheck size={16} className="list-done-icon" />
+                <span className="list-name">Done</span>
+                <span className="list-count">{doneCount}</span>
+                <ChevronRight className="list-caret" size={12} />
+              </ItemButton>
+            </div>
+            {doneOpen && <>
+              {rows(done, "Done", "open", true)}
+              {earlierRows(sections.earlier)}
+            </>}
           </section>
         )}
         {sections.working.length > 0 && (
@@ -746,8 +788,10 @@ export const Sidebar = memo(function Sidebar({
                 keepOpen(WORKING_KEY, !workingOpen);
                 setWorkingOpen(!workingOpen);
               }}>
-                <span className="list-name">Working</span><ChevronRight className="list-caret" size={12} />
-                {!workingOpen && <span className="list-count">{sections.working.length}</span>}
+                <Loader2 className="list-working-icon spin" size={16} />
+                <span className="list-name">Working</span>
+                <span className="list-count">{sections.working.length}</span>
+                <ChevronRight className="list-caret" size={12} />
               </ItemButton>
             </div>
             {workingOpen && rows(sections.working, "Working", "open", true)}
@@ -760,7 +804,7 @@ export const Sidebar = memo(function Sidebar({
           </div>
         ) : (
           <div className="list-note">
-            Chats you start stay here until you archive them.
+            Chats you start stay here until you settle them.
             {projects.length === 0 && <Button size="sm" variant="link" onClick={onAddProject}>Open a folder…</Button>}
           </div>
         ))}
@@ -773,16 +817,12 @@ export const Sidebar = memo(function Sidebar({
       )}
       <div className="list-drawers">
         {/* What a drag can reach shows up at the foot, where it moves no row from under the pointer. */}
-        {dragged !== undefined && ([["Pinned", "Pinned"], ["Archived", "Archive"]] as const).map(([target, label]) => shelves.canGo(dragged, target) && (
-          <div key={target} className="drawer-row" data-drop={over?.key === target ? "" : undefined}
-            {...drop(target, true, () => (target === "Archived" ? shelves.archive(dragged.id) : shelves.move(dragged, target)))}>
-            <ItemButton kind="disclosure"><span className="list-name">{label}</span></ItemButton>
+        {dragged && shelves.canGo(dragged, "Pinned") && (
+          <div className="drawer-row" data-drop={over?.key === "Pinned" ? "" : undefined}
+            {...drop("Pinned", true, () => shelves.move(dragged, "Pinned"))}>
+            <ItemButton kind="disclosure"><span className="list-name">Pinned</span></ItemButton>
           </div>
-        ))}
-        {(snoozed.length > 0 || (drag?.kind === "chat" && drawer !== "Projects") || drawer === "Snoozed") && drawerRow("Snoozed", snoozed.length)}
-        <DrawerBody open={drawer === "Snoozed"} activeId={activeTabId} fitKey={fitKey}>
-          {drawer === "Snoozed" && (rows(snoozed, "Snoozed", "away", true) ?? <div className="list-note">Nothing is snoozed.</div>)}
-        </DrawerBody>
+        )}
         {drawerRow("Projects", heads.length, drawer === "Projects" && (
           <IconButton size="xs" aria-label="Open folder" title={`Open folder…  ${keysFor("open-project")}`} onClick={onAddProject}><FolderPlus size={14} /></IconButton>
         ))}
@@ -801,6 +841,35 @@ export const Sidebar = memo(function Sidebar({
               )}
             </>
           )}
+        </DrawerBody>
+        {drawerRow("Snoozed", snoozed.length)}
+        <DrawerBody open={drawer === "Snoozed"} activeId={activeTabId} fitKey={fitKey}>
+          {drawer === "Snoozed" && (rows(snoozed, "Snoozed", "away", true) ?? <div className="list-note">Nothing is snoozed.</div>)}
+        </DrawerBody>
+        {!remoteWorkspace && drawerRow("Settled", settled.length)}
+        <DrawerBody open={drawer === "Settled"} activeId={activeTabId} fitKey={fitKey}>
+          {drawer === "Settled" && <>
+            {settled.length === 0 && <div className="list-note">No settled chats.</div>}
+            {settled.slice(0, settledLimit).map((chat) => (
+              <ItemButton key={chat.id} kind="row" className="settled-chat" title={chat.title} onClick={() => {
+                setDrawer(null);
+                setDoneOpen(true);
+                onResume(chat);
+              }}>
+                <span className="row-title">{chat.title}</span>
+                <span className="row-meta">
+                  <span>{byProject.get(chat.projectId)?.name ?? "No project"}</span>
+                  {chat.connectionId !== LOCAL_CONNECTION_ID && <>
+                    <span aria-hidden="true">·</span>
+                    <MachineMark name={serverLabel(chat.connectionId)!} platform={platforms.get(chat.connectionId)} />
+                    <span>{serverLabel(chat.connectionId)}</span>
+                  </>}
+                  <span className="list-count">{formatAge(now - (chat.archivedAt ?? chat.updatedAt))}</span>
+                </span>
+              </ItemButton>
+            ))}
+            {settled.length > settledLimit && <ItemButton kind="row" className="list-more" onClick={() => setSettledLimit(settledLimit + SETTLED_PAGE)}>More</ItemButton>}
+          </>}
         </DrawerBody>
       </div>
 

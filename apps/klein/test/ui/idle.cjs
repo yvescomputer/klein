@@ -108,7 +108,7 @@ exports.run = async ({ web, js, visible, pass }) => {
   for (const kind of ["keyDown", "char", "keyUp"]) web.sendInputEvent({ type: kind, keyCode: "Return" });
   await until(`!!${row("two")}?.querySelector(".spin") || !!document.querySelector('.send-button[aria-label="Stop"]')`, "it at work");
   web.send("klein:menu", "close-tab");
-  await until(async () => (await sidebar()).includes("Archived, still working"), "the note");
+  await until(async () => (await sidebar()).includes("Settled, still working"), "the note");
   assert.equal(await js(`!!${row("two")}`), false);
   assert.equal((await js("klein.bootstrap()")).chats.find(({ id }) => id === chat(2)).archived, true);
   await until(`${row("two")}?.dataset.unread === "true"`, "it back, unread");

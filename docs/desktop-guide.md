@@ -126,14 +126,13 @@ Cursor, OpenCode and Pi cannot read a message mid-turn, so **Enter** queues it t
 
 ## Pick up where you left off
 
-Start at the top of the chat list and work down.
+Remote chats show the computer name and its operating system icon when available. Point at a chat to pin, snooze or settle it. Open **Projects**, **Snoozed** or **Settled** at the bottom of the list to revisit a chat.
 
 | Group | What is in it |
 | --- | --- |
 | **Needs you** | Chats that wait for you, the longest wait first, then those that failed. The line under the title is the command to allow, the question to answer or the reason it failed. |
-| **Done** | Finished chats you haven’t read. The right side says how many files changed, or **Tests failed** when the last test run did. Point at the row for the whole result. |
-| **Chats** | Your pinned chats and the ones you used in the last 24 hours. Older ones are under **Earlier**. |
-| **Working** | Chats whose agent is still busy. Select the heading to list them. They move to **Done** or **Needs you** by themselves. |
+| **Done** | Unread replies come first, followed by pins and recent chats. Older chats are under **Earlier**. The right side says how many files changed, or **Tests failed** when the last test run did. Point at the row for the whole result. |
+| **Working** | Chats whose agent is still busy. Select the heading to hide or show them. They move to **Done** or **Needs you** by themselves. |
 
 Press **Ctrl+Shift+A** or **⇧⌘A** to go to the next chat that needs you. **Ctrl+Enter** or **⌘Enter** in the message box sends your message and goes on to the next one.
 
@@ -184,8 +183,8 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Next chat that needs you | Ctrl+Shift+A | ⇧⌘A |
 | Open a chat by its number in the list. Hold Ctrl or ⌘ to see the numbers; 9 is the last chat | Ctrl+1 to 9 | ⌘1 to 9 |
 | Find in the chat or document | Ctrl+F | ⌘F |
-| Archive this chat | Ctrl+W | ⌘W |
-| Bring back the last archived chat, removed project or closed draft | Ctrl+Shift+T | ⇧⌘T |
+| Settle this chat | Ctrl+W | ⌘W |
+| Bring back the last settled chat, removed project or closed draft | Ctrl+Shift+T | ⇧⌘T |
 | Stash or restore a draft | Ctrl+S | ⌘S |
 | Bring back an earlier message, from an empty message box | ↑ | ↑ |
 | Queue a message for after the turn | Alt+Enter | ⌥Enter |
@@ -193,7 +192,7 @@ Press **F1** in the workspace for the full shortcut list. Use **Ctrl+K** or **�
 | Choose the agent and model | Ctrl+Shift+M | ⇧⌘M |
 | Start or stop dictating | Ctrl+Shift+H | ⇧⌘H |
 
-Archiving takes a chat and its subthreads out of the list and stops nothing: an agent at work goes on, and the chat comes back when it finishes or has a question. A chat that waits for your answer stays until you have answered. With nothing else open, Klein shows a new chat. A draft you haven’t sent closes instead, and **Undo** or Ctrl+Shift+T brings it back.
+Settling takes a chat and its subthreads out of the list and stops nothing: an agent at work goes on, and the chat comes back when it finishes or has a question. A chat that waits for your answer stays until you have answered. With nothing else open, Klein shows a new chat. A draft you haven’t sent closes instead, and **Undo** or Ctrl+Shift+T brings it back.
 
 **Snooze** takes a chat out of the list for a while. Its button, S on a focused chat, and dropping it on **Snoozed** all use the time under **Settings → Chats → Snooze for**. It comes back unread when the time is up, or sooner with a question, a new turn or an error. **Wake** brings it back at once.
 
@@ -239,17 +238,17 @@ Yes. You can type as soon as a chat opens, while its agent is still starting. A 
 
 ### What happens to queued messages when I press Stop?
 
-They wait above the message box, under **Queued for after your next message**. Select that heading to see them. Send another message and they follow it in order, or use **Send now** on one of them to start it and let the others follow. You can also edit or remove them. A chat on a server that runs an older Klein goes on with the next queued message instead. Archiving a chat keeps them.
+They wait above the message box, under **Queued for after your next message**. Select that heading to see them. Send another message and they follow it in order, or use **Send now** on one of them to start it and let the others follow. You can also edit or remove them. A chat on a server that runs an older Klein goes on with the next queued message instead. Settling a chat keeps them.
 
 ### Where did my chat go?
 
-Look under **Settings → Archived chats**. You can search there, restore a chat, or delete it for good. The search in the chat list (Ctrl+K or ⌘K) also finds archived chats by title or by words from their messages, and opening one brings it back to the list. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
+Open **Settled** at the bottom of the sidebar to bring a chat back. For bulk actions, look under **Settings → Settled chats**. You can search there, restore a chat, or delete it for good. The search in the chat list (Ctrl+K or ⌘K) also finds settled chats by title or by words from their messages, and opening one brings it back to the list. If the window became unresponsive, try **Reload window** from the View menu. Copy any unsaved text first.
 
-**Remove project**, in a project's menu, takes the project out of the lists and moves its chats to the same page. Nothing is deleted. **Undo**, Ctrl+Shift+T (⇧⌘T) or the search brings the project back with those chats. Restoring one of its chats, or opening its folder again, brings back the project too and leaves the other chats archived.
+**Remove project**, in a project's menu, takes the project out of the lists and moves its chats to the same page. Nothing is deleted. **Undo**, Ctrl+Shift+T (⇧⌘T) or the search brings the project back with those chats. Restoring one of its chats, or opening its folder again, brings back the project too and leaves the other chats settled.
 
 ### Can I back up conversations?
 
-Use **Settings → General → Chat history → Export…**. Store the unencrypted file privately. **Restore…** adds text copies to **Settings → Archived chats**. Keep separate backups of project files and attachments. A restored conversation is a record of the messages. It cannot resume the original provider session. See [Recovering Klein desktop data](1.0/recovery.md) to back up a full workspace.
+Use **Settings → General → Chat history → Export…**. Store the unencrypted file privately. **Restore…** adds text copies to **Settings → Settled chats**. Keep separate backups of project files and attachments. A restored conversation is a record of the messages. It cannot resume the original provider session. See [Recovering Klein desktop data](1.0/recovery.md) to back up a full workspace.
 
 ### What does usage sharing include?
 

@@ -1,12 +1,9 @@
-// One chat, one line: its title, and on the right a word if it waits for the
-// user, what it left behind if that wasn't read yet, a spinner while it works,
-// or its age where that says something. Only a chat under Needs you has a
-// second line: what it asks, or why it failed. What is on the right gives way
-// to what can be done with the chat while the pointer or the keyboard is on
-// the row.
+// The inbox gives project and machine details a line below the title.
+// Inside Projects the folder already provides that context, so rows stay compact.
 
 import { memo } from "react";
-import { Archive, ChevronRight, Clock3, GitBranch, Laptop, Loader2, Monitor, Pin, Server } from "../../icons/index.js";
+import { MachineMark } from "./machine.js";
+import { CheckCheck, ChevronRight, Clock3, GitBranch, Laptop, Loader2, Monitor, Pin } from "../../icons/index.js";
 import type { ProviderId } from "@klein-kit/core";
 import { ATTENTION_DESCRIPTIONS, ATTENTION_LABELS, isWaiting, type Attention } from "../../attention.js";
 import { IconButton, ItemButton } from "../../controls.js";
@@ -24,7 +21,7 @@ export function focusPrompt(): void {
 }
 
 /** What a row's own buttons ask for; one stable function, so rows stay memoised. */
-export type RowAct = (what: "snooze" | "wake" | "archive" | "jump", id: string) => void;
+export type RowAct = (what: "pin" | "snooze" | "wake" | "archive" | "jump", id: string) => void;
 
 export interface RowProps {
   id: string;
@@ -34,9 +31,11 @@ export interface RowProps {
   provider: ProviderId | undefined;
   running: boolean;
   computer: boolean;
-  /** Where it runs, when that isn't where its project's folder is. */
+  /** Remote host or an explicit local execution override. */
   machine: string | undefined;
   remote: boolean;
+  platform: string | undefined;
+  canPin: boolean;
   pinned: boolean;
   attention: Attention | undefined;
   /** A finished subthread says how it ended, though the user need not look. */
@@ -182,9 +181,8 @@ export const Row = memo(function Row(p: RowProps) {
           <span role="img" className="row-branch" data-pr={p.branch} aria-label={p.branchLabel} title={p.branchLabel.replaceAll(" · ", ", ")}><GitBranch size={12} /></span>
         )}
         {p.computer && <span role="img" aria-label="Using the computer" title="Using the computer"><Monitor size={12} /></span>}
-        {p.machine !== undefined && (
-          <span role="img" aria-label={`On ${p.machine}`} title={`On ${p.machine}`}>{p.remote ? <Server size={12} /> : <Laptop size={12} />}</span>
-        )}
+        {p.machine && (!p.projectName || !p.remote) && (p.remote ? <MachineMark name={p.machine} platform={p.platform} />
+          : <Laptop role="img" aria-label={`On ${p.machine}`} size={12} />)}
       </span>
       {hasSubthreads && (
         <ItemButton
@@ -204,34 +202,47 @@ export const Row = memo(function Row(p: RowProps) {
           <ChevronRight size={12} />
         </ItemButton>
       )}
-      {p.jumpLabel !== undefined ? (
-        <ItemButton
-          kind="inline"
-          className="row-state"
-          data-kind={p.jumpKind}
-          aria-label={`Open ${p.jumpTitle}, ${p.jumpLabel}`}
-          title={`Open ${p.jumpTitle}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            p.act("jump", p.id);
-          }}
-        >
-          {p.jumpLabel}
-        </ItemButton>
-      ) : (
-        <span className="row-state" data-bad={p.factBad ? "" : undefined} data-kind={kind ?? (p.running ? "working" : undefined)}>
-          {kind && kind !== "done" ? ATTENTION_LABELS[kind] : p.running || (p.subthreadsRunning > 0 && p.subthreadsCollapsed) ? <Loader2 className="spin" size={14} /> : p.fact ?? p.time}
+      <div className={p.projectName ? "row-details" : "row-compact"}>
+        {p.projectName && <span className="row-meta">
+          <span>{p.projectName}</span>
+          {p.remote && p.machine && <>
+            <span aria-hidden="true">·</span>
+            <MachineMark name={p.machine} platform={p.platform} />
+            <span>{p.machine}</span>
+          </>}
+        </span>}
+        {p.jumpLabel !== undefined ? (
+          <ItemButton
+            kind="inline"
+            className="row-state"
+            data-kind={p.jumpKind}
+            aria-label={`Open ${p.jumpTitle}, ${p.jumpLabel}`}
+            title={`Open ${p.jumpTitle}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              p.act("jump", p.id);
+            }}
+          >
+            {p.jumpLabel}
+          </ItemButton>
+        ) : (
+          <span className="row-state" data-bad={p.factBad ? "" : undefined} data-kind={kind ?? (p.running ? "working" : undefined)}>
+            {kind && kind !== "done" ? ATTENTION_LABELS[kind] : p.running || (p.subthreadsRunning > 0 && p.subthreadsCollapsed) ? <Loader2 className="spin" size={14} /> : p.fact ?? p.time}
+          </span>
+        )}
+        <span className="row-actions" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.preventDefault()}>
+          {p.canPin && (
+            <IconButton size="xs" aria-label={p.pinned ? "Unpin chat" : "Pin chat"} title={p.pinned ? "Unpin" : "Pin"} onClick={() => p.act("pin", p.id)}><Pin size={14} /></IconButton>
+          )}
+          {p.canWake && <ItemButton kind="inline" className="row-restore" onClick={() => p.act("wake", p.id)}>Wake</ItemButton>}
+          {p.canSnooze && (
+            <IconButton size="xs" aria-label="Snooze chat" title={p.snoozeLabel} onClick={() => p.act("snooze", p.id)}><Clock3 size={14} /></IconButton>
+          )}
+          {p.canArchive && (
+            <ItemButton kind="inline" className="row-restore" aria-label="Settle chat" onClick={() => p.act("archive", p.id)}><CheckCheck size={14} />Settle</ItemButton>
+          )}
         </span>
-      )}
-      <span className="row-actions" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.preventDefault()}>
-        {p.canWake && <ItemButton kind="inline" className="row-restore" onClick={() => p.act("wake", p.id)}>Wake</ItemButton>}
-        {p.canSnooze && (
-          <IconButton size="xs" aria-label="Snooze chat" title={p.snoozeLabel} onClick={() => p.act("snooze", p.id)}><Clock3 size={14} /></IconButton>
-        )}
-        {p.canArchive && (
-          <IconButton size="xs" aria-label="Archive chat" title="Archive" onClick={() => p.act("archive", p.id)}><Archive size={14} /></IconButton>
-        )}
-      </span>
+      </div>
       {p.line !== undefined && <span className="row-line">{p.line}</span>}
     </div>
   );

@@ -1,6 +1,4 @@
-// Settings › Archived chats: the one place that lists what was archived, and
-// the only one that deletes a chat.
-
+// Settings adds bulk restore and permanent deletion to the Settled drawer.
 import { useMemo, useState } from "react";
 import { Button, Checkbox, ItemButton, TextField } from "./controls.js";
 import { Search } from "./icons/index.js";
@@ -47,16 +45,16 @@ export function ArchivedChats({ chats, projects, onOpen, onRestore, onDelete }: 
   const act = (run: (chats: readonly ChatSummary[]) => void) => () => run(chosen);
 
   if (archived.length === 0) {
-    return <p className="settings-note">Nothing archived. An archived chat waits here until you restore or delete it.</p>;
+    return <p className="settings-note">Nothing settled. A settled chat waits here until you restore or delete it.</p>;
   }
   return (
     <section className="settings-section archived-chats">
       <label className="import-search">
         <Search size={14} />
-        <TextField inline aria-label="Search archived chats" placeholder="Search archived chats" spellCheck={false}
+        <TextField inline aria-label="Search settled chats" placeholder="Search settled chats" spellCheck={false}
           value={query} onChange={(event) => { setQuery(event.target.value); setLimit(PAGE); }} />
       </label>
-      {found.length === 0 ? <p className="settings-note" role="status">No archived chats match.</p> : <>
+      {found.length === 0 ? <p className="settings-note" role="status">No settled chats match.</p> : <>
         <div className="archived-bar">
           <label>
             <Checkbox checked={chosen.length === found.length} indeterminate={chosen.length > 0 && chosen.length < found.length}
@@ -68,7 +66,7 @@ export function ArchivedChats({ chats, projects, onOpen, onRestore, onDelete }: 
             <Button size="sm" variant="danger-ghost" onClick={act(onDelete)}>Delete permanently…</Button>
           </>}
         </div>
-        <div className="archived-list" role="list" aria-label="Archived chats">
+        <div className="archived-list" role="list" aria-label="Settled chats">
           {found.slice(0, limit).map((chat) => {
             const under = threads.get(chat.id) ?? 0;
             const at = chat.archivedAt ?? chat.updatedAt;

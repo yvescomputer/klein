@@ -195,7 +195,9 @@ export function useShelves({
     // the visible order and wrap, skipping requests and agents' own replies.
     const reply = target === "Archived" && [...after, ...before].find((item) =>
       available(item) && item.unread && !item.running && !nested(item));
-    const other = reply || [...after, ...before.reverse()].find((item) => available(item) && !attentionOf(item));
+    // Leaving Working returns to the top of the inbox, as when Working is folded.
+    const candidates = tab.running && target === "Archived" ? rows : [...after, ...before.reverse()];
+    const other = reply || candidates.find((item) => available(item) && !attentionOf(item));
     if (other) show(other);
     return !!other;
   }
@@ -262,7 +264,7 @@ export function useShelves({
     }
     for (const parent of parents) onArchive(parent.chatId!, true);
     setUndo({
-      label: label ?? (members.some((member) => member.running) ? "Archived, still working" : "Chat archived"),
+      label: label ?? (members.some((member) => member.running) ? "Settled, still working" : "Chat settled"),
       run: () => {
         for (const parent of parents) onArchive(parent.chatId!, false);
         restoreSnoozes(before);
@@ -277,7 +279,7 @@ export function useShelves({
     if (tab?.chatId === undefined) return false;
     if (canGo(tab, "Archived")) archive([tab]);
     else if (waits(tab)) setUndo({ label: "It waits for your answer first" });
-    else if (kept(tab)) setUndo({ label: "Archive it when its agent is done" });
+    else if (kept(tab)) setUndo({ label: "Settle it when its agent is done" });
     return true;
   }
 
@@ -293,7 +295,7 @@ export function useShelves({
       }
       const due = everything.filter((tab) => groupOf(tab.projectId) === project && !nested(tab)
         && !family(tab).some((item) => item.pinned) && canGo(tab, "Archived"));
-      if (due.length > 0) archive(due, `Archived ${due.length} ${due.length === 1 ? "chat" : "chats"}`);
+      if (due.length > 0) archive(due, `Settled ${due.length} ${due.length === 1 ? "chat" : "chats"}`);
     };
     const onUndoEvent = (event: Event) => {
       const { chats: gone, run, ...note } = (event as CustomEvent<Undo>).detail;

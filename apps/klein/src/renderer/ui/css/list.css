@@ -297,7 +297,7 @@ body[data-platform="darwin"] .night-sky {
   opacity: 1;
 }
 
-.list-head:is(:hover, :focus-within) .list-count {
+.list-project > .list-head:is(:hover, :focus-within) .list-count {
   opacity: 0;
 }
 
@@ -565,7 +565,7 @@ button.row-state:hover {
 }
 
 /* They take the place of the time. A request keeps its word, and a row with
-   subthreads its count: both can be pressed. Archive is always at the same
+   subthreads its count: both can be pressed. Settle is always at the same
    place, the row's edge. */
 .row-agents,
 .row-state {
@@ -576,7 +576,7 @@ button.row-state:hover {
   order: 2;
 }
 
-.row:is(:hover, :focus-within):has(.row-actions:not(:empty)) > span.row-state:not([data-kind="approval"], [data-kind="question"]) {
+.row:is(:hover, :focus-within):has(.row-actions:not(:empty)) span.row-state:not([data-kind="approval"], [data-kind="question"]) {
   display: none;
 }
 
@@ -794,16 +794,71 @@ button.row-state:hover {
   opacity: 0.8;
 }
 
-/* Out of sight, not out of reach: the one group that opens. */
-.list-working .list-caret {
-  opacity: 0.8;
-}
-
 .list-working > .list-head > button:first-child[data-active="true"] {
   color: var(--foreground);
 }
 
-/* No button takes the count's place here. */
-.list-working > .list-head:is(:hover, :focus-within) .list-count {
-  opacity: 1;
+/* Inbox rows keep the title still when actions replace the time. */
+.row:has(.row-details) {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding-block: 6px;
+  color: var(--foreground);
+}
+
+.row:has(.row-details)[data-line] { padding-bottom: 25px; }
+.row:has(.row-details) .row-agents { order: 0; }
+.row-compact { display: contents; }
+
+.row-details,
+.row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--text-meta);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.row-details { flex: 0 0 100%; height: 18px; }
+.row-meta > span:not(.machine-mark, .list-count) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.machine-mark { display: inline-flex; flex: none; }
+.row-details .row-actions { gap: 2px; }
+.row-details .row-meta { overflow: hidden; }
+.row-details .row-restore { display: inline-flex; align-items: center; gap: 4px; }
+.row-details .row-state { max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.row[data-active="true"] .row-title { font-weight: var(--medium); }
+
+.list-scroll > .list-group > .list-head > button:first-child,
+.drawer-row > button:first-child {
+  color: var(--secondary);
+  font-weight: var(--medium);
+  min-height: 34px;
+  gap: 10px;
+}
+
+.list-done-icon { color: var(--p-teal); }
+.list-working-icon { color: var(--p-amber); }
+.list-scroll > .list-group > .list-head .list-caret,
+.drawer-row .list-caret { opacity: 0.8; }
+.list-drawers::before {
+  content: "";
+  margin: 0 calc(var(--inset) + var(--pad)) 6px;
+  border-top: 1px solid var(--hairline);
+}
+
+.list .settled-chat {
+  display: grid;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  padding: 6px var(--pad);
+  font-size: var(--text-ui);
+  text-align: left;
 }

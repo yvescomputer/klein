@@ -70,7 +70,7 @@ it("searches titles and projects, and acts only on what is both selected and in 
   press("Restore");
   expect(ids(0, onRestore)).toHaveLength(3);
   search("nothing like it");
-  expect(host.textContent).toContain("No archived chats match.");
+  expect(host.textContent).toContain("No settled chats match.");
 });
 
 it("draws a long archive a page at a time, and selects all of it", () => {
