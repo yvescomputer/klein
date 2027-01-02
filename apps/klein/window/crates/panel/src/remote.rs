@@ -38,7 +38,7 @@ fn join(path: &str, name: &str) -> String {
 /// Browses the folder of a chat on another computer, reads a file of it, and saves a copy here.
 pub fn remote_files(app: App, chat_id: String) -> El {
     let (path, file) = (signal(String::new()), signal(String::new()));
-    let (error, saved) = (signal(None::<String>), signal(None::<String>));
+    let error = signal(None::<String>);
     let (tick, cursor) = (signal(0_u32), signal(0_usize));
     let list = signal(None::<Rc<MachineFilesResult>>);
     let preview = signal(None::<Rc<MachineFileResult>>);
@@ -69,7 +69,6 @@ pub fn remote_files(app: App, chat_id: String) -> El {
         let (chat, alive, turn) = (chat.clone(), alive.clone(), turn.clone());
         untrack(move || {
             error.set(None);
-            saved.set(None);
             list.set(None);
             preview.set(None);
             let current = move || alive.get() && turn.get() == now;
@@ -145,7 +144,7 @@ pub fn remote_files(app: App, chat_id: String) -> El {
                 let said = if reading { "Loading file\u{2026}" } else { "Listing files\u{2026}" };
                 row().pad(EDGE, 0.0).role(Role::Status).live(Say::Polite).label(said).child(words(said, TEXT).color(muted))
             }
-            Shown::File => file_shown(app, chat, file.peek(), preview.peek().unwrap_or_default(), saved, error, here.clone()),
+            Shown::File => file_shown(app, chat, file.peek(), preview.peek().unwrap_or_default()),
             Shown::Folder => {
                 let found = list.peek().unwrap_or_default();
                 let enter = move |name: &str, folder: bool| {
@@ -163,19 +162,16 @@ pub fn remote_files(app: App, chat_id: String) -> El {
     col().grow().min_h(0.0).children([beside_bars(view, Bar::PAGE), scrollbar(view, Bar::PAGE)])
 }
 
-fn file_shown(
-    app: App,
-    chat_id: String,
-    path: String,
-    read: Rc<MachineFileResult>,
-    saved: Signal<Option<String>>,
-    error: Signal<Option<String>>,
-    here: Rc<Cell<bool>>,
-) -> El {
+fn file_shown(app: App, chat_id: String, path: String, read: Rc<MachineFileResult>) -> El {
+    // A download belongs to this preview. A new link or a refresh retires its replies.
+    let here = here();
+    let (saved, error) = (signal(None::<String>), signal(None::<String>));
     let about = format!("{}{}", bytes(read.size), if read.truncated { " \u{b7} partial preview" } else { "" });
     let name = path.clone();
     let save = Button::new("Save as\u{2026}").size(Size::Sm).icon(icons::DOWNLOAD, 14.0).on_click(move || {
         let here = here.clone();
+        saved.set(None);
+        error.set(None);
         app.machines_download(&BrowseLocation { chat_id: chat_id.clone(), path: path.clone() }).then(move |done| {
             if here.get() {
                 match done {
@@ -187,7 +183,10 @@ fn file_shown(
         });
     });
     let text = read.text.clone().unwrap_or_else(|| "Binary file".to_owned());
-    col().pad(EDGE, 0.0).gap(16.0).children([
+    col().pad(EDGE, 0.0).gap(16.0).each(move || error.get().into_iter().collect::<Vec<_>>(), Clone::clone, |why| {
+        let why = why.peek();
+        row().role(Role::Alert).live(Say::Now).label(why.clone()).child(selectable_words(why, TEXT, || tokens().danger).shrink(1.0))
+    }).children([
         row().align(Align::Center).gap(10.0).children([row().grow().min_w(0.0).selectable().role(Role::Paragraph).child(facts(about, NOTE, muted)), save.el()]),
         col().each(move || saved.get().into_iter().collect::<Vec<_>>(), Clone::clone, |saved| {
             let saved = saved.peek();
