@@ -125,6 +125,26 @@ fn a_reply_streams_at_the_end_and_lets_the_reader_go_up() {
 }
 
 #[test]
+fn a_dock_opening_keeps_the_last_message_clear_of_the_composer() {
+    let mut world = open(long(15), WIDE);
+    let list = world.window.get_role(Role::Group, "Messages");
+    let distance = || list.content_size().peek().1 - list.measured().peek().1 - list.scroll_position().1;
+    assert!(distance().abs() < 1.0);
+    world.app.composer_room.set(166.0);
+    world.go(400);
+    assert!(distance().abs() < 1.0, "{} pixels from the end", distance());
+
+    world.window.move_to(580.0, 400.0);
+    world.window.wheel(0.0, -300.0);
+    world.go(400);
+    let reading = list.scroll_position().1;
+    assert!(distance() > 100.0);
+    world.app.composer_room.set(204.0);
+    world.go(400);
+    assert!((list.scroll_position().1 - reading).abs() < 1.0);
+}
+
+#[test]
 fn an_approval_is_answered_by_its_buttons() {
     let mut world = open(long(1), WIDE);
     running(&mut world);

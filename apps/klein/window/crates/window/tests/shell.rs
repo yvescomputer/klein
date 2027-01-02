@@ -557,3 +557,34 @@ fn a_task_in_the_background_docks_on_the_composer_or_in_the_margin() {
     let margin = world.window.get_role(Role::Group, "Background activity");
     assert_eq!(world.window.on_screen(margin).w, 208.0);
 }
+
+#[test]
+fn a_checklist_opening_keeps_the_last_message_clear_of_the_composer() {
+    let bridge = service(&workspace());
+    bridge.answer_with("chats:history", |_| {
+        let rows: Vec<_> = (1..=10).flat_map(|i| [
+            json!({"kind":"user", "id":format!("q{i}"), "text":format!("Check batch {i}."), "turnId":format!("t{i}")}),
+            json!({"kind":"assistant", "id":format!("a{i}"), "text":format!("Batch {i} passed."), "streaming":false, "turnId":format!("t{i}")}),
+        ]).collect();
+        Ok(klein_wire::Payload::of(&json!({ "transcript": [], "timeline": rows })))
+    });
+    let mut world = open_with(bridge, Keep::in_memory(), (1060.0, 680.0));
+    let list = world.window.get_role(Role::Group, "Messages");
+    let distance = || list.content_size().peek().1 - list.measured().peek().1 - list.scroll_position().1;
+    assert!(distance().abs() < 1.0);
+    let steps: Vec<_> = ["Run checks", "Review results", "Publish report"].iter().enumerate().map(|(i, text)| {
+        json!({"id":format!("s{i}"), "text":text, "status":"pending", "updatedAt":1})
+    }).collect();
+    world.emit("klein:checklist", &json!({ "chatId":"c1", "checklist":{
+        "chatId":"c1", "title":"Release", "items":steps, "source":"agent", "version":1, "agentSyncedVersion":1, "updatedAt":1,
+    }}));
+    world.go(400);
+    assert!(there(&world, Role::Group, "Live checklist"));
+    assert!(distance().abs() < 1.0, "{} pixels from the end", distance());
+
+    let head = world.window.elements().into_iter().find(|e| e.role == Role::Button && e.name.starts_with("Release, ")).unwrap();
+    world.window.click(head.el);
+    world.go(600);
+    assert!(world.window.find("Publish report").is_some());
+    assert!(distance().abs() < 1.0, "{} pixels from the end", distance());
+}
