@@ -46,6 +46,9 @@ export function turnImages(rows: readonly TimelineRow[]): BoardImage[] {
 /** Long side of the inline copy: twice what the row shows, for sharp HiDPI. */
 const THUMB_EDGE = 480;
 const FULL_EDGE = 2400;
+/** A file up to this size and long side is its own full-size copy: encoding it again costs more than it saves. */
+const RAW_BYTES = 1024 * 1024;
+const RAW_EDGE = 4096;
 /** Snapshots kept this session; the oldest go past it. */
 const MAX_CACHED = 200;
 
@@ -74,18 +77,25 @@ export function loadToolImage(rowId: string, path: string, load: ToolImageLoader
     void view.then((value) => {
       if (value === null) return;
       URL.revokeObjectURL(value.thumb);
-      URL.revokeObjectURL(value.full);
+      if (value.full !== value.thumb) URL.revokeObjectURL(value.full);
     });
   }
   return pending;
 }
 
 async function snapshot(image: ToolImage): Promise<ToolImageView | null> {
-  const bitmap = await createImageBitmap(new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.mime }));
+  const rawBlob = new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.mime });
+  const bitmap = await createImageBitmap(rawBlob);
   try {
     const { width, height } = bitmap;
     if (width === 0 || height === 0) return null;
-    const [thumb, full] = await Promise.all([scaled(bitmap, THUMB_EDGE), scaled(bitmap, FULL_EDGE)]);
+    const edge = Math.max(width, height);
+    const keepRaw = rawBlob.size <= RAW_BYTES && edge <= RAW_EDGE;
+    if (keepRaw && edge <= THUMB_EDGE) {
+      const url = URL.createObjectURL(rawBlob);
+      return { thumb: url, full: url, width, height };
+    }
+    const [thumb, full] = await Promise.all([scaled(bitmap, THUMB_EDGE), keepRaw ? rawBlob : scaled(bitmap, FULL_EDGE)]);
     return { thumb: URL.createObjectURL(thumb), full: URL.createObjectURL(full), width, height };
   } finally {
     bitmap.close();
